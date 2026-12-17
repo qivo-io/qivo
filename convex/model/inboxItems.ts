@@ -343,7 +343,7 @@ export function itemEdits(ctx: MutationCtx): ItemEdits {
     },
     async patch(row, fields) {
       if (fields.read_at !== undefined || fields.snoozed_until !== undefined)
-        fields = { ...fields, email_eligible: undefined }
+        fields = { ...fields, email_eligible: undefined, email_batch: undefined }
       await ctx.db.patch(row._id, fields)
       record(row, row._id, current(row), patched(current(row), fields))
     },

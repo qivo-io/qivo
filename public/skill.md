@@ -623,7 +623,8 @@ independent of these choices.
   everything read to shrink the inbox. An item keeps at most 50 unread messages, dropping
   the oldest except its first unread one and the newest of each kind, on a
   busy task moments after an arrival. A person's inbox also keeps the latest
-  unread message for each activity or field linked to email. Its
+  unread message for each activity or field linked to email. Within the
+  limit, it favors the latest update to each field in each email. Its
   `dropped_count` says how many it dropped
   until the item is read. Archiving a task
   or project marks the messages about its tasks read for everyone, and

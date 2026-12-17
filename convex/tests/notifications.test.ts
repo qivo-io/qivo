@@ -2410,6 +2410,70 @@ describe('task notification preferences', () => {
     expect(messages.map((row) => row.detail)).toEqual(expect.arrayContaining(['Paused', 'Resumed']))
   })
 
+  it('keeps the resume in a rate-limited email while new updates fill the Inbox again', async () => {
+    const { t, f, issue, actor, set, advance, comment, sent, inbox } = await setup()
+    await set('inbox', 'other', true)
+    await set('email', 'other', true)
+    await set('email', 'comment', true)
+    sent.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      headers: new Headers({ 'Retry-After': '180' }),
+      json: async () => ({}),
+    })
+    const task = { org_id: f.org.id, id: issue.id }
+    await actor.mutation(api.issues.update, { ...task, patch: { paused: true } })
+    await advance(1)
+    await as(t, f.admin).mutation(api.issues.update, { ...task, patch: { paused: false } })
+    await advance(1)
+    for (let i = 0; i < ITEM_UNREAD_CAP - 2; i++) await comment(`Review page ${i + 1}`)
+    await advance(6)
+    expect(sent).toHaveBeenCalledTimes(1)
+    const first = sent.mock.calls[0][1]
+    expect(first.body).toContain('admin resumed the task')
+    await actor.mutation(api.issues.update, { ...task, patch: { paused: true } })
+    await advance(1)
+    await actor.mutation(api.issues.update, { ...task, patch: { paused: false } })
+    await advance(3)
+    expect(await inbox()).toHaveLength(ITEM_UNREAD_CAP)
+    expect(sent).toHaveBeenCalledTimes(2)
+    expect(sent.mock.calls[1][1].body).toBe(first.body)
+    await advance(5)
+    expect(sent).toHaveBeenCalledTimes(3)
+    expect(sent.mock.calls[2][1].body).toContain('user resumed the task')
+  })
+
+  it('does not revive the first pause when later emails fill the entire Inbox item', async () => {
+    const { f, issue, actor, set, advance, comment, sent, inbox } = await setup()
+    await set('inbox', 'other', true)
+    await set('email', 'other', true)
+    await set('email', 'comment', true)
+    sent.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      headers: new Headers({ 'Retry-After': '21600' }),
+      json: async () => ({}),
+    })
+    const task = { org_id: f.org.id, id: issue.id }
+    await actor.mutation(api.issues.update, { ...task, patch: { paused: true } })
+    await advance(1)
+    await actor.mutation(api.issues.update, { ...task, patch: { paused: false } })
+    await advance(6)
+    const first = sent.mock.calls[0][1]
+    expect(first.body).toContain('resumed the task')
+    await actor.mutation(api.issues.update, { ...task, patch: { paused: true } })
+    await advance(6)
+    for (let i = 0; i < ITEM_UNREAD_CAP - 2; i++) {
+      await comment(`Page ${i + 1} approved`)
+      await advance(6)
+    }
+    expect(await inbox()).toHaveLength(ITEM_UNREAD_CAP)
+    expect(sent).toHaveBeenCalledTimes(ITEM_UNREAD_CAP)
+    await advance(70)
+    expect(sent).toHaveBeenCalledTimes(ITEM_UNREAD_CAP + 1)
+    expect(sent.mock.calls.at(-1)?.[1].body).toBe(first.body)
+  })
+
   it('keeps the newest actor for each field when an older change reaches a follower late', async () => {
     const { t, f, issue, set, actor, advance, finish, sent } = await setup()
     await set('email', 'other', true)

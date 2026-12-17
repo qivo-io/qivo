@@ -2817,6 +2817,7 @@ export default defineSchema({
     // write that leaves a row read and not snoozed keeps message_sweeps in
     // step (model/messages.ts noteSweepable).
     read_at: v.optional(v.string()),
+    email_batch: v.optional(v.id('notification_emails')),
     email_eligible: v.optional(
       v.union(
         v.literal(true),

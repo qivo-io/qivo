@@ -99,10 +99,10 @@ async function combine(
   return kept
 }
 
-export async function enqueueNotificationEmail(
+export async function prepareNotificationEmail(
   ctx: MutationCtx,
   { recipient, issue, ...event }: Event & { recipient: Doc<'profiles'>; issue: Doc<'issues'> },
-): Promise<void> {
+) {
   const login = recipient.auth_user_id
   if (
     !login ||
@@ -127,24 +127,28 @@ export async function enqueueNotificationEmail(
     )
     .unique()
   const due = Date.now() + GRACE_MS
-  if (pending) {
-    if (pending.events.some((e) => e.event_id === event.event_id)) return
-    const events = await combine(ctx, pending.events, event, recipient, issue)
-    await ctx.db.patch(pending._id, {
-      due_at: Math.max(pending.due_at, due),
-      events,
-    })
-    return
+  if (pending?.events.some((e) => e.event_id === event.event_id)) return
+  const id =
+    pending?._id ??
+    (await ctx.db.insert('notification_emails', {
+      auth_user_id: login,
+      recipient_id: recipient._id,
+      issue_id: issue._id,
+      org_id: issue.org_id,
+      due_at: due,
+      events: [],
+    }))
+  if (!pending) await ctx.scheduler.runAfter(GRACE_MS, internal.notificationEmail.dispatch, { id })
+  return {
+    id,
+    async enqueue(message_id?: Id<'messages'>) {
+      const incoming = { ...event, message_id }
+      const events = pending
+        ? await combine(ctx, pending.events, incoming, recipient, issue)
+        : [incoming]
+      await ctx.db.patch(id, { due_at: Math.max(pending?.due_at ?? due, due), events })
+    },
   }
-  const id = await ctx.db.insert('notification_emails', {
-    auth_user_id: login,
-    recipient_id: recipient._id,
-    issue_id: issue._id,
-    org_id: issue.org_id,
-    due_at: due,
-    events: [event],
-  })
-  await ctx.scheduler.runAfter(GRACE_MS, internal.notificationEmail.dispatch, { id })
 }
 
 const CHANGE: Record<NotificationCategory | NotificationChange, string> = {

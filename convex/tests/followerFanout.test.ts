@@ -332,7 +332,7 @@ describe('a change told in steps', () => {
     const stepped = await changed()
     expect(stepped).toEqual(inline)
     expect(inline[4]).toMatch(/^Assigned to you\. Reviewer set to Follower 5\./)
-    expect(inline[5]).toMatch(/^Assigned to Follower 4\. Ready for your review\./)
+    expect(inline[5]).toMatch(/^Ready for your review\. Assigned to Follower 4\./)
     expect(inline[3]).toMatch(
       /^Mentioned you in the description\. Assigned to Follower 4\. Reviewer set to Follower 5\./,
     )

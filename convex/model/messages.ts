@@ -59,7 +59,7 @@ import { issueKey, PRIORITY_NAMES, STATUS_NAMES } from '../lib/taskRefs'
 import { scheduleArchiveMarks } from './archiveMarks'
 import { textsOf } from './descriptions'
 import { type ItemEdits, itemEdits, type Written } from './inboxItems'
-import { activityKey, enqueueNotificationEmail } from './notificationEmail'
+import { activityKey, prepareNotificationEmail } from './notificationEmail'
 import { accountRow } from './notificationSessions'
 import { newUuid } from './orgs'
 import { messageRetentionDays } from './people'
@@ -345,7 +345,7 @@ const itemStart = (ctx: MutationCtx, a: { recipient_id: string; issue_id: string
 async function trimRows(
   ctx: MutationCtx,
   edits: ItemEdits,
-  unread: readonly (Written & Pick<Doc<'messages'>, 'email_eligible'>)[],
+  unread: readonly (Written & Pick<Doc<'messages'>, 'email_eligible' | 'email_batch'>)[],
   pair: { recipient_id: string; issue_id: string },
   holder: Written,
   arrival?: Id<'messages'>,
@@ -367,10 +367,18 @@ async function trimRows(
   const first = unread[0]
   const newestOfKind = new Map<MessageKind, Written>()
   const newestForEmail = new Map<NotificationCategory | NotificationChange, Id<'messages'>>()
+  const newestInBatch = new Map<string, Id<'messages'>>()
+  const repeated = new Set<string>()
   for (const r of unread) {
     newestOfKind.set(r.kind, r)
     if (Array.isArray(r.email_eligible)) {
-      for (const key of r.email_eligible) newestForEmail.set(key, r._id)
+      for (const key of r.email_eligible) {
+        newestForEmail.set(key, r._id)
+        if (!r.email_batch) continue
+        const field = `${r.email_batch}:${key}`
+        if (newestInBatch.has(field)) repeated.add(field)
+        newestInBatch.set(field, r._id)
+      }
     }
   }
   const kept = new Set([first._id, holder._id, ...newestForEmail.values()])
@@ -379,10 +387,17 @@ async function trimRows(
   let total = unread.some((r) => r._id === holder._id) ? 0 : (holder.dropped ?? 0)
   for (const r of unread) total += r.dropped ?? 0
   total += outside?.dropped ?? 0
+  const candidates = unread.filter((r) => !kept.has(r._id))
+  // A later batch can arrive during a retry. Losing a batch's only update
+  // omits it, but losing a resume while keeping the first pause reverses it.
+  const priority = new Map<Id<'messages'>, number>()
+  for (const [field, id] of newestInBatch) {
+    if (repeated.has(field)) priority.set(id, 2)
+    else if (!priority.has(id)) priority.set(id, 1)
+  }
+  candidates.sort((a, b) => (priority.get(a._id) ?? 0) - (priority.get(b._id) ?? 0))
   const gone = new Set<Id<'messages'>>()
-  for (const r of unread) {
-    if (gone.size === excess) break
-    if (kept.has(r._id)) continue
+  for (const r of candidates.slice(0, excess)) {
     await edits.delete(r)
     gone.add(r._id)
   }
@@ -684,6 +699,11 @@ async function selectNotices(
     if (!email.some(({ category }) => category === 'assignment' || category === 'review'))
       email.length = 0
   }
+  // Keep the mention first, then the recipient's handoffs before changes
+  // to other people. The Inbox preview only has room for two lines.
+  const order = ({ category }: NoticePart) =>
+    category === 'mention' ? 0 : category === 'assignment' || category === 'review' ? 1 : 2
+  inbox.sort((a, b) => order(a) - order(b))
   const first = inbox[0]
   const message: MessageText | undefined = first && {
     kind: first.category === 'mention' || first.category === 'comment' ? first.category : 'change',
@@ -759,21 +779,22 @@ export async function postMessage(
   }
   const { message, reasons, occurred_at } = await selectNotices(ctx, recipient, actor, m)
   const linked = reasons.filter((reason) => reason.linked).map(activityKey)
+  const batch =
+    !archived && reasons.length > 0
+      ? await prepareNotificationEmail(ctx, {
+          recipient,
+          issue,
+          actor_id: actor?._id,
+          reasons,
+          event_id: m.event_id,
+          occurred_at,
+        })
+      : undefined
   const message_id =
     message === undefined
       ? undefined
-      : await insertMessage(ctx, m, message, issue, archived, recipient, linked)
-  if (reasons.length > 0 && !archived) {
-    await enqueueNotificationEmail(ctx, {
-      recipient,
-      issue,
-      actor_id: actor?._id,
-      reasons,
-      message_id: linked.length ? message_id : undefined,
-      event_id: m.event_id,
-      occurred_at,
-    })
-  }
+      : await insertMessage(ctx, m, message, issue, archived, recipient, linked, batch?.id)
+  await batch?.enqueue(linked.length ? message_id : undefined)
   return message_id !== undefined
 }
 
@@ -785,6 +806,7 @@ async function insertMessage(
   archived: boolean,
   recipient: Doc<'profiles'>,
   email: ReturnType<typeof activityKey>[] = [],
+  batch?: Id<'notification_emails'>,
 ): Promise<Id<'messages'>> {
   const pair = { recipient_id: m.recipient_id, issue_id: m.issue_id }
   // One read of the item. A trim in this transaction reads its start: the
@@ -822,6 +844,7 @@ async function insertMessage(
     created_at: m.now,
     read_at: archived ? m.now : undefined,
     email_eligible: email.length && !archived ? email : undefined,
+    email_batch: email.length ? batch : undefined,
   }
   // the item's row (model/inboxItems.ts), and the recipient's build state
   // read before the insert, which adds a built one to an empty inbox. A
