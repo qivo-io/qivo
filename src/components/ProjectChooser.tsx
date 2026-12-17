@@ -88,8 +88,7 @@ function Shown({ onShown, children }: { onShown: (shown: boolean) => void; child
 /**
  * The chooser in the state `shows`, on the rules in the module header.
  * `view` is the view a pick opens on, `onOpen` opens a project the
- * workspace holds (App's navScope, or for a manual pick on a phone
- * actions.openProject), `onRetry` checks again and `onNewProject`
+ * workspace holds, `onRetry` checks again and `onNewProject`
  * opens New project. `purpose`, when given, says why the chooser shows.
  */
 export function ProjectChooser({
@@ -132,11 +131,15 @@ export function ProjectChooser({
     else autoOpenFirst.onManual()
   })
   const shows = autoOpenFirst && !firstEmpty ? firstProjectStatus(page, first.error) : requested
-  useFocusWhenGone(!!autoOpenFirst && shows.kind === 'retry', () =>
+  const focusView = () =>
     document.querySelector<HTMLElement>(
       '[data-view-switch] button[aria-checked="true"], [data-projects-nav]',
-    ),
+    )
+  useFocusWhenGone(
+    firstEmpty,
+    () => document.querySelector<HTMLElement>('[data-project-chooser-retry]') ?? focusView(),
   )
+  useFocusWhenGone(!!autoOpenFirst && shows.kind === 'retry', focusView)
   // the field takes focus only where nothing else holds it, on a desktop
   const [focusField] = useState(() => !mobile && focusIsNowhere())
   // the purpose is said once as it comes, through the page's announcer

@@ -933,6 +933,33 @@ describe('the empty end', { timeout: 60_000 }, () => {
     expect(q('[data-project-chooser]')?.textContent).not.toContain(member)
   })
 
+  it.each([{ fail: true }, { unchecked: NAV_UNCHECKED }])(
+    'moves focus from New project to Retry when a tab refresh cannot list projects (%o)',
+    async (failure) => {
+      await app(world({ projects: false }))
+      await chooser('empty')
+      const create = q('[data-project-chooser] [data-empty-state] button')
+      expect(create?.textContent).toBe('New project')
+      create?.focus()
+      expect(document.activeElement).toBe(create)
+      const visibility = vi.spyOn(document, 'visibilityState', 'get')
+      visibility.mockReturnValue('hidden')
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      force = failure
+      visibility.mockReturnValue('visible')
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      await chooser('retry')
+      const retry = q('[data-project-chooser-retry]')
+      expect(document.activeElement).toBe(retry)
+      force = {}
+      await click(retry)
+      await chooser('empty')
+      expect([viewPill('Board'), q('[data-project-chooser] button')]).toContain(
+        document.activeElement,
+      )
+    },
+  )
+
   it('waits for the project list without asking for a pick and opens the first project on Retry', async () => {
     for (const [held, message] of [
       [{ notReady: true }, 'Qivo is still preparing your project list.'],
@@ -1468,6 +1495,38 @@ describe('a task address the workspace does not hold', { timeout: 60_000 }, () =
     expect(location.pathname).toBe('/app/testbed/board/tasks/qn-7')
     await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
   })
+
+  it.each(['none', 'available', 'gone'])(
+    'shows the linked task’s sub-project when the task becomes available (remembered project: %s)',
+    async (last) => {
+      const snap = world()
+      if (last !== 'available') force = { favorites: [PORTAL] }
+      const row =
+        last === 'available'
+          ? remembering(PORTAL, PARTNER, PORTAL)
+          : last === 'gone'
+            ? remembering(crypto.randomUUID())
+            : {}
+      await app(snap, '/app/testbed/board/tasks/qn-7', row)
+      await until(() => windowReads.length > 0, "the window's read")
+      await act(async () => {
+        for (const read of windowReads) read(taskAnswer('unavailable'))
+      })
+      await until(() => shown() === 'kanban', "Partner portal's Board")
+      expect(q('[data-scope-crumb] h1')?.textContent).toBe('Partner portal')
+      await act(async () => {
+        for (const read of windowReads) read(taskAnswer())
+      })
+      await until(() => q('[data-task-title]')?.textContent === 'Flash the bootloader', 'the task')
+      await painted()
+      expect(q('[data-scope-crumb] h1')?.textContent).toBe('Firmware')
+      expect(location.pathname).toBe('/app/testbed/board/tasks/qn-7')
+      await click(q('[data-task-close]'))
+      await until(() => !q('[data-task-close]'), 'the task window closed')
+      expect(location.pathname).toBe('/app/testbed/board/p/11')
+      expect(sentProjects()).toEqual(last === 'available' ? [] : [PORTAL])
+    },
+  )
 
   it('keeps the remembered scope while Back or Forward reaches such a task, and moves to the task’s own project once its answer names it', async () => {
     await app(world(), '/app/testbed', remembering(PORTAL, PARTNER, PORTAL), () =>

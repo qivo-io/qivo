@@ -1073,14 +1073,6 @@ function App() {
     openingN.current += 1
     setOpening(next(openingN.current))
   }
-  /** The scope under a task that named no project. */
-  const openStartup = () => {
-    const id = rememberedScope()
-    showOpening((n) => ({ kind: 'choose', n, note: null, lost: null }))
-    if (!id) return
-    scopeOpened.current = { id, of: 'remembered' }
-    setScope(id)
-  }
   // the opening on screen, for the popstate handler and startup's check
   const openingRef = useRef(opening)
   openingRef.current = opening
@@ -1294,8 +1286,8 @@ function App() {
      was while the page does (`page`), until the answer names the task's
      project. The scope then moves to the one Back or Forward would have
      chosen for the task (`scope`, `preferred`), in place, unless the page
-     moved meanwhile. An unavailable or failed answer moves nothing, and
-     the window and the address stay until the window closes. */
+     moved meanwhile. Startup may fill in the page behind a failed read
+     without giving up the task's address or its chance to retry. */
   const [bootHold] = useState(() =>
     r0?.issue && !scopeTaskOf(r0.issue)
       ? {
@@ -1316,6 +1308,24 @@ function App() {
     scope?: string
     preferred: string | null
   } | null>(bootHold)
+  const setStartupScope = (id: string | undefined) => {
+    const pending = pendingTask.current
+    if (pending && pending.page === pageKey(here) && sameTask(openIssue, pending.ref))
+      pendingTask.current = { ...pending, page: pageKey({ ...here, scope: id }) }
+    setScope(id)
+  }
+  const openStartup = () => {
+    const id = rememberedScope()
+    showOpening((n) => ({ kind: 'choose', n, note: null, lost: null }))
+    if (!id) return
+    scopeOpened.current = { id, of: 'remembered' }
+    setStartupScope(id)
+  }
+  const openFirstProject = (id: string) => {
+    if (pendingTask.current && scopeTaskOf(openIssue)) return
+    setStarting(false)
+    setStartupScope(id)
+  }
   /* The boot reads the task its address names with the first parts
      (AuthGate, store/liveParts.ts `address`), and the window that opens it
      takes that read over. An address the router reads as no task, such as
@@ -1971,7 +1981,8 @@ function App() {
       if (mobile)
         focusAfterMove.current = () => document.querySelector<HTMLElement>('[data-projects-nav]')
     }
-    setScope(undefined)
+    if (starting) setStartupScope(undefined)
+    else setScope(undefined)
     showOpening((n) => ({
       kind: 'choose',
       n,
@@ -3251,7 +3262,7 @@ function App() {
                 view={view}
                 mobile={mobile}
                 purpose={jumpLine}
-                onOpen={mobile && !starting ? actions.openProject : navScope}
+                onOpen={starting ? openFirstProject : mobile ? actions.openProject : navScope}
                 onRetry={() => {
                   if (opening.kind === 'retry')
                     showOpening((n) => ({ kind: 'checking', n, check: opening.check }))
