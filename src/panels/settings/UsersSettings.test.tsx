@@ -1639,6 +1639,11 @@ describe("the phone's user page and Settings' check", () => {
 })
 
 describe('the picture editor', () => {
+  const showPhonePictures = async (initial: string) => {
+    narrowScreen(true)
+    await render(() => <Screen initial={initial} />)
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+  }
   const trigger = '[aria-label="Change Atlas’s picture"]'
   const picture = () => find(`${trigger} img`).getAttribute('src')
   const preview = () => find('[role="dialog"] img', document).getAttribute('src')
@@ -1672,7 +1677,6 @@ describe('the picture editor', () => {
 
   it('previews a file returned by the phone chooser while refreshing and waits to save it', async () => {
     await load()
-    narrowScreen(true)
     vi.stubGlobal('createImageBitmap', async () => ({ width: 96, height: 96 }))
     vi.stubGlobal(
       'OffscreenCanvas',
@@ -1692,7 +1696,7 @@ describe('the picture editor', () => {
         static override revokeObjectURL = vi.fn()
       },
     )
-    await render(() => <Screen initial="user:atlas" />)
+    await showPhonePictures('user:atlas')
     await click(find(trigger))
     await press('Upload image')
     const upload = pictureButton('Upload image')
@@ -1730,8 +1734,7 @@ describe('the picture editor', () => {
 
   it('retries failed person and billing reads in the phone picker without losing the choice or focus', async () => {
     await load()
-    narrowScreen(true)
-    await render(() => <Screen initial="user:atlas" />)
+    await showPhonePictures('user:atlas')
     await click(find(trigger))
     await press('Choose Baron')
     const chosen = pictureButton('Choose Baron')
@@ -1831,8 +1834,7 @@ describe('the picture editor', () => {
 
   it('opens the agent picker from phone details only while the row is current and edits are allowed', async () => {
     await load()
-    narrowScreen(true)
-    await render(() => <Screen initial="org-users" />)
+    await showPhonePictures('org-users')
     const row = find('[data-settings-open-user="atlas"]')
     const robot = find('img', row).getAttribute('src')
     expect(robot).toMatch(/^\/agent-portraits\//)
