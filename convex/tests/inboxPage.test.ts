@@ -169,6 +169,12 @@ describe('the shared rules of an Inbox row', () => {
     expect(messageLine({ kind: 'mention', detail: MENTION_DETAILS.description }, null)).toBe(
       'from @Someone',
     )
+    expect(
+      messageLine(
+        { kind: 'mention', detail: 'Mentioned you in the description. Assigned to you' },
+        'Ada',
+      ),
+    ).toBe('from @Ada · Assigned to you')
     expect(messageLine({ kind: 'comment', detail: 'New comment from Ada' }, 'Ada')).toBe(
       'New comment',
     )

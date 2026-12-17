@@ -43,14 +43,18 @@ export const ready = internalMutation({
     const input = await notificationEmailDelivery(ctx, batch)
     if (!input) return null
     // Lettermint replays an acceptance only for an identical request.
-    // If consent shrank, submit only the remaining updates under the same
-    // key. A previous acceptance then conflicts instead of sending twice.
+    // Keep the key even when activity drops out or the task link changes.
+    // A previous acceptance then conflicts instead of sending twice.
     if (batch.letter) {
       if (batch.letter.to !== input.to) return null
-      if (batch.letter.reasons === input.reasons) return batch.letter
+      const sameLink =
+        batch.letter.url === undefined
+          ? batch.letter.text.includes(`\nOpen task\n${input.url}\n`)
+          : batch.letter.url === input.url
+      if (batch.letter.reasons === input.reasons && sameLink) return batch.letter
     }
     const letter = notificationLetter(input)
-    if (letter) await ctx.db.patch(id, { letter })
+    if (letter) await ctx.db.patch(id, { letter: { ...letter, url: input.url } })
     return letter
   },
 })

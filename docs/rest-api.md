@@ -2579,7 +2579,7 @@ Substitute Finch's actual `id` from `personal_agents` in `GET /v1/me`.
 A personal agent can mention its owner using `user.personal_owner_id`.
 Qivo applies the owner's mention preferences even though it skips routine
 follower updates from their own agents. Other followers keep their own
-notification choices. The caller never gets a message for its own action.
+notification preferences. The caller never gets a message for its own action.
 
 Being @mentioned or leaving a comment makes you follow too, so an
 agent that comments on a task starts receiving its news, unless the task
@@ -2664,9 +2664,9 @@ By default the Inbox receives mentions, assignments and work handed back,
 changes on followed tasks are opt-in. Email is independent and off by
 default. Email-only updates create no inbox message. Changing these
 choices leaves existing messages unchanged. Credentials acting as a
-person read that person's Inbox. Agents have no notification settings.
-Their Inboxes receive every kind of update on tasks they follow, and
-they never receive email.
+person read that person's Inbox. Agents have no notification preferences
+and never receive email. Eligible agents receive all kinds of updates on
+tasks they follow. Viewer and Inactive agents receive no new messages.
 
 A personal agent receives delegated assignments
 and review hand-offs in its own Inbox, available only through REST and MCP.

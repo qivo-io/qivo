@@ -9,13 +9,27 @@ import { isDemoDeployment } from '../lib/demo'
 import { deploymentOrigin } from '../lib/deployment'
 import { asciiEmail } from '../lib/email'
 import { mailFrom } from '../lib/mailConfig'
-import { type NotificationCategory, notificationPreferences } from '../lib/notificationPreferences'
+import {
+  deliveryPreferences,
+  type NotificationCategory,
+  type NotificationChange,
+} from '../lib/notificationPreferences'
 import { issueKey } from '../lib/taskRefs'
 import { accountRow } from './notificationSessions'
 
 const GRACE_MS = 5 * 60_000
 type Batch = Doc<'notification_emails'>
-type Event = Batch['events'][number]
+type StoredEvent = Batch['events'][number]
+type Event = Extract<StoredEvent, { reasons: unknown }>
+
+function emailEvent(event: StoredEvent): Event {
+  if ('reasons' in event) return event
+  const { categories, ...rest } = event
+  return {
+    ...rest,
+    reasons: categories.map((category) => ({ category, linked: event.message_id !== undefined })),
+  }
+}
 
 function notificationSite() {
   if (isDemoDeployment() || !process.env.LETTERMINT_API_KEY || !mailFrom()) return null
@@ -26,17 +40,53 @@ function notificationSite() {
   }
 }
 
-// Keep the latest event per category, separately for email-only events.
-// Reading the Inbox can suppress one but must never suppress the other.
-function combine(events: Event[], incoming: Event): Event[] {
+async function stillUnread(
+  ctx: QueryCtx,
+  event: Event,
+  recipient: Doc<'profiles'>,
+  issue: Doc<'issues'>,
+) {
+  if (!event.message_id) return false
+  const message = await ctx.db.get(event.message_id)
+  return (
+    message?.email_eligible === true &&
+    message.org_id === issue.org_id &&
+    message.recipient_id === recipient.id &&
+    message.issue_id === issue.id &&
+    message.read_at === undefined &&
+    message.snoozed_until === undefined
+  )
+}
+
+// Keep the newest linked and email-only reasons for each category.
+// Only recheck Inbox messages that could block a late arrival.
+async function combine(
+  ctx: QueryCtx,
+  events: StoredEvent[],
+  incoming: Event,
+  recipient: Doc<'profiles'>,
+  issue: Doc<'issues'>,
+): Promise<Event[]> {
   const kept: Event[] = []
   const linked = new Set<NotificationCategory>()
   const standalone = new Set<NotificationCategory>()
-  for (const event of [incoming, ...events].sort((a, b) => b.occurred_at - a.occurred_at)) {
-    const seen = event.message_id ? linked : standalone
-    const categories = event.categories.filter((c) => !seen.has(c))
-    for (const category of categories) seen.add(category)
-    if (categories.length) kept.push({ ...event, categories })
+  const incomingLinked = new Set(incoming.reasons.filter((r) => r.linked).map((r) => r.category))
+  const newestFirst = [incoming, ...events.map(emailEvent)].sort(
+    (a, b) => b.occurred_at - a.occurred_at,
+  )
+  for (const event of newestFirst) {
+    const overlaps =
+      event.occurred_at > incoming.occurred_at &&
+      event.reasons.some((r) => r.linked && incomingLinked.has(r.category))
+    const keepLinked = !overlaps || (await stillUnread(ctx, event, recipient, issue))
+    const reasons = event.reasons.filter((r) =>
+      r.linked ? keepLinked && !linked.has(r.category) : !standalone.has(r.category),
+    )
+    for (const reason of reasons) {
+      const seen = reason.linked ? linked : standalone
+      seen.add(reason.category)
+    }
+    if (reasons.length) kept.push({ ...event, reasons })
   }
   return kept
 }
@@ -53,7 +103,7 @@ export async function enqueueNotificationEmail(
     recipient.kind !== 'person' ||
     recipient.org_id !== issue.org_id ||
     issue.archived_at !== undefined ||
-    !event.categories.length ||
+    !event.reasons.length ||
     !notificationSite()
   )
     return
@@ -71,7 +121,7 @@ export async function enqueueNotificationEmail(
   const due = Date.now() + GRACE_MS
   if (pending) {
     if (pending.events.some((e) => e.event_id === event.event_id)) return
-    const events = combine(pending.events, event)
+    const events = await combine(ctx, pending.events, event, recipient, issue)
     if (!events.some((e) => e.event_id === event.event_id)) return
     await ctx.db.patch(pending._id, {
       due_at: Math.max(pending.due_at, due),
@@ -90,13 +140,28 @@ export async function enqueueNotificationEmail(
   await ctx.scheduler.runAfter(GRACE_MS, internal.notificationEmail.dispatch, { id })
 }
 
-const CHANGE: Record<NotificationCategory, string> = {
+const CHANGE: Record<NotificationCategory | NotificationChange, string> = {
   mention: 'mentioned you',
   assignment: 'updated your assignment',
   review: 'asked you to review the task',
   comment: 'commented on the task',
   status: 'changed the task status',
   other: 'updated the task',
+  assignee: 'changed the assignee',
+  reviewer: 'changed the reviewer',
+  priority: 'changed the priority',
+  title: 'changed the title',
+  description: 'changed the description',
+  due_date: 'changed the due date',
+  schedule: 'changed the schedule',
+  remaining_hours: 'changed the remaining hours',
+  paused: 'paused the task',
+  resumed: 'resumed the task',
+  moved: 'moved the task',
+  attached: 'attached the task to a parent',
+  detached: 'detached the task from its parent',
+  archived: 'archived the task',
+  restored: 'restored the task',
 }
 
 async function actorName(ctx: QueryCtx, orgId: string, id: Id<'profiles'> | undefined) {
@@ -121,38 +186,37 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
   )
     return null
   const account = await accountRow(ctx, batch.auth_user_id)
-  const { email } = notificationPreferences(account)
-  if (!email.length) return null
+  if (!account?.email?.length) return null
+  const { canEmail } = deliveryPreferences(account)
   const issue = await ctx.db.get(batch.issue_id)
   if (issue?.org_id !== batch.org_id || !(await accessOf(ctx, recipient).holds(issue))) return null
   const org = await byId(ctx, 'organizations', batch.org_id)
   if (!org || (await deletionBegun(ctx, org.id))) return null
 
   const seen = new Set<NotificationCategory>()
-  const updates: string[] = []
+  const byActor = new Map<Event['actor_id'], Set<string>>()
   const reasons: string[] = []
-  for (const event of batch.events) {
-    const changes = event.categories.filter(
-      (c) =>
-        email.includes(c) && !seen.has(c) && event.occurred_at >= (account?.email_since?.[c] ?? 0),
+  for (const event of batch.events.map(emailEvent)) {
+    let changes = event.reasons.filter(
+      ({ category }) => !seen.has(category) && canEmail(category, event.occurred_at),
     )
+    if (changes.some((r) => r.linked) && !(await stillUnread(ctx, event, recipient, issue)))
+      changes = changes.filter((r) => !r.linked)
     if (!changes.length) continue
-    if (event.message_id) {
-      const message = await ctx.db.get(event.message_id)
-      if (
-        !message?.email_eligible ||
-        message.org_id !== org.id ||
-        message.recipient_id !== recipient.id ||
-        message.issue_id !== issue.id ||
-        message.read_at !== undefined ||
-        message.snoozed_until !== undefined
-      )
-        continue
+    const summary = byActor.get(event.actor_id) ?? new Set<string>()
+    const mentioned = changes.some((r) => r.category === 'mention')
+    for (const { category, change } of changes) {
+      seen.add(category)
+      if (mentioned && (category === 'comment' || change === 'description')) continue
+      summary.add(CHANGE[change ?? category])
     }
-    const actor = await actorName(ctx, org.id, event.actor_id)
-    updates.push(`${actor} ${changes.map((c) => CHANGE[c]).join(' and ')}.`)
-    reasons.push(`${event.event_id}:${changes.join(',')}`)
-    for (const category of changes) seen.add(category)
+    byActor.set(event.actor_id, summary)
+    reasons.push(`${event.event_id}:${changes.map((r) => r.change ?? r.category).join(',')}`)
+  }
+  const updates: string[] = []
+  for (const [id, summary] of byActor) {
+    const actor = await actorName(ctx, org.id, id)
+    updates.push(`${actor} ${[...summary].join(' and ')}.`)
   }
   if (!updates.length) return null
   const login = await ctx.runQuery(components.betterAuth.lookups.notificationRecipient, {

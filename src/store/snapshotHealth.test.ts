@@ -219,6 +219,21 @@ describe('snapshot trouble', () => {
     expect(sentNames()).toEqual(['messages:readItem', 'projectNav:setFavorite', 'prefs:save'])
   })
 
+  it('saves an email opt-out during a workspace read failure but refuses it after sign-out', async () => {
+    await boot()
+    const optOut = () =>
+      store.P.setNotificationPreference({ channel: 'email', category: 'comment', enabled: false })
+    live().fail(new Error(QUERY_FAILURE))
+    const saved = optOut()
+    await settle()
+    expect(sentNames()).toEqual(['notifications:setPreference'])
+    sent[0].resolve(null)
+    expect(await saved).toBe(true)
+    live().fail(new ConvexError({ code: 'forbidden', message: 'not signed in' }))
+    expect(await optOut()).toBe(false)
+    expect(sentNames()).toEqual(['notifications:setPreference'])
+  })
+
   it('refuses paused edits before their paint, so saved personal state stays on screen', async () => {
     await boot()
     const { P } = store

@@ -407,7 +407,7 @@ Use the row controls to change tasks without opening them:
   mentioned. When you press **Send**, Qivo checks the person again. If they
   can no longer be mentioned, nothing is posted, your note stays and the
   window asks you to pick someone else. The recipient's
-  [notification settings](./working-together.md#your-inbox) determine
+  [notification preferences](./working-together.md#your-inbox) determine
   whether they get an Inbox message, an email, both or neither.
   The window closes once the comment is saved, and the note cannot change
   while Qivo saves it. If Qivo refuses it, for example after you lose edit

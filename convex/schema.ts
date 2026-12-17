@@ -64,7 +64,10 @@ import {
   vUsedIdTable,
 } from './lib/enums'
 import { vInboxFilters } from './lib/inboxFilters'
-import { notificationCategoryValidator } from './lib/notificationPreferences'
+import {
+  notificationCategoryValidator,
+  notificationChangeValidator,
+} from './lib/notificationPreferences'
 import { vExportProgress, vExportStep } from './lib/orgExport'
 import { vPanoramaStatus } from './lib/panorama'
 import { vEventFilters, vEventName, vEventOwner } from './lib/taskEvents'
@@ -462,6 +465,13 @@ const commentsTable = defineTable({
   .index('by_author', ['author'])
   .index('by_edited_by', ['edited_by'])
 
+const emailEvent = {
+  event_id: v.string(),
+  occurred_at: v.number(),
+  actor_id: v.optional(v.id('profiles')),
+  message_id: v.optional(v.id('messages')),
+}
+
 export default defineSchema({
   // Durable ownership for public demo copies. This outlives profiles and
   // authentication while a bounded purge drains their remaining files.
@@ -758,16 +768,23 @@ export default defineSchema({
         text: v.string(),
         html: v.string(),
         reasons: v.string(),
+        url: v.optional(v.string()),
       }),
     ),
     events: v.array(
-      v.object({
-        event_id: v.string(),
-        occurred_at: v.number(),
-        actor_id: v.optional(v.id('profiles')),
-        message_id: v.optional(v.id('messages')),
-        categories: v.array(notificationCategoryValidator),
-      }),
+      v.union(
+        v.object({ ...emailEvent, categories: v.array(notificationCategoryValidator) }),
+        v.object({
+          ...emailEvent,
+          reasons: v.array(
+            v.object({
+              category: notificationCategoryValidator,
+              change: v.optional(notificationChangeValidator),
+              linked: v.boolean(),
+            }),
+          ),
+        }),
+      ),
     ),
   }).index('by_recipient_issue_attempt', ['recipient_id', 'issue_id', 'auth_user_id', 'attempt']),
 

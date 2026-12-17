@@ -46,7 +46,12 @@ import { badRequest, forbidden, rule } from '../lib/functions'
 import { LIMITS } from '../lib/limits'
 import { mentionIds } from '../lib/mentions'
 import { MENTION_DETAILS } from '../lib/messageDetails'
-import { type NotificationCategory, notificationPreferences } from '../lib/notificationPreferences'
+import {
+  deliveryPreferences,
+  type NotificationCategory,
+  type NotificationChange,
+  notificationChangeValidator,
+} from '../lib/notificationPreferences'
 import { activeAgent, isPersonalAgentOwner } from '../lib/personalAgents'
 import { reviewerOwns } from '../lib/review'
 import { effectiveRoleId, type TaskRole } from '../lib/taskDelegation'
@@ -439,7 +444,7 @@ export async function trimUnreadMessages(
  *     milestones and activity, one preload per organization.
  * A write that changes one task passes none, so every row is read fresh. */
 export type NotifyPreload = {
-  preferences?: Map<string, ReturnType<typeof notificationPreferences>>
+  preferences?: Map<string, ReturnType<typeof deliveryPreferences>>
   /* The profiles the fan-outs read, each once, by uuid (ProfileCache). */
   profiles: ProfileCache
   /* The org's projects by uuid, as stored now. A miss is read by uuid and
@@ -604,6 +609,7 @@ export function canAddress(
 type NoticePart = {
   category: NotificationCategory
   line: string
+  change?: NotificationChange
   also?: NotificationCategory
   redundantWith?: 'assignment' | 'mention'
 }
@@ -619,6 +625,7 @@ type MessageAddress = {
   actor_id: string | undefined
   actor?: Doc<'profiles'>
   now: string
+  archived?: boolean
   issue?: Doc<'issues'>
   project?: Doc<'projects'>
   recipient?: Doc<'profiles'>
@@ -632,16 +639,17 @@ async function selectNotices(
   ctx: MutationCtx,
   recipient: Doc<'profiles'>,
   actor: Doc<'profiles'> | undefined,
-  notice: RecipientNotice,
-  cache: NotifyPreload['preferences'],
+  notice: RecipientNotice & MessageAddress,
 ) {
+  const cache = notice.preferences
   const login = recipient.auth_user_id
   let preferences = login === undefined ? undefined : cache?.get(login)
   if (recipient.kind !== 'agent' && preferences === undefined) {
-    preferences = notificationPreferences(login === undefined ? null : await accountRow(ctx, login))
+    preferences = deliveryPreferences(login === undefined ? null : await accountRow(ctx, login))
     if (login !== undefined) cache?.set(login, preferences)
   }
-  const email = new Set<NotificationCategory>()
+  const occurred_at = Date.parse(notice.now)
+  const email: { part: NoticePart; category: NotificationCategory }[] = []
   const inbox: NoticePart[] = []
   let inboxHandoff = false
   for (const part of notice.parts) {
@@ -660,20 +668,35 @@ async function selectNotices(
         include = true
         if (reason === 'assignment' || reason === 'review') inboxHandoff = true
       }
-      if (preferences?.email.includes(reason)) email.add(reason)
+      if (preferences?.canEmail(reason, occurred_at)) email.push({ part, category: reason })
     }
     if (include && !inbox.some((other) => other.category === part.redundantWith)) inbox.push(part)
   }
   if (notice.newFollower) {
     if (!inboxHandoff) inbox.length = 0
-    if (!email.has('assignment') && !email.has('review')) email.clear()
+    if (!email.some(({ category }) => category === 'assignment' || category === 'review'))
+      email.length = 0
   }
   const first = inbox[0]
   const message: MessageText | undefined = first && {
     kind: first.category === 'mention' || first.category === 'comment' ? first.category : 'change',
     body: inbox.map((p) => p.line).join('. '),
   }
-  return { message, email: [...email] }
+  const reasons = email.map(({ part, category }) => ({
+    category,
+    change: category === 'other' ? part.change : undefined,
+    linked: inbox.some(
+      (shown) =>
+        shown === part ||
+        shown.category === part.redundantWith ||
+        shown.redundantWith === part.category,
+    ),
+  }))
+  return { message, reasons, occurred_at }
+}
+
+function isArchived(issue: Doc<'issues'>, project: Doc<'projects'> | null) {
+  return issue.archived_at !== undefined || project?.archived_at !== undefined
 }
 
 /* ------------------------------------------------------------- postMessage
@@ -719,27 +742,29 @@ export async function postMessage(
   const project = m.project ?? (await byId(ctx, 'projects', issue.project_id))
   if (project === null) return false
   if (!(await recipientCanSee(ctx, recipient, project, m.visibility))) return false
+  const archived = m.archived === true || isArchived(issue, project)
   if ('kind' in m) {
     if (m.kind === 'mention') {
       if (!canAddress(actor, recipient)) return false
     } else if (actor?.personal_owner_id === recipient.id && !m.handoff) return false
-    await insertMessage(ctx, m, m, issue, project, recipient)
+    await insertMessage(ctx, m, m, issue, archived, recipient)
     return true
   }
-  const { message, email } = await selectNotices(ctx, recipient, actor, m, m.preferences)
+  const { message, reasons, occurred_at } = await selectNotices(ctx, recipient, actor, m)
+  const linked = reasons.some((reason) => reason.linked)
   const message_id =
     message === undefined
       ? undefined
-      : await insertMessage(ctx, m, message, issue, project, recipient, email.length > 0)
-  if (email.length > 0 && issue.archived_at === undefined && project.archived_at === undefined) {
+      : await insertMessage(ctx, m, message, issue, archived, recipient, linked)
+  if (reasons.length > 0 && !archived) {
     await enqueueNotificationEmail(ctx, {
       recipient,
       issue,
       actor_id: actor?._id,
-      categories: email,
-      message_id,
+      reasons,
+      message_id: linked ? message_id : undefined,
       event_id: m.event_id,
-      occurred_at: Date.parse(m.now),
+      occurred_at,
     })
   }
   return message_id !== undefined
@@ -750,11 +775,10 @@ async function insertMessage(
   m: MessageAddress,
   message: MessageText,
   issue: Doc<'issues'>,
-  project: Doc<'projects'>,
+  archived: boolean,
   recipient: Doc<'profiles'>,
   email = false,
 ): Promise<Id<'messages'>> {
-  const archived = issue.archived_at !== undefined || project.archived_at !== undefined
   const pair = { recipient_id: m.recipient_id, issue_id: m.issue_id }
   // One read of the item. A trim in this transaction reads its start: the
   // unread rows it decides on, then the read rows, which 0109's invariant
@@ -1727,9 +1751,9 @@ async function mentionedIn(
  * FOLLOWER_FANOUT.step followers tell the rest, in by_issue_profile order. A bulk save leaves them all to the steps
  * (NotifyPreload.deferFollowers). A step tells the followers it finds then:
  * someone who stops following meanwhile hears nothing, and someone who
- * starts following before their turn hears too. It posts about the task as
- * it is then, so a task deleted meanwhile tells nobody more and an archived
- * one stores the notice already read (postMessage). */
+ * starts following before their turn hears too. A task deleted meanwhile
+ * tells nobody more. A task archived at the write or at delivery stores
+ * the notice already read (postMessage). */
 
 /** How many followers one comment or change tells in its own transaction
  * (`inline`), and how many each background step tells after that (`step`).
@@ -1752,7 +1776,9 @@ const vFollowerNote = v.union(
   v.object({ kind: v.literal('comment') }),
   v.object({
     kind: v.literal('change'),
-    parts: v.array(v.string()),
+    parts: v.array(
+      v.union(v.string(), v.object({ line: v.string(), change: notificationChangeValidator })),
+    ),
     status: v.optional(v.string()),
     description_at: v.optional(v.number()),
     assigned: v.optional(v.string()),
@@ -1785,6 +1811,7 @@ export const vFollowerStep = {
   project_id: v.string(),
   actor_id: v.optional(v.string()),
   now: v.string(),
+  archived: v.optional(v.boolean()),
   note: vFollowerNote,
   mentioned: v.array(v.string()),
   event_id: v.optional(v.string()),
@@ -1836,7 +1863,7 @@ function followerParts(
     note.personal_assigned?.owner_id === owner ? note.personal_assigned.line : note.assigned
   if (assigned !== undefined) {
     if (assignee) mine.push({ category: 'assignment', line: 'Assigned to you' })
-    else if (following) mine.push({ category: 'other', line: assigned })
+    else if (following) mine.push({ category: 'other', line: assigned, change: 'assignee' })
   }
   const returned = assignee && assigned === undefined
   const reviewLine =
@@ -1847,6 +1874,7 @@ function followerParts(
     mine.push({
       category: handoff ? 'assignment' : 'other',
       also: handoff && following ? 'other' : undefined,
+      change: 'reviewer',
       line: reviewer ? 'Reviewer set to you' : reviewLine,
     })
   }
@@ -1859,15 +1887,19 @@ function followerParts(
   }
   if (!following) return mine
   for (const [index, part] of note.parts.entries()) {
+    const { line, change } = typeof part === 'string' ? { line: part, change: undefined } : part
     const description =
-      note.description_at === undefined
-        ? part === 'Description updated'
-        : index === note.description_at
+      change === 'description' ||
+      (change === undefined &&
+        (note.description_at === undefined
+          ? line === 'Description updated'
+          : index === note.description_at))
     if (alreadyMentioned && description) continue
-    if (part !== ATTACH_SLOT || note.parent === undefined) {
+    if (line !== ATTACH_SLOT || note.parent === undefined) {
       mine.push({
         category: 'other',
-        line: part,
+        line,
+        change,
         redundantWith: description ? 'mention' : undefined,
       })
       continue
@@ -1883,7 +1915,7 @@ function followerParts(
     // "a task in another project".
     const key =
       note.parent.project_id === projectId ? note.parent.key : 'a task in another sub-project'
-    mine.push({ category: 'other', line: `Attached under ${key}` })
+    mine.push({ category: 'other', line: `Attached under ${key}`, change: 'attached' })
   }
   return mine
 }
@@ -1955,6 +1987,7 @@ async function tellFollowers(
       actor_id: notice.actor_id,
       actor: cx.actor,
       now: notice.now,
+      archived: notice.archived,
       issue: cx.issue,
       project: cx.project ?? undefined,
       recipient,
@@ -1981,11 +2014,11 @@ async function fanOut(
   const handled = await tellFollowers(ctx, notice, now, cx)
   if (handled === now.length && subs.length <= inline) return
   const after = now[handled - 1]?.profile_id
-  await ctx.scheduler.runAfter(
-    0,
-    notifyFollowersRef,
-    after === undefined ? notice : { ...notice, after },
-  )
+  await ctx.scheduler.runAfter(0, notifyFollowersRef, {
+    ...notice,
+    after,
+    archived: notice.archived ?? isArchived(cx.issue, cx.project),
+  })
 }
 
 /** One background step of a fan-out (FOLLOWER_FANOUT): tells the next
@@ -2075,6 +2108,7 @@ export const vMentionStep = {
   project_id: v.string(),
   actor_id: v.optional(v.string()),
   now: v.string(),
+  archived: v.optional(v.boolean()),
   body: v.string(),
   recipients: v.array(v.string()),
   event_id: v.optional(v.string()),
@@ -2169,6 +2203,7 @@ async function tellMentioned(
       actor_id: a.actor?.id,
       now: a.now,
       body: a.body,
+      archived: isArchived(issue, project),
       recipients: later,
       event_id: a.event_id,
       note: a.note,
@@ -2223,6 +2258,7 @@ export async function notifyMentionsStep(step: MutationCtx, a: MentionStep): Pro
       actor_id: actor?.id,
       actor,
       now: a.now,
+      archived: a.archived,
       issue,
       project,
       recipient,
@@ -2238,10 +2274,8 @@ export async function notifyMentionsStep(step: MutationCtx, a: MentionStep): Pro
   await scheduleItemTrims(ctx, issue.id, trims)
 }
 
-/** Tells the followers of `issue`, in `project`, one change line, `parts`
- * joined: up to the first FOLLOWER_FANOUT.inline in this transaction, while
- * its notice room lasts, and the rest in background steps. A restore from Deleted items says 'Restored' this
- * way (model/deletedItems.ts). */
+/** A restore from Deleted items (model/deletedItems.ts) reaches followers
+ * in the same bounded steps as a restore from the archive. */
 export async function notifyFollowersOfChange(
   ctx: MutationCtx,
   a: {
@@ -2249,7 +2283,7 @@ export async function notifyFollowersOfChange(
     project: Doc<'projects'>
     actor: Doc<'profiles'>
     now: string
-    parts: string[]
+    parts: ['Restored']
   },
 ): Promise<void> {
   const { issue, project } = a
@@ -2266,7 +2300,7 @@ export async function notifyFollowersOfChange(
       actor_id: a.actor.id,
       now: a.now,
       event_id: newUuid(),
-      note: { kind: 'change', parts: a.parts, handed: false },
+      note: { kind: 'change', parts: [{ line: a.parts[0], change: 'restored' }], handed: false },
       mentioned: [],
     },
     subs,
@@ -2468,28 +2502,32 @@ export async function notifyIssueUpdate(
   if (subs?.length === 0) return
 
   // narrate what changed (from → to, mirroring the activity feed's rule)
-  const parts: string[] = []
+  const parts: { line: string; change: NotificationChange }[] = []
+  const add = (change: NotificationChange, line: string) => parts.push({ change, line })
   const status =
     after.status === before.status
       ? undefined
       : `Status: ${STATUS_NAMES[before.status]} → ${STATUS_NAMES[after.status]}`
   if (after.priority !== before.priority) {
-    parts.push(`Priority: ${PRIORITY_NAMES[before.priority]} → ${PRIORITY_NAMES[after.priority]}`)
+    add(
+      'priority',
+      `Priority: ${PRIORITY_NAMES[before.priority]} → ${PRIORITY_NAMES[after.priority]}`,
+    )
   }
   if (after.title !== before.title) {
-    parts.push(`Title: “${before.title}” → “${after.title}”`)
+    add('title', `Title: “${before.title}” → “${after.title}”`)
   }
-  const description_at = described ? parts.length : undefined
   if (described) {
-    parts.push('Description updated')
+    add('description', 'Description updated')
   }
   if (after.due_date !== before.due_date) {
     const od = before.due_date
     const nd = after.due_date
-    if (od === undefined && nd !== undefined) parts.push(`Due set to ${fmtDayMon(nd)}`)
-    else if (nd === undefined && od !== undefined) parts.push(`Due cleared (was ${fmtDayMon(od)})`)
+    if (od === undefined && nd !== undefined) add('due_date', `Due set to ${fmtDayMon(nd)}`)
+    else if (nd === undefined && od !== undefined)
+      add('due_date', `Due cleared (was ${fmtDayMon(od)})`)
     else if (od !== undefined && nd !== undefined) {
-      parts.push(`Due: ${fmtDayMon(od)} → ${fmtDayMon(nd)}`)
+      add('due_date', `Due: ${fmtDayMon(od)} → ${fmtDayMon(nd)}`)
     }
   }
   if (after.start_week !== before.start_week || after.end_week !== before.end_week) {
@@ -2501,42 +2539,47 @@ export async function notifyIssueUpdate(
         : `${s === undefined ? '…' : fmtDayMon(s)} – ${e === undefined ? '…' : fmtDayMon(e)}`
     const oldSched = sched(before.start_week, before.end_week)
     const newSched = sched(after.start_week, after.end_week)
-    if (oldSched === undefined && newSched !== undefined) parts.push(`Scheduled ${newSched}`)
+    if (oldSched === undefined && newSched !== undefined) add('schedule', `Scheduled ${newSched}`)
     else if (newSched === undefined && oldSched !== undefined) {
-      parts.push(`Unscheduled (was ${oldSched})`)
+      add('schedule', `Unscheduled (was ${oldSched})`)
     } else if (oldSched !== undefined && newSched !== undefined) {
-      parts.push(`Schedule: ${oldSched} → ${newSched}`)
+      add('schedule', `Schedule: ${oldSched} → ${newSched}`)
     }
   }
   if (after.remaining_hours !== before.remaining_hours) {
     const oh = before.remaining_hours
     const nh = after.remaining_hours
-    if (oh === undefined && nh !== undefined) parts.push(`Remaining set to ${fmtHours(nh)} h`)
+    if (oh === undefined && nh !== undefined)
+      add('remaining_hours', `Remaining set to ${fmtHours(nh)} h`)
     else if (nh === undefined && oh !== undefined) {
-      parts.push(`Remaining cleared (was ${fmtHours(oh)} h)`)
+      add('remaining_hours', `Remaining cleared (was ${fmtHours(oh)} h)`)
     } else if (oh !== undefined && nh !== undefined) {
-      parts.push(`Remaining: ${fmtHours(oh)} h → ${fmtHours(nh)} h`)
+      add('remaining_hours', `Remaining: ${fmtHours(oh)} h → ${fmtHours(nh)} h`)
     }
   }
-  if (after.paused !== before.paused) parts.push(after.paused ? 'Paused' : 'Resumed')
+  if (after.paused !== before.paused) {
+    if (after.paused) add('paused', 'Paused')
+    else add('resumed', 'Resumed')
+  }
   if (after.project_id !== before.project_id) {
-    parts.push(`Moved to ${project?.name ?? 'another project'}`)
+    add('moved', `Moved to ${project?.name ?? 'another project'}`)
   }
   // the new parent, for the attach line every reader reads alike
   let parent: { id: string; project_id: string; key: string } | undefined
   if (after.parent_id !== before.parent_id) {
     if (after.parent_id === undefined) {
-      parts.push('Detached from its parent')
+      add('detached', 'Detached from its parent')
     } else {
       const row = await byId(ctx, 'issues', after.parent_id)
       if (row !== null) {
         parent = { id: row.id, project_id: row.project_id, key: `QN-${row.num}` }
-        parts.push(ATTACH_SLOT)
+        add('attached', ATTACH_SLOT)
       }
     }
   }
   if (after.archived_at !== before.archived_at && a.suppressNotify !== true) {
-    parts.push(after.archived_at !== undefined ? 'Archived' : 'Restored')
+    if (after.archived_at !== undefined) add('archived', 'Archived')
+    else add('restored', 'Restored')
   }
 
   const roleLines = async (role: TaskRole) => {
@@ -2572,7 +2615,6 @@ export async function notifyIssueUpdate(
     kind: 'change',
     parts,
     status,
-    description_at,
     handed: handedToReviewer,
     ...(assignment?.common === undefined ? {} : { assigned: assignment.common }),
     ...(review?.common === undefined ? {} : { reviewer: review.common }),

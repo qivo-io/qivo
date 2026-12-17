@@ -342,6 +342,29 @@ describe('a change told in steps', () => {
 })
 
 describe('a change told in steps after the task changed', () => {
+  it('keeps archive reasons read for followers and mentions even after a quick restore', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+    const [follower, mentioned] = await plantFollowers(t, f, task, 2)
+    Object.assign(FOLLOWER_FANOUT, { inline: 0, inlineRoom: 0 })
+    const ref = { org_id: f.org.id, id: task.id }
+    await as(t, f.user).mutation(api.issues.archive, {
+      ...ref,
+      reason: `Confirmed by @[Follower 1](user:${mentioned}).`,
+    })
+    expect(await told(t, task)).toHaveLength(0)
+    vi.setSystemTime(Date.now() + 1000)
+    await as(t, f.user).mutation(api.issues.unarchive, ref)
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await messagesFor(t, follower, task.id)).toMatchObject([
+      { kind: 'comment', read_at: expect.any(String) },
+    ])
+    expect(await messagesFor(t, mentioned, task.id)).toMatchObject([
+      { kind: 'mention', read_at: expect.any(String) },
+    ])
+  })
+
   /* A follower who sees only Board rev, and one who sees all of TBED, both
    * following a task in Firmware. */
   async function scene() {

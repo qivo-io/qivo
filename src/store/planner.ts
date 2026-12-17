@@ -6224,6 +6224,7 @@ function endHeldRecovery() {
    Every other mutation pauses, including ones added later. */
 const UNPAUSED_WRITES = new Set([
   'prefs:save',
+  'notifications:setPreference',
   'issues:subscribe',
   'issues:unsubscribe',
   'issues:setSubscriber',

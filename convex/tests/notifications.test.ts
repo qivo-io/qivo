@@ -1974,6 +1974,25 @@ describe('task notification preferences', () => {
     }
     const finish = () => advance(10)
     const read = () => guest.mutation(api.messages.readItem, task)
+    const dismiss = (action: 'read' | 'remove' | 'snooze') => {
+      if (action === 'read') return read()
+      if (action === 'remove') return guest.mutation(api.messages.removeItem, task)
+      return guest.mutation(api.messages.snoozeItem, {
+        ...task,
+        until: new Date(Date.now() + 15 * MINUTE).toISOString(),
+      })
+    }
+    const lateComment = () =>
+      t.mutation(internal.messages.notifyFollowers, {
+        ...task,
+        task: issue._id,
+        project_id: f.sub.id,
+        actor_id: f.admin.id,
+        now: NOW,
+        note: { kind: 'comment' },
+        mentioned: [],
+        event_id: uuid(),
+      })
     return {
       t,
       f,
@@ -1988,6 +2007,8 @@ describe('task notification preferences', () => {
       advance,
       finish,
       read,
+      dismiss,
+      lateComment,
       sent,
     }
   }
@@ -2023,7 +2044,7 @@ describe('task notification preferences', () => {
     expect(await inbox()).toMatchObject([{ detail: 'Status: In Progress → Done' }])
     await finish()
     expect(sent).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('updated the task')
+    expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('changed the title')
   })
 
   it('delays an overlapping mention and comment for five minutes and sends only one linked email', async () => {
@@ -2073,6 +2094,73 @@ describe('task notification preferences', () => {
     await mention()
     await finish()
     expect(sent).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['read', 'remove', 'snooze'] as const)(
+    'keeps email-only fields when the recipient chooses %s on a mention in the same edit',
+    async (action) => {
+      const { f, issue, actor, set, inbox, dismiss, finish, sent } = await setup()
+      await set('email', 'mention', true)
+      await set('email', 'status', true)
+      await set('email', 'other', true)
+      await actor.mutation(api.issues.update, {
+        org_id: f.org.id,
+        id: issue.id,
+        patch: {
+          description: `Confidential note for @[guest](user:${f.guest.id})`,
+          status: 'progress',
+          priority: 'high',
+        },
+      })
+      expect(await inbox()).toMatchObject([{ detail: 'Mentioned you in the description' }])
+      await dismiss(action)
+      await finish()
+      expect(sent).toHaveBeenCalledTimes(1)
+      const { text, html } = JSON.parse(sent.mock.calls[0][1].body)
+      for (const body of [text, html]) {
+        expect(body).toContain('user changed the task status and changed the priority')
+        expect(body).not.toMatch(/mentioned|description|Confidential|High|In Progress/)
+      }
+    },
+  )
+
+  it('emails only the due date and priority changes after reading an Inbox-only status change', async () => {
+    const { f, issue, actor, set, inbox, read, finish, sent } = await setup()
+    await set('inbox', 'status', true)
+    await set('email', 'other', true)
+    await actor.mutation(api.issues.update, {
+      org_id: f.org.id,
+      id: issue.id,
+      patch: { status: 'progress', due_date: '2026-03-06', priority: 'high' },
+    })
+    expect(await inbox()).toMatchObject([{ detail: 'Status: To Do → In Progress' }])
+    await read()
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('user changed the priority and changed the due date')
+    expect(text).not.toMatch(/status|In Progress|High|Mar/)
+  })
+
+  it('links a mention to the description in the Inbox but keeps a separate assignment', async () => {
+    const { f, issue, actor, set, inbox, read, finish, sent } = await setup()
+    await set('inbox', 'mention', false)
+    await set('inbox', 'assignment', false)
+    await set('inbox', 'other', true)
+    await set('email', 'mention', true)
+    await set('email', 'assignment', true)
+    await actor.mutation(api.issues.update, {
+      org_id: f.org.id,
+      id: issue.id,
+      patch: { description: `Ask @[guest](user:${f.guest.id})`, assignee_id: f.guest.id },
+    })
+    expect(await inbox()).toMatchObject([{ detail: 'Description updated' }])
+    await read()
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('user updated your assignment')
+    expect(text).not.toContain('mentioned')
   })
 
   it('starts following on a muted mention without replaying it as a comment or losing an assignment', async () => {
@@ -2183,6 +2271,45 @@ describe('task notification preferences', () => {
     expect(sent).toHaveBeenCalledTimes(1)
   })
 
+  it('does not delay an eligible email for a late comment from before opt-in', async () => {
+    const { f, issue, actor, set, advance, lateComment, sent } = await setup()
+    await advance(1)
+    await set('email', 'comment', true)
+    await set('email', 'status', true)
+    await actor.mutation(api.issues.update, {
+      org_id: f.org.id,
+      id: issue.id,
+      patch: { status: 'progress' },
+    })
+    await advance(4)
+    await lateComment()
+    await advance(2)
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('user changed the task status')
+    expect(text).not.toContain('commented')
+  })
+
+  it.each(['read', 'remove', 'snooze'] as const)(
+    'emails a late comment after the recipient chooses %s on a newer one',
+    async (action) => {
+      const { set, comment, advance, dismiss, lateComment, finish, sent } = await setup()
+      await set('email', 'comment', true)
+      await advance(1)
+      await comment('Newer comment')
+      await dismiss(action)
+      await advance(4)
+      await lateComment()
+      await advance(2)
+      expect(sent).not.toHaveBeenCalled()
+      await finish()
+      expect(sent).toHaveBeenCalledTimes(1)
+      const { text } = JSON.parse(sent.mock.calls[0][1].body)
+      expect(text).toContain('admin commented on the task')
+      expect(text).not.toContain('user commented')
+    },
+  )
+
   it('keeps the newest actor when an older change reaches a follower late', async () => {
     const { t, f, issue, set, actor, advance, finish, sent } = await setup()
     await set('email', 'other', true)
@@ -2205,7 +2332,7 @@ describe('task notification preferences', () => {
     })
     await finish()
     expect(sent).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('user updated the task')
+    expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('user changed the title')
   })
 
   it('retries a lost response with the identical request even after a task rename', async () => {
@@ -2228,6 +2355,26 @@ describe('task notification preferences', () => {
     expect(sent.mock.calls[1][1].body).toBe(sent.mock.calls[0][1].body)
   })
 
+  it('refreshes the task link under the same delivery key if the organization address changes', async () => {
+    const { t, f, issue, set, comment, advance, finish, sent } = await setup()
+    await set('email', 'comment', true)
+    sent.mockRejectedValueOnce(new TypeError('Connection closed'))
+    await comment('Private feedback')
+    await advance(6)
+    expect(sent).toHaveBeenCalledTimes(1)
+    await as(t, f.admin).mutation(api.orgs.setSlug, { org_id: f.org.id, slug: 'northstar' })
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(2)
+    const [first, retry] = sent.mock.calls.map(([, request]) => request)
+    expect(retry.headers['Idempotency-Key']).toBe(first.headers['Idempotency-Key'])
+    expect(first.body).toContain('/app/testbed/tasks/')
+    const { text, html } = JSON.parse(retry.body)
+    for (const body of [text, html]) {
+      expect(body).toContain(`https://app.test/app/northstar/tasks/qn-${issue.num}`)
+      expect(body).not.toMatch(/\/app\/testbed\/|Private feedback/)
+    }
+  })
+
   it('waits out a provider rate limit before trying the same notification again', async () => {
     const { set, comment, advance, sent } = await setup()
     await set('email', 'comment', true)
@@ -2242,6 +2389,37 @@ describe('task notification preferences', () => {
     expect(sent).toHaveBeenCalledTimes(1)
     await advance(3)
     expect(sent).toHaveBeenCalledTimes(2)
+  })
+
+  it('removes just the read and opted-out fields from a retry of one edit', async () => {
+    const { f, issue, actor, set, read, advance, finish, sent } = await setup()
+    await set('email', 'other', true)
+    await set('email', 'status', true)
+    sent.mockRejectedValueOnce(new TypeError('Connection closed'))
+    await actor.mutation(api.issues.update, {
+      org_id: f.org.id,
+      id: issue.id,
+      patch: {
+        description: `Confidential note for @[guest](user:${f.guest.id})`,
+        status: 'progress',
+        due_date: '2026-03-06',
+      },
+    })
+    await advance(6)
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('changed the task status')
+    expect(text).toContain('changed the description')
+    expect(text).toContain('changed the due date')
+    expect(text).not.toContain('Confidential')
+    await read()
+    await set('email', 'status', false)
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(2)
+    const [first, retry] = sent.mock.calls.map(([, request]) => request)
+    expect(retry.headers['Idempotency-Key']).toBe(first.headers['Idempotency-Key'])
+    expect(retry.body).toContain('user changed the due date')
+    expect(retry.body).not.toMatch(/description|status|Confidential/)
   })
 
   it('keeps eligible email-only updates when a rate-limited message is read before retry', async () => {
@@ -2267,7 +2445,7 @@ describe('task notification preferences', () => {
     await finish()
     expect(sent).toHaveBeenCalledTimes(2)
     const { text } = JSON.parse(sent.mock.calls[1][1].body)
-    expect(text).toContain('updated the task')
+    expect(text).toContain('changed the title')
     expect(text).not.toContain('commented on the task')
   })
 })

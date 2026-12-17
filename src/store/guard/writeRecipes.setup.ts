@@ -1189,7 +1189,7 @@ export const recipes: Recipe[] = [
     mutation: 'notifications:setPreference',
     mutator: 'setNotificationPreference',
     what: 'a notification preference',
-    pause: 'P',
+    pause: 'U',
     act: (P) =>
       P.setNotificationPreference({ channel: 'email', category: 'mention', enabled: true }),
   },

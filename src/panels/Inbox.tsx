@@ -248,9 +248,8 @@ function MessageRow({
   const snoozed = row.snoozedUntil !== null
   const Kind = { comment: MessageSquare, mention: AtSign, change: History }[row.kind]
   const places = row.parent ? [row.parent, row.project] : [row.project]
-  const preview = row.latest.personal_agent
-    ? messagePreview(row.latest, row.latest.actor_name)
-    : null
+  const preview = messagePreview(row.latest, row.latest.actor_name)
+  const combined = row.latest.kind === 'mention' && preview.detail !== ''
   return (
     <div
       ref={ref}
@@ -367,8 +366,12 @@ function MessageRow({
               <Kind size={13} className="inbox-row-kind" aria-hidden />
             </div>
           )}
-          <div className="inbox-message-preview" data-personal-sender={preview ? '' : undefined}>
-            {preview ? (
+          <div
+            className="inbox-message-preview"
+            data-personal-sender={row.latest.personal_agent ? '' : undefined}
+            data-combined-mention={combined ? '' : undefined}
+          >
+            {row.latest.personal_agent ? (
               <>
                 {preview.sender}
                 {preview.detail && <span className="line-clamp-2">{preview.detail}</span>}

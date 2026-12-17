@@ -651,6 +651,14 @@ describe('one task’s item', () => {
       body: MENTION_DETAILS.comment,
     })
     expect(await changeOf(described.id)).toBe(false)
+    await post(t, f, {
+      to: f.guest,
+      task: described,
+      minute: 4,
+      kind: 'mention',
+      body: 'Mentioned you in the description. Ready for your review',
+    })
+    expect(await changeOf(described.id)).toBe(true)
     // at the item cap, with every unread message a mention in a comment,
     // the walk reads the cap's unread messages and no more
     const busy = await task()

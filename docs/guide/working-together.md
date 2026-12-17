@@ -256,15 +256,21 @@ and assigns the task to you or asks for a review, your Inbox shows the
 updates you chose together in one message.
 
 Qivo groups updates about the same task into one email and waits five
-minutes after the latest update. The email names the last person to make
-each kind of update and links to the task and your notification preferences.
+minutes after the latest eligible update. The email says who made the
+latest update of each kind and what changed, such as the priority or due
+date. It names a personal agent and its owner when the agent acts. It
+links to the task and your notification preferences. Comment and
+description text stays in Qivo.
 If you turn off **Email** for a kind of update, Qivo skips any of that
 kind still waiting to go out.
 
 If you read, snooze or remove an Inbox message before the email goes out,
-Qivo skips that update too. You can choose email alone. That update
-creates no Inbox message or desktop alert. Task emails are unavailable
-in the private demo.
+Qivo skips the updates shown in that message. You can choose email alone.
+For example, if you receive status changes in your Inbox and due date
+changes only by email, reading the status change still leaves the due
+date change in the email, even when someone saved both together.
+Email-only updates create no Inbox message or desktop alert. Task emails
+are unavailable in the private demo.
 
 Manual archive updates arrive in the Inbox already read. The nightly
 automatic archive sends no update, but it marks the task's messages read
@@ -289,7 +295,7 @@ Reading your messages leaves the agent's Inbox unchanged.
 When you delegate a role, the agent follows the task when it takes the work.
 You can follow the task yourself to hear from teammates. Your agents'
 routine updates stay out of your Inbox even when you follow the task.
-Your notification choices still apply when your agents mention you,
+Your notification preferences still apply when your agents mention you,
 assign work to you or hand you a task for review. If you're the assignee
 and the task has a reviewer, leaving **In Review** counts as handing it
 back to you, including when your reviewer marks it **Done**.
