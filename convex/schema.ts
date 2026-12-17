@@ -64,6 +64,7 @@ import {
   vUsedIdTable,
 } from './lib/enums'
 import { vInboxFilters } from './lib/inboxFilters'
+import { notificationCategoryValidator } from './lib/notificationPreferences'
 import { vExportProgress, vExportStep } from './lib/orgExport'
 import { vPanoramaStatus } from './lib/panorama'
 import { vEventFilters, vEventName, vEventOwner } from './lib/taskEvents'
@@ -711,6 +712,8 @@ export default defineSchema({
   account_notifications: defineTable({
     auth_user_id: v.string(),
     delivery: v.union(v.literal('recent'), v.literal('all')),
+    inbox: v.optional(v.array(notificationCategoryValidator)),
+    email: v.optional(v.array(notificationCategoryValidator)),
     // the last change of `delivery`; no live alert for an event at or before
     // NOTIFY.lag_ms before it
     changed_at: v.optional(v.number()),
@@ -737,6 +740,23 @@ export default defineSchema({
     claim_window_at: v.optional(v.number()),
     claim_window_count: v.optional(v.number()),
   }).index('by_auth_user', ['auth_user_id']),
+
+  notification_emails: defineTable({
+    auth_user_id: v.string(),
+    recipient_id: v.id('profiles'),
+    issue_id: v.id('issues'),
+    org_id: v.string(),
+    due_at: v.number(),
+    attempt: v.optional(v.number()),
+    events: v.array(
+      v.object({
+        event_id: v.string(),
+        actor_id: v.optional(v.id('profiles')),
+        message_id: v.optional(v.id('messages')),
+        categories: v.array(notificationCategoryValidator),
+      }),
+    ),
+  }).index('by_recipient_issue_attempt', ['recipient_id', 'issue_id', 'auth_user_id', 'attempt']),
 
   // One row a Better Auth session that beat, so one a signed-in browser
   // profile or desktop app (notifications.ts beat). Deleted with its session
@@ -1119,7 +1139,7 @@ export default defineSchema({
   usage_months: defineTable({
     org_id: v.string(),
     month: v.string(), // YYYY-MM
-    counts: vUsageCounts,
+    counts: v.object({ ...vUsageCounts.fields, mail_notifications: v.optional(v.number()) }),
     // Part of api_calls was split by time from a paid billing period that
     // crosses the month's start or end (usage.ts apiBuckets).
     api_estimated: v.boolean(),

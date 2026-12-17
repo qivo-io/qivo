@@ -1100,8 +1100,7 @@ export async function clearParentRemaining(
  * A subtask its parent leaves behind: when the parent moves to Deleted
  * items (model/deletedItems.ts) or is archived alone (archiveIssueCore with
  * keepSubtasks). The child becomes a top-level task with the SET NULL's
- * touch, and its followers read 'Detached from its parent' with
- * task.updated, as the SQL schema's SET NULL did. The child's
+ * touch and a task.updated event. The child's
  * project needs no Edit: only the link to the parent goes, as a delete has
  * always detached such children. The child is not read again, because its
  * new state is `child` with the patch applied: a delete detaches up to

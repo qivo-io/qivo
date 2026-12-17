@@ -317,7 +317,7 @@ describe('the Notifications section', () => {
     const row = container.querySelector<HTMLButtonElement>(
       '[data-settings-account-section="notifications"]',
     )
-    expect(row?.textContent).toContain('Where desktop alerts appear')
+    expect(row?.textContent).toContain('Inbox, email and desktop alerts')
     await act(async () => row?.click())
     expect(setPage).toHaveBeenCalledWith('account-notifications')
     await render(() => (

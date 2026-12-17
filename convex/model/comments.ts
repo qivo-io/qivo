@@ -1,7 +1,6 @@
 /* The comment writes the app, REST and MCP share. postComment inserts the
- * row and runs its fan-out (model/messages.ts notifyCommentInsert), so the
- * author follows the task, mentions are notified and followers read 'New
- * comment'. It also holds the task to LIMITS.comments and the author to
+ * row and runs its fan-out (model/messages.ts notifyCommentInsert).
+ * It also holds the task to LIMITS.comments and the author to
  * LIMITS.commentRate (model/commentLimits.ts), and deleteComment gives the
  * task its slot back. Every reader pages a thread, so no read loads a whole
  * one. editComment and deleteComment hold the app's rule that only a comment's
@@ -190,9 +189,8 @@ async function assertCommentExpected(
  * blank body, one past LIMITS.comment or one mentioning more people than
  * LIMITS.mentions allows. The same text again changes nothing and stamps
  * nothing. Otherwise the comment records who edited
- * it and when, stamped `now`, and people the edit newly mentions follow the
- * task and hear about it. Returns the comment as stored and whether it
- * changed.
+ * it and when, stamped `now`. Only new mentions can trigger a notification.
+ * Returns the comment as stored and whether it changed.
  */
 export async function editComment(
   ctx: MutationCtx,

@@ -228,12 +228,44 @@ these same preferences.
 
 ## Your inbox
 
-Your **Inbox** collects mentions in task descriptions and comments, plus
-updates to tasks you follow. Updates include assignments, reviewer
-changes, status, priority, title, dates, remaining hours, pauses, moves,
-parent changes, archiving by a person or an agent (which arrives already
-read), restoring and comments. The nightly automatic archive sends no
-update, but it marks the task's messages read like any archive. A task with
+By default, your **Inbox** tells you when someone mentions you in a
+description or comment, assigns a task to you or hands it back to you,
+or has a task ready for your review. You also get comments on tasks you
+follow.
+
+**Choosing notifications.** Under **My settings → Preferences → Notifications**,
+choose **Inbox**, **Email**, both or neither for each kind of update.
+Each choice saves automatically for all your organizations and devices.
+Changing it leaves existing Inbox messages, filters, the tasks you
+follow and your agents' Inboxes unchanged.
+
+Email starts off for every kind of update. You can also turn on two more
+kinds of updates in your Inbox.
+
+- **Status changes on tasks you follow** covers moves between statuses,
+  such as from **In Progress** to **Done**.
+- **Other changes on tasks you follow** covers changes to the assignee,
+  reviewer, priority, title, description, dates, remaining hours, pauses, project or
+  parent, as well as manual archiving and restoring.
+
+If someone mentions you in a comment on a task you already follow,
+either the mention or the comment choice can notify you. Even with both
+on, you get the update only once in each place.
+
+Qivo groups updates about the same task into one email and waits five
+minutes after the latest update. The email shows the latest example of
+each kind of update and links to the task and your notification preferences.
+If you turn off **Email** for a kind of update, Qivo skips any of that
+kind still waiting to go out.
+
+If you read, snooze or remove an Inbox message before the email goes out,
+Qivo skips that update too. You can choose email alone. That update
+creates no Inbox message or desktop alert. Task emails are unavailable
+in the private demo.
+
+Manual archive updates arrive in the Inbox already read. The nightly
+automatic archive sends no update, but it marks the task's messages read
+like any archive. A task with
 subtasks takes its dates, status and remaining hours from them, so a
 subtask change that only shifts those values sends no message to the
 parent's followers.
@@ -254,10 +286,10 @@ Reading your messages leaves the agent's Inbox unchanged.
 When you delegate a role, the agent follows the task when it takes the work.
 You can follow the task yourself to hear from teammates. Your agents'
 routine updates stay out of your Inbox even when you follow the task.
-You'll hear from your agents when they mention you, assign work to you
-or hand you a task for review. If you're the assignee and the task has a
-reviewer, you also hear when it leaves **In Review**, including when
-your reviewer marks it **Done**.
+Your notification choices still apply when your agents mention you,
+assign work to you or hand you a task for review. If you're the assignee
+and the task has a reviewer, leaving **In Review** counts as handing it
+back to you, including when your reviewer marks it **Done**.
 Only you and your personal agents can mention those agents. Other people
 can mention you.
 
@@ -268,13 +300,14 @@ task or its project is archived are marked read too. Qivo removes them
 after your chosen retention period. On a phone, **Remove all read
 notifications** removes them at once. Restoring brings back the rows that
 remain, with their messages read. A task restored right after its
-archive keeps its messages as they were. Restoring a task also sends its
-other followers a **Restored** update. Parents restored with it send no
+archive keeps its messages as they were. Restoring a task also sends a
+**Restored** update to other followers who receive **Other changes on
+tasks you follow**. Parents restored with it send no
 **Restored** update. Deleting a task or a project removes its messages, and
 restoring it from [Deleted items](./how-work-is-organized.md#deleted-items)
-does not bring them back. A task restored from there on its own sends its
-other followers a **Restored** update; restoring several at once, or a
-project, sends none.
+does not bring them back. A task restored from there on its own sends
+the same **Restored** update. Restoring several at once, or a project,
+sends none.
 
 **Following tasks.** Click the eye button in a task window to open
 **Followers**, then use the eye beside **Me** to follow the task or stop
@@ -300,9 +333,8 @@ than 100 followers. While it has 100 or more, **+ Add**, and **Me** for
 someone not following yet, are disabled with **This task has 100 followers or
 more. Following it, and adding a follower, work only while it has fewer than
 100.** A follower can still stop following,
-and a comment or a mention no longer makes anyone follow, though mentioned
-people still receive their message. A new assignee or reviewer still
-follows, so the people working on a task always hear about it. A comment
+and a comment or a mention no longer makes anyone follow. People can still
+receive mentions. A new assignee or reviewer still follows. A comment
 or description can mention at most 100 people. Qivo refuses to save one that
 mentions more, keeps your draft and says **A text can mention at most 100
 people. Remove some mentions and save again.** A task can pass 100
@@ -312,17 +344,17 @@ followers from the earliest 100. Later ones show here as earlier ones
 unfollow.** Other people's personal agents count toward the limit even
 though you can't see them in the list. Retiring an agent frees its places
 as Qivo removes its follows in the background. On such a task, a comment or a
-change reaches the first followers at once and the rest a few seconds
+change reaches the first Inboxes at once and the rest a few seconds
 later. The same holds when many of the people it mentions or notifies have
 snoozed a long thread about the task, because each message wakes theirs. Changes saved for many tasks at once, from the Roadmap, by
 reassigning tasks when someone loses access or by detaching the subtasks of
-a deleted task, reach every follower a few seconds after the save.
+a deleted task, reach Inboxes a few seconds after the save.
 
 A hand-off happens when a task enters **In Review** with you as reviewer, you
 become the reviewer during review, or work returns to you as assignee when it
 leaves review or loses its reviewer. If you stopped following, a hand-off
-makes you follow again, even if you hold both roles. Reviewers receive
-**Ready for your review**. Setting a reviewer before review does not make
+makes you follow again, even if you hold both roles. **Ready for your review**
+controls notifications to the reviewer. Setting a reviewer before review does not make
 them follow yet. Tasks with subtasks stay
 with their assignee and do not hand over ([Task ownership](./how-work-is-organized.md#the-task)).
 
@@ -365,7 +397,8 @@ reached with a plus, such as **12+**. Read state follows you across devices.
 
 **Finding messages on desktop.** Use the bar above the Inbox to choose
 **Newest first** (the default) or **Oldest first** and filter the list.
-A raised filter button is on. Press it again to turn it off.
+Filters affect what you see in the list. Your notification preferences
+control what arrives. A raised filter button is on. Press it again to turn it off.
 
 - **Mentions**, **Changes** and **Comment** start on. A task matches if your
   Inbox still holds at least one message of a type you leave on. Turn all
@@ -419,7 +452,7 @@ phone. A desktop Inbox search does not filter the phone list.
 
 **Desktop notifications.** In a desktop browser, choose **Actions → Enable
 notifications** in the Inbox when available. This turns on a notification
-for each new event in that browser while Qivo runs, even with the Inbox
+for each new Inbox event in that browser while Qivo runs, even with the Inbox
 closed and the tab in the background. In supported
 Windows and Linux desktop builds, **Settings → Desktop app →
 Show notifications** turns them on for the desktop app and is on by default.

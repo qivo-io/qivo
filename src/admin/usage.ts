@@ -34,6 +34,7 @@ export const USAGE_COLUMNS: readonly Column[] = [
   { key: 'mail_invitations', label: 'Invites', hint: 'Invitation emails' },
   { key: 'mail_billing_reminders', label: 'Billing mail', hint: 'Billing reminders' },
   { key: 'mail_deletion_notices', label: 'Deletion mail', hint: 'Deletion notices' },
+  { key: 'mail_notifications', label: 'Task mail', hint: 'Task notification emails' },
 ]
 
 /** The months the picker offers, newest first: this month back to the

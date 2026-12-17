@@ -295,6 +295,12 @@ const EXCLUDED_REFS: ReadonlySet<string> = new Set([
   // The Notification delivery setting, its sessions and its records belong
   // to a login across all organization seats (notifications.ts).
   'account_notifications.auth_user_id',
+  // Pending email checks the original recipient, organization and task
+  // again before delivery, dropping the batch if any has gone away.
+  'notification_emails.auth_user_id',
+  'notification_emails.recipient_id',
+  'notification_emails.org_id',
+  'notification_emails.issue_id',
   'notification_sessions.auth_user_id',
   'notification_deliveries.auth_user_id',
   // Convex _storage ids — byte-liveness asserted separately, not row refs

@@ -27,6 +27,7 @@ import {
 import { GROUP_DATES_MACHINE } from '../model/issues'
 import {
   activityFor,
+  enableAllInbox,
   expectRefusal,
   messagesFor,
   NOW,
@@ -1622,6 +1623,7 @@ describe('PATCH /v1/tasks/{ref}', () => {
       reporter_id: f.agent.id,
       created_by: f.agent.id,
     })
+    await enableAllInbox(t, f.user)
     await plantSubscription(t, { issue_id: row.id, profile_id: f.user.id })
     const before = await issueRow(t, row.id)
     for (const reporter_id of [f.user.id, f.agent.id, null, 'nope']) {
@@ -1646,6 +1648,7 @@ describe('PATCH /v1/tasks/{ref}', () => {
     const t = newT()
     const f = await machineOrg(t)
     const row = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, title: 'Narrated' })
+    await enableAllInbox(t, f.user)
     await plantSubscription(t, { issue_id: row.id, profile_id: f.user.id })
     const out = await t.mutation(internal.machine.rest.updateIssue, {
       callerId: f.agent.id,
@@ -1740,6 +1743,7 @@ describe('PATCH /v1/tasks/{ref}', () => {
       title: 'Child',
       parent_id: parent.id,
     })
+    await enableAllInbox(t, f.user)
     await plantSubscription(t, { issue_id: parent.id, profile_id: f.user.id })
     await plantSubscription(t, { issue_id: child.id, profile_id: f.user.id })
     const out = await t.mutation(internal.machine.rest.updateIssue, {
@@ -1802,6 +1806,7 @@ describe('PATCH /v1/tasks/{ref}', () => {
       parent_id: parent.id,
       archived_at: NOW,
     })
+    await enableAllInbox(t, f.user)
     await plantSubscription(t, { issue_id: parent.id, profile_id: f.user.id })
     await plantSubscription(t, { issue_id: child.id, profile_id: f.user.id })
     const out = await t.mutation(internal.machine.rest.updateIssue, {
@@ -1836,6 +1841,7 @@ describe('PATCH /v1/tasks/{ref}', () => {
     const t = newT()
     const f = await machineOrg(t)
     const row = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, title: 'Steady' })
+    await enableAllInbox(t, f.user)
     await plantSubscription(t, { issue_id: row.id, profile_id: f.user.id })
     const out = await t.mutation(internal.machine.rest.updateIssue, {
       callerId: f.agent.id,
@@ -2102,6 +2108,7 @@ describe("a group's dates on REST", () => {
     })
     const archivedGroup = await plantIssue(t, { ...base, ...stored, archived_at: NOW })
     await plantIssue(t, { ...base, parent_id: archivedGroup.id, archived_at: NOW })
+    await enableAllInbox(t, f.user)
     await plantSubscription(t, { issue_id: group.id, profile_id: f.user.id })
     const patch = (ref: string, body: unknown) =>
       t.mutation(internal.machine.rest.updateIssue, {
@@ -2158,6 +2165,7 @@ describe('DELETE /v1/tasks/{ref}', () => {
       title: 'Orphan to be',
       parent_id: parent.id,
     })
+    await enableAllInbox(t, f.user)
     await plantSubscription(t, { issue_id: child.id, profile_id: f.user.id })
     await t.run(async (ctx) => {
       await ctx.db.insert('comments', {

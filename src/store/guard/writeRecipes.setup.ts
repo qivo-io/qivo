@@ -1186,6 +1186,14 @@ export const recipes: Recipe[] = [
     act: (P) => P.setNotificationDelivery('all').catch(() => {}),
   },
   {
+    mutation: 'notifications:setPreference',
+    mutator: 'setNotificationPreference',
+    what: 'a notification preference',
+    pause: 'P',
+    act: (P) =>
+      P.setNotificationPreference({ channel: 'email', category: 'mention', enabled: true }),
+  },
+  {
     mutation: 'appearance:removeCustom',
     mutator: 'removeAppearanceImage',
     what: 'a removed background',

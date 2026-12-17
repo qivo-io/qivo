@@ -1,8 +1,8 @@
 /* Qivo transactional mail goes through Lettermint's sending API for
  * verification, password resets, the two account notes that keep sign-up and
- * reset answers alike for every address, billing reminders, deletion notices
- * and organization invitations. MAIL_FROM supplies From; customer replies go to
- * support. No inbound mail is processed here.
+ * reset answers alike for every address, billing reminders, deletion notices,
+ * task notifications and organization invitations. MAIL_FROM supplies From.
+ * Customer replies go to support. No inbound mail is processed here.
  *
  * LETTERMINT_API_KEY (a project API token) and MAIL_FROM are Convex deployment
  * settings, never frontend ones (.env.example says which deployments get
@@ -243,6 +243,7 @@ async function postLetter(
     sender: { token: string; from: string }
     idempotencyKey: string
     deadline?: number
+    retryInBackground?: boolean
     /* Called for each failed request. 'refused' means nothing was sent: a
      * final provider answer (a 4xx other than 408, 409 and 429) or a sandbox
      * acceptance. 'ambiguous' is a timeout, network error, conflict, rate
@@ -271,7 +272,8 @@ async function postLetter(
     html: letter.html,
   })
   let conflictRepeated = false
-  for (let attempt = 1; attempt <= SEND_ATTEMPTS; attempt++) {
+  const attempts = cfg.retryInBackground ? 1 : SEND_ATTEMPTS
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     let retryAfterMs = 0
     const left = cfg.deadline === undefined ? SEND_TIMEOUT_MS : cfg.deadline - Date.now()
     if (left <= 0) {
@@ -320,7 +322,7 @@ async function postLetter(
       if (res.status === 409) conflictRepeated = true
       cfg.onFailure?.(ambiguous ? 'ambiguous' : 'refused')
       console.error('[mail] provider refused', { intent, status: res.status, code, attempt })
-      if (!retryable || attempt === SEND_ATTEMPTS) return false
+      if (!retryable || attempt === attempts) return false
       const after = Number(res.headers.get('Retry-After'))
       retryAfterMs = Number.isFinite(after) && after > 0 ? after * 1000 : 0
     } catch (e) {
@@ -333,7 +335,7 @@ async function postLetter(
         attempt,
       })
       cfg.onFailure?.('ambiguous')
-      if (attempt === SEND_ATTEMPTS) return false
+      if (attempt === attempts) return false
     }
     const wait = retryAfterMs > 0 ? retryAfterMs : attempt * 500
     if (wait > MAX_RETRY_WAIT_MS) {
@@ -350,6 +352,57 @@ async function postLetter(
     await new Promise<void>((r) => setTimeout(() => r(), wait))
   }
   return false
+}
+
+export async function sendNotificationEmail(input: {
+  id: string
+  to: string
+  organization: string
+  task: string
+  updates: string[]
+  url: string
+  preferences: string
+}): Promise<'sent' | 'retry' | 'unsent'> {
+  const configured = sender()
+  if (!configured) return 'unsent'
+  const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
+  const org = oneLine(input.organization)
+  const task = oneLine(input.task)
+  const updates = input.updates.map(oneLine)
+  const letter = {
+    to: input.to,
+    subject: 'Task updates from Qivo',
+    text: [
+      org,
+      task,
+      '',
+      ...updates,
+      '',
+      'Open task',
+      input.url,
+      '',
+      'Notification preferences',
+      input.preferences,
+    ].join('\n'),
+    html: shell(
+      [
+        `${esc(org)}<br><strong>${esc(task)}</strong>`,
+        updates.map(esc).join('<br>'),
+        `<a href="${esc(input.preferences)}">Notification preferences</a>`,
+      ],
+      { href: input.url, label: 'Open task' },
+    ),
+  }
+  let retry = false
+  const sent = await postLetter(letter, 'notification', {
+    sender: configured,
+    idempotencyKey: await sha256Hex(`notification:${input.id}`),
+    retryInBackground: true,
+    onFailure: (kind) => {
+      retry = kind === 'ambiguous'
+    },
+  })
+  return sent ? 'sent' : retry ? 'retry' : 'unsent'
 }
 
 /** Billing reminders use the same transport, but never log recipients/URLs

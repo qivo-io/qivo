@@ -5,6 +5,7 @@ import { LIMITS } from '../lib/limits'
 import { FOLLOWER_FANOUT } from '../model/messages'
 import {
   as,
+  enableAllInbox,
   expectRefusal,
   messagesFor,
   NOW,
@@ -35,6 +36,7 @@ const caller = (who: Participant) => ({ callerId: who.id, access: 'write' as con
 async function setup() {
   const t = newT({ transactionLimits: true })
   const { org, admin: owner, user: lead, sub } = await withReadingAdmin(t)
+  await enableAllInbox(t, lead)
   const agent = async (name: string) => ({
     id: await as(t, owner).mutation(api.personalAgents.create, { org_id: org.id, name }),
     name,
@@ -155,7 +157,7 @@ describe('personal agent Inboxes', () => {
     await t.mutation(edit, { ...byChecker, priority: 'high' })
     await t.finishAllScheduledFunctions(vi.runAllTimers)
     expect(await notices(owner)).toMatchObject([
-      { actor_id: builder.id, detail: expect.stringMatching(/^Ready for your review\./) },
+      { actor_id: builder.id, detail: 'Ready for your review' },
       { actor_id: checker.id, detail: 'Ready for your review' },
     ])
   })

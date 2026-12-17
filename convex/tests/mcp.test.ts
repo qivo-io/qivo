@@ -24,6 +24,7 @@ import { sha256hex } from '../machine/auth'
 import {
   activityFor,
   drainActivity,
+  enableAllInbox,
   expectRefusal,
   messagesFor,
   NOW,
@@ -1998,6 +1999,7 @@ describe('write tools', () => {
       title: 'Child job',
       parent_id: p1.id,
     })
+    await enableAllInbox(fx.t, fx.admin, fx.user)
     await plantSubscription(fx.t, { issue_id: p1.id, profile_id: fx.user.id })
     await plantSubscription(fx.t, { issue_id: c1.id, profile_id: fx.admin.id })
     await drainActivity(fx.t)

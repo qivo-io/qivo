@@ -73,6 +73,8 @@ for these pages.
 
 - **Preferences** for **Appearance**, **Notifications** and **Inbox**, with
   links to the [Terms of service](/terms/) and [Privacy notice](/privacy/).
+  In **Notifications**, choose which [task updates](./working-together.md#your-inbox)
+  reach you in your Inbox or by email and where desktop alerts appear.
 - **Account** for your [**Profile**](./working-together.md#who-a-person-is)
   and **MCP access**. In **Profile**, you can change your name, update
   your picture or sign out.

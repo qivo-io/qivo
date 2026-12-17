@@ -1,5 +1,3 @@
-/* Personal profile, appearance, notification delivery, Inbox retention and
-   assistant connections. */
 import { useContext, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -27,6 +25,7 @@ import { AppearanceSettings } from '../AppearanceSettings'
 import { ConnectedApps } from '../ConnectedApps'
 import { BackLink, DemoCapabilityNotice } from './controls'
 import { NotificationDeliveryField } from './NotificationDeliveryField'
+import { NotificationPreferencesField } from './NotificationPreferencesField'
 import { PersonalAgents } from './PersonalAgents'
 import { PersonalTokens } from './PersonalTokens'
 import { AvatarField, NameField } from './ProfileControls'
@@ -40,7 +39,7 @@ const sectionDetails = {
   notifications: {
     label: 'Notifications',
     icon: 'bell',
-    hint: 'Where desktop alerts appear',
+    hint: 'Inbox, email and desktop alerts',
   },
   inbox: { label: 'Inbox', icon: 'inbox', hint: 'How long to keep read messages' },
   profile: { label: 'Profile', icon: 'user', hint: 'Name, picture and sign out' },
@@ -183,6 +182,7 @@ export function AccountPage({
       )}
       {profile && shown.includes('notifications') && (
         <SettingsSection title={sectionDetails.notifications.label} className={sectionClass}>
+          <NotificationPreferencesField linked={!narrow && section === 'notifications'} />
           <NotificationDeliveryField />
         </SettingsSection>
       )}

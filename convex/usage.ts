@@ -780,7 +780,7 @@ export const monthRows = internalQuery({
     return {
       rows: page.page.map(({ org_id, counts, api_estimated, computed_at }) => ({
         org_id,
-        counts,
+        counts: { mail_notifications: 0, ...counts },
         api_estimated,
         computed_at,
       })),
@@ -801,7 +801,7 @@ export const orgRows = internalQuery({
     return rows.map(({ month, counts, api_estimated, computed_at }) => ({
       org_id,
       month,
-      counts,
+      counts: { mail_notifications: 0, ...counts },
       api_estimated,
       computed_at,
     }))

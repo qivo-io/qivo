@@ -265,8 +265,8 @@ intervening change conflicts with an undo, Qivo refuses the entire restoration
 and clears history until your next visit. A milestone that took a week since
 the change you undo counts as such a change, when the undo would bring a
 milestone of the same project back into that week.
-Followers of the tasks a change or an undo touches get the update in their
-inbox a few seconds after it saves. A change that touches too many tasks to
+Followers who choose **Inbox** for [other changes on tasks they follow](./working-together.md#your-inbox)
+get the update a few seconds after a change or an undo saves. A change that touches too many tasks to
 save in one go is refused, and nothing changes. An undo that large is refused
 the same way, and history stays.
 

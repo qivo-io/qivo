@@ -39,6 +39,7 @@ import { FOLLOWER_FANOUT, newNotifyPreload } from '../model/messages'
 import { REASSIGN_ROOM, REMOVAL_FULL, reassignTooLarge } from '../model/projectAccess'
 import {
   as,
+  enableAllInbox,
   expectRefusal,
   messagesFor,
   NOW,
@@ -92,6 +93,7 @@ async function crowded(
     const person = async (name: string, team_id: string) => {
       const _id = await ctx.db.insert('profiles', {
         id: uuid(),
+        auth_user_id: uuid(),
         org_id: f.org.id,
         name,
         initials: name.slice(0, 2).toUpperCase(),
@@ -115,6 +117,7 @@ async function crowded(
       crowd,
     }
   })
+  await enableAllInbox(t, ...crowd, emil, leo)
   const parents: Doc<'issues'>[] = []
   for (let i = 0; i < Math.ceil(n / 30); i++)
     parents.push(
@@ -552,6 +555,7 @@ describe('reassigning the tasks of an access removal', () => {
         const id = uuid()
         await ctx.db.insert('profiles', {
           id,
+          auth_user_id: id,
           org_id: fx.org.id,
           name: `q${i}`,
           initials: 'QQ',
@@ -577,6 +581,7 @@ describe('reassigning the tasks of an access removal', () => {
       }
       return ids
     })
+    await enableAllInbox(fx.t, ...extra.map((auth_user_id) => ({ auth_user_id })))
     const told = () =>
       fx.t.run(async (ctx) =>
         (
@@ -949,7 +954,13 @@ describe('a bulk update', () => {
   async function handOver(withBulk: boolean) {
     const fx = await crowded(6, { t: newT() })
     const nora = await plantSeat(fx.t, { org_id: fx.org.id, name: 'Nora', accepted_at: NOW })
-    const olga = await plantSeat(fx.t, { org_id: fx.org.id, name: 'Olga', accepted_at: NOW })
+    const olga = await plantSeat(fx.t, {
+      org_id: fx.org.id,
+      name: 'Olga',
+      accepted_at: NOW,
+      auth_user_id: uuid(),
+    })
+    await enableAllInbox(fx.t, olga)
     const pia = await plantSeat(fx.t, { org_id: fx.org.id, name: 'Pia', accepted_at: NOW })
     await fx.t.run((ctx) =>
       ctx.db.insert('project_access', {

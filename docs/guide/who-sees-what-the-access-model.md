@@ -53,7 +53,8 @@ included, saves the removal and the choice together. If a task cannot be
 reassigned or a Viewer grant cannot be given, nothing changes, the team stays
 when you were deleting it, and the window lists the tasks again. Such a
 removal reassigns at most 120 tasks, and fewer when the change is too large
-to save at once. Their followers hear of it a few seconds later. With more
+to save at once. Reassignments reach the Inboxes of followers who choose
+**Other changes on tasks you follow** a few seconds later. With more
 than 120, keep the people as Viewers and hand the tasks over later, or
 reassign some of the tasks first. The message says which of these you can
 choose. With more than 120 tasks, **Reassign** is unavailable in the window,

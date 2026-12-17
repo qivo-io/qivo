@@ -312,7 +312,8 @@ reviewer when that person can no longer edit its sub-project. Work that was
 archived when it was deleted returns archived. A restored Done task restarts its auto-archive
 clock. A restored project shows to its leads and the people and teams it is
 shared with at the same moment, and to organization admins in Settings ›
-Projects. A task restored on its own sends its followers a **Restored** update.
+Projects. Restoring a single task sends a **Restored** update to followers
+who receive **Other changes on tasks you follow**.
 Restoring several items at once, or a project, sends none, and inbox
 messages removed by the delete do not come back
 ([Your inbox](./working-together.md#your-inbox)).

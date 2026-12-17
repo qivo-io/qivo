@@ -30,6 +30,7 @@ import type { RestIssueJson } from '../lib/core'
 import type { OrgRole } from '../lib/enums'
 import type { Refusal, RefusalCode } from '../lib/functions'
 import { loadRowFor, type OrgLoadRow } from '../lib/loadRows'
+import { NOTIFICATION_CATEGORIES } from '../lib/notificationPreferences'
 import { taskOwnerId } from '../lib/review'
 import { type RootAnswer, rootWorkspace, type Workspace } from '../lib/workspaceJoin'
 import { type ActivityEntry, insertActivity } from '../model/activity'
@@ -37,6 +38,7 @@ import { insertTask, type TaskWithText, withText } from '../model/descriptions'
 import { ERASE_TIMERS, noteRestore } from '../model/fileHolds'
 import { labelCountRun, shownCount } from '../model/labelCounts'
 import { shownLabelColor } from '../model/labels'
+import { accountRow } from '../model/notificationSessions'
 import { countersOf, countersRow, type OrgCounters } from '../model/orgs'
 import { shownAvatarColor } from '../model/people'
 import { memberCount } from '../model/teamCounts'
@@ -860,6 +862,21 @@ export async function plantSubscription(
 ): Promise<void> {
   await t.run(async (ctx) => {
     await ctx.db.insert('issue_subscriptions', { ...s, created_at: NOW })
+  })
+}
+
+export async function enableAllInbox(
+  t: T,
+  ...profiles: Pick<Doc<'profiles'>, 'auth_user_id'>[]
+): Promise<void> {
+  await t.run(async (ctx) => {
+    for (const { auth_user_id } of profiles) {
+      if (!auth_user_id) throw new Error('Inbox settings require a login')
+      const row = await accountRow(ctx, auth_user_id)
+      const inbox = [...NOTIFICATION_CATEGORIES]
+      if (row) await ctx.db.patch(row._id, { inbox })
+      else await ctx.db.insert('account_notifications', { auth_user_id, delivery: 'recent', inbox })
+    }
   })
 }
 

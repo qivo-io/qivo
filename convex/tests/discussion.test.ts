@@ -33,6 +33,7 @@ import { ITEM_UNREAD_CAP } from '../model/messages'
 import {
   allMessages,
   as,
+  enableAllInbox,
   expectRefusal,
   messagesFor,
   NOW,
@@ -699,6 +700,7 @@ describe('reading the inbox', () => {
 
   it('lists what the app lists: an archived task or one in an archived project leaves until restored', async () => {
     const fx = await setup()
+    await enableAllInbox(fx.t, fx.admin)
     const archived = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
     const shelved = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub2.id })
     // the admin follows three tasks, and the user changes each of them

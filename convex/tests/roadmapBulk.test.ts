@@ -20,6 +20,7 @@ import { emitTaskEvent } from '../model/taskEvents'
 import { ROADMAP_CHANGE_TOO_LARGE, ROADMAP_UNDO_TOO_LARGE } from '../roadmap'
 import {
   as,
+  enableAllInbox,
   expectRefusal,
   NOW,
   newT,
@@ -60,6 +61,7 @@ async function planted(
       const id = uuid()
       await ctx.db.insert('profiles', {
         id,
+        auth_user_id: id,
         org_id: f.org.id,
         name: `p${i}`,
         initials: 'PP',
@@ -80,6 +82,7 @@ async function planted(
     }
     return out
   })
+  await enableAllInbox(t, ...crowd.map((auth_user_id) => ({ auth_user_id })))
   const tasks: Doc<'issues'>[] = []
   for (let from = 0; from < n; from += 100) {
     tasks.push(
@@ -288,6 +291,7 @@ describe('roadmap saves and undo of many tasks', () => {
         const id = uuid()
         await ctx.db.insert('profiles', {
           id,
+          auth_user_id: id,
           org_id: fx.org.id,
           name: `Follower ${n}`,
           initials: 'FF',
@@ -314,6 +318,7 @@ describe('roadmap saves and undo of many tasks', () => {
       }
       return out
     })
+    await enableAllInbox(fx.t, ...followers.map(({ id }) => ({ auth_user_id: id })))
     await scheduleAll(fx, uuid(), '2026-01-05')
     await fx.t.finishAllScheduledFunctions(vi.runAllTimers)
     const told = await fx.t.run(async (ctx) =>

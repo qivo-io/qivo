@@ -34,6 +34,7 @@ import {
   allMessages,
   as,
   drainMessages,
+  enableAllInbox,
   messagesFor,
   NOW,
   newT,
@@ -69,6 +70,7 @@ describe('fan-out: one message per subscriber, minus the actor', () => {
   it('every follower except the actor gets exactly one change message', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest, f.viewer, f.user)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     for (const who of [f.admin, f.guest, f.viewer, f.user]) await subscribe(t, who, issue.id)
 
@@ -91,6 +93,7 @@ describe('fan-out: one message per subscriber, minus the actor', () => {
   it('zero subscribers: the cheap exit posts nothing at all', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest, f.viewer, f.user)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await update(t, f.user, issue.id, { status: 'done' })
     expect(await allMessages(t)).toHaveLength(0)
@@ -101,6 +104,7 @@ describe('recipient-relative narration', () => {
   it('assignment reads Assigned-to-you for the assignee, Assigned-to-<name> for everyone else', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.admin, issue.id)
 
@@ -127,12 +131,12 @@ describe('recipient-relative narration', () => {
   it('a fresh mention supersedes the change echo: the mentioned reads the mention, not Description updated', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.guest, issue.id)
 
     await update(t, f.user, issue.id, { description: `Ping @[admin](user:${f.admin.id})` })
 
-    // admin: the mention only — their change copy emptied out and was skipped
     const adminMsgs = await messagesFor(t, f.admin.id, issue.id)
     expect(adminMsgs).toHaveLength(1)
     expect(adminMsgs[0].kind).toBe('mention')
@@ -166,32 +170,35 @@ describe('recipient-relative narration', () => {
     expect(again[0].detail).toBe('Description updated')
   })
 
-  it('a mentioned assignee on a wider edit keeps the documented double message (mention + change without the description line)', async () => {
+  it('a follower mentioned and assigned in a wider edit gets just the mention', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+    await subscribe(t, f.admin, issue.id)
     await subscribe(t, f.guest, issue.id)
 
     await update(t, f.user, issue.id, {
       description: `Ping @[admin](user:${f.admin.id})`,
+      assignee_id: f.admin.id,
       status: 'review',
     })
 
     const adminMsgs = await messagesFor(t, f.admin.id, issue.id)
-    expect(adminMsgs.map((m) => m.kind).sort()).toEqual(['change', 'mention'])
-    const change = adminMsgs.find((m) => m.kind === 'change')!
-    // entering Review sets the project review time (2 h by default)
-    expect(change.detail).toBe('Status: To Do → In Review. Remaining set to 2 h') // no Description updated
+    expect(adminMsgs.map((m) => [m.kind, m.detail])).toEqual([
+      ['mention', 'Mentioned you in the description'],
+    ])
     const guestMsgs = await messagesFor(t, f.guest.id, issue.id)
     expect(guestMsgs).toHaveLength(1)
     expect(guestMsgs[0].detail).toBe(
-      'Status: To Do → In Review. Description updated. Remaining set to 2 h',
+      'Assigned to admin. Status: To Do → In Review. Description updated. Remaining set to 2 h',
     )
   })
 
   it("ATTACH_SLOT names the new parent's key to every follower who sees the task, and tells no one else", async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest, f.viewer)
     const parent = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const child = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     for (const who of [f.admin, f.guest, f.viewer]) await subscribe(t, who, child.id)
@@ -219,6 +226,7 @@ describe('recipient-relative narration', () => {
   it('the attach slot is dropped outright when the parent row vanished', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.admin, issue.id)
     await t.run(async (ctx) => {
@@ -234,6 +242,7 @@ describe('side-effect writes notify and touch', () => {
   it('clear-remaining-on-attach messages the parent (Remaining cleared) and clears the stamp pair', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
     const parent = await plantIssue(t, {
       org_id: f.org.id,
       project_id: f.sub.id,
@@ -260,6 +269,7 @@ describe('archive cascade + the shared instant', () => {
   it('one archive click is one message; the reason comment and every message share the mutation now (spine >= holds as equality)', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest, f.user)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.guest, issue.id)
 
@@ -317,6 +327,7 @@ describe('archive cascade + the shared instant', () => {
   it('descendant/ancestor cascade echoes are suppressed; the root row itself narrates', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
     const parent = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const child = await plantIssue(t, {
       org_id: f.org.id,
@@ -436,6 +447,7 @@ describe('reviewer notifications', () => {
   it('entering Review hands the task to its reviewer: they start following and read Ready for your review first', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest)
     const issue = await plantIssue(t, {
       org_id: f.org.id,
       project_id: f.sub.id,
@@ -463,6 +475,7 @@ describe('reviewer notifications', () => {
   it('a reviewer set in Review is handed the task once: a re-send posts nothing, later edits read plain', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest)
     const issue = await plantIssue(t, {
       org_id: f.org.id,
       project_id: f.sub.id,
@@ -490,6 +503,7 @@ describe('reviewer notifications', () => {
   it('changing the reviewer in Review hands over: the new one is told, the old one reads who took it', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
     const issue = await plantIssue(t, {
       org_id: f.org.id,
       project_id: f.sub.id,
@@ -508,6 +522,7 @@ describe('reviewer notifications', () => {
   it('clearing the reviewer in Review hands the task back: a muted assignee follows again', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
     // the assignee turned their eye off: no subscription row
     const issue = await plantIssue(t, {
       org_id: f.org.id,
@@ -529,6 +544,7 @@ describe('reviewer notifications', () => {
   it('a group never changes hands: clearing its dormant reviewer, by a write or a move, leaves a muted assignee muted', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest, f.admin)
     // groups that kept status Review and a reviewer from their leaf days;
     // the assignee (admin) turned their eye off, the reviewer (guest) follows
     const plantGroup = async () => {
@@ -569,6 +585,7 @@ describe('reviewer notifications', () => {
   it('the task passes back and forth: leaving Review re-subscribes the assignee, re-entering re-subscribes the reviewer', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest)
     const issue = await plantIssue(t, {
       org_id: f.org.id,
       project_id: f.sub.id,
@@ -602,6 +619,7 @@ describe('reviewer notifications', () => {
   it('a reviewer who moves the task into Review follows it without messaging themselves', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest)
     const issue = await plantIssue(t, {
       org_id: f.org.id,
       project_id: f.sub.id,
@@ -623,6 +641,7 @@ describe('reviewer notifications', () => {
   it('outside Review a reviewer is only a field: not subscribed, told nothing', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.guest, issue.id)
 
@@ -636,6 +655,7 @@ describe('reviewer notifications', () => {
   it('a reviewer already following reads Reviewer set to you outside Review', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.admin, issue.id)
 
@@ -702,6 +722,7 @@ describe('postMessage fence', () => {
   it('invisible and foreign-org recipients are dropped silently — no row, no error', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.otherAdmin)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     // planted RAW past the subscribe fence: the agent cannot see sub, the
     // other admin is not in this org at all
@@ -777,6 +798,7 @@ describe('pruneReadMessages — the 0109 pair invariant', () => {
   it('an arrival retires the read messages it supersedes (the postMessage call site)', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.guest, issue.id)
 
@@ -1415,6 +1437,7 @@ describe('template bytes', () => {
   it('every narration template, byte for byte', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.guest, issue.id)
     const step = async (patch: Patch, expected: string) => {
@@ -1468,6 +1491,7 @@ describe('template bytes', () => {
   it('multi-part messages join as separate sentences', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.guest, issue.id)
     await update(t, f.user, issue.id, { status: 'progress', priority: 'high' })

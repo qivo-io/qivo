@@ -712,6 +712,10 @@
 // gateway's CORS answer (scripts/perf/files.mjs routePerfFiles). A data:
 // URL cannot carry `v`.
 import { chunkLists } from '../../convex/lib/arrayLimit'
+import {
+  NOTIFICATION_CATEGORIES,
+  notificationPreferences,
+} from '../../convex/lib/notificationPreferences'
 import { creatorGrant } from '../../convex/lib/projectGrants'
 import { matchesTerms, scoreOf, searchTerms } from '../../convex/lib/searchTerms'
 import { nextSyncStamp } from '../../convex/lib/teamSync'
@@ -1025,6 +1029,7 @@ const forcedInboxFeed = ['more', 'failed', 'loading'].includes(parameters.get('i
 /* The notification session calls' states (the `notify` parameter), and the
    stand-in that answers them. */
 const notifyStates = new Set((parameters.get('notify') ?? '').split(',').filter(Boolean))
+const notificationChoices = notificationPreferences(null)
 const notifications = createNotificationsStandIn(
   undefined,
   notifyStates.has('all') ? 'all' : 'recent',
@@ -2425,6 +2430,7 @@ const read = (name, args = {}) => {
     const answer = inboxPageStandIn(snapshot, args, forcedInboxPage)
     return answer === INBOX_NO_ANSWER ? NO_ANSWER : answer
   }
+  if (name === 'notifications:preferences') return notificationChoices
   // Notification delivery's mode, which answers nothing under notify=loading
   // and fails under notify=error
   if (name === 'notifications:settings') {
@@ -2824,6 +2830,16 @@ async function mutate(name, args) {
     writes++
     await transition()
     return answer
+  }
+  if (name === 'notifications:setPreference') {
+    const { channel, category, enabled } = args
+    const current = notificationChoices[channel]
+    notificationChoices[channel] = NOTIFICATION_CATEGORIES.filter((item) =>
+      item === category ? enabled : current.includes(item),
+    )
+    writes++
+    await transition()
+    return null
   }
   // a change of Notification delivery, then the settings watches it
   // changed, before its answer as Convex sends them; refused under

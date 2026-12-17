@@ -3785,6 +3785,17 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         boolean,
         Name
       >;
+      notificationRecipient: FunctionReference<
+        "query",
+        "internal",
+        { userId: string },
+        null | {
+          banExpires?: null | number;
+          banned?: null | boolean;
+          email: string;
+        },
+        Name
+      >;
       oauthClient: FunctionReference<
         "query",
         "internal",
