@@ -259,15 +259,14 @@ function ModalShell({
             air before the footer actions, all on the same 20px inset. */}
         <div className="flex shrink-0 items-center gap-2 px-5 pt-4 pb-0">
           <Icon name={icon} size={16} color={danger ? 'var(--danger)' : 'var(--primary)'} />
-          <DialogTitle className="text-xl font-semibold text-text-1">{title}</DialogTitle>
-          {/* the resting-control treatment every other box in the dialog wears
-              — --surface-3 was the pill of a card that no longer exists */}
-          {badge && (
-            <span className="rounded-sm border border-border bg-surface-1 px-2 py-px font-mono text-xs text-text-3">
-              {badge}
-            </span>
-          )}
-          <div className="flex-1" />
+          <div className="flex max-h-[50dvh] min-w-0 flex-1 flex-wrap items-center gap-2 overflow-y-auto wrap-anywhere">
+            <DialogTitle className="text-xl font-semibold text-text-1">{title}</DialogTitle>
+            {badge && (
+              <span className="rounded-sm border border-border bg-surface-1 px-2 py-px font-mono text-xs text-text-3">
+                {badge}
+              </span>
+            )}
+          </div>
           <Button type="button" variant="ghost" size="icon" onClick={closeLayer} aria-label="Close">
             <Icon name="close" size={16} />
           </Button>

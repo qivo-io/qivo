@@ -242,7 +242,7 @@ export function SettingsSwitch({
       aria-label={label}
       aria-describedby={errorId ? `${hintId} ${errorId}` : hintId}
       title={title}
-      className="h-auto! w-full gap-6 border-0 p-0 text-left text-base font-normal whitespace-normal disabled:opacity-100 disabled:hover:bg-transparent aria-disabled:opacity-55 aria-disabled:hover:bg-transparent"
+      className="-mx-2 -my-1 h-auto! w-[calc(100%+1rem)] max-w-none! gap-6 border-0 px-2 py-1 text-left text-base font-normal whitespace-normal disabled:opacity-100 disabled:hover:bg-transparent aria-disabled:opacity-55 aria-disabled:hover:bg-transparent"
     >
       <span className="min-w-0 wrap-anywhere">
         <span className="block">{label}</span>

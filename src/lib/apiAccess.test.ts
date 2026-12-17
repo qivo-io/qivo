@@ -174,6 +174,24 @@ describe('the revoke window sentence', () => {
     )
   })
 
+  it('distinguishes a retired or unavailable personal agent from an inactive owner', () => {
+    const app = row('Calendar', { table: 'oauth_connections', state: 'inactive' })
+    expect(revokeSentence({ ...app, personal_agent_state: 'retired' }, 'admin')).toBe(
+      "Daniel Berg's connection to Calendar will be revoked permanently. Its personal agent is retired.",
+    )
+    expect(revokeSentence({ ...app, personal_agent_state: 'unavailable' }, 'daniel')).toBe(
+      'Your connection to Calendar will be revoked permanently. Its personal agent is unavailable.',
+    )
+    const key = row('Planning', {
+      table: 'agent_keys',
+      state: 'inactive',
+      personal_agent_state: 'unavailable',
+    })
+    expect(revokeSentence(key, 'admin')).toBe(
+      "Daniel Berg's personal agent key will be revoked permanently. The personal agent is unavailable.",
+    )
+  })
+
   it('says whose access stops and what they can do next, per kind', () => {
     expect(revokeSentence(row('Cursor'), 'me')).toBe(
       "Daniel Berg's personal token stops working right away. Daniel sees it as revoked by an admin and can create a new one.",

@@ -179,9 +179,13 @@ export function revokeSentence(row: ApiCredentialRow, me: string): string {
         ? PERSONAL_TOKEN_REVOKE
         : `${whose} personal token stops working right away. ${first} sees it as revoked by an admin and can create a new one.`
     case 'oauth_connections':
+      if (row.personal_agent_state)
+        return `${whose} connection to ${row.name} ${effect}. Its personal agent is ${row.personal_agent_state}.`
       return `${whose} connection to ${row.name} ${effect}. ${mine ? 'You' : first} can connect it again${when}.`
     case 'agent_keys':
       if (row.agent) return `${whose} agent key ${effect}. Create a new key for it in Users.`
+      if (row.personal_agent_state)
+        return `${whose} personal agent key ${effect}. The personal agent is ${row.personal_agent_state}.`
       return `${whose} personal agent key ${effect}. Only ${mine ? 'you' : first} can create a new key in MCP access → Personal agents${when}.`
   }
 }

@@ -99,7 +99,7 @@ export function DesktopSettingsPage({
                     hint={field.hint}
                     errorId={startupError ? errorId : undefined}
                     checked={values[field.key]}
-                    disabled={saving}
+                    saving={saving}
                     onClick={() => void save({ [field.key]: !values[field.key] })}
                   />
                   {startupError && (

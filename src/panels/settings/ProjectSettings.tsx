@@ -431,7 +431,8 @@ function ProjectSettingsFields({
               </>
             }
             checked={trackDelay}
-            disabled={!answer.can_edit || blocked || delayChosen !== null}
+            disabled={!answer.can_edit || blocked}
+            saving={delayChosen !== null}
             title={trackDelay ? 'Delay tracking is on' : 'Delay tracking is off'}
             onClick={() => {
               const v = !project.track_delay

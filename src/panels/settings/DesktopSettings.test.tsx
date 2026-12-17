@@ -85,7 +85,10 @@ function retryButton() {
 function expectSwitchesDisabled(disabled: boolean) {
   const controls = container.querySelectorAll<HTMLButtonElement>('[role="switch"]')
   expect(controls).toHaveLength(4)
-  for (const control of controls) expect(control.disabled).toBe(disabled)
+  for (const control of controls) {
+    expect(control.disabled).toBe(false)
+    expect(control.getAttribute('aria-disabled') === 'true').toBe(disabled)
+  }
 }
 
 describe('desktop settings page recovery', () => {
@@ -127,10 +130,15 @@ describe('desktop settings page recovery', () => {
     })
     await render(settings)
 
-    await act(async () => toggle('Show notifications').click())
+    const notifications = toggle('Show notifications')
+    notifications.focus()
+    await act(async () => notifications.click())
     expect(settings.update).toHaveBeenCalledWith({ showNotifications: false })
     expect(toggle('Show notifications').getAttribute('aria-checked')).toBe('true')
     expectSwitchesDisabled(true)
+    expect(document.activeElement).toBe(notifications)
+    await act(async () => notifications.click())
+    expect(settings.update).toHaveBeenCalledTimes(1)
     expect(isUpdateBlocked()).toBe(true)
 
     await act(async () => save.reject(new Error('Save unavailable')))

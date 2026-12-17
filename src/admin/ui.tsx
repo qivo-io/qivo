@@ -178,19 +178,23 @@ export function LinkReveal({
 }) {
   useUpdateBlocker(true)
   const { copy, copied, failed } = useLinkCopy(recovery.link)
+  const reveal = useRef<HTMLDivElement>(null)
   const copyButton = useRef<HTMLButtonElement>(null)
   const manual = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const active = document.activeElement
-    if (!active || active === document.body || active === source) restoreFocus(copyButton.current)
+    if (active && active !== document.body && active !== source) return
+    reveal.current?.scrollIntoView?.({ block: 'nearest' })
+    restoreFocus(copyButton.current)
   }, [source])
   useLayoutEffect(() => {
     if (failed && document.activeElement === copyButton.current) restoreFocus(manual.current)
   }, [failed])
   return (
     <div
+      ref={reveal}
       data-link-reveal
-      className="animate-in fade-in zoom-in-95 my-6 rounded-lg border border-border-strong bg-surface-2 p-5"
+      className="animate-in fade-in zoom-in-95 my-6 scroll-my-4 rounded-lg border border-border-strong bg-surface-2 p-5"
     >
       <div className="mb-2 break-words text-md font-semibold">
         One-time recovery link for {recovery.name} ({recovery.email})

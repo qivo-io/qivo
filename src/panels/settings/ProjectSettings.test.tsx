@@ -1273,7 +1273,12 @@ describe('a project the workspace does not hold', () => {
         el.textContent ===
         'Turn on to highlight tasks that are past their due date, or projected to miss it or their planned end.',
     )
+    const delay = find<HTMLButtonElement>('[data-project-delay-toggle] button')
+    delay.focus()
     await click(hint)
+    expect(delay.disabled).toBe(false)
+    expect(delay.getAttribute('aria-disabled')).toBe('true')
+    await click(delay)
     expect(sent('projects:update')).toEqual([
       { org_id: org, id: 'plan', patch: { track_delay: true }, expected: { track_delay: false } },
     ])
@@ -1281,7 +1286,9 @@ describe('a project the workspace does not hold', () => {
     await answer('projects:update', (snap) => {
       snap.projects[0].track_delay = true
     })
-    expect(find('[data-project-delay-toggle] button').getAttribute('aria-checked')).toBe('true')
+    expect(delay.getAttribute('aria-checked')).toBe('true')
+    expect(delay.hasAttribute('aria-disabled')).toBe(false)
+    expect(document.activeElement).toBe(delay)
     await select(roleOf('leo'), 'viewer')
     expect(sent('projects:setAccess')).toEqual([
       { org_id: org, id: 'plan', user_id: 'leo', level: 'viewer', expected: { level: 'user' } },

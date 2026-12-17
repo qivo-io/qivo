@@ -33,9 +33,11 @@ export function useRecoveryLink(fallback: RefObject<HTMLElement | null>) {
   }, [])
   const close = () => {
     const source = link?.source
-    focusAfterRender(() =>
-      source?.isConnected && !source.matches(':disabled') ? source : fallback.current,
-    )
+    focusAfterRender(() => {
+      const target = source?.isConnected && !source.matches(':disabled') ? source : fallback.current
+      target?.scrollIntoView?.({ block: 'nearest' })
+      return target
+    })
     setLink(null)
   }
   return { link, begin, close }
