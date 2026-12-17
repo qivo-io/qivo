@@ -526,7 +526,12 @@ function ViewFilters({
         </Toggle>
       )}
 
-      {!off('focus') && <FocusButton filters={filters} setFilters={setFilters} ground={ground} />}
+      {!off('focus') && (
+        <>
+          {ground === 'well' && <span aria-hidden="true" className="workspace-bar-divider" />}
+          <FocusButton filters={filters} setFilters={setFilters} ground={ground} />
+        </>
+      )}
     </>
   )
 }

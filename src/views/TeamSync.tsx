@@ -706,7 +706,11 @@ export function TeamSync({
       </span>
       {meeting.shows && (
         <>
-          {inBar ? <span className="workspace-bar-divider" /> : <div className="flex-1" />}
+          {inBar ? (
+            <span aria-hidden="true" className="workspace-bar-divider" />
+          ) : (
+            <div className="flex-1" />
+          )}
           <WalkRail
             people={[...humans, ...agents]}
             current={picked?.id ?? step}

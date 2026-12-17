@@ -25,7 +25,6 @@ export function useOverviewSummary(
       <Fact label="Tasks left" name="tasks-left" state={counts.state}>
         {tasksLeft ?? placeholder(counts)}
       </Fact>
-      {bar && <span className="workspace-bar-divider" />}
       <Fact label="Hours left" name="hours-left" state={counts.state}>
         {c ? `${fmtHours(c.left_tenths / 10)}h` : placeholder(counts)}
       </Fact>
@@ -47,7 +46,7 @@ export function useOverviewSummary(
           <span className="pov-scope">
             {info.mine ? 'My view' : <ProjectName project={info} />}
           </span>
-          <span className="workspace-bar-divider" />
+          <span aria-hidden="true" className="workspace-bar-divider" />
           {figures}
         </WorkspaceBar>
       ),

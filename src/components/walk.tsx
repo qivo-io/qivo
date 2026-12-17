@@ -284,14 +284,14 @@ export function WalkNavigation({
         : `${reviewed} of ${total} task${total === 1 ? '' : 's'} reviewed`
   return (
     <>
-      {inBar && <span className="workspace-bar-divider" />}
+      {inBar && <span aria-hidden="true" className="workspace-bar-divider" />}
       <span
         {...hook('progress')}
         className={cn('text-sm text-text-1 tabular-nums', inBar && 'px-2')}
       >
         {inBar ? <MenuLabel reserve="1000 of 1000 tasks reviewed">{progress}</MenuLabel> : progress}
       </span>
-      {inBar ? <span className="workspace-bar-divider" /> : <div className="[flex:1]" />}
+      {!inBar && <div className="[flex:1]" />}
       <Button
         type="button"
         variant="ghost"

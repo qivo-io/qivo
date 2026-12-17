@@ -1881,6 +1881,7 @@ function Roadmap({
             showProjection={showProjection}
             onProjection={setShowProjection}
           />
+          {!mobile && <span aria-hidden="true" className="workspace-bar-divider" />}
           {/* "Auto-move" (deviation #236; "Auto-correct" before that, and
             "Auto-schedule" before that): it MOVES the tasks whose dates
             contradict a dependency they already have — after their blockers —

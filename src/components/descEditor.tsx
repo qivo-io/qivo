@@ -1690,7 +1690,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               }}
             />
           </span>
-          <span className="mdgroup">
+          <span className="mdgroup mdgroup-divided">
             {btn(`Bold (${MOD}B)`, active?.bold, () => chain().toggleBold().run(), <b>B</b>)}
             {btn(`Italic (${MOD}I)`, active?.italic, () => chain().toggleItalic().run(), <i>I</i>)}
             {btn(
@@ -1723,7 +1723,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               <span className="!font-mono [font-size:var(--fs-xs)]">{'</>'}</span>,
             )}
           </span>
-          <span className="mdgroup">
+          <span className="mdgroup mdgroup-divided">
             {btn(
               'Bulleted list',
               active?.list === 'bulletList',
