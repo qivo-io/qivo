@@ -988,26 +988,51 @@ describe('the boot on a task address', () => {
 /* A Google or Microsoft sign-in returns with a one-time token that only the
    browser that started it redeems (lib/providerSignIn.ts). */
 describe('a provider sign-in', () => {
+  const task = '/app/north-star/tasks/qn-7'
+  const preferences = '/app/~/settings/account-notifications'
   it.each([
-    { where: 'a browser', shell: null },
-    { where: 'the desktop app', shell: 'http://localhost:3000/app?desktop_auth=shell-state' },
-  ])('started in $where returns to an address that it redeems', async ({ shell }) => {
-    if (shell)
-      vi.stubGlobal('qivoDesktop', {
-        auth: { beginOAuth: async () => ({ callbackURL: shell }), openOAuth: async () => true },
-      })
-    auth.social.mockClear()
-    await render()
-    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
-    await press('[data-oauth-google]')
-    await vi.waitFor(() => expect(auth.social).toHaveBeenCalledOnce())
-    const [sent] = auth.social.mock.lastCall
-    expect(sent.errorCallbackURL).toBe(sent.callbackURL)
-    const carried = new URL(sent.callbackURL).searchParams.get(SIGN_IN_PARAM)
-    if (shell) expect(sent.callbackURL).toBe(shell)
-    else expect(sent.callbackURL).toBe(`http://localhost:3000/app?${SIGN_IN_PARAM}=${carried}`)
-    expect(claimProviderReturn(carried)).toBe('ours')
-  })
+    { where: 'a browser', from: '/app', back: '/app' },
+    {
+      where: 'a browser on a notification task link',
+      from: `${task}?next=https://example.com&ott=old#private`,
+      back: task,
+    },
+    {
+      where: 'a browser on a notification preferences link',
+      from: preferences,
+      back: preferences,
+      provider: 'azure',
+    },
+    { where: 'an invalid organization', from: '/app/north--star/tasks/qn-7', back: '/app' },
+    { where: 'an invalid task', from: '/app/north-star/tasks/qn-0', back: '/app' },
+    { where: 'a different route', from: `${task}/more`, back: '/app' },
+    { where: 'the sign-up form', from: `${task}#signup`, back: '/app' },
+    {
+      where: 'the desktop app',
+      from: task,
+      shell: 'http://localhost:3000/app?desktop_auth=shell-state',
+    },
+  ])(
+    'started in $where returns to an address that it redeems',
+    async ({ from, back, provider = 'google', shell }) => {
+      history.replaceState(null, '', from)
+      if (shell)
+        vi.stubGlobal('qivoDesktop', {
+          auth: { beginOAuth: async () => ({ callbackURL: shell }), openOAuth: async () => true },
+        })
+      auth.social.mockClear()
+      await render()
+      await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+      await press(`[data-oauth-${provider}]`)
+      await vi.waitFor(() => expect(auth.social).toHaveBeenCalledOnce())
+      const [sent] = auth.social.mock.lastCall
+      expect(sent.errorCallbackURL).toBe(sent.callbackURL)
+      const carried = new URL(sent.callbackURL).searchParams.get(SIGN_IN_PARAM)
+      if (shell) expect(sent.callbackURL).toBe(shell)
+      else expect(sent.callbackURL).toBe(`http://localhost:3000${back}?${SIGN_IN_PARAM}=${carried}`)
+      expect(claimProviderReturn(carried)).toBe('ours')
+    },
+  )
 
   /* A failed return then ends signed out, never in a login that the browser
      held before. */

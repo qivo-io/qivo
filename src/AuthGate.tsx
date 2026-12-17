@@ -34,7 +34,7 @@ import { Label } from '@/components/ui/label'
 import { api } from '../convex/_generated/api'
 import { CONNECTION_REQUEST_INVALID } from '../convex/lib/connectionRequest'
 import { asciiEmail } from '../convex/lib/email'
-import { LIMITS } from '../convex/lib/limits'
+import { LIMITS, SLUG_SHAPE } from '../convex/lib/limits'
 import type { Seatless } from '../convex/lib/workspaceJoin'
 import { AppearanceProvider } from './AppearanceProvider'
 import { LegalLink, LegalLinks } from './components/LegalLink'
@@ -58,9 +58,21 @@ import { addressedTask } from './lib/router'
 import { unconfirmedNote } from './lib/unconfirmedNote'
 import { beginUpdateBlock, isUpdateBlocked, useUpdateBlocker } from './lib/updateSafety'
 import { loadWorkspace, preloadWorkspacePage } from './lib/workspacePreload'
-import { initStore, P } from './store/planner'
+import { ISSUE_PREFIX, initStore, P } from './store/planner'
 
 const App = lazyFromModule(loadWorkspace, (module) => module.default)
+
+function isNotificationPath(path: string): boolean {
+  if (path === '/app/~/settings/account-notifications') return true
+  const task = addressedTask(path, '')
+  return (
+    !!task &&
+    task.slug.length <= LIMITS.slug.max &&
+    SLUG_SHAPE.test(task.slug) &&
+    task.ref.startsWith(`${ISSUE_PREFIX}-`) &&
+    path === `/app/${task.slug}/tasks/${task.ref.toLowerCase()}`
+  )
+}
 
 function handoffDesktopOAuth(url: URL): boolean {
   // The hosted callback runs in the user's system browser. It must not
@@ -871,10 +883,12 @@ export function AuthGate() {
         return
       }
       const desktop = window.qivoDesktop
-      const callbackURL = startProviderSignIn(
-        desktop ? (await desktop.auth.beginOAuth()).callbackURL : authReturnURL,
-        provider,
-      )
+      const returnURL = desktop
+        ? (await desktop.auth.beginOAuth()).callbackURL
+        : !connection && mode === 'in' && isNotificationPath(location.pathname)
+          ? `${location.origin}${location.pathname}`
+          : authReturnURL
+      const callbackURL = startProviderSignIn(returnURL, provider)
       const { data, error } = await withinRequestBudget((signal) =>
         authClient.signIn.social({
           provider: provider === 'azure' ? 'microsoft' : 'google',
