@@ -94,12 +94,14 @@
        new answers with the batches that replace it, so the list shows the
        answers of one moment. A row that moved out of that batch never
        shows twice, and one that moved into it never goes missing.
-     - A batch refused for its position, as after the server's secret
-       rotated, starts the list again from its first batch, once for one
-       key and visit of a kept page; a second refusal is the list's
-       failure, and Retry, or the kept page showing again, starts it
-       again. Any other failure shows in place of that batch with its last
-       rows, and the list shows no end while it stands.
+     - A refusal of the list's `start` goes back to the beginning. Any
+       other position refusal, as after the server's secret rotated, starts
+       the list again from its first batch, once for one key and visit of
+       a kept page. A second refusal fails the list until Retry or the kept
+       page shows again. Any other failure shows in place of that batch,
+       and the list shows no end while it stands. A failure or a stop
+       without moving keeps the last rows unless the source sets
+       `discardRetainedRows`.
      - While the tab or the desktop window is hidden (lib/viewVisibility.ts)
        every batch's read stops and the answers stay. On return the same
        batches read again, and the list is `refreshing` until each has
@@ -153,6 +155,11 @@ export type BatchSource<A> =
   | {
       kind: 'live'
       query: FunctionReference<'query'>
+      /** The first batch reads after this position. Include it in the key. */
+      start?: string | null
+      /** Opens a new key at the beginning if the server refuses `start`. */
+      onStartRefused?: () => void
+      discardRetainedRows?: boolean
       /** the query's arguments for one batch, in a fixed key order with
           empty fields left out, so equal batches share one subscription */
       args: (at: BatchAt) => Record<string, Value>
@@ -583,9 +590,6 @@ function liveEngine<A, Row>(
   options: () => PagedListOptions<A, Row>,
   changed: () => void,
 ): Engine<A, Row> {
-  /* What a batch shows: an answer with rows, a first answer with none, or
-     the rows it showed before beside an answer whose read stopped without
-     moving or beside a failure. */
   type Shown =
     | { kind: 'ok'; answer: A; batch: ListBatch<Row> }
     | { kind: 'held'; answer: A }
@@ -602,7 +606,7 @@ function liveEngine<A, Row>(
     /** whether `held` came from the read open now */
     fresh: boolean
     shown: Shown | null
-    /** the rows a failure shows before the batch answered once. A Load
+    /** the rows a failure can keep before the batch answered once. A Load
         more's pinned batch keeps the rows of the open batch it replaces,
         and a split's first half those of the batch it splits. */
     kept: readonly Row[]
@@ -613,6 +617,7 @@ function liveEngine<A, Row>(
   type Swap = { from: Batch[]; to: Batch[]; why: 'more' | 'split' }
 
   let key: string | null = null
+  let start: string | null = null
   let visible = true
   // whether a kept page holds the list hidden, its effects stopped
   let kept = false
@@ -706,7 +711,7 @@ function liveEngine<A, Row>(
   function restart() {
     stopAll()
     failed = false
-    if (key !== null) shown = [newBatch(null, null)]
+    if (key !== null) shown = [newBatch(start, null)]
   }
 
   /* Settles once the transition that brought a result is over, so every
@@ -738,14 +743,14 @@ function liveEngine<A, Row>(
   function settledOf(b: Batch): Shown | null | undefined {
     const held = b.held
     if (held === null) return undefined
-    // the rows it showed, which a failure or a stop without moving keeps
-    const rows = rowsOf(b)
+    const o = options()
+    const rows = o.source.kind === 'live' && o.source.discardRetainedRows ? [] : rowsOf(b)
     if ('error' in held && held.error !== undefined)
       return { kind: 'error', error: held.error, rows }
     const answer = held.value as A
-    const batch = options().batch(answer)
+    const batch = o.batch(answer)
     if (batch === null)
-      return b.after === null
+      return b.after === start
         ? { kind: 'held', answer }
         : { kind: 'error', error: new Error('a later batch answered no rows'), rows }
     if (splitAt(b, batch) !== null) return null
@@ -777,9 +782,18 @@ function liveEngine<A, Row>(
     return b.kept
   }
 
-  /** Answers a position refusal. The list starts again once for its key,
-      then fails. */
-  function refused() {
+  function refused(b: Batch) {
+    if (start !== null && b.after === start) {
+      const o = options()
+      if (o.key !== key) return
+      start = null
+      if (o.source.kind === 'live' && o.source.onStartRefused) {
+        stopAll()
+        o.source.onStartRefused()
+        changed()
+        return
+      }
+    }
     if (restarted === key) {
       stopAll()
       failed = true
@@ -798,7 +812,7 @@ function liveEngine<A, Row>(
     for (const s of swaps)
       for (let i = 0; i < s.to.length; i++) {
         const b = s.to[i] as Batch
-        if (refusedPosition(b)) return refused()
+        if (refusedPosition(b)) return refused(b)
         const settled = settledOf(b)
         if (settled === undefined) continue
         if (settled !== null) b.shown = settled
@@ -813,7 +827,7 @@ function liveEngine<A, Row>(
     // splits, before any swap replaces what it stood for
     const fresh: [Batch, Shown][] = []
     for (const b of shown) {
-      if (refusedPosition(b)) return refused()
+      if (refusedPosition(b)) return refused(b)
       const swap = swaps.find((s) => s.from.includes(b))
       // Load more shows the open batch's answer from the press
       if (swap?.why === 'more') continue
@@ -890,6 +904,7 @@ function liveEngine<A, Row>(
   function view(): ListState<A, Row> {
     if (key === null) return empty()
     const o = options()
+    if (o.source.kind === 'live' && o.source.start !== undefined && key !== o.key) return empty()
     const batches = batchesView()
     const rows = batches.flatMap((b) => b.rows)
     const answers = shown.flatMap((b) =>
@@ -931,6 +946,8 @@ function liveEngine<A, Row>(
   return {
     open(next) {
       key = next
+      const { source } = options()
+      start = source.kind === 'live' ? (source.start ?? null) : null
       restarted = null
       restart()
       changed()

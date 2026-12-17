@@ -1,5 +1,5 @@
 import type { FunctionReturnType } from 'convex/server'
-import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
@@ -21,15 +21,50 @@ import { type LabelChoice, P } from '../store/planner'
 
 type LabelBatch = FunctionReturnType<typeof api.labels.picker>
 
-export type SearchLabel = LabelChoice & { org_id: string; unavailable?: 'deleted' | 'access' }
+export type SearchLabel = LabelChoice & {
+  org_id: string
+  unavailable?: 'deleted' | 'access'
+  stale?: boolean
+}
 
 type Selection = {
   selected: SearchLabel[]
   onChange: (labels: SearchLabel[]) => void
 }
 
+type LabelMenuProps = Selection & { org?: string; retry: (() => void) | null }
+
 function LabelDot({ color }: { color: string }) {
   return <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />
+}
+
+function LabelNotice({
+  children,
+  batch,
+  retry,
+}: {
+  children: string
+  batch?: 'failed' | 'stuck'
+  retry: (() => void) | null
+}) {
+  return (
+    <div
+      role="alert"
+      data-labels-batch-note={batch}
+      className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm text-text-2"
+    >
+      {children}
+      <Button
+        type="button"
+        variant="ghost"
+        className="h-control-sm text-sm"
+        aria-disabled={!retry || undefined}
+        onClick={retry ?? undefined}
+      >
+        {retry ? 'Retry' : 'Loading…'}
+      </Button>
+    </div>
+  )
 }
 
 function OrganizationLabels({
@@ -46,20 +81,27 @@ function OrganizationLabels({
   restoreLostFocus: () => void
 }) {
   const [start, setStart] = useState<string | null>(null)
+  const group = useRef<HTMLDivElement>(null)
+  const move = (cursor: string | null) => {
+    field.current?.focus({ preventScroll: true })
+    group.current?.scrollIntoView({ block: 'start' })
+    setStart(cursor)
+  }
   const list = usePagedList<LabelBatch, LabelChoice>({
     key: start ?? org,
     source: {
       kind: 'live',
       query: api.labels.picker,
-      args: ({ after, through }) => {
-        const cursor = after ?? start
-        return {
-          org_id: org,
-          ...(search ? { search } : {}),
-          ...(cursor ? { after: cursor } : {}),
-          ...(through ? { through } : {}),
-        }
-      },
+      start,
+      onStartRefused: () => move(null),
+      discardRetainedRows: true,
+      args: ({ after, through }) => ({
+        org_id: org,
+        read_only: true,
+        ...(search ? { search } : {}),
+        ...(after ? { after } : {}),
+        ...(through ? { through } : {}),
+      }),
     },
     batch: (answer) => answer,
     id: (row) => row.id,
@@ -67,25 +109,28 @@ function OrganizationLabels({
   })
   const current = selected.filter((label) => label.org_id === org)
   const checked = new Map(current.map((label) => [label.id, label]))
-  const loaded = list.batches.flatMap((batch) => (batch.note === 'failed' ? [] : batch.rows))
-  const listed = new Set(loaded.map((label) => label.id))
+  const listed = new Set(list.rows.map((label) => label.id))
   const last = list.answers.at(-1)
   const exact = last?.exact
-  const extra = exact && !checked.has(exact.id) ? [...current, exact] : current
-  const matches = allWordsMatcher(nameKey(search))
-  const rows: SearchLabel[] = []
-  for (const row of [...extra.filter((label) => !listed.has(label.id)), ...loaded]) {
-    const label = checked.get(row.id) ?? { ...row, org_id: org }
-    if (matches(nameKey(label.name))) rows.push(label)
-  }
+  const words = allWordsMatcher(nameKey(search))
+  const matches = (label: SearchLabel) => words(nameKey(label.name))
+  const extra = current.filter(
+    (label) => !listed.has(label.id) && (!search || (!label.stale && matches(label))),
+  )
+  if (exact && !listed.has(exact.id) && (!checked.has(exact.id) || checked.get(exact.id)?.stale))
+    extra.push({ ...exact, org_id: org })
+  const batches = list.batches.map((batch) => ({
+    ...batch,
+    rows: batch.rows
+      .map((row) => {
+        const pick = checked.get(row.id)
+        return pick && !pick.stale ? pick : { ...row, org_id: org }
+      })
+      .filter(matches),
+  }))
+  const rows = [...extra, ...batches.flatMap((batch) => batch.rows)]
   const end = listEnd({ ...list, rows }, search !== '' && !start)
   const next = end === 'full' ? last?.next : null
-  const group = useRef<HTMLDivElement>(null)
-  const move = (cursor: string | null) => {
-    field.current?.focus({ preventScroll: true })
-    group.current?.scrollIntoView({ block: 'start' })
-    setStart(cursor)
-  }
   const focusSearch = () => field.current
   const { more } = useLoadMore(
     list,
@@ -100,6 +145,41 @@ function OrganizationLabels({
   const focusAfter = useFocusAfterRender()
   useLayoutEffect(restoreLostFocus)
 
+  const option = (label: SearchLabel) => {
+    const active = checked.has(label.id)
+    return (
+      <MenuItem
+        key={label.id}
+        data-label-option={label.id}
+        data-label-unavailable={label.unavailable ? true : undefined}
+        aria-label={label.unavailable ? `Remove unavailable label ${label.name}` : undefined}
+        active={active}
+        aria-pressed={active}
+        onClick={() => {
+          if (active) {
+            focusAfter(focusSearch)
+            onChange(selected.filter((item) => item.id !== label.id))
+          } else onChange([...selected, label])
+        }}
+      >
+        {label.unavailable ? (
+          <>
+            <Icon name="close" size={14} />
+            <span className="text-sm text-text-2">Unavailable</span>
+          </>
+        ) : label.stale ? (
+          <>
+            <Icon name="warning" size={14} />
+            <span className="shrink-0 text-sm text-text-2">Last known name</span>
+          </>
+        ) : (
+          <LabelDot color={label.color} />
+        )}
+        <span className="min-w-0 truncate">{label.name}</span>
+      </MenuItem>
+    )
+  }
+
   return (
     <div ref={group}>
       {start && (
@@ -107,60 +187,22 @@ function OrganizationLabels({
           Back to start
         </MenuItem>
       )}
-      {rows.map((label) => {
-        const active = checked.has(label.id)
-        return (
-          <MenuItem
-            key={label.id}
-            data-label-option={label.id}
-            data-label-unavailable={label.unavailable ? true : undefined}
-            aria-label={label.unavailable ? `Remove unavailable label ${label.name}` : undefined}
-            active={active}
-            aria-pressed={active}
-            onClick={() => {
-              if (active) {
-                focusAfter(focusSearch)
-                onChange(selected.filter((item) => item.id !== label.id))
-              } else onChange([...selected, label])
-            }}
-          >
-            {label.unavailable ? (
-              <>
-                <Icon name="close" size={14} />
-                <span className="text-sm text-text-2">Unavailable</span>
-              </>
-            ) : (
-              <LabelDot color={label.color} />
-            )}
-            <span className="min-w-0 truncate">{label.name}</span>
-          </MenuItem>
-        )
-      })}
-      {list.batches.map((batch, index) => {
-        if (!batch.note || (batch.note === 'failed' && index === list.batches.length - 1))
-          return null
-        return (
-          <div
-            key={batch.id}
-            role="alert"
-            data-labels-batch-note={batch.note}
-            className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm text-text-2"
-          >
-            {batch.note === 'failed'
-              ? "Couldn't load these labels."
-              : 'Qivo could not check part of the list.'}
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-control-sm text-sm"
-              aria-disabled={batch.retrying || undefined}
-              onClick={() => !batch.retrying && list.retry(batch.id)}
+      {extra.map(option)}
+      {batches.map((batch, index) => (
+        <Fragment key={batch.id}>
+          {batch.rows.map(option)}
+          {batch.note && (batch.note === 'stuck' || index < batches.length - 1) && (
+            <LabelNotice
+              batch={batch.note}
+              retry={batch.retrying ? null : () => list.retry(batch.id)}
             >
-              {batch.retrying ? 'Loading…' : 'Retry'}
-            </Button>
-          </div>
-        )
-      })}
+              {batch.note === 'failed'
+                ? "Couldn't load these labels."
+                : 'Qivo could not check part of the list.'}
+            </LabelNotice>
+          )}
+        </Fragment>
+      ))}
       {next ? (
         <MenuItem data-palette-label-next onClick={() => move(next)}>
           Next
@@ -180,7 +222,7 @@ function OrganizationLabels({
   )
 }
 
-function LabelMenu({ org, selected, onChange }: Selection & { org?: string }) {
+function LabelMenu({ org, selected, onChange, retry }: LabelMenuProps) {
   const [text, setText] = useState('')
   const { typed, settled, tooLong } = useSettledSearch(text, LIMITS.search)
   const field = useRef<HTMLInputElement>(null)
@@ -231,6 +273,9 @@ function LabelMenu({ org, selected, onChange }: Selection & { org?: string }) {
           All labels
         </MenuItem>
         <MenuDivider />
+        {selected.some((label) => label.stale) && (
+          <LabelNotice retry={retry}>Couldn't refresh selected labels.</LabelNotice>
+        )}
         {lost.map((label, index) => {
           const number = lost.length > 1 ? ` ${index + 1}` : ''
           return (
@@ -274,20 +319,19 @@ function LabelMenu({ org, selected, onChange }: Selection & { org?: string }) {
   )
 }
 
-export function SearchLabelPicker({
-  org,
-  disabled,
-  selected,
-  onChange,
-}: Selection & { org?: string; disabled: boolean }) {
+export function SearchLabelPicker({ disabled, ...props }: LabelMenuProps & { disabled: boolean }) {
   const mobile = useMobile()
+  const { selected } = props
   const unavailable = selected.filter((label) => label.unavailable).length
+  const stale = selected.some((label) => label.stale)
   const text =
     selected.length > 1
       ? `${selected.length} labels${unavailable ? `, ${unavailable} unavailable` : ''}`
       : unavailable
         ? 'Unavailable label'
-        : (selected[0]?.name ?? 'All labels')
+        : stale
+          ? '1 label'
+          : (selected[0]?.name ?? 'All labels')
   return (
     <Popover
       picker
@@ -301,15 +345,18 @@ export function SearchLabelPicker({
         <FieldTrigger
           data-palette-labels
           disabled={disabled}
-          aria-label={`Labels, ${text}`}
+          aria-label={`Labels, ${text}${stale ? ', names may be out of date' : ''}`}
           className="h-control-sm min-w-0 max-w-[180px] font-sans"
         >
-          {selected.length === 1 && !unavailable && <LabelDot color={selected[0].color} />}
+          {stale && <Icon name="warning" size={14} />}
+          {selected.length === 1 && !unavailable && !stale && (
+            <LabelDot color={selected[0].color} />
+          )}
           <span className="min-w-0 truncate">{text}</span>
         </FieldTrigger>
       )}
     >
-      {() => <LabelMenu org={org} selected={selected} onChange={onChange} />}
+      {() => <LabelMenu {...props} />}
     </Popover>
   )
 }

@@ -63,6 +63,7 @@ let publish: (snapshot: Snapshot) => void
 const labelReads = new Set<(failed: boolean) => void>()
 const pickerReads = new Set<() => void>()
 let pinnedFault: 'failed' | 'stuck' | null
+let nextFault: 'refused' | 'stuck' | null
 let calls: Call[]
 let ctx: {
   setScope: ReturnType<typeof vi.fn<(scopeId: string) => void>>
@@ -176,6 +177,7 @@ async function open({
   snap = fixture(partner)
   calls = []
   pinnedFault = null
+  nextFault = null
   resolving = {}
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
@@ -183,8 +185,10 @@ async function open({
       const read = () => {
         try {
           const batch = labelPickerStandIn(snap, args)
-          if (args.after && args.through && pinnedFault) {
-            if (pinnedFault === 'failed') throw new Error('Label batch failed')
+          const fault = args.through ? pinnedFault : nextFault
+          if (args.after && fault) {
+            if (fault === 'refused') throw new ConvexError({ code: 'bad_request' })
+            if (fault === 'failed') throw new Error('Label batch failed')
             next({ ...batch, rows: [], stopped: true, next: args.after })
           } else next(batch)
         } catch (error) {
@@ -204,6 +208,7 @@ async function open({
         }
       }
       labelReads.add(read)
+      read(false)
       return () => labelReads.delete(read)
     }
     if (isProjectNavRead(name)) answerProjectNav(snap, name, args, next, fail)
@@ -597,7 +602,11 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     await last().answer([task(5)])
     snap.labels[1] = { ...snap.labels[1], name: 'Defect', name_lower: 'defect', color: '#112233' }
     await publishLabels(true)
-    expect(labels().textContent).toBe('Bug')
+    expect(labelOption('partner').textContent).toBe('Defect')
+    expect(labelOption('partner').getAttribute('aria-pressed')).toBe('true')
+    expect(labels().textContent).toBe('1 label')
+    expect(labels().querySelector('[style*="background"]')).toBeNull()
+    expect(labelOption('home').textContent).toBe('Bug')
     await publishLabels()
     expect(labels().textContent).toBe('Defect')
     expect(labelOption('partner').textContent).toBe('Defect')
@@ -609,6 +618,46 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     await press(labelSearch(), 'Escape')
     await click(labels())
     expect(labelOption('partner').textContent).toBe('Defect')
+    expect(calls).toHaveLength(2)
+    expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('finds the new exact name and retries selected labels without changing the search', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    await type('firm')
+    await click(labels())
+    await click(labelOption('bug'))
+    expect(last().args.labels).toEqual([labelRef('bug')])
+    await last().answer([task(5)])
+    snap.labels[0] = { ...snap.labels[0], name: 'Defect', name_lower: 'defect', color: '#112233' }
+    for (let i = 1; i <= 25; i++) addLabel(`lot-${i}`, `Check defect ${i}`)
+    addLabel('replacement', 'Bug')
+    await publishLabels(true)
+    expect(labelOption('bug').textContent).toContain('Last known name')
+    expect(labelOption('replacement').textContent).toBe('Bug')
+    expect(labelOption('replacement').getAttribute('aria-pressed')).toBe('false')
+    await key('bug', labelSearch())
+    await wait(300)
+    expect(labelOption('replacement').textContent).toBe('Bug')
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+    await key('defect', labelSearch())
+    await wait(300)
+    expect(document.querySelectorAll('[data-label-option]')).toHaveLength(26)
+    expect(labelOption('bug').textContent).toBe('Defect')
+    expect(labelOption('bug').getAttribute('aria-pressed')).toBe('true')
+    expect(labelOption('bug').querySelector<HTMLElement>('[style]')?.style.backgroundColor).toBe(
+      'rgb(17, 34, 51)',
+    )
+    expect(values()).toEqual(['issue-QN-5'])
+    const alert = find('[data-palette-label-picker] [role="alert"]')
+    expect(alert.textContent).toContain("Couldn't refresh selected labels.")
+    const retry = alert.querySelector('button')
+    retry?.focus()
+    await click(retry)
+    expect(document.activeElement).toBe(labelSearch())
+    expect(labels().textContent).toBe('Defect')
+    expect(document.querySelector('[data-palette-label-picker] [role="alert"]')).toBeNull()
     expect(calls).toHaveLength(2)
     expect(values()).toEqual(['issue-QN-5'])
   })
@@ -703,21 +752,34 @@ describe('the Search palette', { timeout: 20_000 }, () => {
   })
 
   it.each(['failed', 'stuck'] as const)(
-    'offers Retry for a %s batch above the last one',
+    'keeps a moved label below the %s batch and restores the missing rows on Retry',
     async (fault) => {
       await open()
-      for (let i = 1; i <= 51; i++) addLabel(`lot-${i}`, `Lot ${i}`)
+      for (let i = 1; i <= 51; i++) addLabel(`lot-${i}`, `Lot ${String(i).padStart(2, '0')}`)
       await click(labels())
       await click(find('[data-picker-more]'))
+      expect(document.querySelectorAll('[data-label-option]')).toHaveLength(50)
+      expect(labelOption('lot-26').textContent).toBe('Lot 26')
+      snap.labels[25] = { ...snap.labels[25], name: 'Rework', name_lower: 'rework' }
       pinnedFault = fault
       await click(find('[data-picker-more]'))
-      const retry = find(`[data-labels-batch-note="${fault}"] button`)
-      expect(retry.textContent).toBe('Retry')
-      expect(document.querySelector('[data-picker-empty]')).toBeNull()
+      expect(labelOption('lot-26').textContent).toBe('Rework')
+      expect(document.querySelectorAll('[data-label-option]')).toHaveLength(27)
+      const note = find(`[data-labels-batch-note="${fault}"]`)
+      expect(note.previousElementSibling).toBe(labelOption('lot-25'))
+      expect(note.nextElementSibling).toBe(labelOption('lot-51'))
+      expect(document.querySelector('[data-picker-more], [data-palette-label-next]')).toBeNull()
       pinnedFault = null
+      const retry = note.querySelector('button')
+      expect(retry?.textContent).toBe('Retry')
+      retry?.focus()
       await click(retry)
+      expect(document.activeElement).toBe(labelSearch())
       expect(document.querySelector('[data-labels-batch-note]')).toBeNull()
       expect(document.querySelectorAll('[data-label-option]')).toHaveLength(51)
+      expect(labelOption('lot-27').textContent).toBe('Lot 27')
+      expect(labelOption('lot-26').textContent).toBe('Rework')
+      expect(document.querySelector('[data-picker-more], [data-palette-label-next]')).toBeNull()
     },
   )
 
@@ -1015,6 +1077,40 @@ describe('the Search palette', { timeout: 20_000 }, () => {
       PICKER_CAPS.labels = previous
     }
   })
+
+  it.each(['refused', 'stuck'] as const)(
+    'recovers from a %s Next at the label list limit',
+    async (fault) => {
+      await open()
+      for (let i = 1; i <= 25; i++) addLabel(`lot-${i}`, `Lot ${i}`)
+      addLabel('rework', 'Rework')
+      const { PICKER_CAPS } = await import('../lib/pickerCaps')
+      const previous = PICKER_CAPS.labels
+      PICKER_CAPS.labels = 25
+      try {
+        await click(labels())
+        nextFault = fault
+        await click(find('[data-palette-label-next]'))
+        nextFault = null
+        if (fault === 'refused') {
+          expect(document.querySelectorAll('[data-label-option]')).toHaveLength(25)
+          expect(document.querySelector('[data-palette-label-first]')).toBeNull()
+          await click(find('[data-palette-label-next]'))
+        } else {
+          expect(document.querySelector('[data-palette-label-next]')).toBeNull()
+          const retry = find('[data-labels-batch-note="stuck"] button')
+          retry.focus()
+          await click(retry)
+          expect(document.activeElement).toBe(labelSearch())
+        }
+        expect(document.querySelector('[data-palette-label-picker] [role="alert"]')).toBeNull()
+        expect(document.querySelectorAll('[data-label-option]')).toHaveLength(1)
+        expect(labelOption('rework').textContent).toBe('Rework')
+      } finally {
+        PICKER_CAPS.labels = previous
+      }
+    },
+  )
 
   it('starts Search in on the sub-project it opened for, once the server resolves it', async () => {
     let release = () => {}

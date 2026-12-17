@@ -13,6 +13,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { api } from '../../convex/_generated/api'
 import type { Doc } from '../../convex/_generated/dataModel'
+import type { LabelPickerArgs } from '../../convex/model/labels'
 import { as, NOW, newT, plantSeat, type T, uuid, wholeOf } from '../../convex/tests/helpers.setup'
 import { plantNorthstar } from '../../convex/tests/northstar.setup'
 import {
@@ -199,13 +200,15 @@ describe("the label picker's and byIds' stand-ins", () => {
     for (const who of [f.nora, guest]) {
       const ws = await wholeOf(f.t, who)
       if (!ws) throw new Error('no workspace')
-      const read = async (args: Omit<LabelPageArgs, 'org_id'>, stand = args) => ({
+      const read = async (args: LabelPickerArgs, stand = args) => ({
         server: await as(f.t, who).query(api.labels.picker, { org_id: f.org.id, ...args }),
         stand: labelPickerStandIn(ws, { org_id: f.org.id, ...stand }),
       })
       const first = await read({})
       expect(first.server.can_create).toBe(who === f.nora)
       expect(shape(first.stand), who.name).toEqual(shape(first.server))
+      const readOnly = await read({ read_only: true, search: 'emile' })
+      expect(shape(readOnly.stand), who.name).toEqual(shape(readOnly.server))
       // a later batch leaves can_create out
       const rest = await read({ after: first.server.next ?? '' }, { after: first.stand.next ?? '' })
       expect(rest.server).not.toHaveProperty('can_create')

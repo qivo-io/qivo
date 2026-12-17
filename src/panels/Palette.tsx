@@ -86,15 +86,16 @@ function useSearchLabels() {
     else batches.push({ org_id, ids: [id] })
   }
   const keys = batches.map((batch) => JSON.stringify(batch))
-  const { held } = useLiveViews<{ rows: LabelChoice[] }>(api.labels.byIds, keys)
+  const { held, retry } = useLiveViews<{ rows: LabelChoice[] }>(api.labels.byIds, keys)
   useLayoutEffect(() => {
     const allowed = new Set(orgs.map((org) => org.id))
-    const updates = new Map<string, LabelChoice | null>()
+    const updates = new Map<string, LabelChoice | null | 'failed'>()
     batches.forEach(({ org_id, ids }, index) => {
       const answer = held.get(keys[index])
       if (!answer) return
       if ('error' in answer) {
         if (endsAccess(answer.error)) allowed.delete(org_id)
+        else for (const id of ids) updates.set(id, 'failed')
         return
       }
       const byId = new Map(answer.value.rows.map((row) => [row.id, row]))
@@ -104,15 +105,20 @@ function useSearchLabels() {
     setPicked((current) =>
       current.map((label) => {
         if (!allowed.has(label.org_id))
-          return { ...label, name: '', color: '', unavailable: 'access' }
+          return { id: label.id, org_id: label.org_id, name: '', color: '', unavailable: 'access' }
         const row = updates.get(label.id)
         if (row === undefined) return label
-        if (row === null) return { ...label, unavailable: 'deleted' }
+        if (row === 'failed') return label.unavailable ? label : { ...label, stale: true }
+        if (row === null) return { ...label, stale: false, unavailable: 'deleted' }
         return { ...row, org_id: label.org_id }
       }),
     )
   }, [held, orgs])
-  return [selected, setPicked] as const
+  const failed = keys.some((key) => {
+    const answer = held.get(key)
+    return answer && 'error' in answer && !endsAccess(answer.error)
+  })
+  return [selected, setPicked, failed ? retry : null] as const
 }
 
 function searchKeyOf(
@@ -224,7 +230,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   // when a control changes or the text holds no term
   const [settled, setSettled] = useState('')
   const [includeArchived, setIncludeArchived] = useState(false)
-  const [labels, setLabels] = useSearchLabels()
+  const [labels, setLabels, retryLabels] = useSearchLabels()
   // the Search in pick, and whether the project Search opened for still
   // waits for the server to resolve it, while nothing is searched
   const [pick, setPick] = useState<ProjectPick>(EVERY)
@@ -592,6 +598,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
           org={scope?.org_id}
           disabled={resolving}
           selected={labels}
+          retry={retryLabels}
           onChange={(next) => {
             setLabels(next)
             setSettled(text)
