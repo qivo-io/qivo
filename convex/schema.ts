@@ -714,6 +714,7 @@ export default defineSchema({
     delivery: v.union(v.literal('recent'), v.literal('all')),
     inbox: v.optional(v.array(notificationCategoryValidator)),
     email: v.optional(v.array(notificationCategoryValidator)),
+    email_since: v.optional(v.record(v.string(), v.number())),
     // the last change of `delivery`; no live alert for an event at or before
     // NOTIFY.lag_ms before it
     changed_at: v.optional(v.number()),
@@ -748,9 +749,21 @@ export default defineSchema({
     org_id: v.string(),
     due_at: v.number(),
     attempt: v.optional(v.number()),
+    retry_at: v.optional(v.number()),
+    letter: v.optional(
+      v.object({
+        from: v.string(),
+        to: v.string(),
+        subject: v.string(),
+        text: v.string(),
+        html: v.string(),
+        reasons: v.string(),
+      }),
+    ),
     events: v.array(
       v.object({
         event_id: v.string(),
+        occurred_at: v.number(),
         actor_id: v.optional(v.id('profiles')),
         message_id: v.optional(v.id('messages')),
         categories: v.array(notificationCategoryValidator),
@@ -2787,6 +2800,7 @@ export default defineSchema({
     // write that leaves a row read and not snoozed keeps message_sweeps in
     // step (model/messages.ts noteSweepable).
     read_at: v.optional(v.string()),
+    email_eligible: v.optional(v.literal(true)),
     // Snooze: the item is hidden on every client until this ISO instant, when
     // the scheduled messages.wake clears it (or an arrival does — news wakes
     // the row). Every row of one (recipient, issue) item carries the SAME

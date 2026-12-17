@@ -2142,20 +2142,132 @@ describe('task notification preferences', () => {
     },
   )
 
-  it('retries transient mail failures under the same delivery key', async () => {
-    const { set, comment, finish, sent } = await setup()
+  it.each(['read', 'snooze'])(
+    'does not revive a canceled %s email when the item returns unread',
+    async (action) => {
+      const { f, issue, guest, read, set, comment, finish, sent, inbox } = await setup()
+      const task = { org_id: f.org.id, issue_id: issue.id }
+      await set('email', 'comment', true)
+      await comment('Please check the mockup')
+      if (action === 'read') {
+        await read()
+        await guest.mutation(api.messages.unreadItem, task)
+      } else {
+        await guest.mutation(api.messages.snoozeItem, {
+          ...task,
+          until: new Date(Date.now() + 2 * MINUTE).toISOString(),
+        })
+      }
+      await finish()
+      expect(await inbox()).toHaveLength(1)
+      expect((await inbox())[0].read_at).toBeUndefined()
+      expect((await inbox())[0].snoozed_until).toBeUndefined()
+      expect(sent).not.toHaveBeenCalled()
+      await comment('Another mockup')
+      await finish()
+      expect(sent).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('only emails new comments after turning comment email back on', async () => {
+    const { set, comment, advance, finish, sent } = await setup()
     await set('email', 'comment', true)
-    sent.mockResolvedValueOnce({
-      ok: false,
-      status: 503,
-      headers: new Headers(),
-      json: async () => ({}),
+    await comment('Earlier feedback')
+    await advance(1)
+    await set('email', 'comment', false)
+    await set('email', 'comment', true)
+    await finish()
+    expect(sent).not.toHaveBeenCalled()
+    await comment('Follow-up')
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the newest actor when an older change reaches a follower late', async () => {
+    const { t, f, issue, set, actor, advance, finish, sent } = await setup()
+    await set('email', 'other', true)
+    await advance(1)
+    await actor.mutation(api.issues.update, {
+      org_id: f.org.id,
+      id: issue.id,
+      patch: { title: 'Release checklist' },
     })
+    await t.mutation(internal.messages.notifyFollowers, {
+      org_id: f.org.id,
+      project_id: f.sub.id,
+      issue_id: issue.id,
+      task: issue._id,
+      actor_id: f.admin.id,
+      now: NOW,
+      note: { kind: 'change', parts: ['Priority: Low → Medium'], handed: false },
+      mentioned: [],
+      event_id: uuid(),
+    })
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('user updated the task')
+  })
+
+  it('retries a lost response with the identical request even after a task rename', async () => {
+    const { f, issue, actor, set, comment, advance, finish, sent } = await setup()
+    await set('email', 'comment', true)
+    sent.mockRejectedValueOnce(new TypeError('Connection closed'))
     await comment('Request a retry')
+    await advance(6)
+    expect(sent).toHaveBeenCalledTimes(1)
+    await actor.mutation(api.issues.update, {
+      org_id: f.org.id,
+      id: issue.id,
+      patch: { title: 'New title' },
+    })
     await finish()
     expect(sent).toHaveBeenCalledTimes(2)
     const keys = sent.mock.calls.map(([, request]) => request.headers['Idempotency-Key'])
     expect(keys[0]).toMatch(/^[a-f0-9]{64}$/)
     expect(keys[1]).toBe(keys[0])
+    expect(sent.mock.calls[1][1].body).toBe(sent.mock.calls[0][1].body)
+  })
+
+  it('waits out a provider rate limit before trying the same notification again', async () => {
+    const { set, comment, advance, sent } = await setup()
+    await set('email', 'comment', true)
+    sent.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      headers: new Headers({ 'Retry-After': '300' }),
+      json: async () => ({}),
+    })
+    await comment('Review notes')
+    await advance(9)
+    expect(sent).toHaveBeenCalledTimes(1)
+    await advance(3)
+    expect(sent).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps eligible email-only updates when a rate-limited message is read before retry', async () => {
+    const { f, issue, actor, set, comment, read, advance, finish, sent } = await setup()
+    await set('email', 'comment', true)
+    await set('email', 'other', true)
+    sent.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      headers: new Headers({ 'Retry-After': '60' }),
+      json: async () => ({}),
+    })
+    await comment('Please review')
+    await actor.mutation(api.issues.update, {
+      org_id: f.org.id,
+      id: issue.id,
+      patch: { title: 'Release notes' },
+    })
+    await advance(6)
+    expect(sent).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('commented on the task')
+    await read()
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(2)
+    const { text } = JSON.parse(sent.mock.calls[1][1].body)
+    expect(text).toContain('updated the task')
+    expect(text).not.toContain('commented on the task')
   })
 })

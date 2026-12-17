@@ -2663,8 +2663,10 @@ By default the Inbox receives mentions, assignments and work handed back,
 `Ready for your review` messages, and comments on followed tasks. Status and other
 changes on followed tasks are opt-in. Email is independent and off by
 default. Email-only updates create no inbox message. Changing these
-choices leaves existing messages and agent Inboxes unchanged. Credentials
-acting as a person read that person's Inbox.
+choices leaves existing messages unchanged. Credentials acting as a
+person read that person's Inbox. Agents have no notification settings.
+Their Inboxes receive every kind of update on tasks they follow, and
+they never receive email.
 
 A personal agent receives delegated assignments
 and review hand-offs in its own Inbox, available only through REST and MCP.

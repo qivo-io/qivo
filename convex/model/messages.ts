@@ -605,7 +605,7 @@ type NoticePart = {
   category: NotificationCategory
   line: string
   also?: NotificationCategory
-  fallback?: true
+  redundantWith?: 'assignment' | 'mention'
 }
 
 type RecipientNotice = { event_id: string; parts: NoticePart[]; newFollower?: boolean }
@@ -662,18 +662,17 @@ async function selectNotices(
       }
       if (preferences?.email.includes(reason)) email.add(reason)
     }
-    if (include && (!part.fallback || !inbox.length)) inbox.push(part)
+    if (include && !inbox.some((other) => other.category === part.redundantWith)) inbox.push(part)
   }
   if (notice.newFollower) {
     if (!inboxHandoff) inbox.length = 0
     if (!email.has('assignment') && !email.has('review')) email.clear()
   }
   const first = inbox[0]
-  let message: MessageText | undefined
-  if (first?.category === 'mention') message = { kind: 'mention', body: first.line }
-  else if (first?.category === 'comment') message = { kind: 'comment', body: first.line }
-  else if (first !== undefined)
-    message = { kind: 'change', body: inbox.map((p) => p.line).join('. ') }
+  const message: MessageText | undefined = first && {
+    kind: first.category === 'mention' || first.category === 'comment' ? first.category : 'change',
+    body: inbox.map((p) => p.line).join('. '),
+  }
   return { message, email: [...email] }
 }
 
@@ -731,7 +730,7 @@ export async function postMessage(
   const message_id =
     message === undefined
       ? undefined
-      : await insertMessage(ctx, m, message, issue, project, recipient)
+      : await insertMessage(ctx, m, message, issue, project, recipient, email.length > 0)
   if (email.length > 0 && issue.archived_at === undefined && project.archived_at === undefined) {
     await enqueueNotificationEmail(ctx, {
       recipient,
@@ -740,6 +739,7 @@ export async function postMessage(
       categories: email,
       message_id,
       event_id: m.event_id,
+      occurred_at: Date.parse(m.now),
     })
   }
   return message_id !== undefined
@@ -752,6 +752,7 @@ async function insertMessage(
   issue: Doc<'issues'>,
   project: Doc<'projects'>,
   recipient: Doc<'profiles'>,
+  email = false,
 ): Promise<Id<'messages'>> {
   const archived = issue.archived_at !== undefined || project.archived_at !== undefined
   const pair = { recipient_id: m.recipient_id, issue_id: m.issue_id }
@@ -789,6 +790,7 @@ async function insertMessage(
     detail: message.body,
     created_at: m.now,
     read_at: archived ? m.now : undefined,
+    email_eligible: email && !archived ? (true as const) : undefined,
   }
   // the item's row (model/inboxItems.ts), and the recipient's build state
   // read before the insert, which adds a built one to an empty inbox. A
@@ -1818,13 +1820,15 @@ function followerParts(
 ): NoticePart[] {
   const profileId = profile.id
   if (note.kind === 'comment')
-    return following && !alreadyMentioned ? [{ category: 'comment', line: 'New comment' }] : []
+    return following && !alreadyMentioned
+      ? [{ category: 'comment', line: 'New comment', redundantWith: 'mention' }]
+      : []
   const mine: NoticePart[] = []
   const assignee = note.assignee_id === profileId
   const reviewer = note.reviewer_id === profileId
   if (note.kind === 'created') {
     if (assignee) mine.push({ category: 'assignment', line: 'Assigned to you' })
-    if (reviewer) mine.push({ category: 'review', line: REVIEW_READY, fallback: true })
+    if (reviewer) mine.push({ category: 'review', line: REVIEW_READY, redundantWith: 'assignment' })
     return mine
   }
   const owner = profile.personal_owner_id ?? profileId
@@ -1855,15 +1859,17 @@ function followerParts(
   }
   if (!following) return mine
   for (const [index, part] of note.parts.entries()) {
-    if (
-      alreadyMentioned &&
-      (note.description_at === undefined
+    const description =
+      note.description_at === undefined
         ? part === 'Description updated'
-        : index === note.description_at)
-    )
-      continue
+        : index === note.description_at
+    if (alreadyMentioned && description) continue
     if (part !== ATTACH_SLOT || note.parent === undefined) {
-      mine.push({ category: 'other', line: part })
+      mine.push({
+        category: 'other',
+        line: part,
+        redundantWith: description ? 'mention' : undefined,
+      })
       continue
     }
     // The line names the parent's key, as it was when the change was

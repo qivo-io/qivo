@@ -170,7 +170,7 @@ describe('recipient-relative narration', () => {
     expect(again[0].detail).toBe('Description updated')
   })
 
-  it('a follower mentioned and assigned in a wider edit gets just the mention', async () => {
+  it('a follower sees a mention and assignment from one edit in one message', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await enableAllInbox(t, f.admin, f.guest)
@@ -186,7 +186,10 @@ describe('recipient-relative narration', () => {
 
     const adminMsgs = await messagesFor(t, f.admin.id, issue.id)
     expect(adminMsgs.map((m) => [m.kind, m.detail])).toEqual([
-      ['mention', 'Mentioned you in the description'],
+      [
+        'mention',
+        'Mentioned you in the description. Assigned to you. Status: To Do → In Review. Remaining set to 2 h',
+      ],
     ])
     const guestMsgs = await messagesFor(t, f.guest.id, issue.id)
     expect(guestMsgs).toHaveLength(1)
@@ -380,30 +383,38 @@ describe('notifyIssueInsert via issues.create', () => {
     expect(sub).not.toBeNull()
   })
 
-  it('a mentioned assignee gets the mention only, and subscribes once', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    const id = uuid()
-    await as(t, f.user).mutation(api.issues.create, {
-      org_id: f.org.id,
-      id,
-      project_id: f.sub.id,
-      title: 'New task',
-      description: `For @[admin](user:${f.admin.id})`,
-      assignee_id: f.admin.id,
-    })
-    const msgs = await messagesFor(t, f.admin.id, id)
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].kind).toBe('mention')
-    expect(msgs[0].detail).toBe('Mentioned you in the description')
-    const subs = await t.run(async (ctx) =>
-      ctx.db
-        .query('issue_subscriptions')
-        .withIndex('by_issue_task_archived', (q) => q.eq('issue_id', id))
-        .collect(),
-    )
-    expect(subs.map((s) => s.profile_id)).toEqual([f.admin.id])
-  })
+  it.each([
+    ['assignee', 'Assigned to you'],
+    ['reviewer', 'Ready for your review'],
+  ] as const)(
+    'a mentioned %s gets one message with both details and subscribes once',
+    async (role, detail) => {
+      const t = newT()
+      const f = await withReadingAdmin(t)
+      const id = uuid()
+      await as(t, f.user).mutation(api.issues.create, {
+        org_id: f.org.id,
+        id,
+        project_id: f.sub.id,
+        title: 'New task',
+        description: `For @[admin](user:${f.admin.id})`,
+        ...(role === 'assignee'
+          ? { assignee_id: f.admin.id }
+          : { status: 'review' as const, reviewer_id: f.admin.id }),
+      })
+      const msgs = await messagesFor(t, f.admin.id, id)
+      expect(msgs).toHaveLength(1)
+      expect(msgs[0].kind).toBe('mention')
+      expect(msgs[0].detail).toBe(`Mentioned you in the description. ${detail}`)
+      const subs = await t.run(async (ctx) =>
+        ctx.db
+          .query('issue_subscriptions')
+          .withIndex('by_issue_task_archived', (q) => q.eq('issue_id', id))
+          .collect(),
+      )
+      expect(subs.map((s) => s.profile_id)).toEqual([f.admin.id])
+    },
+  )
 
   it('self-assignment subscribes silently', async () => {
     const t = newT()

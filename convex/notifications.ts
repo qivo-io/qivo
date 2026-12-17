@@ -262,13 +262,17 @@ export const setPreference = sessionMutation({
     const next = NOTIFICATION_CATEGORIES.filter((item) =>
       item === category ? enabled : current.includes(item),
     )
+    const change =
+      channel === 'email' && enabled
+        ? { email: next, email_since: { ...account?.email_since, [category]: Date.now() } }
+        : { [channel]: next }
     if (account === null)
       await ctx.db.insert('account_notifications', {
         auth_user_id: ctx.authUserId,
         delivery: 'recent',
-        [channel]: next,
+        ...change,
       })
-    else await ctx.db.patch(account._id, { [channel]: next })
+    else await ctx.db.patch(account._id, change)
     return null
   },
 })

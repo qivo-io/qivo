@@ -333,7 +333,10 @@ describe('a change told in steps', () => {
     expect(stepped).toEqual(inline)
     expect(inline[4]).toMatch(/^Assigned to you\. Reviewer set to Follower 5\./)
     expect(inline[5]).toMatch(/^Assigned to Follower 4\. Ready for your review\./)
-    expect(inline[3]).toBe('Mentioned you in the description')
+    expect(inline[3]).toMatch(
+      /^Mentioned you in the description\. Assigned to Follower 4\. Reviewer set to Follower 5\./,
+    )
+    expect(inline[3]).not.toContain('Description updated')
     expect(inline[0]).toMatch(/Description updated/)
   })
 })

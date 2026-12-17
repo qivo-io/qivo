@@ -13,6 +13,7 @@ import { nameKey } from '../lib/nameKey'
 import { recordApiCall } from '../model/billingUsage'
 import { deleteOrgDeep, deleteTeamDeep, removeProfile } from '../model/cascade'
 import {
+  enableAllInbox,
   fileState,
   keepHeldFiles,
   messagesFor,
@@ -606,6 +607,7 @@ describe('removeProfile', () => {
   it('clears access and open work at once and the history in background steps; touches only issues; deletes the whole inbox; holds the avatar', async () => {
     const t = newT()
     const f = await withOrg(t)
+    await enableAllInbox(t, f.admin)
     // SET NULL + touch: assignee/reporter on one issue, creator of another
     const assigned = await plantIssue(t, {
       org_id: f.org.id,

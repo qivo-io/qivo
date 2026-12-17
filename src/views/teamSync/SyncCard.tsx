@@ -527,8 +527,7 @@ const goneLine = (name: string) =>
   `${firstName(name)} can no longer be mentioned on this task. Pick someone else.`
 
 /** The @ glyph and its window: pick a person, write a line, Send. It posts
-    an ordinary comment carrying the @mention, so the person gets it in the
-    Inbox and the task's discussion keeps it. `initial` is the task's other
+    an ordinary comment carrying the @mention. `initial` is the task's other
     party (the assignee on a reviewer's row, the reviewer on a waiting row),
     chosen once the server says they can be mentioned. The window lists its
     people from the server only while open (MentionPeople), and Send asks
@@ -766,9 +765,8 @@ export function MentionCtl({
           <span className="min-w-0 flex-1 truncate text-xs text-text-3">
             {person ? (
               <>
-                Posted as a comment;{' '}
-                <b className="font-medium text-text-2">@{firstName(person.name)}</b> gets it in the
-                Inbox
+                Posts a comment mentioning{' '}
+                <b className="font-medium text-text-2">@{firstName(person.name)}</b>
               </>
             ) : (
               'Pick who gets it'

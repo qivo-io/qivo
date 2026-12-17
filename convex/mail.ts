@@ -249,7 +249,7 @@ async function postLetter(
      * acceptance. 'ambiguous' is a timeout, network error, conflict, rate
      * limit or server error, after which the letter may still have been
      * delivered. */
-    onFailure?: (kind: 'refused' | 'ambiguous') => void
+    onFailure?: (kind: 'refused' | 'ambiguous', retryAfterMs?: number) => void
   },
 ): Promise<boolean> {
   if (!letter.text.trim() || !letter.html.trim()) {
@@ -320,11 +320,17 @@ async function postLetter(
         res.status === 408 || res.status === 409 || res.status === 429 || res.status >= 500
       const retryable = ambiguous && (res.status !== 409 || !conflictRepeated)
       if (res.status === 409) conflictRepeated = true
-      cfg.onFailure?.(ambiguous ? 'ambiguous' : 'refused')
+      const after =
+        retryable && (attempt < attempts || cfg.retryInBackground)
+          ? res.headers.get('Retry-After')
+          : null
+      if (after) {
+        const delay = /^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now()
+        if (Number.isFinite(delay) && delay > 0) retryAfterMs = delay
+      }
+      cfg.onFailure?.(ambiguous ? 'ambiguous' : 'refused', retryAfterMs)
       console.error('[mail] provider refused', { intent, status: res.status, code, attempt })
       if (!retryable || attempt === attempts) return false
-      const after = Number(res.headers.get('Retry-After'))
-      retryAfterMs = Number.isFinite(after) && after > 0 ? after * 1000 : 0
     } catch (e) {
       /* MANDATORY own catch. A fetch failure's message and cause can carry
        * request details, so only the error's NAME (TypeError, TimeoutError)
@@ -354,22 +360,24 @@ async function postLetter(
   return false
 }
 
-export async function sendNotificationEmail(input: {
-  id: string
+export function notificationLetter(input: {
   to: string
+  reasons: string
   organization: string
   task: string
   updates: string[]
   url: string
   preferences: string
-}): Promise<'sent' | 'retry' | 'unsent'> {
-  const configured = sender()
-  if (!configured) return 'unsent'
+}) {
+  const from = mailFrom()
+  if (!from) return null
   const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
   const org = oneLine(input.organization)
   const task = oneLine(input.task)
   const updates = input.updates.map(oneLine)
-  const letter = {
+  return {
+    from,
+    reasons: input.reasons,
     to: input.to,
     subject: 'Task updates from Qivo',
     text: [
@@ -393,16 +401,24 @@ export async function sendNotificationEmail(input: {
       { href: input.url, label: 'Open task' },
     ),
   }
-  let retry = false
+}
+
+export async function sendNotificationEmail(
+  id: string,
+  letter: NonNullable<ReturnType<typeof notificationLetter>>,
+): Promise<'sent' | 'unsent' | { retryAfterMs: number }> {
+  const configured = sender()
+  if (!configured || configured.from !== letter.from) return 'unsent'
+  let retry: { retryAfterMs: number } | undefined
   const sent = await postLetter(letter, 'notification', {
     sender: configured,
-    idempotencyKey: await sha256Hex(`notification:${input.id}`),
+    idempotencyKey: await sha256Hex(`notification:${id}`),
     retryInBackground: true,
-    onFailure: (kind) => {
-      retry = kind === 'ambiguous'
+    onFailure: (kind, retryAfterMs = 0) => {
+      if (kind === 'ambiguous') retry = { retryAfterMs }
     },
   })
-  return sent ? 'sent' : retry ? 'retry' : 'unsent'
+  return sent ? 'sent' : (retry ?? 'unsent')
 }
 
 /** Billing reminders use the same transport, but never log recipients/URLs

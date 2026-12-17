@@ -246,14 +246,17 @@ kinds of updates in your Inbox.
   such as from **In Progress** to **Done**.
 - **Other changes on tasks you follow** covers changes to the assignee,
   reviewer, priority, title, description, dates, remaining hours, pauses, project or
-  parent, as well as manual archiving and restoring.
+  parent, as well as restoring a task. Manual archiving sends an update
+  only to the Inbox.
 
 If someone mentions you in a comment on a task you already follow,
 either the mention or the comment choice can notify you. Even with both
-on, you get the update only once in each place.
+on, you get the update only once in each place. If one edit mentions you
+and assigns the task to you or asks for a review, your Inbox shows the
+updates you chose together in one message.
 
 Qivo groups updates about the same task into one email and waits five
-minutes after the latest update. The email shows the latest example of
+minutes after the latest update. The email names the last person to make
 each kind of update and links to the task and your notification preferences.
 If you turn off **Email** for a kind of update, Qivo skips any of that
 kind still waiting to go out.

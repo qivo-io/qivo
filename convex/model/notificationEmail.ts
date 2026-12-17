@@ -28,14 +28,14 @@ function notificationSite() {
 
 // Keep the latest event per category, separately for email-only events.
 // Reading the Inbox can suppress one but must never suppress the other.
-function combine(events: Event[], latest: Event): Event[] {
-  const kept = [latest]
-  for (const event of events) {
-    if ((latest.message_id === undefined) !== (event.message_id === undefined)) {
-      kept.push(event)
-      continue
-    }
-    const categories = event.categories.filter((c) => !latest.categories.includes(c))
+function combine(events: Event[], incoming: Event): Event[] {
+  const kept: Event[] = []
+  const linked = new Set<NotificationCategory>()
+  const standalone = new Set<NotificationCategory>()
+  for (const event of [incoming, ...events].sort((a, b) => b.occurred_at - a.occurred_at)) {
+    const seen = event.message_id ? linked : standalone
+    const categories = event.categories.filter((c) => !seen.has(c))
+    for (const category of categories) seen.add(category)
     if (categories.length) kept.push({ ...event, categories })
   }
   return kept
@@ -71,9 +71,11 @@ export async function enqueueNotificationEmail(
   const due = Date.now() + GRACE_MS
   if (pending) {
     if (pending.events.some((e) => e.event_id === event.event_id)) return
+    const events = combine(pending.events, event)
+    if (!events.some((e) => e.event_id === event.event_id)) return
     await ctx.db.patch(pending._id, {
       due_at: Math.max(pending.due_at, due),
-      events: combine(pending.events, event),
+      events,
     })
     return
   }
@@ -118,7 +120,8 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
     !recipient.email
   )
     return null
-  const { email } = notificationPreferences(await accountRow(ctx, batch.auth_user_id))
+  const account = await accountRow(ctx, batch.auth_user_id)
+  const { email } = notificationPreferences(account)
   if (!email.length) return null
   const issue = await ctx.db.get(batch.issue_id)
   if (issue?.org_id !== batch.org_id || !(await accessOf(ctx, recipient).holds(issue))) return null
@@ -127,13 +130,17 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
 
   const seen = new Set<NotificationCategory>()
   const updates: string[] = []
+  const reasons: string[] = []
   for (const event of batch.events) {
-    const changes = event.categories.filter((c) => email.includes(c) && !seen.has(c))
+    const changes = event.categories.filter(
+      (c) =>
+        email.includes(c) && !seen.has(c) && event.occurred_at >= (account?.email_since?.[c] ?? 0),
+    )
     if (!changes.length) continue
     if (event.message_id) {
       const message = await ctx.db.get(event.message_id)
       if (
-        !message ||
+        !message?.email_eligible ||
         message.org_id !== org.id ||
         message.recipient_id !== recipient.id ||
         message.issue_id !== issue.id ||
@@ -144,6 +151,7 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
     }
     const actor = await actorName(ctx, org.id, event.actor_id)
     updates.push(`${actor} ${changes.map((c) => CHANGE[c]).join(' and ')}.`)
+    reasons.push(`${event.event_id}:${changes.join(',')}`)
     for (const category of changes) seen.add(category)
   }
   if (!updates.length) return null
@@ -155,6 +163,7 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
   const key = issueKey(issue.num)
   return {
     to: recipient.email,
+    reasons: reasons.join('|'),
     organization: org.name,
     task: `${key} ${issue.title}`,
     updates,

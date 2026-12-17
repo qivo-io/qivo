@@ -101,7 +101,6 @@ export function NotificationPreferencesField({ linked }: { linked: boolean }) {
           : 'Qivo emails you five minutes after the latest update on a task. It groups updates and skips any you’ve read in your Inbox.'
       }
     >
-      {refreshing && <p role="status">Refreshing notification preferences…</p>}
       <table
         ref={table}
         aria-label="Task notifications"
