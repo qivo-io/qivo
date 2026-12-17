@@ -1,5 +1,5 @@
 import type { FunctionReturnType } from 'convex/server'
-import { Fragment, type RefObject, useLayoutEffect, useRef, useState } from 'react'
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
@@ -180,6 +180,23 @@ function OrganizationLabels({
     )
   }
 
+  const items = extra.map(option)
+  for (const batch of batches) {
+    items.push(...batch.rows.map(option))
+    if (!batch.note || (batch.note === 'failed' && batch === batches.at(-1))) continue
+    items.push(
+      <LabelNotice
+        key={`batch:${batch.id}`}
+        batch={batch.note}
+        retry={batch.retrying ? null : () => list.retry(batch.id)}
+      >
+        {batch.note === 'failed'
+          ? "Couldn't load these labels."
+          : 'Qivo could not check part of the list.'}
+      </LabelNotice>,
+    )
+  }
+
   return (
     <div ref={group}>
       {start && (
@@ -187,22 +204,7 @@ function OrganizationLabels({
           Back to start
         </MenuItem>
       )}
-      {extra.map(option)}
-      {batches.map((batch, index) => (
-        <Fragment key={batch.id}>
-          {batch.rows.map(option)}
-          {batch.note && (batch.note === 'stuck' || index < batches.length - 1) && (
-            <LabelNotice
-              batch={batch.note}
-              retry={batch.retrying ? null : () => list.retry(batch.id)}
-            >
-              {batch.note === 'failed'
-                ? "Couldn't load these labels."
-                : 'Qivo could not check part of the list.'}
-            </LabelNotice>
-          )}
-        </Fragment>
-      ))}
+      {items}
       {next ? (
         <MenuItem data-palette-label-next onClick={() => move(next)}>
           Next
