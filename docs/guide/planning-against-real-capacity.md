@@ -192,9 +192,10 @@ Rows update live as participants make changes. Qivo reads each meeting
 from the server, so the page opens without loading every task. While its
 browser tab or desktop window is hidden or minimized it stops updating, and
 when you return it asks again, showing the meeting it had meanwhile. On a
-phone, once you have chosen a scope, **Sync** or a plain `…/sync` link opens
-your page if you own open work in the meeting. Otherwise it opens the team
-summary. A link naming a step opens that step, and
+phone, **Sync** resumes an ongoing meeting where you left off. When you
+start a new meeting or follow a plain `…/sync` link with a saved scope,
+you start on your page if you own open work in the meeting. Otherwise you
+start on the team summary. A link naming a step opens that step, and
 a scoped link without a step opens the team summary.
 
 **Scope.** The scope you pick is saved with your account:
@@ -302,9 +303,10 @@ after the opening shows, in shaded space; searching the page or printing
 loads them all first.
 
 Assigning someone removes the task from that list. Open work appears on
-the new owner's page if they are in the meeting. Choosing your personal
-agent for the current role removes the task from the meeting. Task titles
-open the task window.
+the new owner's page, adding them to the meeting if needed. In a team
+scope, only team members get a page. Choosing your personal agent for
+the current role removes the task from the meeting. Task titles open
+the task window.
 
 **A person's page** shows this week's load across the organization, regardless
 of sync scope. For organization admins and users, this includes hidden-project
@@ -424,9 +426,9 @@ whose tasks a pick will show, and the project you choose opens on the Board
 or the Roadmap filtered to them, on a phone in its task list. Other filters
 clear so tasks remain visible; Focus stays unchanged.
 
-If a task leaves your page while you're editing it, you can copy your
-unsent note or the number you typed in **Remaining** from a notice above
-the meeting. Choose **Discard** when you no longer need it. Qivo sends
+If a card moves or disappears while you're editing it, a notice above
+the meeting lets you copy your unsent note or the number you typed in
+**Remaining**. Choose **Discard** when you no longer need it. Qivo sends
 nothing automatically.
 
 Projects where you have Viewer access disable edits and mentions. On phones,

@@ -476,6 +476,33 @@ describe("Team sync's read", () => {
 })
 
 describe("a stopped meeting's rows", () => {
+  it('keeps the last agenda through a Board hand-off until Team sync confirms eligibility', async () => {
+    const assigned = row('report', 9, { status: 'progress', reviewer_id: me() })
+    answer = ok([assigned])
+    const key = await keyOf({ kind: 'all' })
+    await watch(key)
+    store.P.watchSync(null, 1)
+    const { blocked_by: _b, delay: _d, ...task } = assigned
+    boardAnswer = {
+      state: 'ok',
+      rows: [{ ...task, status: 'review', review_at: AT }],
+      parents: [],
+      held_projects: [sub()],
+    }
+    store.P.watchBoard('board:desktop', '{"board":1}')
+    await turn()
+    await turn()
+    expect(store.P.viewTask('board:desktop', 'report')?.status).toBe('review')
+    expect(store.P.syncTask('report')?.status).toBe('progress')
+    answer = { state: 'over_budget' }
+    await watch(key)
+    expect(store.P.syncRead().value?.state).toBe('over_budget')
+    expect(store.P.syncTask('report')?.status).toBe('progress')
+    await serve(ok([]))
+    expect(store.P.syncTask('report')).toBeUndefined()
+    expect(store.P.viewTask('board:desktop', 'report')?.status).toBe('review')
+  })
+
   it("never stand in for the cache's spans of their tasks in a live view's delays", async () => {
     snapshot.projects[0].track_delay = true
     deliver(snapshot)
@@ -775,6 +802,25 @@ describe("the view write path's Remaining and Pause", () => {
     await turn()
     expect(store.P.syncTask('far')).toMatchObject({ status: 'progress', remaining: 9 })
     expect(probe().layerCount()).toBe(0)
+  })
+
+  it('checks quick edits against the pending review status and hours while the card waits', async () => {
+    answer = ok([row('report', 9, { status: 'progress', reviewer_id: me(), remaining_hours: 9 })])
+    await watch(await keyOf({ kind: 'all' }))
+    const id = store.P.syncTask('report')?.id ?? ''
+    const review = store.P.updateIssue(id, { status: 'review' })
+    const hours = store.P.updateIssue(id, { remaining: 3 })
+    const finish = store.P.updateIssue(id, { status: 'done' })
+    expect(writes.map((write) => write.args.expected)).toEqual([
+      { status: 'progress' },
+      { remaining_hours: 2 },
+      { status: 'review' },
+    ])
+    expect(store.P.syncTask('report')?.status).toBe('progress')
+    await serve(ok([]))
+    for (const write of writes) write.resolve(null)
+    expect(await Promise.all([review, hours, finish])).toEqual([true, true, true])
+    expect(store.P.syncTask('report')).toBeUndefined()
   })
 
   it('waits for the agenda at review hand-offs even when one person holds both roles', async () => {

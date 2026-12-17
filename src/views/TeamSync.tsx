@@ -498,6 +498,13 @@ export function TeamSync({
       )
     })
   }, [])
+  const focused = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (focused.current && !focused.current.isConnected) {
+      focused.current = null
+      focusNext()
+    }
+  })
   // the step last shown, its index and scope, for a person who leaves mid-sitting
   const shown = useRef<{ step: string; idx: number; scope: string } | null>(null)
   const onCorrectRef = useRef(onCorrect)
@@ -856,6 +863,12 @@ export function TeamSync({
   return (
     <div
       ref={setPane}
+      onFocusCapture={(event) => {
+        focused.current = event.target
+      }}
+      onBlurCapture={(event) => {
+        if (document.activeElement !== event.target) focused.current = null
+      }}
       data-sync-page
       data-sync-state={meeting.state}
       data-sync-stale={frozen !== null ? '' : undefined}
@@ -892,7 +905,6 @@ export function TeamSync({
                 draft={draft}
                 scope={draftScope}
                 discard={() => discard(draft.id)}
-                focusNext={focusNext}
               />
             ))}
             {body}

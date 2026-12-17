@@ -894,6 +894,27 @@ describe('when a task leaves Team sync', () => {
     expect(document.activeElement).toBe(document.querySelector('[data-sync-jump="team"]'))
   })
 
+  it('closes the old Send or Discard question when the note moves to the page', async () => {
+    const { board, P } = await open(people({}, {}), myPage)
+    const { currentQuestion } = await import('../lib/discardQuestion')
+    const note = await mention(P.syncTask('t1')?.id ?? '', 'Check the totals.')
+    await click(document.querySelector(`[data-sync-mention-person="${AISHA}"]`))
+    await act(async () => {
+      note.focus()
+      note.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+    })
+    await settle()
+    expect(currentQuestion()?.what).toEqual(['note'])
+    await delegate(board, 't2')
+    expect(currentQuestion()?.what).toEqual(['note'])
+    await delegate(board, 't1')
+    expect(currentQuestion()).toBeNull()
+    expect(draft()?.textContent).toContain('Check the totals.')
+    expect(document.activeElement).toBe(draft()?.querySelector('button'))
+  })
+
   it('keeps a Waiting on review note in the scope change warning', async () => {
     const { board, calls, P } = await open(
       people({ status: 'review', reviewer_id: AISHA }, {}),
@@ -970,6 +991,25 @@ describe('when a task leaves Team sync', () => {
     expect(sentRemaining(12, from)).toBe(true)
     expect(page()?.querySelectorAll('[data-sync-draft]')).toHaveLength(1)
     expect(draft()?.textContent).not.toContain('12')
+  })
+
+  it('returns focus to the team opening when a reviewer takes over a summary row', async () => {
+    const { board, snapshot } = await open(
+      people({ status: 'review', reviewer_id: undefined }),
+      (snap) => ({ scope: `project:${meta(snap)}`, step: 'team' }),
+      { desktop: true },
+    )
+    const picker = document.querySelector<HTMLElement>(
+      '[data-sync-needs-reviewer] [data-assignee-edit]',
+    )
+    await act(async () => picker?.focus())
+    expect(document.activeElement).toBe(picker)
+    const task = snapshot.issues.find((issue) => issue.id === 't1')
+    if (!task) throw new Error('Missing task')
+    task.reviewer_id = me(snapshot)
+    await delegate(board, 't1', 'reviewer')
+    expect(document.querySelector('[data-sync-needs-reviewer]')).toBeNull()
+    expect(document.activeElement).toBe(document.querySelector('[data-sync-jump="team"]'))
   })
 
   it('moves focus from Owner to a surviving task and leaves focus elsewhere alone', async () => {
@@ -1258,6 +1298,36 @@ describe('the opening', () => {
 })
 
 describe('the reviewer prompt', () => {
+  it('shows that a hand-off is saving while the card waits for the agenda', async () => {
+    const { P } = await open(people({ reviewer_id: AISHA }), (snap) => ({
+      scope: `project:${meta(snap)}`,
+      step: me(snap),
+    }))
+    let saved!: () => void
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          saved = resolve
+        }),
+    )
+    const handle = P.syncTask('t1')?.id ?? ''
+    const status = card(handle)?.querySelector('[data-fieldselect]')
+    await act(async () =>
+      status?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+    )
+    await click(
+      [...document.querySelectorAll('[role="option"]')].find(
+        (option) => option.textContent === 'In Review',
+      ),
+    )
+    await settle()
+    expect(network.mutation.mock.calls.at(-1)?.[1]).toMatchObject({ patch: { status: 'review' } })
+    expect(card(handle)?.textContent).toContain('Saving…')
+    await act(async () => saved())
+    await settle()
+    expect(card(handle)?.textContent).not.toContain('Saving…')
+  })
+
   it(
     'clears its typed search on Escape first, and is skipped on the next, writing nothing',
     async () => {

@@ -17,9 +17,10 @@
      another view, but they never stand in for a live view's: the live
      views' copies come first wherever one copy of a task is read (peek,
      byHandle, views), and each live answer brings a stopped view's copies
-     of its tasks up to date (take), so the two never disagree and the
-     live view's deliveries decide whether a write is held
-     (store/planner.ts viewPartHeld).
+     of its tasks up to date (take), except for Team sync. Only the
+     agenda can confirm a task still belongs in the meeting. The live
+     view's deliveries decide whether a write is held (store/planner.ts
+     viewPartHeld).
    - The rows never enter the workspace's rows, which hold no task. Every
      task a view shows is a model shaped here from its answer's row.
    - The person's own new task goes into the rows of the views whose join
@@ -72,6 +73,8 @@ import { type IssueVM, shapeIssue } from './viewModels'
 
 /** A view whose rows the store holds, such as the desktop Board. */
 export type ViewSlot = string
+
+export const SYNC_SLOT = 'sync'
 
 /** What a model shaped from a row knows that the view model cannot carry:
     a group's Done and whether its span is partial, from the answer's group
@@ -126,6 +129,16 @@ export function createViewRows(
   // a row once; a model shaped from a copy holds it, so a later paint, such
   // as the next write's at its send, copies the row again (reshape)
   let copies = new Set<ViewRow>()
+  // A hand-off can remove the task. Keep applying edits in order for
+  // the next write's expected values while the meeting shows the old row.
+  const handoffs = new WeakMap<ViewRow, ViewRow>()
+  function copyForPaint(row: ViewRow) {
+    const copy = structuredClone(row)
+    const pending = handoffs.get(row)
+    if (pending) handoffs.set(copy, structuredClone(pending))
+    copies.add(copy)
+    return copy
+  }
   // the models of the views' tasks, by view and uuid
   const shaped = new Map<ViewSlot, Map<string, Shaped>>()
   const facts = new WeakMap<IssueVM, ViewFacts>()
@@ -202,13 +215,12 @@ export function createViewRows(
 
   return {
     /** Takes view `slot`'s answer rows, `rows` (each task once), as its new
-        anchor, and as the anchor of every stopped view's copy of one of
-        these tasks. The caller repaints. */
+        anchor, also updating stopped copies outside Team sync. */
     take(slot: ViewSlot, rows: readonly ViewRow[]) {
       const next = new Map(rows.map((row) => [row.id, row]))
       anchors.set(slot, next)
       for (const [other, held] of anchors) {
-        if (other === slot || live(other)) continue
+        if (other === slot || other === SYNC_SLOT || live(other)) continue
         let copy: Map<string, ViewRow> | null = null
         for (const uuid of (held.size < next.size ? held : next).keys()) {
           const row = next.get(uuid)
@@ -259,8 +271,7 @@ export function createViewRows(
           out.push(row)
           continue
         }
-        const copy: ViewRow = structuredClone(row)
-        copies.add(copy)
+        const copy = copyForPaint(row)
         rows.set(uuid, copy)
         out.push(copy)
       }
@@ -274,8 +285,7 @@ export function createViewRows(
     insert(slot: ViewSlot, row: ViewRow): ViewRow | null {
       const rows = painted.get(slot)
       if (!rows || rows.has(row.id)) return null
-      const copy: ViewRow = structuredClone(row)
-      copies.add(copy)
+      const copy = copyForPaint(row)
       rows.set(row.id, copy)
       return copy
     },
@@ -286,11 +296,16 @@ export function createViewRows(
       const row = rows?.get(uuid)
       if (!rows || !row) return undefined
       if (copies.has(row)) return row
-      const copy: ViewRow = structuredClone(row)
-      copies.add(copy)
+      const copy = copyForPaint(row)
       rows.set(uuid, copy)
       return copy
     },
+    handoff(row: ViewRow) {
+      const pending = structuredClone(row)
+      handoffs.set(row, pending)
+      return pending
+    },
+    forWrite: (row: ViewRow) => handoffs.get(row) ?? row,
     /** The tasks of organization `org` that the views' last answers
         brought, by number, each with its uuid. */
     numbered(org: string): Map<number, string> {

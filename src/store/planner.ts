@@ -314,7 +314,7 @@ import {
   type TeamVM,
   type UserVM,
 } from './viewModels'
-import { createViewRows, type ViewSlot } from './viewRows'
+import { createViewRows, SYNC_SLOT, type ViewSlot } from './viewRows'
 import { createWorkspaceBase, deepFreeze } from './workspaceBase'
 
 export type { NamedPerson } from './profileCache'
@@ -3934,9 +3934,6 @@ const OVERVIEW_QUERIES: Record<OverviewQuery, ViewQuery> = {
   },
 }
 
-/** Team sync's view slot (P.watchSync), its agenda's read and rows. */
-const SYNC_SLOT: ViewSlot = 'sync'
-
 /** The owner-load cache's view key of the people an organization Viewer's
     Team sync shows (P.watchSyncPeople). */
 const SYNC_PEOPLE = 'sync:people'
@@ -4063,9 +4060,9 @@ const readHolds = (read: ViewRead, seen: number) =>
     (lib/convexOrdering.test.ts), so a write accepted then is in those
     deliveries (settleAccepted). A read stopped with its rows kept, as a
     hidden tab's or a kept page's, holds nothing until it reads again,
-    except where a live read holds each of its copies of the tasks: those
-    copies follow the live read's deliveries (store/viewRows.ts take), so
-    the live read decides. A read whose rows hold none of the tasks, or
+    except where a live read holds each of its copies of the tasks. Then
+    the live read decides. Team sync keeps its last agenda until it reads
+    again (store/viewRows.ts take). A read whose rows hold none of the tasks, or
     that brings no rows, such as the Overview's summary, holds nothing
     either way. A part no read holds rows for paints nothing, so nothing is
     left to hold. A part that paints only some views (viewPaintSlots) is
@@ -9225,16 +9222,17 @@ function taskPaint(org: string, wire: IssueWirePatch, group: boolean) {
   function paintView(row: ViewRow, at: string, hours: ReviewHours) {
     // The agenda omits private delegations. Only its next answer can say
     // whether the task belongs in the meeting after a hand-off.
-    if (viewRows.rowsOf(SYNC_SLOT)?.get(row.id) === row) {
+    let target = viewRows.forWrite(row)
+    if (target === row && viewRows.rowsOf(SYNC_SLOT)?.get(row.id) === row) {
       const after = {
         status: fields.status ?? row.status,
         reviewer_id: 'reviewer_id' in fields ? (fields.reviewer_id ?? undefined) : row.reviewer_id,
       }
       const review = reviewerOwns(after, group)
-      if (review !== reviewerOwns(row, group)) return
-      if (review ? delegates.reviewer_agent_id : delegates.assignee_agent_id) return
+      const delegated = review ? delegates.reviewer_agent_id : delegates.assignee_agent_id
+      if (review !== reviewerOwns(row, group) || delegated) target = viewRows.handoff(row)
     }
-    stampTaskPatch(row, fields, at, hours)
+    stampTaskPatch(target, fields, at, hours)
   }
   return { detail, paintView }
 }
@@ -9367,8 +9365,8 @@ const VIEW_WRITES = new Set([
     group drops, since a group has no hours of its own. The write paints
     the views' rows of the task and the task window's own answer of it
     (`detail`), which shows once a window opens on the task while the write
-    waits (store/layers.ts View). Its `expected` values are the view's row
-    on screen with `opts.seen` over it, and a field the person saw with the
+    waits (store/layers.ts View). Its `expected` values include pending
+    hand-offs and `opts.seen` overrides, and a field the person saw with the
     value sent stays unsent; `opts.keepDraft` and `opts.keepUnsaved` run as
     for the window's own answer (updateAnswerTask). A write of dates alone joins the Roadmap's history, in its
     open batch (recordRoadmapChange), and goes out as an ordinary write
@@ -9379,8 +9377,9 @@ const VIEW_WRITES = new Set([
     updateAnswerTask instead (P.updateIssue). */
 function updateViewTask(id: string, patch: IssuePatch, opts: UpdateOptions): Promise<boolean> {
   const it = viewRows.byHandle(id)
-  const row = it && viewRows.peek(it.uuid)
-  if (!it || !row) return Promise.resolve(false)
+  const visible = it && viewRows.peek(it.uuid)
+  if (!it || !visible) return Promise.resolve(false)
+  const row = viewRows.forWrite(visible)
   if (Object.keys(patch).some((key) => !VIEW_WRITES.has(key))) return Promise.resolve(false)
   // a group has no hours of its own (0066): drop a stray Remaining
   if ('remaining' in patch && it.isGroup) {

@@ -30,7 +30,7 @@ import { RemainingInput, ReviewTick } from '@/components/walk'
 import { planHint, type Reviewed } from '@/components/walkRows'
 import { clampedTitleTip } from '@/lib/clampedTitle'
 import { useClosingWords } from '@/lib/closingWords'
-import { closeOrAsk, questionOpen } from '@/lib/discardQuestion'
+import { closeOrAsk, closeQuestion, currentQuestion, questionOpen } from '@/lib/discardQuestion'
 import { overLimit, sentence } from '@/lib/fieldLimits'
 import { type UnsentScope, UnsentScopeContext, useUnsaved, useUnsentScope } from '@/lib/leaveGuard'
 import { listEnd, usePagedList, useSettledSearch } from '@/lib/pagedList'
@@ -64,7 +64,6 @@ import {
 import type { StoreVersion } from '@/store/updates'
 import { LIMITS } from '../../../convex/lib/limits'
 import { DelayBanner } from '../kanbanCards'
-import { useHeldFocus } from '../overview/overviewFacts'
 import type { Draft } from './SyncDrafts'
 
 /** What every card on one page shares: whose page it is, their reading
@@ -111,7 +110,6 @@ export type PageCtx = {
     in `ctx.cards` while the card is mounted. */
 function useCardScope(ctx: PageCtx, uuid: string) {
   const scope = useUnsentScope()
-  const focus = useHeldFocus()
   const hours = useRef('')
   const note = useRef<{ text: string; sending?: Promise<boolean> } | null>(null)
   const { cards, owner } = ctx
@@ -120,7 +118,17 @@ function useCardScope(ctx: PageCtx, uuid: string) {
     if (unsent.includes('note') && note.current)
       ctx.recover('note', note.current.text, note.current.sending)
     if (unsent.includes('remaining hours')) ctx.recover('remaining hours', hours.current)
-    if (focus.held()) ctx.focusNext()
+    const ask = currentQuestion()
+    if (
+      ask &&
+      unsent.some((kind) => {
+        const leases = scope.leaseIds(kind)
+        return ask.scopes.some((window) => window.leaseIds(kind).some((id) => leases.includes(id)))
+      })
+    ) {
+      closeQuestion()
+      ctx.focusNext()
+    }
   })
   useLayoutEffect(() => {
     cards.set(scope, { task: uuid, owner })
@@ -131,7 +139,6 @@ function useCardScope(ctx: PageCtx, uuid: string) {
   }, [cards, scope, uuid, owner, removed])
   return {
     scope,
-    focus: focus.props,
     onNote: (text: string, sending?: Promise<boolean>) => {
       note.current = { text, sending }
     },
@@ -264,21 +271,29 @@ function StatusCtl({
   /** why the control is off */
   offTitle: string
 }) {
+  const [saving, setSaving] = useState(0)
   return (
-    <span data-sync-status={it.id} className="inline-flex shrink-0">
+    <span data-sync-status={it.id} className="inline-flex shrink-0 items-center gap-1">
       <StatusSelect
         it={it}
         disabled={!canWrite}
         title={canWrite ? undefined : offTitle}
         className="min-w-control"
         onStatus={(v) => {
+          setSaving((count) => count + 1)
           if (v === 'review' && !it.reviewer) ctx.setPrompt(it.id)
         }}
         // the row counts as touched once the server saves the change
         onSaved={(saved) => {
+          setSaving((count) => count - 1)
           if (saved) ctx.touched(it)
         }}
       />
+      {saving > 0 && (
+        <span role="status" className="text-sm text-text-3">
+          Saving…
+        </span>
+      )}
     </span>
   )
 }
@@ -921,7 +936,6 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
   return (
     <UnsentScopeContext.Provider value={card.scope}>
       <div
-        {...card.focus}
         data-sync-card={it.id}
         className={cn(
           'board-card overflow-hidden rounded-md border border-border bg-surface-1 shadow-card',
@@ -1149,11 +1163,7 @@ function WaitingItemView({
   const card = useCardScope(ctx, it.uuid)
   return (
     <UnsentScopeContext.Provider value={card.scope}>
-      <div
-        {...card.focus}
-        data-sync-waiting={it.id}
-        className="flex min-w-0 items-center gap-2 px-1 text-sm"
-      >
+      <div data-sync-waiting={it.id} className="flex min-w-0 items-center gap-2 px-1 text-sm">
         <span className="inline-flex shrink-0">
           <IssueKey id={it.key} dim />
         </span>
