@@ -103,6 +103,30 @@ describe('avatarImage', () => {
     expect(await avatarImage(original, { stripMetadata: true })).toBeNull()
   })
 
+  it('fits a transparent agent picture when the browser’s full-size PNG exceeds 256 KiB', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 256, height: 256 }))
+    const element = {
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        drawImage: vi.fn(),
+        getImageData: () => ({ data: new Uint8ClampedArray([10, 30, 60, 128]) }),
+      }),
+      toBlob: (receive: BlobCallback, type: string) => {
+        const bytes = 4 * element.width * element.height + 512
+        receive(
+          new Blob([new Uint8Array(bytes)], { type: type === 'image/jpeg' ? type : 'image/png' }),
+        )
+      },
+    }
+    vi.stubGlobal('document', { createElement: () => element })
+    const original = new File([new Uint8Array(245000)], 'icon.png', { type: 'image/png' })
+    const picture = await avatarImage(original, { stripMetadata: true })
+    expect(picture?.type).toBe('image/png')
+    expect(picture).not.toBe(original)
+    expect(picture?.size).toBeLessThanOrEqual(256 * 1024)
+  })
+
   it('refuses a resized picture that still exceeds the byte limit', async () => {
     vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512 }))
     canvas(new Blob([new Uint8Array(256 * 1024 + 1)], { type: 'image/png' }))

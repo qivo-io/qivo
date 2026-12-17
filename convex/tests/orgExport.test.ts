@@ -339,6 +339,25 @@ describe('organization export', () => {
     expect(row).not.toHaveProperty('gravatar_avatars')
   })
 
+  it('exports an agent’s portrait without the version used to protect picture edits', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const owner = as(t, f.user)
+    const org_id = f.org.id
+    const agent_id = await owner.mutation(api.personalAgents.create, { org_id, name: 'Atlas' })
+    const { agents } = await owner.query(api.personalAgents.list, { org_id })
+    await owner.mutation(api.files.setAgentPicture, {
+      org_id,
+      agent_id,
+      expected_version: agents[0].picture_version,
+      picture: 3,
+    })
+    const profiles = await sectionRows(t, org_id, 'profiles')
+    const agent = profiles.find((row) => row.id === agent_id)
+    expect(agent).toMatchObject({ name: 'Atlas', agent_portrait: 3 })
+    expect(agent).not.toHaveProperty('agent_picture_version')
+  })
+
   it('exports the counters from org_counters on the organization row', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)

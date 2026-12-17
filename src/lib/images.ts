@@ -145,9 +145,14 @@ async function fitAvatar(
     return original
   }
   if (!drawn) return original
-  const encode = async (type: Format) => {
-    const blob = await encodeCanvas(drawn.canvas, type).catch(() => null)
-    if (!blob?.size || blob.size > AVATAR_BYTES) return null
+  let oversizedPng = false
+  const encode = async (type: Format, canvas = drawn.canvas) => {
+    const blob = await encodeCanvas(canvas, type).catch(() => null)
+    if (!blob?.size) return null
+    if (blob.size > AVATAR_BYTES) {
+      if (blob.type === 'image/png') oversizedPng = true
+      return null
+    }
     return blob.type === type || blob.type === 'image/png' ? blob : null
   }
   let blob = await encode('image/webp')
@@ -155,7 +160,14 @@ async function fitAvatar(
     const jpeg = await encode('image/jpeg')
     if (jpeg && (!blob || jpeg.size < blob.size)) blob = jpeg
   }
-  if (!blob && !original) blob = await encode('image/png')
+  if (!blob && !original && !oversizedPng) blob = await encode('image/png')
+  if (!blob && !original && oversizedPng) {
+    const smaller = fitWithin(w, h, Math.floor(AVATAR_EDGE * 0.95))
+    if (smaller.w !== w || smaller.h !== h) {
+      const reduced = drawCanvas(image, smaller.w, smaller.h)
+      if (reduced) blob = await encode('image/png', reduced.canvas)
+    }
+  }
   if (!blob || (original && blob.size >= original.size)) return original
   const suffix = blob.type === 'image/png' ? '.png' : blob.type === 'image/jpeg' ? '.jpg' : '.webp'
   return new File([blob], encodedName(file.name, suffix), {

@@ -62,9 +62,9 @@ and choose **Add agent**.
   Here you can also **Rename** or **Retire** the agent.
 - Select its **picture** to open **Agent picture**. Pick one of 20 robots
   or use **Upload image** to choose a PNG, JPEG, WebP or GIF. **Use default**
-  brings back the original robot. Choose **Save** to apply your choice.
-  Qivo saves a still picture and removes details such as the camera's
-  location from the image file.
+  brings back the original robot. Check the preview, especially for an
+  animated image. **Save** uses the still picture shown in the preview.
+  Qivo removes details such as the camera's location from the image file.
 
 You can also ask a personal agent with write access to change its own
 picture. It can pick a robot, upload a still image or restore its default

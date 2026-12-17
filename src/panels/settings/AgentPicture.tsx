@@ -4,10 +4,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { defaultPortrait, portraitUrl } from '@/lib/agentPortraits'
 import { useFocusWhenGone } from '@/lib/focusWhenGone'
-import { AVATAR_TYPES } from '@/lib/images'
+import { AVATAR_TYPES, avatarImage } from '@/lib/images'
 import { portraitNames } from '@/lib/portraitNames'
 import { P } from '@/store/planner'
 import { ModalShell } from '../Modals'
+import { useMcpDialog } from './useMcpDialog'
 
 type Props = {
   agent: {
@@ -52,6 +53,7 @@ function Picture({ src, initials, alt }: { src: string | null; initials: string;
 export function AgentPicture({ agent: saved, readOnly, reload, fallback }: Props) {
   const agent = { ...saved, ...P.agentPicture(saved) }
   const [editing, setEditing] = useState<Props['agent']>()
+  useMcpDialog(!!editing)
   const trigger = useRef<HTMLButtonElement>(null)
   const heldFocus = useRef(false)
   const setTrigger = useCallback((button: HTMLButtonElement | null) => {
@@ -100,7 +102,7 @@ export function AgentPicture({ agent: saved, readOnly, reload, fallback }: Props
   )
 }
 
-type Upload = { file: File; url: string }
+type Upload = { prepared: File; url: string }
 
 function PictureDialog({
   agent,
@@ -112,21 +114,38 @@ function PictureDialog({
   const input = useRef<HTMLInputElement>(null)
   const notice = useRef<HTMLParagraphElement>(null)
   const original = agent.avatar ? undefined : (agent.portrait ?? null)
-  const [choice, setChoice] = useState<number | null | Upload | undefined>(original)
+  const [choice, setChoice] = useState<number | null | File | undefined>(original)
+  const [upload, setUpload] = useState<Upload>()
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const fallback = defaultPortrait(agent.id)
   const selected = choice === null ? fallback : typeof choice === 'number' ? choice : undefined
-  const upload = typeof choice === 'object' ? choice : null
+  const file = choice instanceof File ? choice : undefined
   const preview = upload?.url ?? (selected ? portraitUrl(selected) : null)
   const disabled = readOnly || busy
-  const canSave = !disabled && choice !== original && (!upload || loaded)
+  const canSave = !disabled && choice !== original && (!file || (!!upload && loaded))
   const problem = readOnly ? 'Editing is paused in this organization.' : error
 
   useEffect(() => {
-    if (upload) return () => URL.revokeObjectURL(upload.url)
-  }, [upload])
+    if (!file) return
+    let cancelled = false
+    let url: string | undefined
+    void avatarImage(file, { stripMetadata: true }).then((prepared) => {
+      if (cancelled) return
+      if (!prepared) {
+        setChoice(original)
+        setError("Couldn't prepare that picture. Try a smaller image.")
+        return
+      }
+      url = URL.createObjectURL(prepared)
+      setUpload({ prepared, url })
+    })
+    return () => {
+      cancelled = true
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [file, original])
   useEffect(() => {
     if (busy || problem) notice.current?.focus()
   }, [busy, problem])
@@ -135,25 +154,28 @@ function PictureDialog({
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file || disabled) return
+    setUpload(undefined)
+    setLoaded(false)
     const type = file.type.toLowerCase().split(';')[0].trim()
     if (!AVATAR_TYPES.some((accepted) => type === accepted)) {
+      setChoice(original)
       setError('Choose a PNG, JPEG, WebP or GIF.')
       return
     }
     setError('')
-    setLoaded(false)
-    setChoice({ file, url: URL.createObjectURL(file) })
+    setChoice(file)
   }
   const choose = (id: number | null) => {
+    setUpload(undefined)
     setChoice(original === null && id === fallback ? null : id)
     setError('')
   }
   const save = async () => {
-    if (!canSave || choice === undefined) return
+    const next = choice instanceof File ? upload : choice
+    if (!canSave || next === undefined) return
     setBusy(true)
     setError('')
     try {
-      const next = typeof choice === 'number' ? choice : (upload?.file ?? null)
       const message = await P.setAgentPicture(agent, next)
       if (message) {
         setError(message)
@@ -199,6 +221,7 @@ function PictureDialog({
                 onLoad={() => upload && setLoaded(true)}
                 onError={() => {
                   if (!upload) return
+                  setUpload(undefined)
                   setChoice(original)
                   setError('Couldn’t open this image. Choose a different file.')
                 }}
@@ -239,6 +262,7 @@ function PictureDialog({
             </div>
           </div>
         </div>
+        {file && !upload && !problem && <p role="status">Preparing picture…</p>}
         {!busy && problem && (
           <p
             ref={notice}

@@ -532,6 +532,38 @@ it('keeps the phone Back step during a connection deletion and dismisses the que
   expect(location.pathname).toBe('/app/~/settings/account')
 })
 
+it('keeps an unsaved agent picture when Account switches to the phone layout', async () => {
+  const live = await boot('/app/~/settings/preferences', false)
+  const agent = {
+    id: 'atlas',
+    name: 'Atlas',
+    initials: 'AT',
+    avatar: null,
+    portrait: 2,
+    picture_version: 'first',
+    keys: [],
+  }
+  network.query.mockImplementation(async (ref) =>
+    getFunctionName(ref) === 'personalAgents:list'
+      ? { eligible: true, agents: [agent] }
+      : { rows: [], next: null, stopped: false },
+  )
+  network.onUpdate.mockImplementation((ref, _args, next) => {
+    if (getFunctionName(ref) === 'billing:status') next({ writable: true })
+    return () => {}
+  })
+  await press('Account')
+  await press('Change Atlas’s picture')
+  await press('Choose Orbit')
+  const picked = () =>
+    document.querySelector('[aria-label="Choose Orbit"]')?.getAttribute('aria-pressed')
+  expect(picked()).toBe('true')
+  await live.resize(true)
+  expect(picked()).toBe('true')
+  await press('Cancel')
+  expect(document.querySelector('[data-settings-account-detail="mcp"]')).not.toBeNull()
+})
+
 it('keeps the one-time token visible when widening MCP access and narrowing again', async () => {
   const live = await boot('/app/~/settings/account-mcp', true)
   await press('New token')

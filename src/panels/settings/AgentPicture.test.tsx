@@ -186,8 +186,14 @@ it('tries a failed portrait again after the owner has used another picture', asy
   expect(picture()?.getAttribute('src')).toBe('/agent-portraits/02.webp')
 })
 
-it('blocks unsupported files and only uploads the previewed picture on save', async () => {
-  const create = vi.fn(() => 'blob:preview')
+async function pickFile(file: File) {
+  const input = dialog()!.querySelector<HTMLInputElement>('input[type="file"]')!
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+  await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+}
+
+function previewUrls() {
+  const create = vi.fn((_file: Blob | MediaSource) => 'blob:preview')
   const revoke = vi.fn()
   vi.stubGlobal(
     'URL',
@@ -196,7 +202,14 @@ it('blocks unsupported files and only uploads the previewed picture on save', as
       static override revokeObjectURL = revoke
     },
   )
-  const upload = vi.fn(async () => Response.json({ storageId: 'new-image' }))
+  return { create, revoke }
+}
+
+it('blocks unsupported files and only uploads the previewed still on save', async () => {
+  const { create, revoke } = previewUrls()
+  const upload = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({ storageId: 'new-image' }),
+  )
   vi.stubGlobal('fetch', upload)
   vi.stubGlobal('createImageBitmap', async () => ({ width: 96, height: 96 }))
   const encoded = new Blob(['fresh pixels'], { type: 'image/webp' })
@@ -213,24 +226,21 @@ it('blocks unsupported files and only uploads the previewed picture on save', as
   )
   await show()
   await press(trigger)
-  const input = dialog()!.querySelector<HTMLInputElement>('input[type="file"]')!
-  const pick = async (file: File) => {
-    Object.defineProperty(input, 'files', { configurable: true, value: [file] })
-    await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
-  }
-  await pick(new File(['hello'], 'notes.txt', { type: 'text/plain' }))
+  await pickFile(new File(['hello'], 'notes.txt', { type: 'text/plain' }))
   expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('PNG, JPEG, WebP or GIF')
   expect(button('Save').disabled).toBe(true)
-  const file = new File(['picture'], 'atlas.png', { type: 'image/png' })
-  await pick(file)
-  expect(create).toHaveBeenCalledWith(file)
+  await pickFile(new File(['animation'], 'atlas.gif', { type: 'image/gif' }))
+  const still = create.mock.calls[0][0]
+  expect(still).toMatchObject({ type: encoded.type, size: encoded.size })
   expect(preview()).toBe('blob:preview')
   expect(dialog()?.querySelector('img')?.alt).toBe('Upload preview')
   expect(dialog()?.querySelector('[aria-pressed="true"]')).toBeNull()
   expect(upload).not.toHaveBeenCalled()
+  expect(button('Save').disabled).toBe(true)
   await act(async () => dialog()?.querySelector('img')?.dispatchEvent(new Event('load')))
   network.mutation.mockResolvedValueOnce('https://files.test/upload')
   await press('Save')
+  expect(upload.mock.calls[0][1].body).toBe(still)
   expect(upload).toHaveBeenCalledWith(
     'https://files.test/upload',
     expect.objectContaining({
@@ -246,6 +256,38 @@ it('blocks unsupported files and only uploads the previewed picture on save', as
     ],
   ])
   expect(revoke).toHaveBeenCalledWith('blob:preview')
+})
+
+it('reports failed preparation before saving and ignores a late failure after choosing a robot', async () => {
+  const { create } = previewUrls()
+  let fail!: (reason: Error) => void
+  const pending = new Promise((_resolve, reject) => {
+    fail = reject
+  })
+  vi.stubGlobal(
+    'createImageBitmap',
+    vi.fn().mockRejectedValueOnce(new Error('Invalid image')).mockReturnValueOnce(pending),
+  )
+  await show()
+  await press(trigger)
+  const broken = new File(['bad'], 'broken.png', { type: 'image/png' })
+  await pickFile(broken)
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('picture')
+  expect(button('Save').disabled).toBe(true)
+  await pickFile(broken)
+  expect(button('Save').disabled).toBe(true)
+  await press('Choose Orbit')
+  await act(async () => fail(new Error('Invalid image')))
+  expect(dialog()?.querySelector('[role="alert"]')).toBeNull()
+  expect(preview()).toBe('/agent-portraits/03.webp')
+  expect(create).not.toHaveBeenCalled()
+  await press('Save')
+  expect(writes()).toEqual([
+    [
+      'files:setAgentPicture',
+      { org_id: org, agent_id: 'atlas', expected_version: 'opening-version', picture: 3 },
+    ],
+  ])
 })
 
 it('prevents opening or saving while read-only, including an access change mid-edit', async () => {

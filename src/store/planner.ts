@@ -7416,12 +7416,16 @@ type AgentPicture = {
   picture_version: string
 }
 
-async function uploadAvatar(profileId: string, file: File, agentOrgId?: string) {
+async function uploadAvatar(
+  profileId: string,
+  input: File | { prepared: File; agentOrgId: string },
+) {
+  const file = 'prepared' in input ? input.prepared : input
   const type = (file.type || '').toLowerCase().split(';')[0].trim()
   if (!(AVATAR_TYPES as readonly string[]).includes(type)) {
     return { error: 'A picture has to be a PNG, JPEG, WebP or GIF' }
   }
-  const small = await avatarImage(file, { stripMetadata: agentOrgId !== undefined })
+  const small = 'prepared' in input ? input.prepared : await avatarImage(file)
   if ((small ?? file).size > LIMITS.avatarSize.max * MIB)
     return { error: limitSentence(LIMITS.avatarSize) }
   if (!small) return { error: "Couldn't prepare that picture. Try a smaller image." }
@@ -7430,7 +7434,7 @@ async function uploadAvatar(profileId: string, file: File, agentOrgId?: string) 
     {
       profile_id: profileId,
       size: small.size,
-      ...(agentOrgId !== undefined && { agent_org_id: agentOrgId }),
+      ...('prepared' in input && { agent_org_id: input.agentOrgId }),
     },
     'none',
   )
@@ -15788,7 +15792,10 @@ const PLANNER = {
   agentPictureUrl: ({ id, avatar, portrait }: AgentPicture) =>
     avatar ? avatarSources.url(`avatar:${id}:${avatar}`) : agentPortraitUrl(id, portrait),
   setAgentPicture: withUpdateBlock(
-    async (agent: AgentPicture, next: File | number | null): Promise<string | null> => {
+    async (
+      agent: AgentPicture,
+      next: { prepared: File } | number | null,
+    ): Promise<string | null> => {
       const org_id = HOME_ORG
       const expected_version = agent.picture_version
       try {
@@ -15796,7 +15803,10 @@ const PLANNER = {
         if (next === null) picture = null
         else if (typeof next === 'number') picture = next
         else {
-          const result = await uploadAvatar(agent.id, next, org_id)
+          const result = await uploadAvatar(agent.id, {
+            prepared: next.prepared,
+            agentOrgId: org_id,
+          })
           if (result.error !== undefined) return result.error
           picture = result.stored
         }
