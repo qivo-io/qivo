@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { Icon } from '../../components/qivo'
-import { type ApiCredentialRow, KIND_ICON, KIND_LABEL } from '../../lib/apiAccess'
+import {
+  type ApiCredentialRow,
+  KIND_ICON,
+  KIND_LABEL,
+  SUBSCRIPTION_WARNING,
+} from '../../lib/apiAccess'
 import { useFocusAfterRender } from '../../lib/focusWhenGone'
 import { ModalShell } from '../Modals'
 
@@ -12,6 +17,7 @@ export function RevokeWindow({
   message,
   revoke,
   onClose,
+  focusAfterClose,
 }: {
   name: string
   kind: ApiCredentialRow['table']
@@ -20,6 +26,7 @@ export function RevokeWindow({
   message: string
   revoke: () => Promise<boolean>
   onClose: (attempted: boolean) => void
+  focusAfterClose?: () => HTMLElement | null
 }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -47,6 +54,7 @@ export function RevokeWindow({
       width={440}
       busy={busy}
       onClose={() => onClose(failed)}
+      focusAfterClose={focusAfterClose}
       onSubmit={() => void submit()}
       canSubmit={!busy}
       submitLabel={busy ? 'Revoking…' : 'Revoke'}
@@ -58,7 +66,7 @@ export function RevokeWindow({
     >
       <div data-api-access-revoke={credentialKey}>
         <p className="text-base leading-normal wrap-anywhere text-text-2">
-          {message} Any linked task event subscriptions will also end.
+          {message} {SUBSCRIPTION_WARNING}
         </p>
         <div className="mt-3 flex items-center gap-2.5 rounded-md border border-border px-3 py-2">
           <Icon name={KIND_ICON[kind]} size={16} color="var(--text-2)" />

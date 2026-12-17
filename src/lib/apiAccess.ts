@@ -162,6 +162,13 @@ export function rangeLabel(first: number, count: number): string | null {
 export const PERSONAL_TOKEN_REVOKE =
   'Your personal token stops working right away. You can create a new one.'
 
+export const SUBSCRIPTION_WARNING = 'Any linked task event subscriptions will also end.'
+
+export function organizationKeyRevoke(agent: string, active: boolean) {
+  const effect = active ? 'stops working right away' : 'will be revoked permanently'
+  return `${agent}'s agent key ${effect}. Create a new key for it in Users.`
+}
+
 /** The revoke window's sentence, which says what stops and what the owner
     can do next. */
 export function revokeSentence(row: ApiCredentialRow, me: string): string {
@@ -183,7 +190,7 @@ export function revokeSentence(row: ApiCredentialRow, me: string): string {
         return `${whose} connection to ${row.name} ${effect}. Its personal agent is ${row.personal_agent_state}.`
       return `${whose} connection to ${row.name} ${effect}. ${mine ? 'You' : first} can connect it again${when}.`
     case 'agent_keys':
-      if (row.agent) return `${whose} agent key ${effect}. Create a new key for it in Users.`
+      if (row.agent) return organizationKeyRevoke(row.person, !inactive)
       if (row.personal_agent_state)
         return `${whose} personal agent key ${effect}. The personal agent is ${row.personal_agent_state}.`
       return `${whose} personal agent key ${effect}. Only ${mine ? 'you' : first} can create a new key in MCP access → Personal agents${when}.`

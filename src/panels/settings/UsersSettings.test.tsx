@@ -1022,6 +1022,33 @@ describe('the last-admin lock', () => {
 /* ------------------------------------------------ key lines and the panel */
 
 describe('key lines and the key panel', () => {
+  it('names the key and warns about subscriptions before revoking only the confirmed key', async () => {
+    await load()
+    extra.keys.push(keyOf('atlas', 1), keyOf('atlas', 2))
+    await openKeys()
+    const revoke = find('[data-agent-keys="atlas"] [aria-label="Revoke Key 1"]')
+    const dialog = () => find('[data-modal-shell]', document)
+    const action = (label: string) => {
+      const button = [...dialog().querySelectorAll('button')].find((b) => b.textContent === label)
+      if (!button) throw new Error(`Missing ${label}`)
+      return button
+    }
+    expect(revoke.textContent).toBe('Revoke')
+    await click(revoke)
+    expect(dialog().textContent).toContain('Revoke Key 1?')
+    expect(dialog().textContent).toContain('qva_001...abcd1')
+    expect(dialog().textContent).toContain('Any linked task event subscriptions will also end.')
+    await click(action('Cancel'))
+    expect(document.querySelector('[data-modal-shell]')).toBeNull()
+    expect(sentNames()).not.toContain('tokens:revokeAgentKey')
+    await click(revoke)
+    await click(action('Revoke'))
+    await settle()
+    expect(sentNames().filter((name) => name === 'tokens:revokeAgentKey')).toHaveLength(1)
+    expect(find('[data-agent-keys="atlas"]').textContent).toContain('Key 1revoked')
+    expect(keyLine('atlas')).toBe('qva_002...abcd2')
+  })
+
   it('reads the lines once for the agents on screen, again after a page move and a key write, never subscribed', async () => {
     await load((s) =>
       s.profiles.push(

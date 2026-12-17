@@ -75,8 +75,10 @@ In **Organization → Users**, choose **Agent**, enter a name, optionally
 choose its **Teams**, press **Add agent** and copy the key.
 Qivo shows it once and stores only its hash and a display fingerprint, such as
 `qva_d9e...58b76`. To rotate a key, create another from the agent's row, update
-your client, then revoke the old key. Agent and key names, like personal token
-names, allow up to 80 characters.
+your client, then choose **Revoke** beside the old key. Check the key name
+and fingerprint before you confirm. Revoking the key also ends its task
+event subscriptions. Other keys keep working. Agent and key names, like
+personal token names, allow up to 80 characters.
 
 An agent's row shows its newest active key's fingerprint, read when the page
 opens, and its keys load when you open them. Both are read again when you

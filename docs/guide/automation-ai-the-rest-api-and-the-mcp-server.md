@@ -333,7 +333,8 @@ Each list shows the newest connections first, 25 at a time. When a list
 has more than 25 connections, use **Load more** or search that list by
 app, organization, account or personal agent name. **Delete** asks for
 confirmation, stops further access and renewal, and removes just that
-connection. It leaves the agent, its other connections and its keys intact.
+connection. Any task event subscriptions linked to that connection also end.
+The agent, its other connections and its keys stay intact.
 
 Each connection shows who the app acts as, for example **Connected as
 Nora Berg (you)** or **Connected as Atlas (personal agent)**. The connection

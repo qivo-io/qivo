@@ -16,7 +16,7 @@ import { LIMITS } from '../../convex/lib/limits'
 import { FilterSearch } from '../components/FilterSearch'
 import { Icon } from '../components/qivo'
 import { SettingsGroup } from '../components/settingsPage'
-import { PERSONAL_AGENT_STATUS } from '../lib/apiAccess'
+import { PERSONAL_AGENT_STATUS, SUBSCRIPTION_WARNING } from '../lib/apiAccess'
 import { useClosingWords } from '../lib/closingWords'
 import { APP_LIST } from '../lib/credentialLists'
 import { limitSentence } from '../lib/fieldLimits'
@@ -312,8 +312,8 @@ export function ConnectedApps({
             <AlertDialogDescription>
               {shown.connection && <ConnectionIdentity connection={shown.connection} />}
               <span className="mt-2 block">
-                This stops access and automatic renewal for this connection only. You can connect
-                again from the app.
+                This stops access and automatic renewal for this connection only.{' '}
+                {SUBSCRIPTION_WARNING} You can connect again from the app.
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>

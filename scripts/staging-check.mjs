@@ -3158,10 +3158,9 @@ const keyRow = (panel, keyName) =>
 
 async function revokeAgentKeyInUi(agent, keyName) {
   const row = keyRow(await openAgentKeys(agent), keyName)
-  await confirmTwice(
-    row.getByRole('button', { name: 'Revoke this key', exact: true }),
-    row.getByRole('button', { name: /^Confirm revocation/ }),
-  )
+  await row.getByRole('button', { name: `Revoke ${keyName}`, exact: true }).click()
+  const dialog = app.getByRole('dialog', { name: `Revoke ${keyName}?`, exact: true })
+  await dialog.getByRole('button', { name: 'Revoke', exact: true }).click()
   await row.getByText('revoked', { exact: true }).waitFor()
 }
 

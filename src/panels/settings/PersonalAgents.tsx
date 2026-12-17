@@ -8,6 +8,7 @@ import { CopyValue } from '../../components/CopyValue'
 import { LimitedInput } from '../../components/LimitedField'
 import { Icon } from '../../components/qivo'
 import { SettingsGroup } from '../../components/settingsPage'
+import { SUBSCRIPTION_WARNING } from '../../lib/apiAccess'
 import { convex } from '../../lib/convex'
 import { cleanName, limitSentence, overLimit } from '../../lib/fieldLimits'
 import { useFocusWhenGone } from '../../lib/focusWhenGone'
@@ -370,12 +371,12 @@ function AgentDialog({
         {kind === 'retire' ? (
           <p>
             Retiring {action.agent.label} revokes all its keys and stops all its app connections
-            immediately. Its task history stays visible. You can’t undo this.
+            immediately. {SUBSCRIPTION_WARNING} Its task history stays visible. You can’t undo this.
           </p>
         ) : kind === 'revoke' ? (
           <p>
             Any client using {action.agent.label}’s key “{action.key.name}” ({action.key.prefix})
-            will lose access immediately. You can’t undo this.
+            will lose access immediately. {SUBSCRIPTION_WARNING} You can’t undo this.
           </p>
         ) : (
           <>

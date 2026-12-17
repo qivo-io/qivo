@@ -108,6 +108,7 @@ describe('the Connected apps delete question', () => {
   it('names the app while it closes after Cancel', async () => {
     await ask('claude')
     expect(title()).toBe('Delete Claude Desktop connection?')
+    expect(dialog()?.textContent).toContain('Any linked task event subscriptions will also end.')
     await act(async () => button('Cancel').click())
     expect(dialog()?.getAttribute('data-state')).toBe('closed')
     expect(title()).toBe('Delete Claude Desktop connection?')

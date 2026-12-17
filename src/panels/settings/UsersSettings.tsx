@@ -44,6 +44,7 @@ import { pagesState, useMoveFocus } from '../../components/pageMoves'
 import { Avatar, Icon, Seg } from '../../components/qivo'
 import { FieldHint, PageTitle, SettingsGroup, SettingsSection } from '../../components/settingsPage'
 import { usePeople } from '../../components/usePeople'
+import { organizationKeyRevoke } from '../../lib/apiAccess'
 import { type Contact, pasteIntoEmail, pasteIntoName } from '../../lib/contactPaste'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { cleanName, limitSentence, overLimit, sentence, wholeIn } from '../../lib/fieldLimits'
@@ -64,6 +65,7 @@ import type {
 import { P, personShownOf } from '../../store/planner'
 import { BackLink, DemoCapabilityNotice } from './controls'
 import { AvatarPicker } from './ProfileControls'
+import { RevokeWindow } from './RevokeWindow'
 import { type ChosenTeam, TeamsSelect } from './TeamsSelect'
 import {
   InviteLabel,
@@ -176,7 +178,7 @@ function AgentKeyPanel({
   shownAt,
   onKeysChanged,
 }: {
-  agent: Pick<UserVM, 'id' | 'name'>
+  agent: Pick<UserVM, 'id' | 'name' | 'active'>
   /** when the tab or window last showed (lib/viewVisibility.ts) */
   shownAt: number
   onKeysChanged: () => void
@@ -189,6 +191,11 @@ function AgentKeyPanel({
   >({ state: 'loading' })
   const [attempt, setAttempt] = useStateS(0)
   const confirm = useConfirmArm<string>()
+  const [revoking, setRevoking] = useStateS<{
+    key: AgentKeysRow['keys'][number]
+    opener: HTMLButtonElement
+  } | null>(null)
+  const nameField = useRefS<HTMLInputElement>(null)
   useUpdateBlocker(!!name || !!fresh || busy)
   useUnsaved(!!name.trim(), 'name')
   useEffectS(() => {
@@ -274,7 +281,12 @@ function AgentKeyPanel({
           <div className={note}>No keys. This agent cannot sign in until it has one.</div>
         )}
         {mine.map((k) => {
-          const arm = confirm.armed === k.id
+          const arm = !!k.revokedAt && confirm.armed === k.id
+          const action = k.revokedAt
+            ? arm
+              ? 'Confirm key deletion'
+              : 'Delete this revoked key'
+            : `Revoke ${k.name}`
           return (
             <div
               key={k.id}
@@ -301,42 +313,24 @@ function AgentKeyPanel({
               <Button
                 type="button"
                 variant="ghost"
-                size={arm && k.revokedAt ? 'sm' : 'icon-sm'}
-                style={{ color: arm ? 'var(--danger)' : undefined }}
-                className="[flex-shrink:0]"
-                aria-label={
-                  k.revokedAt
-                    ? arm
-                      ? 'Confirm key deletion'
-                      : 'Delete this revoked key'
-                    : arm
-                      ? 'Confirm revocation. This key loses access immediately'
-                      : 'Revoke this key'
-                }
-                title={
-                  k.revokedAt
-                    ? arm
-                      ? 'Confirm key deletion'
-                      : 'Delete this revoked key'
-                    : arm
-                      ? 'Confirm revocation. This key loses access immediately'
-                      : 'Revoke this key'
-                }
-                onClick={() => {
-                  // press disarms before the request, so a click while it
-                  // runs arms the button again instead of sending it twice
+                size={k.revokedAt ? (arm ? 'sm' : 'icon-sm') : 'default'}
+                className={cn('shrink-0', arm && 'text-danger')}
+                aria-label={action}
+                title={k.revokedAt ? action : undefined}
+                onClick={(event) => {
+                  if (!k.revokedAt) {
+                    setRevoking({ key: k, opener: event.currentTarget })
+                    return
+                  }
                   confirm.press(k.id, async () => {
-                    const ok = k.revokedAt
-                      ? await P.deleteAgentKey(k.id)
-                      : await P.revokeAgentKey(k.id)
-                    if (ok) window.showToast?.(k.revokedAt ? 'Key deleted' : `“${k.name}” revoked`)
+                    if (await P.deleteAgentKey(k.id)) window.showToast?.('Key deleted')
                     else window.showToast?.("That didn't go through", 'error')
                     reload()
                   })
                 }}
               >
-                <Icon name={k.revokedAt ? 'trash' : 'blocked'} size={16} />
-                {arm && k.revokedAt && 'Delete?'}
+                {k.revokedAt ? <Icon name="trash" size={16} /> : 'Revoke'}
+                {arm && 'Delete?'}
               </Button>
             </div>
           )
@@ -349,6 +343,7 @@ function AgentKeyPanel({
       </div>
       <div className="[display:flex] [gap:8px] [align-items:center]">
         <LimitedInput
+          ref={nameField}
           limit={LIMITS.keyName}
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -369,6 +364,22 @@ function AgentKeyPanel({
           New key
         </Button>
       </div>
+      {revoking && (
+        <RevokeWindow
+          name={revoking.key.name}
+          kind="agent_keys"
+          prefix={agentKeyFingerprint(revoking.key.prefix)}
+          message={organizationKeyRevoke(agent.name, agent.active)}
+          revoke={() => P.revokeAgentKey(revoking.key.id)}
+          focusAfterClose={() =>
+            revoking.opener.isConnected ? revoking.opener : nameField.current
+          }
+          onClose={(attempted) => {
+            setRevoking(null)
+            if (attempted) reload()
+          }}
+        />
+      )}
     </div>
   )
 }

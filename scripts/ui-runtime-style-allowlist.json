@@ -64,7 +64,7 @@
     "reason": "measured name width and face, capacity field width and permission-derived opacity"
   },
   "src/panels/settings/UsersSettings.tsx": {
-    "count": 6,
+    "count": 5,
     "reason": "key action state, user role state, and protected/deleting roster row emphasis"
   },
   "src/views/Kanban.tsx": {

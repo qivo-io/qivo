@@ -244,6 +244,7 @@ it('distinguishes connections to the same app and updates them on rename and ret
   expect(row('agent')?.textContent).toContain('Connected as Copy editor (personal agent)')
   await press('Retire')
   expect(dialog()?.textContent).toContain('stops all its app connections')
+  expect(dialog()?.textContent).toContain('Any linked task event subscriptions will also end.')
   agents = []
   connections[1].personalAgent = { state: 'retired', name: atlas.name }
   await press('Retire agent')
@@ -387,6 +388,7 @@ it('shows a key only after a successful save, sends just its hash and prefix and
   expect(document.body.textContent).toContain(agents[0].keys[0].prefix)
   await press('Revoke')
   expect(dialog()?.textContent).toContain('Laptop')
+  expect(dialog()?.textContent).toContain('Any linked task event subscriptions will also end.')
   expect(writes()).toHaveLength(2)
   agents[0].keys = []
   await press('Revoke key')
