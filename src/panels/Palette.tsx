@@ -54,19 +54,14 @@ import {
   type SearchScope,
   type SearchTaskRow,
 } from '../store/planner'
+import { type SearchLabel, SearchLabelPicker } from './SearchLabelPicker'
 
 /** How long typing rests before a search goes to the server. */
 const SEARCH_DELAY_MS = 250
 
-/** The key of a search: the terms of its text (convex/lib/searchTerms.ts),
-    the toggle and the scope, as the server's searchKey reads them, so
-    "firmware" and "firmware " are one search. Null for a text without
-    terms, which is no search. */
-function searchKeyOf(
-  text: string,
-  includeArchived: boolean,
-  scope: SearchScope | null,
-): string | null {
+type Filters = { includeArchived: boolean; scope: SearchScope | null; labelIds: string[] }
+
+function searchKeyOf(text: string, { includeArchived, scope, labelIds }: Filters): string | null {
   const terms = searchTerms(text)
   if (terms.length === 0) return null
   return JSON.stringify([
@@ -74,11 +69,11 @@ function searchKeyOf(
     includeArchived,
     scope?.org_id ?? null,
     scope?.project_id ?? null,
+    labelIds,
   ])
 }
 
-/** One search: its key, its text as typed, the toggle and the scope. */
-type Ask = { key: string; text: string; includeArchived: boolean; scope: SearchScope | null }
+type Ask = Filters & { key: string; text: string }
 
 /** A move to a page: the first of a search, or the next or previous one. */
 type Move = 'first' | 'next' | 'previous'
@@ -171,6 +166,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   // when a control changes or the text holds no term
   const [settled, setSettled] = useState('')
   const [includeArchived, setIncludeArchived] = useState(false)
+  const [labels, setLabels] = useState<SearchLabel[]>([])
   // the Search in pick, and whether the project Search opened for still
   // waits for the server to resolve it, while nothing is searched
   const [pick, setPick] = useState<ProjectPick>(EVERY)
@@ -252,20 +248,21 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   // hidden later answers on the server as any project the person cannot
   // see, so the pick stays until the person changes it
   const scope = searchScopeOf(pick) ?? null
+  const filters = { includeArchived, scope, labelIds: labels.map((label) => label.id).sort() }
 
   const tooLong = overLimit(LIMITS.search, text)
   // the search the input and the controls describe now, and the one the
   // palette asks for, which waits for typing to rest and, for the project
   // Search opened for, for the server to resolve it
-  const typed = tooLong ? TOO_LONG : searchKeyOf(text, includeArchived, scope)
+  const typed = tooLong ? TOO_LONG : searchKeyOf(text, filters)
   const wanted = resolving
     ? WAITING
     : overLimit(LIMITS.search, settled)
       ? TOO_LONG
-      : searchKeyOf(settled, includeArchived, scope)
+      : searchKeyOf(settled, filters)
   useEffect(() => {
     if (text === settled) return
-    if (searchKeyOf(text, false, null) === null) {
+    if (searchTerms(text).length === 0) {
       setSettled(text)
       return
     }
@@ -287,6 +284,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
     void P.fetchSearchPage(search.text, {
       includeArchived: search.includeArchived,
       scope: search.scope,
+      labelIds: search.labelIds,
       cursor,
     }).then((answer) => {
       if (seqRef.current !== seq) return
@@ -335,7 +333,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
       setFailed(null)
       return
     }
-    ask({ key: wanted, text: settled, includeArchived, scope }, [null], 'first')
+    ask({ key: wanted, text: settled, ...filters }, [null], 'first')
   }, [wanted])
 
   /* Moves to the next or the previous page of the search on screen. */
@@ -347,7 +345,6 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
     } else if (shown.starts.length > 1) ask(shown.ask, shown.starts.slice(0, -1), 'previous')
   }
 
-  // the rows on screen answer an older text, scope or toggle
   const stale = typed !== (shown?.ask.key ?? null)
   // a request runs, or the pause before one: what is typed waits to be
   // asked and is not the search on screen. A failed or refused search, a
@@ -498,6 +495,8 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
               chose.current = true
               setResolving(false)
               setPick(next)
+              if (next.kind !== 'every')
+                setLabels((current) => current.filter((label) => label.org === next.org_id))
               setSettled(text)
             }}
             // the palette is a modal dialog, which keeps scrolling to its own
@@ -506,6 +505,15 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
             className="h-control-sm"
           />
         </div>
+        <SearchLabelPicker
+          org={scope?.org_id}
+          disabled={resolving}
+          selected={labels}
+          onChange={(next) => {
+            setLabels(next)
+            setSettled(text)
+          }}
+        />
         <div className="flex items-center gap-2">
           <Checkbox
             id="palette-archived"

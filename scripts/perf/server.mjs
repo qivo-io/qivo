@@ -2236,9 +2236,10 @@ const SEARCH_ROWS = 25
  * project. It reads no access, budget or archive, holds no archived task,
  * and refuses a cursor of another search only as an error.
  */
-function searchPage({ text, include_archived, scope, cursor }) {
+function searchPage({ text, include_archived, scope, label_ids, cursor }) {
   const terms = searchTerms(text)
-  const key = JSON.stringify([text, include_archived, scope ?? null])
+  const selected = new Set(label_ids)
+  const key = JSON.stringify([text, include_archived, scope ?? null, [...selected].sort()])
   let from = 0
   if (cursor !== undefined) {
     const [of, at] = JSON.parse(cursor)
@@ -2255,7 +2256,12 @@ function searchPage({ text, include_archived, scope, cursor }) {
     !scope?.project_id || project.id === scope.project_id || project.parent_id === scope.project_id
   const matches = []
   if (terms.length > 0) {
+    const labeled = new Set()
+    if (selected.size > 0)
+      for (const { issue_id, label_id } of snapshot.issueLabels)
+        if (selected.has(label_id)) labeled.add(issue_id)
     for (const row of tasks) {
+      if (selected.size > 0 && !labeled.has(row.id)) continue
       const project = projects.find((p) => p.id === row.project_id)
       if (!project || !inScope(project)) continue
       const fields = { num: row.num, title: row.title, description: row.description ?? '' }
@@ -2279,6 +2285,8 @@ function searchPage({ text, include_archived, scope, cursor }) {
         },
       })
     }
+  }
+  if (terms.length > 0 && selected.size === 0) {
     for (const project of snapshot.projects) {
       const fields = { title: project.name, description: '' }
       if (!inScope(project) || !matchesTerms(terms, fields)) continue

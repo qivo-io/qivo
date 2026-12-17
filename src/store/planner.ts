@@ -13513,7 +13513,8 @@ const PLANNER = {
   },
   /** One page of main Search for `text` (search:page): task and project
       results ranked together across every organization of this login, or
-      the narrower `scope`, with archived tasks when `includeArchived`, from
+      the narrower `scope`. With `labelIds` it returns only tasks with any
+      of those labels. Includes archived tasks when `includeArchived`, from
       `cursor`, the next_cursor of the page before (none for the first). A
       task row gains its display key and the handle the app has for it now,
       the key for a home organization's task and the uuid for another's. A
@@ -13522,13 +13523,19 @@ const PLANNER = {
       nothing. */
   fetchSearchPage: async (
     text: string,
-    o: { includeArchived: boolean; scope?: SearchScope | null; cursor?: string | null },
+    o: {
+      includeArchived: boolean
+      scope?: SearchScope | null
+      labelIds?: string[]
+      cursor?: string | null
+    },
   ): Promise<SearchPageAnswer> => {
     try {
       const data = await convex.query(api.search.page, {
         text,
         include_archived: o.includeArchived,
         ...(o.scope ? { scope: o.scope } : {}),
+        ...(o.labelIds?.length ? { label_ids: o.labelIds } : {}),
         ...(o.cursor ? { cursor: o.cursor } : {}),
       })
       // shaped inside the try, so an answer of another shape is a failure

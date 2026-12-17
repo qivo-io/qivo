@@ -386,6 +386,18 @@ team share on, and **All projects** searches those projects, as anyone's.
 **Search this sub-project** on a sub-project they cannot open opens Search
 on **All projects**.
 
+Open **All labels** to choose one or more labels, even before typing.
+Search shows only tasks that match your text and have at least one
+selected label. Clearing the text hides the results and keeps your
+selection. Choose **All labels** again to clear the filter.
+
+With **All projects**, the list groups labels by organization. Choosing a
+project or organization under **Search in** keeps only that organization's
+labels selected. Browse 25 at a time with **Load more**. After 200, use
+**Next** to continue and **Back to start** to return to the beginning.
+Use **Search labels** in the list to find a label by name. The main
+search box ignores label names.
+
 Search finds a task by its ID (`QN-12` or `12`), the words of its title and
 the text its description shows, not link addresses or the hidden part of a
 mention. It finds a project by its own name. A project's name does not find

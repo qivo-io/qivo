@@ -1,0 +1,215 @@
+import { type RefObject, useRef, useState } from 'react'
+import { LIMITS } from '../../convex/lib/limits'
+import { FieldTrigger } from '../components/FieldTrigger'
+import { FilterSearch } from '../components/FilterSearch'
+import { ChoiceEnd, PickerList } from '../components/pickerParts'
+import { escapeClearsFirst, LABEL_WORDS } from '../components/pickerWords'
+import { MenuDivider, MenuItem, Popover } from '../components/qivo'
+import { limitSentence } from '../lib/fieldLimits'
+import { useFocusAfterRender, useFocusWhenGone } from '../lib/focusWhenGone'
+import { useLoadMore } from '../lib/loadMore'
+import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
+import { PICKER_CAPS } from '../lib/pickerCaps'
+import { useMobile } from '../lib/useMobile'
+import { type LabelChoice, type LabelChoices, P } from '../store/planner'
+
+export type SearchLabel = LabelChoice & { org: string }
+
+type Selection = {
+  selected: SearchLabel[]
+  onChange: (labels: SearchLabel[]) => void
+}
+
+function LabelDot({ color }: { color: string }) {
+  return <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />
+}
+
+function OrganizationLabels({
+  org,
+  search,
+  field,
+  selected,
+  onChange,
+}: Selection & { org: string; search: string; field: RefObject<HTMLInputElement | null> }) {
+  const [start, setStart] = useState<string | null>(null)
+  const list = usePagedList<LabelChoices, LabelChoice>({
+    key: start ?? org,
+    source: {
+      kind: 'once',
+      read: ({ after }) => P.labelChoices({ org, search, cursor: after ?? start }),
+    },
+    batch: (answer) => (answer.state === 'ready' ? answer : null),
+    id: (row) => row.id,
+    most: PICKER_CAPS.labels,
+  })
+  const end = listEnd(list, search !== '' && !start)
+  const last = list.answers.at(-1)
+  const next = end === 'full' && last?.state === 'ready' ? last.next : null
+  const group = useRef<HTMLDivElement>(null)
+  const move = (cursor: string | null) => {
+    field.current?.focus({ preventScroll: true })
+    group.current?.scrollIntoView({ block: 'start' })
+    setStart(cursor)
+  }
+  const focusSearch = () => field.current
+  const { more } = useLoadMore(
+    list,
+    end,
+    (id) =>
+      [...(group.current?.querySelectorAll<HTMLElement>('[data-label-option]') ?? [])].find(
+        (row) => row.dataset.labelOption === id,
+      ) ?? null,
+    focusSearch,
+  )
+  useFocusWhenGone(end === 'failed', focusSearch)
+  const focusAfter = useFocusAfterRender()
+  const current = selected.filter((label) => label.org === org)
+  const checked = new Set(current.map((label) => label.id))
+  const loaded = new Set(list.rows.map((label) => label.id))
+  const first = list.answers[0]
+  const exact = first?.state === 'ready' ? first.exact : null
+  const extra = search === '' ? current : exact ? [exact] : []
+  const rows = [...extra.filter((label) => !loaded.has(label.id)), ...list.rows]
+
+  return (
+    <div ref={group}>
+      {start && (
+        <MenuItem data-palette-label-first onClick={() => move(null)}>
+          Back to start
+        </MenuItem>
+      )}
+      {rows.map((label) => {
+        const active = checked.has(label.id)
+        return (
+          <MenuItem
+            key={label.id}
+            data-label-option={label.id}
+            active={active}
+            aria-pressed={active}
+            onClick={() => {
+              if (active) {
+                focusAfter(focusSearch)
+                onChange(selected.filter((item) => item.id !== label.id))
+              } else onChange([...selected, { ...label, org }])
+            }}
+          >
+            <LabelDot color={label.color} />
+            <span className="min-w-0 truncate">{label.name}</span>
+          </MenuItem>
+        )
+      })}
+      {next ? (
+        <MenuItem data-palette-label-next onClick={() => move(next)}>
+          Next
+        </MenuItem>
+      ) : (
+        <ChoiceEnd
+          end={end}
+          list={list}
+          tooLong={false}
+          words={start ? { ...LABEL_WORDS, empty: 'No more labels.' } : LABEL_WORDS}
+          menu={false}
+          choosable={rows.length}
+          onMore={more}
+        />
+      )}
+    </div>
+  )
+}
+
+function LabelMenu({ org, selected, onChange }: Selection & { org?: string }) {
+  const [text, setText] = useState('')
+  const { typed, settled, tooLong } = useSettledSearch(text, LIMITS.search)
+  const field = useRef<HTMLInputElement>(null)
+  const orgs = org ? P.orgs.filter((o) => o.id === org) : P.orgs
+  const all = selected.length === 0
+  const note = tooLong
+    ? limitSentence(LIMITS.search)
+    : orgs.length === 0
+      ? LABEL_WORDS.held(undefined)
+      : typed !== settled
+        ? 'Loading…'
+        : null
+  return (
+    <div data-palette-label-picker className="flex min-h-0 flex-col">
+      <div className="border-b pb-1.5 pt-1">
+        <FilterSearch
+          limited
+          ref={field}
+          data-palette-label-search
+          aria-label="Search labels"
+          placeholder="Search labels…"
+          value={text}
+          onValue={setText}
+          className="h-control-sm border-none bg-transparent"
+        />
+      </div>
+      <PickerList className="max-h-[min(360px,55vh/var(--app-scale,1))] overflow-y-auto p-1">
+        <MenuItem
+          data-palette-all-labels
+          active={all}
+          aria-pressed={all}
+          onClick={() => onChange([])}
+        >
+          All labels
+        </MenuItem>
+        <MenuDivider />
+        {note ? (
+          <p role="status" className="px-2 py-1 text-sm text-text-2">
+            {note}
+          </p>
+        ) : (
+          orgs.map((o) => (
+            <section key={`${o.id}:${settled}`} aria-label={o.name}>
+              {orgs.length > 1 && (
+                <div className="truncate px-2 py-1 text-sm text-text-2">{o.name}</div>
+              )}
+              <OrganizationLabels
+                org={o.id}
+                search={settled}
+                field={field}
+                selected={selected}
+                onChange={onChange}
+              />
+            </section>
+          ))
+        )}
+      </PickerList>
+    </div>
+  )
+}
+
+export function SearchLabelPicker({
+  org,
+  disabled,
+  selected,
+  onChange,
+}: Selection & { org?: string; disabled: boolean }) {
+  const mobile = useMobile()
+  const text =
+    selected.length > 1 ? `${selected.length} labels` : (selected[0]?.name ?? 'All labels')
+  return (
+    <Popover
+      picker
+      backLayer
+      modal
+      label="Labels"
+      width={mobile ? Math.min(358, window.innerWidth - 32) : 360}
+      collisionPadding={16}
+      onEscapeKeyDown={escapeClearsFirst('data-palette-label-search')}
+      button={() => (
+        <FieldTrigger
+          data-palette-labels
+          disabled={disabled}
+          aria-label={`Labels, ${text}`}
+          className="h-control-sm min-w-0 max-w-[180px] font-sans"
+        >
+          {selected.length === 1 && <LabelDot color={selected[0].color} />}
+          <span className="min-w-0 truncate">{text}</span>
+        </FieldTrigger>
+      )}
+    >
+      {() => <LabelMenu org={org} selected={selected} onChange={onChange} />}
+    </Popover>
+  )
+}

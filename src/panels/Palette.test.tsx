@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { taskRef } from '../lib/taskReference'
+import { labelPickerStandIn } from '../store/labelPagesStandIn.setup'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
 import {
   answerProjectNav,
@@ -40,6 +41,7 @@ vi.mock('../lib/auth', () => ({
 type Args = {
   text: string
   include_archived: boolean
+  label_ids?: string[]
   scope?: { org_id: string; project_id?: string }
   cursor?: string
 }
@@ -182,6 +184,7 @@ async function open({
   })
   network.query.mockImplementation(async (ref, args) => {
     const name = getFunctionName(ref)
+    if (name === 'labels:picker') return labelPickerStandIn(snap, args)
     if (name === 'projectNav:resolve') {
       await resolving.hold
       return resolving.answer ? resolving.answer() : queryProjectNav(snap, name, args)
@@ -286,9 +289,7 @@ const refTo = (org: string, num: number, uuid = `task-${num}`) => taskRef({ org,
 const pageButton = (to: 'previous' | 'next') =>
   document.querySelector<HTMLButtonElement>(`[data-palette-page="${to}"]`)
 
-/** Types `value` into the search without waiting. */
-async function key(value: string) {
-  const field = input()
+async function key(value: string, field = input()) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
     field.dispatchEvent(new Event('input', { bubbles: true }))
@@ -331,6 +332,20 @@ async function choose(value: string) {
 /** What Search in's trigger says. */
 const scopeLabel = () => find('[data-palette-scope]').textContent
 const toggle = () => click(find('[data-palette-archived]'))
+
+function addLabel(id: string, name: string, org = ORG) {
+  snap.labels.push({
+    id,
+    name,
+    name_lower: name.toLowerCase(),
+    org_id: org,
+    color: '#4C9AFF',
+    created_at: '2026-03-10T12:00:00Z',
+  })
+}
+const labels = () => find('[data-palette-labels]')
+const labelOption = (id: string) => find(`[data-label-option="${id}"]`)
+const labelSearch = () => find<HTMLInputElement>('input[aria-label="Search labels"]')
 
 describe('the Search palette', { timeout: 20_000 }, () => {
   it('reads nothing for no text, blanks, punctuation or a text past 200 characters', async () => {
@@ -401,6 +416,133 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     await choose('')
     expect(last().args).toEqual({ text: 'firm', include_archived: true })
     expect(calls).toHaveLength(6)
+  })
+
+  it('keeps label search separate and filters every page and retry until cleared', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    addLabel('review', 'Needs review')
+    await type('firm')
+    await last().answer([task(14)])
+    await click(labels())
+    await key('review', labelSearch())
+    await wait(300)
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+    expect(calls).toHaveLength(1)
+    await click(labelOption('review'))
+    const first = last()
+    expect(first.args).toEqual({ text: 'firm', include_archived: false, label_ids: ['review'] })
+    await press(labelSearch(), 'Escape')
+    await click(labelOption('bug'))
+    expect(labelOption('review').getAttribute('aria-pressed')).toBe('true')
+    expect(labels().textContent).toBe('2 labels')
+    const both = { text: 'firm', include_archived: false, label_ids: ['bug', 'review'] }
+    expect(last().args).toEqual(both)
+    await last().answer([task(8)], 'next')
+    await first.answer([task(12)])
+    expect(values()).toEqual(['issue-QN-8'])
+    await press(labelSearch(), 'Escape')
+    await click(pageButton('next'))
+    expect(last().args).toEqual({ ...both, cursor: 'next' })
+    await last().fail()
+    await click(find('[data-palette-retry]'))
+    expect(last().args).toEqual({ ...both, cursor: 'next' })
+    await last().answer([task(6)])
+    await click(labels())
+    await click(labelOption('bug'))
+    expect(last().args).toEqual(first.args)
+    await click(find('[data-palette-all-labels]'))
+    expect(last().args).toEqual({ text: 'firm', include_archived: false })
+    expect(labels().textContent).toBe('All labels')
+  })
+
+  it('distinguishes equal label names and keeps only labels in the new scope', async () => {
+    await open({ partner: true })
+    addLabel('home', 'Urgent')
+    addLabel('partner', 'Urgent', PARTNER)
+    await type('firm')
+    await click(labels())
+    const picker = find('[data-palette-label-picker]')
+    expect(picker.textContent).toContain('Testbed Labs')
+    expect(picker.textContent).toContain('Partner Co')
+    await click(labelOption('home'))
+    await click(labelOption('partner'))
+    expect(last().args.label_ids).toEqual(['home', 'partner'])
+    await press(labelSearch(), 'Escape')
+    await choose(FW)
+    expect(last().args).toEqual({
+      text: 'firm',
+      include_archived: false,
+      scope: { org_id: ORG, project_id: FW },
+      label_ids: ['home'],
+    })
+    await click(labels())
+    expect(labelOption('home').getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelector('[data-label-option="partner"]')).toBeNull()
+    await press(labelSearch(), 'Escape')
+    await choose('')
+    expect(last().args.label_ids).toEqual(['home'])
+    await choose(`org:${PARTNER}`)
+    expect(last().args).toEqual({
+      text: 'firm',
+      include_archived: false,
+      scope: { org_id: PARTNER },
+    })
+  })
+
+  it('keeps a label from a later batch but shows nothing until there is text', async () => {
+    await open()
+    for (let i = 1; i <= 25; i++) addLabel(`lot-${i}`, `Lot ${i}`)
+    addLabel('rework', 'Rework')
+    await click(labels())
+    await click(find('[data-picker-more]'))
+    await click(labelOption('rework'))
+    await press(labelSearch(), 'Escape')
+    expect(labels().textContent).toBe('Rework')
+    expect(calls).toHaveLength(0)
+    await type('?!')
+    expect(status()).toBe('Type a word or a task ID to search.')
+    expect(calls).toHaveLength(0)
+    await type('firm')
+    expect(last().args).toEqual({ text: 'firm', include_archived: false, label_ids: ['rework'] })
+    await toggle()
+    expect(last().args).toEqual({ text: 'firm', include_archived: true, label_ids: ['rework'] })
+    await last().answer([task(5, { archived: true })])
+    expect(values()).toEqual(['issue-QN-5'])
+    await type('  ')
+    expect(values()).toEqual([])
+    expect(status()).toBe('')
+    expect(calls).toHaveLength(2)
+    await click(labels())
+    expect(labelOption('rework').getAttribute('aria-pressed')).toBe('true')
+    await click(labelOption('rework'))
+    expect(labels().textContent).toBe('All labels')
+    expect(calls).toHaveLength(2)
+  })
+
+  it('can browse past the label list limit and remove picks from either side of it', async () => {
+    await open()
+    for (let i = 1; i <= 25; i++) addLabel(`lot-${i}`, `Lot ${i}`)
+    addLabel('rework', 'Rework')
+    const { PICKER_CAPS } = await import('../lib/pickerCaps')
+    const previous = PICKER_CAPS.labels
+    PICKER_CAPS.labels = 25
+    try {
+      await click(labels())
+      await click(labelOption('lot-1'))
+      await click(find('[data-palette-label-next]'))
+      expect(document.querySelector('[data-label-option="lot-2"]')).toBeNull()
+      await click(labelOption('rework'))
+      expect(labels().textContent).toBe('2 labels')
+      await click(labelOption('lot-1'))
+      await click(find('[data-palette-label-first]'))
+      expect(labelOption('lot-1').getAttribute('aria-pressed')).toBe('false')
+      expect(labelOption('rework').getAttribute('aria-pressed')).toBe('true')
+      await click(labelOption('rework'))
+      expect(labels().textContent).toBe('All labels')
+    } finally {
+      PICKER_CAPS.labels = previous
+    }
   })
 
   it('starts Search in on the sub-project it opened for, once the server resolves it', async () => {
