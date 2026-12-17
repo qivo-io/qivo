@@ -7,6 +7,7 @@ import {
   SUBSCRIPTION_WARNING,
 } from '../../lib/apiAccess'
 import { useFocusAfterRender } from '../../lib/focusWhenGone'
+import { P } from '../../store/planner'
 import { ModalShell } from '../Modals'
 
 export function RevokeWindow({
@@ -29,17 +30,22 @@ export function RevokeWindow({
   focusAfterClose?: () => HTMLElement | null
 }) {
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState('')
   const focusAfterRender = useFocusAfterRender()
   const submit = async () => {
     if (busy) return
     const focused = document.activeElement
     setBusy(true)
-    setFailed(false)
-    const ok = await revoke()
+    setError('')
+    let failure = ''
+    try {
+      if (!(await revoke())) failure = "That didn't go through. Try again."
+    } catch (e) {
+      failure = P.refusalSentence(e)
+    }
     setBusy(false)
-    if (!ok) {
-      setFailed(true)
+    if (failure) {
+      setError(failure)
       if (focused instanceof HTMLButtonElement) focusAfterRender(() => focused)
       return
     }
@@ -53,16 +59,12 @@ export function RevokeWindow({
       danger
       width={440}
       busy={busy}
-      onClose={() => onClose(failed)}
+      onClose={() => onClose(!!error)}
       focusAfterClose={focusAfterClose}
       onSubmit={() => void submit()}
       canSubmit={!busy}
       submitLabel={busy ? 'Revoking…' : 'Revoke'}
-      footerLeft={
-        failed ? (
-          <span className="text-sm text-danger">That didn't go through. Try again.</span>
-        ) : null
-      }
+      footerLeft={error ? <span className="text-sm text-danger wrap-anywhere">{error}</span> : null}
     >
       <div data-api-access-revoke={credentialKey}>
         <p className="text-base leading-normal wrap-anywhere text-text-2">

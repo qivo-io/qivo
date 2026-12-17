@@ -388,11 +388,18 @@ it('shows a key only after a successful save, sends just its hash and prefix and
   expect(document.body.textContent).toContain(agents[0].keys[0].prefix)
   expect(button('Revoke').getAttribute('aria-label')).toBe('Revoke Laptop')
   await press('Revoke')
-  expect(dialog()?.textContent).toContain('Laptop')
+  expect(dialog()?.textContent).toContain('Revoke Laptop?')
+  expect(dialog()?.textContent).toContain(agents[0].keys[0].prefix)
+  expect(dialog()?.textContent).toContain('Atlas')
   expect(dialog()?.textContent).toContain('Any linked task event subscriptions will also end.')
+  await press('Cancel')
   expect(writes()).toHaveLength(2)
+  await press('Revoke')
+  network.mutation.mockRejectedValueOnce(new ConvexError({ code: 'forbidden' }))
+  await press('Revoke')
+  expect(dialog()?.textContent).toContain("You don't have permission for that.")
   agents[0].keys = []
-  await press('Revoke key')
+  await press('Revoke')
   expect(writes().at(-1)).toEqual([
     'personalAgents:revokeKey',
     { org_id: org, agent_id: 'atlas', id },

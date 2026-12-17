@@ -94,9 +94,10 @@ connected in the browser.
 
 Each personal agent can have up to 50 active keys. OAuth connections don't
 count toward that limit. To replace a key, create another, switch your
-client to it, then **Revoke** the old one. Any task event subscriptions
-linked to the old key end with it. Other keys and apps you connected in
-the browser keep working.
+client to it, then choose **Revoke** beside the old key. Check the name
+and fingerprint, then choose **Cancel** to keep the key or **Revoke** to
+confirm. Any task event subscriptions linked to that key end with it.
+Other keys and apps you connected in the browser keep working.
 
 ## What you can do with REST and MCP
 

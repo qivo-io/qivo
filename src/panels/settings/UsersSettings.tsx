@@ -191,10 +191,9 @@ function AgentKeyPanel({
   >({ state: 'loading' })
   const [attempt, setAttempt] = useStateS(0)
   const confirm = useConfirmArm<string>()
-  const [revoking, setRevoking] = useStateS<{
-    key: AgentKeysRow['keys'][number]
-    opener: HTMLButtonElement
-  } | null>(null)
+  const [revoking, setRevoking] = useStateS<AgentKeysRow['keys'][number] | null>(null)
+  const panelId = React.useId()
+  const revokeId = (id: string) => `${panelId}-revoke-${id}`
   const nameField = useRefS<HTMLInputElement>(null)
   useUpdateBlocker(!!name || !!fresh || busy)
   useUnsaved(!!name.trim(), 'name')
@@ -210,7 +209,7 @@ function AgentKeyPanel({
       const row = answer.agents.find((a) => a.agent_id === agent.id) ?? null
       setRead({ state: 'ok', row })
       setRevoking((current) =>
-        current && row?.keys.some((k) => k.id === current.key.id && !k.revokedAt) ? current : null,
+        current && row?.keys.some((k) => k.id === current.id && !k.revokedAt) ? current : null,
       )
     })
     return () => {
@@ -315,17 +314,17 @@ function AgentKeyPanel({
                 </div>
               </div>
               <Button
-                key={k.revokedAt ? 'delete' : 'revoke'}
+                id={k.revokedAt ? undefined : revokeId(k.id)}
                 type="button"
                 variant="ghost"
                 size={k.revokedAt ? (arm ? 'sm' : 'icon-sm') : 'default'}
                 className={cn('shrink-0', arm && 'text-danger')}
                 aria-label={action}
                 title={k.revokedAt ? action : undefined}
-                onClick={(event) => {
+                onClick={() => {
                   if (!k.revokedAt) {
                     confirm.disarm()
-                    setRevoking({ key: k, opener: event.currentTarget })
+                    setRevoking(k)
                     return
                   }
                   confirm.press(k.id, async () => {
@@ -372,13 +371,13 @@ function AgentKeyPanel({
       </div>
       {revoking && (
         <RevokeWindow
-          name={revoking.key.name}
+          name={revoking.name}
           kind="agent_keys"
-          prefix={agentKeyFingerprint(revoking.key.prefix)}
+          prefix={agentKeyFingerprint(revoking.prefix)}
           message={organizationKeyRevoke(agent.name, agent.active)}
-          revoke={() => P.revokeAgentKey(revoking.key.id)}
+          revoke={() => P.revokeAgentKey(revoking.id)}
           focusAfterClose={() =>
-            revoking.opener.isConnected ? revoking.opener : nameField.current
+            document.getElementById(revokeId(revoking.id)) ?? nameField.current
           }
           onClose={(attempted) => {
             setRevoking((current) => (current === revoking ? null : current))

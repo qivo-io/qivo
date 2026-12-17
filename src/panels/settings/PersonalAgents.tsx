@@ -17,6 +17,7 @@ import { P } from '../../store/planner'
 import { ConnectedApps } from '../ConnectedApps'
 import { MField, ModalShell } from '../Modals'
 import { AgentPicture } from './AgentPicture'
+import { RevokeWindow } from './RevokeWindow'
 import { useMcpDialog } from './useMcpDialog'
 
 type List = Awaited<ReturnType<typeof P.personalAgents>>
@@ -264,7 +265,6 @@ const dialogs = {
   rename: { title: 'Rename agent', submit: 'Save' },
   key: { title: 'New key', submit: 'Create key' },
   retire: { title: 'Retire agent?', submit: 'Retire agent' },
-  revoke: { title: 'Revoke key?', submit: 'Revoke key' },
 }
 
 function AgentDialog({
@@ -295,7 +295,24 @@ function AgentDialog({
   useEffect(() => {
     if (secret) fresh.current?.querySelector('button')?.focus()
   }, [secret])
-  const danger = kind === 'revoke' || kind === 'retire'
+  if (kind === 'revoke') {
+    return (
+      <RevokeWindow
+        name={action.key.name}
+        kind="agent_keys"
+        prefix={action.key.prefix}
+        message={`Any client using this key for ${action.agent.label} will lose access immediately. You can’t undo this.`}
+        revoke={async () => {
+          await P.revokePersonalAgentKey(action.agent.id, action.key.id)
+          await reload()
+          return true
+        }}
+        onClose={onClose}
+        focusAfterClose={focusAfterClose}
+      />
+    )
+  }
+  const danger = kind === 'retire'
   const key = kind === 'key'
   const label = key ? 'Key name' : 'Agent name'
   const limit = key ? LIMITS.keyName : LIMITS.personName
@@ -320,9 +337,6 @@ function AgentDialog({
           return
         case 'retire':
           await P.retirePersonalAgent(action.agent.id)
-          break
-        case 'revoke':
-          await P.revokePersonalAgentKey(action.agent.id, action.key.id)
           break
       }
       await reload()
@@ -372,11 +386,6 @@ function AgentDialog({
           <p>
             Retiring {action.agent.label} revokes all its keys and stops all its app connections
             immediately. {SUBSCRIPTION_WARNING} Its task history stays visible. You can’t undo this.
-          </p>
-        ) : kind === 'revoke' ? (
-          <p>
-            Any client using {action.agent.label}’s key “{action.key.name}” ({action.key.prefix})
-            will lose access immediately. {SUBSCRIPTION_WARNING} You can’t undo this.
           </p>
         ) : (
           <>
