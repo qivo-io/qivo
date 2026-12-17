@@ -271,9 +271,12 @@ layout.
 
 The bottom navigation has **Inbox**, **My tasks**, **Projects** and **Sync**.
 Opening the app without a page link starts in Inbox. Direct links still open
-their named page. **Sync** opens Team sync ([Team sync](./planning-against-real-capacity.md#team-sync)), starting on your page when
-you own work in its scope. The first time it asks you to choose a team or
-project. It appears when you belong to an organization.
+their named page. **Sync** opens [Team sync](./planning-against-real-capacity.md#team-sync).
+You return to an ongoing meeting where you left off. In a new meeting,
+you start on your page if you own open work in the meeting, or on the team
+summary if you don't. Work delegated to a personal agent doesn't count.
+The first time, Sync asks you to choose a team or project. The tab appears
+when you belong to an organization.
 
 Use the search icon in the header to find tasks and projects. Phone pages
 have no separate text filter and ignore desktop text queries, including in

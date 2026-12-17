@@ -774,7 +774,7 @@ export const LIMITS = {
     label: 'Tasks one Team sync meeting holds',
     group: 'tasks',
     max: TEAM_SYNC_TASKS,
-    unit: "tasks across the meeting, each counted once, among its open tasks without subtasks in scope, the Backlog tasks Needs an owner lists and the recently done tasks each person's Done since can show",
+    unit: 'tasks, excluding work currently delegated to active personal agents. Each open task without subtasks, Backlog task in Needs an owner and task in Done since counts once.',
     refusal: `this selection exceeds Team sync's ${grouped(TEAM_SYNC_TASKS)}-task limit.`,
     on: ['app'],
   },

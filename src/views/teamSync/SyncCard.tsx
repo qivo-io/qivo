@@ -30,8 +30,9 @@ import { RemainingInput, ReviewTick } from '@/components/walk'
 import { planHint, type Reviewed } from '@/components/walkRows'
 import { clampedTitleTip } from '@/lib/clampedTitle'
 import { useClosingWords } from '@/lib/closingWords'
-import { closeOrAsk, questionOpen } from '@/lib/discardQuestion'
+import { closeOrAsk, closeQuestion, currentQuestion, questionOpen } from '@/lib/discardQuestion'
 import { overLimit, sentence } from '@/lib/fieldLimits'
+import { restoreFocus } from '@/lib/focusVisibility'
 import { type UnsentScope, UnsentScopeContext, useUnsaved, useUnsentScope } from '@/lib/leaveGuard'
 import { listEnd, usePagedList, useSettledSearch } from '@/lib/pagedList'
 import { PICKER_CAPS } from '@/lib/pickerCaps'
@@ -64,6 +65,7 @@ import {
 import type { StoreVersion } from '@/store/updates'
 import { LIMITS } from '../../../convex/lib/limits'
 import { DelayBanner } from '../kanbanCards'
+import type { Draft } from './SyncDrafts'
 
 /** What every card on one page shares: whose page it is, their reading
     point, and the page's callbacks. */
@@ -80,9 +82,7 @@ export type PageCtx = {
   stamp: () => void
   /** a change was made from this row: stamp the page owner and tick it */
   touched: (it: IssueVM) => void
-  /** the row whose reviewer prompt is open, after a move into In Review;
-      the page clears it, and the card hides it, while the meeting is stale
-      (`frozen`) */
+  /** the row whose reviewer prompt is open after a move into In Review */
   prompt: string | null
   setPrompt: (handle: string | null) => void
   onOpenTask: (handle: string) => void
@@ -90,11 +90,10 @@ export type PageCtx = {
   /** each mounted card's scope of unsent text, with its task and section's
       person, which a scope switch asks about */
   cards: Map<UnsentScope, SyncCardPlace>
-  /** while the meeting stopped updating (state stale), the title of the
-      task controls it turns off (stoppedTitle), else null: the cards'
-      typed text stays and the Mention window still lists its people and
-      sends, while an owner list, the status menu or the reviewer prompt
-      open before it closes and writes nothing */
+  recover: (kind: Draft['kind'], text: string, sending?: Promise<boolean>) => void
+  focusNext: () => void
+  /** Why task edits are off while the agenda refreshes or has stopped
+      updating. Typed text stays and the Mention window still sends. */
   frozen: string | null
   /** whether the person may edit tasks of project `id`, from the agenda's
       `editable` of the answer the meeting shows (convex/lib/teamSyncAgenda.ts),
@@ -107,14 +106,48 @@ export type PageCtx = {
     in `ctx.cards` while the card is mounted. */
 function useCardScope(ctx: PageCtx, uuid: string) {
   const scope = useUnsentScope()
+  const hours = useRef('')
+  const note = useRef<{ text: string; sending?: Promise<boolean> } | null>(null)
   const { cards, owner } = ctx
+  const recover = (unsent: string[], savedHours?: IssueVM['remaining']) => {
+    if (unsent.includes('note') && note.current)
+      ctx.recover('note', note.current.text, note.current.sending)
+    if (unsent.includes('remaining hours')) {
+      if (Number(hours.current) !== savedHours) ctx.recover('remaining hours', hours.current)
+      hours.current = ''
+    }
+    const ask = currentQuestion()
+    if (
+      ask &&
+      unsent.some((kind) => {
+        const leases = scope.leaseIds(kind)
+        return ask.scopes.some((window) => window.leaseIds(kind).some((id) => leases.includes(id)))
+      })
+    ) {
+      closeQuestion()
+      ctx.focusNext()
+    }
+  }
+  const removed = useLatest(() => recover(scope.held()))
   useLayoutEffect(() => {
     cards.set(scope, { task: uuid, owner })
     return () => {
       cards.delete(scope)
+      removed()
     }
-  }, [cards, scope, uuid, owner])
-  return scope
+  }, [cards, scope, uuid, owner, removed])
+  return {
+    scope,
+    onNote: (text: string, sending?: Promise<boolean>) => {
+      note.current = { text, sending }
+    },
+    onHours: (text: string) => {
+      hours.current = text
+    },
+    replaceHours: (saved: IssueVM['remaining']) => {
+      if (scope.held().includes('remaining hours')) recover(['remaining hours'], saved)
+    },
+  }
 }
 
 const firstName = (name: string) => name.split(' ')[0]
@@ -233,10 +266,12 @@ function StatusCtl({
   ctx,
   canWrite,
   offTitle,
+  onPendingChange,
 }: {
   it: IssueVM
   ctx: PageCtx
   canWrite: boolean
+  onPendingChange: (delta: 1 | -1) => void
   /** why the control is off */
   offTitle: string
 }) {
@@ -248,10 +283,12 @@ function StatusCtl({
         title={canWrite ? undefined : offTitle}
         className="min-w-control"
         onStatus={(v) => {
+          onPendingChange(1)
           if (v === 'review' && !it.reviewer) ctx.setPrompt(it.id)
         }}
         // the row counts as touched once the server saves the change
         onSaved={(saved) => {
+          onPendingChange(-1)
           if (saved) ctx.touched(it)
         }}
       />
@@ -503,11 +540,13 @@ export function MentionCtl({
   it,
   initial,
   onSent,
+  onNote,
   editable,
 }: {
   it: IssueVM
   initial: string | null
   onSent: () => void
+  onNote?: (text: string, sending?: Promise<boolean>) => void
   /** whether the person may edit the task, from the agenda's `editable`
       (PageCtx editable) */
   editable: boolean
@@ -531,6 +570,7 @@ export function MentionCtl({
     setLine(goneLine(gone.name))
   }
   const [text, setText] = useState('')
+  const note = useRef<HTMLTextAreaElement>(null)
   // a note on its way to the server. The window locks it until the answer,
   // and after a save until the window has closed.
   const [sending, setSending] = useState(false)
@@ -579,7 +619,7 @@ export function MentionCtl({
     setSending(true)
     setLine(null)
     const body = mentionBody(person, text)
-    return P.ownerChecks({
+    const pending = P.ownerChecks({
       task: { uuid: it.uuid, org: it.org },
       field: 'recipient',
       ids: [person.id],
@@ -606,6 +646,8 @@ export function MentionCtl({
         return true
       })
     })
+    onNote?.(text, pending)
+    return pending
   }
   // the question's Send, which both leases carry, so it sends once. Only
   // the open window shows why a send was refused.
@@ -701,13 +743,17 @@ export function MentionCtl({
           onGone={drop}
         />
         <LimitedTextarea
+          ref={note}
           limit={LIMITS.comment}
           rows={2}
           aria-label="Note"
           placeholder="A short note…"
           readOnly={locked}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            onNote?.(e.target.value)
+          }}
           wrapperClassName="mb-2"
           className="max-h-[min(48dvh/var(--app-scale,1),260px)] min-h-0 resize-none overflow-y-auto bg-surface-1 text-sm"
         />
@@ -737,7 +783,10 @@ export function MentionCtl({
             size="sm"
             data-sync-mention-send
             disabled={!ready || locked}
-            onClick={send}
+            onClick={(event) => {
+              if (document.activeElement === event.currentTarget) restoreFocus(note.current)
+              send()
+            }}
             className="font-semibold"
           >
             Send
@@ -852,12 +901,10 @@ type SyncCardProps = {
     which takes the pointer and focus from the row (data-popover-shown). */
 function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
   const ownerRef = useRef<HTMLSpanElement>(null)
-  // the agenda's `editable` decides, the projects the person may write in
-  // that answer, and a stale meeting turns the task controls off
+  const [pendingStatus, setPendingStatus] = useState(0)
   const canWrite = ctx.editable(it.project)
   const editable = canWrite && ctx.frozen === null
   const offTitle = canWrite ? (ctx.frozen ?? NEEDS_EDIT_ACCESS) : NEEDS_EDIT_ACCESS
-  // a stale meeting writes nothing, so the prompt goes with it
   const prompting = ctx.prompt === it.id && ctx.frozen === null
   const marks = rowMarks(it, {
     person: ctx.owner,
@@ -886,9 +933,9 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
       onToggle={() => ctx.reviewed.toggle(it.uuid)}
     />
   )
-  const scope = useCardScope(ctx, it.uuid)
+  const card = useCardScope(ctx, it.uuid)
   return (
-    <UnsentScopeContext.Provider value={scope}>
+    <UnsentScopeContext.Provider value={card.scope}>
       <div
         data-sync-card={it.id}
         className={cn(
@@ -920,6 +967,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
             <span className="truncate">
               <ProjectNameOf id={it.project} />
             </span>
+            {pendingStatus > 0 && <span role="status">Saving…</span>}
             {hint && <span className="!font-mono">{hint}</span>}
             {it.start != null && it.due && (
               <span className={cn('!font-mono', dueLate && 'font-semibold text-danger')}>
@@ -977,11 +1025,19 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
                 }
                 disabled={!canWrite}
                 readOnly={ctx.frozen !== null}
+                onDraft={card.onHours}
+                onReplaced={() => card.replaceHours(it.remaining)}
                 onCommit={ctx.touched}
                 className={cn(ctx.mobile && 'w-12', it.remaining == null && 'border-warning')}
               />
               <span className="text-sm text-text-3">h</span>
-              <StatusCtl it={it} ctx={ctx} canWrite={editable} offTitle={offTitle} />
+              <StatusCtl
+                it={it}
+                ctx={ctx}
+                canWrite={editable}
+                offTitle={offTitle}
+                onPendingChange={(delta) => setPendingStatus((count) => count + delta)}
+              />
               <span
                 ref={ownerRef}
                 data-sync-owner={it.id}
@@ -1002,6 +1058,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
               <MentionCtl
                 it={it}
                 initial={marks.reviewFor}
+                onNote={card.onNote}
                 onSent={() => ctx.touched(it)}
                 editable={canWrite}
               />
@@ -1112,9 +1169,9 @@ function WaitingItemView({
   context: StoreVersion
   ctx: PageCtx
 }) {
-  const scope = useCardScope(ctx, it.uuid)
+  const card = useCardScope(ctx, it.uuid)
   return (
-    <UnsentScopeContext.Provider value={scope}>
+    <UnsentScopeContext.Provider value={card.scope}>
       <div data-sync-waiting={it.id} className="flex min-w-0 items-center gap-2 px-1 text-sm">
         <span className="inline-flex shrink-0">
           <IssueKey id={it.key} dim />
@@ -1129,6 +1186,7 @@ function WaitingItemView({
         <MentionCtl
           it={it}
           initial={reviewer}
+          onNote={card.onNote}
           onSent={ctx.stamp}
           editable={ctx.editable(it.project)}
         />

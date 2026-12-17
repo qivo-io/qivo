@@ -58,7 +58,7 @@ import {
   projectRightAfterUpdate,
 } from '../../convex/lib/projectCreators'
 import { creatorGrant } from '../../convex/lib/projectGrants'
-import { reviewStamp, taskOwnerId } from '../../convex/lib/review'
+import { reviewerOwns, reviewStamp, taskOwnerId } from '../../convex/lib/review'
 import type { DependencyAnswer, DependencyRow, RoadmapAnswer } from '../../convex/lib/roadmap'
 import { firstSittingDay, SYNC_OWNERS_MAX } from '../../convex/lib/teamSync'
 import type { AgendaAnswer } from '../../convex/lib/teamSyncAgenda'
@@ -314,7 +314,7 @@ import {
   type TeamVM,
   type UserVM,
 } from './viewModels'
-import { createViewRows, type ViewSlot } from './viewRows'
+import { createViewRows, SYNC_SLOT, type ViewSlot } from './viewRows'
 import { createWorkspaceBase, deepFreeze } from './workspaceBase'
 
 export type { NamedPerson } from './profileCache'
@@ -3934,9 +3934,6 @@ const OVERVIEW_QUERIES: Record<OverviewQuery, ViewQuery> = {
   },
 }
 
-/** Team sync's view slot (P.watchSync), its agenda's read and rows. */
-const SYNC_SLOT: ViewSlot = 'sync'
-
 /** The owner-load cache's view key of the people an organization Viewer's
     Team sync shows (P.watchSyncPeople). */
 const SYNC_PEOPLE = 'sync:people'
@@ -4063,9 +4060,9 @@ const readHolds = (read: ViewRead, seen: number) =>
     (lib/convexOrdering.test.ts), so a write accepted then is in those
     deliveries (settleAccepted). A read stopped with its rows kept, as a
     hidden tab's or a kept page's, holds nothing until it reads again,
-    except where a live read holds each of its copies of the tasks: those
-    copies follow the live read's deliveries (store/viewRows.ts take), so
-    the live read decides. A read whose rows hold none of the tasks, or
+    except where a live read holds each of its copies of the tasks. Then
+    the live read decides. Team sync keeps its last agenda until it reads
+    again (store/viewRows.ts take). A read whose rows hold none of the tasks, or
     that brings no rows, such as the Overview's summary, holds nothing
     either way. A part no read holds rows for paints nothing, so nothing is
     left to hold. A part that paints only some views (viewPaintSlots) is
@@ -9222,7 +9219,22 @@ function taskPaint(org: string, wire: IssueWirePatch, group: boolean) {
   }
   const detail = { ...fields, ...delegates }
   delete fields.description
-  return { detail, view: fields }
+  function paintView(row: ViewRow, at: string, hours: ReviewHours) {
+    // The agenda omits private delegations. Only its next answer can say
+    // whether the task belongs in the meeting after a hand-off.
+    let target = viewRows.forWrite(row)
+    if (target === row && viewRows.rowsOf(SYNC_SLOT)?.get(row.id) === row) {
+      const after = {
+        status: fields.status ?? row.status,
+        reviewer_id: 'reviewer_id' in fields ? (fields.reviewer_id ?? undefined) : row.reviewer_id,
+      }
+      const review = reviewerOwns(after, group)
+      const delegated = review ? delegates.reviewer_agent_id : delegates.assignee_agent_id
+      if (review !== reviewerOwns(row, group) || delegated) target = viewRows.handoff(row)
+    }
+    stampTaskPatch(target, fields, at, hours)
+  }
+  return { detail, paintView }
 }
 
 /* `patch` as the wire patch, or null when its `parent` names a task that
@@ -9353,8 +9365,8 @@ const VIEW_WRITES = new Set([
     group drops, since a group has no hours of its own. The write paints
     the views' rows of the task and the task window's own answer of it
     (`detail`), which shows once a window opens on the task while the write
-    waits (store/layers.ts View). Its `expected` values are the view's row
-    on screen with `opts.seen` over it, and a field the person saw with the
+    waits (store/layers.ts View). Its `expected` values include pending
+    hand-offs and `opts.seen` overrides, and a field the person saw with the
     value sent stays unsent; `opts.keepDraft` and `opts.keepUnsaved` run as
     for the window's own answer (updateAnswerTask). A write of dates alone joins the Roadmap's history, in its
     open batch (recordRoadmapChange), and goes out as an ordinary write
@@ -9365,8 +9377,9 @@ const VIEW_WRITES = new Set([
     updateAnswerTask instead (P.updateIssue). */
 function updateViewTask(id: string, patch: IssuePatch, opts: UpdateOptions): Promise<boolean> {
   const it = viewRows.byHandle(id)
-  const row = it && viewRows.peek(it.uuid)
-  if (!it || !row) return Promise.resolve(false)
+  const visible = it && viewRows.peek(it.uuid)
+  if (!it || !visible) return Promise.resolve(false)
+  const row = viewRows.forWrite(visible)
   if (Object.keys(patch).some((key) => !VIEW_WRITES.has(key))) return Promise.resolve(false)
   // a group has no hours of its own (0066): drop a stray Remaining
   if ('remaining' in patch && it.isGroup) {
@@ -9387,16 +9400,21 @@ function updateViewTask(id: string, patch: IssuePatch, opts: UpdateOptions): Pro
   const wire = mapIssuePatch(patch)
   if (!wire) return Promise.resolve(false)
   const shown: Record<string, unknown> = { ...row, ...opts.seen }
-  for (const key of Object.keys(wire) as (keyof typeof wire)[])
-    if ((wire[key] ?? null) === (shownField(shown, key) ?? null)) delete wire[key]
-  if (!Object.keys(wire).length) return Promise.resolve(true)
+  let repeatsPending = false
+  for (const key of Object.keys(wire) as (keyof typeof wire)[]) {
+    const value = wire[key] ?? null
+    if (value !== (shownField(shown, key) ?? null)) continue
+    if (row !== visible && value !== (shownField(visible, key) ?? null)) repeatsPending = true
+    delete wire[key]
+  }
+  if (!Object.keys(wire).length) return Promise.resolve(!repeatsPending)
   const paint = taskPaint(row.org_id, wire, it.isGroup)
   const at = new Date().toISOString()
   const uuid = it.uuid
   const hours = reviewHoursOfWrite()
   const view: View = {
     view: viewPaint([uuid], () => {
-      for (const copy of viewRows.edit(uuid)) stampTaskPatch(copy, paint.view, at, hours)
+      for (const copy of viewRows.edit(uuid)) paint.paintView(copy, at, hours)
     }),
     // the window's own answer of the task, while a window shows it
     detail: {
@@ -9981,7 +9999,7 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
     if (same) delete wire[key]
   }
   if (!Object.keys(wire).length) return Promise.resolve(true)
-  const { detail: paintDb, view: viewDb } = taskPaint(a.org, wire, group)
+  const { detail: paintDb, paintView } = taskPaint(a.org, wire, group)
   const parentChange = 'parent_id' in paintDb
   const newParent = paintDb.parent_id ?? null
   const at = new Date().toISOString()
@@ -9989,7 +10007,7 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
   const parentShort = newParent && parentRow ? parentShortOf(parentRow, at) : null
   const hours = reviewHoursOfWrite()
   const viewPart = viewPaint([uuid], () => {
-    for (const copy of viewCopiesIn(uuid, a.org)) stampTaskPatch(copy, viewDb, at, hours)
+    for (const copy of viewCopiesIn(uuid, a.org)) paintView(copy, at, hours)
   })
   if ('description' in paintDb) unsentText.set(viewPart, uuid)
   const view: View = {
@@ -13084,9 +13102,10 @@ const PLANNER = {
   },
 
   /* Sends the change and paints it at once, or on acceptance for draft
-     images. Resolves true when the server accepts it or nothing needed
-     sending, false when it is refused here or
-     by the server (both toast the reason). Callers that only paint can
+     images. Team sync waits for the agenda when a hand-off or delegation
+     can remove a task. Resolves true on acceptance or an unchanged value,
+     false on refusal or a repeat of a pending edit the meeting has yet to
+     show. Only the original save can mark that task reviewed. Callers that only paint can
      ignore it; removeAccess waits on it before taking a grant away. Only
      the fields that differ from what the person saw go out, each with that
      value as its `expected`. `opts.seen` gives what an editor showed when

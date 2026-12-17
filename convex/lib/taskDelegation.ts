@@ -9,14 +9,15 @@ export async function taskDelegate(
   ctx: QueryCtx,
   issue: Doc<'issues'>,
   role: TaskRole,
+  profile = (id: string) => byId(ctx, 'profiles', id),
 ): Promise<Doc<'profiles'> | null> {
   const holder = issue[`${role}_id`]
   const id = issue[`${role}_agent_id`]
   if (holder === undefined || id === undefined) return null
-  const agent = await byId(ctx, 'profiles', id)
+  const agent = await profile(id)
   if (agent === null || agent.org_id !== issue.org_id || agent.personal_owner_id !== holder)
     return null
-  return (await personalOwner(ctx, agent)) === null ? null : agent
+  return (await personalOwner(ctx, agent, profile)) === null ? null : agent
 }
 
 export async function effectiveRoleId(

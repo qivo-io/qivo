@@ -45,7 +45,7 @@ import {
 import { MIB, TASK_ROW_MAX_BYTES } from './lib/limits'
 import { taskOwnerId } from './lib/review'
 import { nextSyncStamp, SYNC_OWNERS_MAX } from './lib/teamSync'
-import { readAgenda } from './lib/teamSyncAgenda'
+import { readAgenda, syncDelegations } from './lib/teamSyncAgenda'
 import { vClock } from './lib/viewLoads'
 import { inSteps, isOverBudget, ROW, type StepRange, viewAccess, viewBudget } from './lib/viewReads'
 import { DOCUMENT_MAX_BYTES, latestComment } from './model/comments'
@@ -150,6 +150,7 @@ export async function latestComments(
     throw badRequest(`at most ${LAST_COMMENTS.owners} people at a time`)
   }
   const guard = viewBudget(ctx, LAST_COMMENTS.reads)
+  const delegated = syncDelegations(ctx, guard)
   const seat = viewAccess(ctx, guard, me)
   // whether the caller sees each live project of theirs asked about, false
   // for one that is not live, and how many live ones were asked about
@@ -230,6 +231,7 @@ export async function latestComments(
             break scan
           }
           if (ids.has(task.id) || !shown || taskOwnerId(task) !== owner) continue
+          if (await delegated(task)) continue
           if (ids.size === LAST_COMMENTS.tasks) {
             complete = false
             break scan
@@ -279,8 +281,9 @@ export async function latestComments(
 /* The latest comment's instant per open task the caller can see that one of
  * `owner_ids` owns. A task counts when it is active (not archived, in an
  * active project), To Do, In Progress or In Review, and owned by that person
- * under the Reviewer rule (lib/review.ts taskOwnerId). `at` is null for a
- * task with no comment. Any member may read.
+ * under the Reviewer rule (lib/review.ts taskOwnerId) without delegation
+ * of that role to an active personal agent. `at` is null for a task with
+ * no comment. Any member may read.
  *
  * Each owner's open tasks are read by index, in steps (lib/viewReads.ts
  * inSteps), so the call reads neither the organization's other tasks nor
@@ -301,7 +304,8 @@ export async function latestComments(
  * and the store asks again in halves down to one person. Owners are read
  * in the order given, so the first ones keep their rows. Index ranges are
  * four per person and one more for each 64 of their open tasks, at most
- * six for each live project asked about, and one per task answered.
+ * six for each live project asked about, up to two per owner and agent
+ * pair checked, and one per task answered.
  *
  * The page says that Qivo could not check all of the person's open tasks
  * at once (src/views/TeamSync.tsx marksCutLine), which names no cause, as

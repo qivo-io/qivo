@@ -94,6 +94,17 @@ const seatOf = (t: T, f: OrgFixture, role: 'user' | 'viewer' | 'guest' | 'admin'
     name: `Seat ${role}`,
   })
 
+const personalAgent = (t: T, owner: Doc<'profiles'>, name: string, active = true) =>
+  plantSeat(t, {
+    org_id: owner.org_id,
+    kind: 'agent',
+    personal_owner_id: owner.id,
+    plannable_hours: undefined,
+    name,
+    name_key: nameKey(name),
+    active,
+  })
+
 /** A grant of `level` on `project` for `me`. */
 const grant = (t: T, project: Doc<'projects'>, me: Doc<'profiles'>, level = 'user' as const) =>
   t.run((ctx) =>
@@ -413,6 +424,83 @@ describe('scope', () => {
 /* ---------------------------------------------------------------------- rows */
 
 describe('rows', () => {
+  it('omits work delegated by the current owner from the walk, Done since and the meeting limit', async () => {
+    const t = newT({ transactionLimits: true })
+    const f = await withReadingAdmin(t)
+    const team = await plantTeam(t, f.org.id, 'Platform', [f.user, f.admin, f.agent], [f.meta])
+    const agent = await personalAgent(t, f.user, 'Editor')
+    const assigned = { assignee_id: f.user.id, assignee_agent_id: agent.id }
+    const reviewed = {
+      assignee_id: f.admin.id,
+      reviewer_id: f.user.id,
+      reviewer_agent_id: agent.id,
+    }
+    await task(t, f.sub, {
+      ...assigned,
+      title: 'Draft',
+      start_week: NOW_WEEK,
+      end_week: NOW_WEEK,
+      remaining_hours: 6,
+    })
+    await task(t, f.sub, { ...assigned, title: 'Awaiting reviewer', status: 'review' })
+    await task(t, f.sub, { ...reviewed, title: 'Agent review', status: 'review' })
+    await task(t, f.sub, { ...reviewed, title: 'Future review' })
+    await task(t, f.sub, {
+      ...assigned,
+      title: 'Human review',
+      status: 'review',
+      reviewer_id: f.admin.id,
+    })
+    await task(t, f.sub, { title: 'Organization agent', assignee_id: f.agent.id })
+    await task(t, f.sub, {
+      ...assigned,
+      title: 'Agent work',
+      status: 'done',
+      reviewer_id: f.admin.id,
+      review_at: NOW,
+      done_at: NOW,
+    })
+    await task(t, f.sub, {
+      ...reviewed,
+      title: 'Human work',
+      status: 'done',
+      review_at: NOW,
+      done_at: NOW,
+    })
+    await withReach(t)
+    await countOrg(t, f.org.id)
+    AGENDA.ceiling = 4
+    const scopes: AgendaScope[] = [projectScope(f.sub), { kind: 'team', team_id: team }, ALL]
+    for (const scope of scopes) {
+      const ok = okOf(await agendaFor(t, f.admin, scope))
+      expect(titles(ok.rows)).toEqual(['Future review', 'Human review', 'Organization agent'])
+      expect(titles(ok.done)).toEqual(['Human work'])
+      expect(ok.people.map((p) => p.id)).toEqual(sorted([f.admin.id, f.agent.id]))
+      expect(JSON.stringify(ok)).not.toContain(agent.id)
+    }
+
+    // A full batch of retired agents sorts before the active one.
+    for (let i = 0; i < 8; i++) await personalAgent(t, f.user, `Assistant ${i}`, false)
+    expect((await agendaFor(t, f.admin, ALL)).state).toBe('ok')
+
+    AGENDA.ceiling = DEFAULT_AGENDA.ceiling
+    await task(t, f.sub, { title: 'Human draft', assignee_id: f.user.id })
+    const active = okOf(await agendaFor(t, f.user, ALL))
+    expect(active.people.find((p) => p.id === f.user.id)?.week).toEqual({ state: 'ok', hours: 6 })
+    await t.run((ctx) => ctx.db.patch(agent._id, { active: false }))
+    const retired = okOf(await agendaFor(t, f.user, ALL))
+    expect(titles(retired.rows)).toEqual([
+      'Agent review',
+      'Awaiting reviewer',
+      'Draft',
+      'Future review',
+      'Human draft',
+      'Human review',
+      'Organization agent',
+    ])
+    expect(titles(retired.done)).toEqual(['Agent work', 'Human work'])
+  })
+
   it('holds every open task without subtasks of the scope, whoever owns it, a subtask included', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
@@ -935,6 +1023,10 @@ describe('the ceiling', () => {
     console.log('agenda figures, the counts bound:', JSON.stringify(bound.read))
     expect(bound.answer).toEqual({ state: 'over_ceiling', ceiling: 10 })
     expect(bound.ranges).toBe(0)
+    await personalAgent(t, f.user, 'Editor', false)
+    AGENDA.reads.ranges = bound.read.ranges
+    expect((await agendaRead(t, f.user, scope)).answer).toEqual(bound.answer)
+    AGENDA.reads.ranges = DEFAULT_AGENDA.reads.ranges
     // a project scope reads no count row, and the read decides
     const project = await tableRanges(t, f.user, projectScope(f.meta), 'overview_counts')
     expect(project.answer.state).toBe('over_ceiling')
@@ -1028,6 +1120,25 @@ const shape = (answer: AgendaAnswer) => {
 }
 
 describe('hidden data', () => {
+  it('stops at the same budget after a personal agent and its owner change names', async () => {
+    const t = newT({ transactionLimits: true })
+    const f = await withReadingAdmin(t)
+    const team = await plantTeam(t, f.org.id, 'Platform', [f.user], [f.meta, f.hidden])
+    const agent = await personalAgent(t, f.user, 'Editor')
+    await task(t, f.sub, { assignee_id: f.user.id, assignee_agent_id: agent.id })
+    await task(t, f.sub, { title: 'Human draft', assignee_id: f.admin.id })
+    const read = () => agendaFor(t, f.viewer, { kind: 'team', team_id: team })
+    expect(titles(okOf(await read()).rows)).toEqual(['Human draft'])
+    const least = await leastBytes(read)
+    await t.run(async (ctx) => {
+      const rename = (p: Doc<'profiles'>, name: string) =>
+        ctx.db.patch(p._id, { name, name_key: nameKey(name) })
+      await rename(agent, 'Release notes editor')
+      await rename(f.user, 'Sofia Larsson')
+    })
+    expect(await leastBytes(read)).toBe(least)
+  })
+
   it("answers the same, and stops at the same budget, whatever the hidden rows' sizes and titles", async () => {
     const narrow = await hiddenOrg(false)
     const wide = await hiddenOrg(true)

@@ -298,6 +298,7 @@ export function useFieldUnsaved(
           field.value === field.defaultValue ||
           (field.type === 'number' &&
             field.value.trim() !== '' &&
+            field.defaultValue.trim() !== '' &&
             Number(field.value) === Number(field.defaultValue))
         // the handler's refusal mark has rendered by now, because React
         // commits a blur's state update before this timer runs

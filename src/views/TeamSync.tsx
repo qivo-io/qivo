@@ -11,8 +11,8 @@
      their stamps and weeks, each row's blockers and verdict. The page never
      reads the workspace's task lists, so it opens without every task and
      asks for none. It is live: a change made here or on anyone's screen
-     reruns the agenda, and the person's own pending writes move rows
-     between sections at once.
+     reruns the agenda. A hand-off that can remove a task waits for that
+     answer, since only the server knows about private delegations.
    · A scope comes from a pick or an address only. With none, or one the
      server cannot honour, the page asks to choose, never All projects. A
      meeting past its limits says so in place of the meeting, and one that
@@ -40,7 +40,8 @@ import { useWorkspaceBar } from '@/components/useWorkspaceBar'
 import { WorkspaceBar } from '@/components/WorkspaceShell'
 import { WalkNavigation, WalkRail } from '@/components/walk'
 import { flushWalkInput, useReviewed } from '@/components/walkRows'
-import type { UnsentScope } from '@/lib/leaveGuard'
+import { restoreFocus } from '@/lib/focusVisibility'
+import { type UnsentScope, useUnsentScope } from '@/lib/leaveGuard'
 import { syncNoProjectsHint } from '@/lib/noProjects'
 import {
   dayLabel,
@@ -62,10 +63,12 @@ import {
 import { useLatest } from '@/lib/useLatest'
 import { useMobile } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
+import { OUT_OF_USE } from '@/lib/viewHidden'
 import { useViewVisibility } from '@/lib/viewVisibility'
 import { type IssueVM, P } from '@/store/planner'
 import { usePlannerVersion } from '@/store/usePlannerVersion'
 import { DoneItem, LoadChip, type PageCtx, SyncCard, WaitingItem } from './teamSync/SyncCard'
+import { type Draft, SyncDraft } from './teamSync/SyncDrafts'
 import {
   IncompleteNote,
   ResolveNote,
@@ -470,6 +473,46 @@ export function TeamSync({
   // the scope of each card on the page, with its task and section's person
   // (PageCtx.cards)
   const [cards] = useState(() => new Map<UnsentScope, SyncCardPlace>())
+  const draftScope = useUnsentScope()
+  const [drafts, setDrafts] = useState<Draft[]>([])
+  const nextDraftId = useRef(0)
+  const discard = (id: number) => setDrafts((all) => all.filter((d) => d.id !== id))
+  const recover = useLatest((kind: Draft['kind'], text: string, sending?: Promise<boolean>) => {
+    if (!text.trim() || !scroller.current) return
+    const id = ++nextDraftId.current
+    setDrafts((all) => [...all, { id, kind, text, sending: !!sending }])
+    void sending?.then((saved) => {
+      if (saved) discard(id)
+      else setDrafts((all) => all.map((d) => (d.id === id ? { ...d, sending: false } : d)))
+    })
+  })
+  const focusNext = useCallback(() => {
+    queueMicrotask(() => {
+      const root = scroller.current
+      if (!root || root.closest(OUT_OF_USE)) return
+      if (document.activeElement !== document.body && !document.activeElement?.matches(':disabled'))
+        return
+      restoreFocus(
+        root.querySelector<HTMLElement>('[data-sync-draft] button') ??
+          root.querySelector<HTMLElement>('[data-sync-card] [data-sync-open]') ??
+          document.querySelector<HTMLElement>('[data-sync-jump][aria-current="true"]') ??
+          document.querySelector<HTMLElement>('[data-sync-scope-trigger]'),
+      )
+    })
+  }, [])
+  const focused = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const control = focused.current
+    if (
+      control &&
+      (!control.isConnected ||
+        (control.matches(':disabled') &&
+          control.closest('[data-sync-page], [data-workspace-bar="sync"]')))
+    ) {
+      focused.current = null
+      focusNext()
+    }
+  })
   // the step last shown, its index and scope, for a person who leaves mid-sitting
   const shown = useRef<{ step: string; idx: number; scope: string } | null>(null)
   const onCorrectRef = useRef(onCorrect)
@@ -636,16 +679,19 @@ export function TeamSync({
   const pickScope = (key: string) => {
     flushWalkInput()
     setPrompt(null)
-    onPlace({ scope: key, step: meeting.shows ? step : place.step }, [...cards.keys()])
+    onPlace({ scope: key, step: meeting.shows ? step : place.step }, [...cards.keys(), draftScope])
   }
   const close = () => {
     flushWalkInput()
     onClose()
   }
 
-  // a stale meeting's task controls are off, their title saying why, and
-  // the reviewer prompt a move into In Review opened closes with them
-  const frozen = meeting.state === 'stale' ? stoppedTitle(meeting.note) : null
+  const frozen =
+    meeting.state === 'stale'
+      ? stoppedTitle(meeting.note)
+      : meeting.state === 'refreshing'
+        ? 'Team sync is refreshing. You can edit when it finishes.'
+        : null
   useEffect(() => {
     if (frozen !== null) setPrompt(null)
   }, [frozen])
@@ -676,6 +722,8 @@ export function TeamSync({
       onOpenTask,
       onShowTask,
       cards,
+      recover,
+      focusNext,
       frozen,
       editable: (id) => editableIds.has(id),
     }
@@ -779,6 +827,7 @@ export function TeamSync({
           <PersonJumps person={person} onShowPerson={onShowPerson} />
         </div>
         <PersonColumns
+          key={person.id}
           person={person}
           ctx={ctx}
           meeting={meeting}
@@ -825,9 +874,16 @@ export function TeamSync({
   return (
     <div
       ref={setPane}
+      onFocusCapture={(event) => {
+        focused.current = event.target
+      }}
+      onBlurCapture={(event) => {
+        if (document.activeElement !== event.target && !event.target.matches(':disabled'))
+          focused.current = null
+      }}
       data-sync-page
       data-sync-state={meeting.state}
-      data-sync-stale={frozen !== null ? '' : undefined}
+      data-sync-stale={meeting.state === 'stale' ? '' : undefined}
       aria-busy={meeting.busy || undefined}
       data-scroll
       data-screen-label="Team sync"
@@ -855,6 +911,14 @@ export function TeamSync({
                 {meeting.state === 'incomplete' && <IncompleteNote onRetry={meeting.retry} />}
               </>
             )}
+            {drafts.map((draft) => (
+              <SyncDraft
+                key={draft.id}
+                draft={draft}
+                scope={draftScope}
+                discard={() => discard(draft.id)}
+              />
+            ))}
             {body}
             {meeting.shows && marksCut.length > 0 && (
               <p data-sync-marks-cut className="mt-4 text-sm text-text-3">
