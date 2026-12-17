@@ -249,13 +249,18 @@ kinds of updates in your Inbox.
   parent, as well as restoring a task. Manual archiving sends an update
   only to the Inbox.
 
-If someone mentions you in a comment on a task you already follow,
+If someone mentions you in a new comment on a task you already follow,
 either the mention or the comment choice can notify you. Even with both
-on, you get the update only once in each place. If one edit mentions you
-and assigns the task to you or asks for a review, your Inbox shows the
-updates you chose together in one message. If the assignment or review
-request starts you following the task, each channel that delivers it
-also includes the status and other changes you chose for that channel.
+on, you get the update only once in each place. If someone edits an
+existing comment to add a mention of you, only your **Mentions in comments
+and descriptions** setting applies. Editing a comment that already mentions
+you does not notify you again.
+
+If one edit mentions you and assigns the task to you or asks for a
+review, your Inbox shows the updates you chose together in one message.
+If the assignment or review request starts you following the task,
+each channel that delivers it also includes the status and other
+changes you chose for that channel.
 This works even if you turned off mentions. Assignments to you and
 requests for your review appear before other changes. If someone creates a task
 **In Review** with you as both assignee and reviewer, one message can
