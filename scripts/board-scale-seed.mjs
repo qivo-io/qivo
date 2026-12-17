@@ -175,12 +175,10 @@
  * and a task a check archived or deleted, or one in a project a check
  * archived, gets nothing. It runs after --files.
  *
- * `--pictures` gives every active person and agent of Northstar without a
- * picture one, for checking how profile pictures load: as Nora, an admin
- * who may set anyone's, through files:avatarUploadUrl, a POST of a
- * 256-pixel PNG of about 20 KB to that URL on the local backend and
- * files:setAvatar, as the app's picture editor does. A second run gives
- * pictures only to those still without one. It runs after --images.
+ * `--pictures` adds 256-pixel PNGs of about 20 KB to check how profile
+ * pictures load. It runs after --images, as Nora, for active people without
+ * uploads and active organization agents without a sample or a picture
+ * choice. A reset to the default robot counts as a choice.
  *
  * `--relations` adds one task at both per-task caps, for checking the task
  * window's Subtasks, Linked tasks and Attachments at scale (planRelations):
@@ -2229,11 +2227,16 @@ async function seedImages(plan, { client, org, target, log }) {
   log(`Done: "${IMAGES_TITLE}" shows its images in Northstar on ${target.url}.`)
 }
 
-/** Gives each of `profiles` without a picture one, as Nora through
-    files:avatarUploadUrl, a POST and files:setAvatar, as the picture
-    editor does. */
 async function seedPictures(profiles, { client, target, log }) {
-  const bare = profiles.filter((p) => !p.avatar_storage_id)
+  const bare = profiles.filter(
+    (p) =>
+      !p.avatar_storage_id &&
+      (p.kind === 'person' ||
+        (p.personal_owner_id === undefined &&
+          p.agent_portrait === undefined &&
+          p.sample_avatar === undefined &&
+          p.agent_picture_version === undefined)),
+  )
   log(`${bare.length} people and agents to give a picture for --pictures.`)
   for (const [n, profile] of bare.entries()) {
     const what = `the picture of ${profile.name}`
