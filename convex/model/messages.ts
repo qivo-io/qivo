@@ -688,8 +688,8 @@ async function selectNotices(
     linked: inbox.some(
       (shown) =>
         shown === part ||
-        shown.category === part.redundantWith ||
-        shown.redundantWith === part.category,
+        (shown.category === 'mention' && part.redundantWith === 'mention') ||
+        (part.category === 'mention' && shown.redundantWith === 'mention'),
     ),
   }))
   return { message, reasons, occurred_at }

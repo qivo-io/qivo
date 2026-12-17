@@ -58,8 +58,18 @@ async function stillUnread(
   )
 }
 
-// Keep the newest linked and email-only reasons for each category.
-// Only recheck Inbox messages that could block a late arrival.
+function activityKey({ category, change }: Event['reasons'][number]) {
+  if (change === 'resumed') return 'paused'
+  if (change === 'detached') return 'attached'
+  if (change === 'restored') return 'archived'
+  return change ?? category
+}
+
+// Inbox actions use arrival cutoffs, so even an older edit can be the last
+// unread one. Recheck long batches periodically to discard canceled links
+// without reading the whole Inbox item on every edit. An item keeps 50 unread.
+const RECHECK_AT = 100
+
 async function combine(
   ctx: QueryCtx,
   events: StoredEvent[],
@@ -68,24 +78,22 @@ async function combine(
   issue: Doc<'issues'>,
 ): Promise<Event[]> {
   const kept: Event[] = []
-  const linked = new Set<NotificationCategory>()
-  const standalone = new Set<NotificationCategory>()
-  const incomingLinked = new Set(incoming.reasons.filter((r) => r.linked).map((r) => r.category))
+  const standalone = new Set<ReturnType<typeof activityKey>>()
   const newestFirst = [incoming, ...events.map(emailEvent)].sort(
     (a, b) => b.occurred_at - a.occurred_at,
   )
   for (const event of newestFirst) {
-    const overlaps =
-      event.occurred_at > incoming.occurred_at &&
-      event.reasons.some((r) => r.linked && incomingLinked.has(r.category))
-    const keepLinked = !overlaps || (await stillUnread(ctx, event, recipient, issue))
-    const reasons = event.reasons.filter((r) =>
-      r.linked ? keepLinked && !linked.has(r.category) : !standalone.has(r.category),
-    )
-    for (const reason of reasons) {
-      const seen = reason.linked ? linked : standalone
-      seen.add(reason.category)
-    }
+    const keepLinked =
+      events.length < RECHECK_AT ||
+      event === incoming ||
+      (await stillUnread(ctx, event, recipient, issue))
+    const reasons = event.reasons.filter((reason) => {
+      if (reason.linked) return keepLinked
+      const key = activityKey(reason)
+      if (standalone.has(key)) return false
+      standalone.add(key)
+      return true
+    })
     if (reasons.length) kept.push({ ...event, reasons })
   }
   return kept
@@ -122,7 +130,6 @@ export async function enqueueNotificationEmail(
   if (pending) {
     if (pending.events.some((e) => e.event_id === event.event_id)) return
     const events = await combine(ctx, pending.events, event, recipient, issue)
-    if (!events.some((e) => e.event_id === event.event_id)) return
     await ctx.db.patch(pending._id, {
       due_at: Math.max(pending.due_at, due),
       events,
@@ -193,20 +200,21 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
   const org = await byId(ctx, 'organizations', batch.org_id)
   if (!org || (await deletionBegun(ctx, org.id))) return null
 
-  const seen = new Set<NotificationCategory>()
+  const seen = new Set<ReturnType<typeof activityKey>>()
   const byActor = new Map<Event['actor_id'], Set<string>>()
   const reasons: string[] = []
   for (const event of batch.events.map(emailEvent)) {
     let changes = event.reasons.filter(
-      ({ category }) => !seen.has(category) && canEmail(category, event.occurred_at),
+      (reason) => !seen.has(activityKey(reason)) && canEmail(reason.category, event.occurred_at),
     )
     if (changes.some((r) => r.linked) && !(await stillUnread(ctx, event, recipient, issue)))
       changes = changes.filter((r) => !r.linked)
     if (!changes.length) continue
     const summary = byActor.get(event.actor_id) ?? new Set<string>()
     const mentioned = changes.some((r) => r.category === 'mention')
-    for (const { category, change } of changes) {
-      seen.add(category)
+    for (const reason of changes) {
+      const { category, change } = reason
+      seen.add(activityKey(reason))
       if (mentioned && (category === 'comment' || change === 'description')) continue
       summary.add(CHANGE[change ?? category])
     }

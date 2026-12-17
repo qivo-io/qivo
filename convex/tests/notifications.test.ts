@@ -2163,6 +2163,29 @@ describe('task notification preferences', () => {
     expect(text).not.toContain('mentioned')
   })
 
+  it('keeps an email-only review request after reading the assignment on a new task', async () => {
+    const { t, f, actor, guest, set, finish, sent } = await setup()
+    await set('inbox', 'review', false)
+    await set('email', 'review', true)
+    const id = uuid()
+    await actor.mutation(api.issues.create, {
+      org_id: f.org.id,
+      id,
+      project_id: f.sub.id,
+      title: 'Review the print layout',
+      status: 'review',
+      assignee_id: f.guest.id,
+      reviewer_id: f.guest.id,
+    })
+    expect(await messagesFor(t, f.guest.id, id)).toMatchObject([{ detail: 'Assigned to you' }])
+    await guest.mutation(api.messages.readItem, { org_id: f.org.id, issue_id: id })
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('user asked you to review the task')
+    expect(text).not.toContain('updated your assignment')
+  })
+
   it('starts following on a muted mention without replaying it as a comment or losing an assignment', async () => {
     const { guest, issue, f, actor, set, mention, inbox, comment } = await setup()
     await guest.mutation(api.issues.unsubscribe, { org_id: f.org.id, issue_id: issue.id })
@@ -2310,7 +2333,52 @@ describe('task notification preferences', () => {
     },
   )
 
-  it('keeps the newest actor when an older change reaches a follower late', async () => {
+  it('emails a late comment that arrived after the Mark all as read cutoff', async () => {
+    const { f, guest, set, advance, comment, lateComment, inbox, finish, sent } = await setup()
+    await set('email', 'comment', true)
+    await advance(1)
+    await comment('Newer comment')
+    const { seats } = await guest.query(api.messages.bulkReach, { action: 'read' })
+    await advance(1)
+    await lateComment()
+    const { marked } = await guest.mutation(api.messages.markAllRead, {
+      org_id: f.org.id,
+      before: seats[0].before,
+    })
+    expect(marked).toBe(1)
+    expect((await inbox()).filter((row) => !row.read_at).map((row) => row.actor_id)).toEqual([
+      f.admin.id,
+    ])
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('admin commented on the task')
+    expect(text).not.toContain('user commented')
+  })
+
+  it('summarizes each changed field across saves and only the latest pause state', async () => {
+    const { f, issue, actor, set, advance, finish, sent } = await setup()
+    await set('inbox', 'other', true)
+    await set('email', 'other', true)
+    const task = { org_id: f.org.id, id: issue.id }
+    await actor.mutation(api.issues.update, { ...task, patch: { priority: 'high', paused: true } })
+    await advance(4)
+    await actor.mutation(api.issues.update, {
+      ...task,
+      patch: { due_date: '2026-03-06', paused: false },
+    })
+    await advance(2)
+    expect(sent).not.toHaveBeenCalled()
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('changed the priority')
+    expect(text).toContain('changed the due date')
+    expect(text).toContain('resumed the task')
+    expect(text).not.toContain('paused the task')
+  })
+
+  it('keeps the newest actor for each field when an older change reaches a follower late', async () => {
     const { t, f, issue, set, actor, advance, finish, sent } = await setup()
     await set('email', 'other', true)
     await advance(1)
@@ -2326,13 +2394,23 @@ describe('task notification preferences', () => {
       task: issue._id,
       actor_id: f.admin.id,
       now: NOW,
-      note: { kind: 'change', parts: ['Priority: Low → Medium'], handed: false },
+      note: {
+        kind: 'change',
+        parts: [
+          { line: 'Title changed', change: 'title' },
+          { line: 'Priority: Low → Medium', change: 'priority' },
+        ],
+        handed: false,
+      },
       mentioned: [],
       event_id: uuid(),
     })
     await finish()
     expect(sent).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('user changed the title')
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('user changed the title')
+    expect(text).toContain('admin changed the priority')
+    expect(text).not.toContain('admin changed the title')
   })
 
   it('retries a lost response with the identical request even after a task rename', async () => {

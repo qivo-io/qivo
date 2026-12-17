@@ -257,8 +257,10 @@ updates you chose together in one message.
 
 Qivo groups updates about the same task into one email and waits five
 minutes after the latest eligible update. The email says who made the
-latest update of each kind and what changed, such as the priority or due
-date. It names a personal agent and its owner when the agent acts. It
+latest update of each kind. For example, if you choose **Other changes
+on tasks you follow** and people edit the priority and due date in
+separate saves, the email names the last person to change each field.
+It names a personal agent and its owner when the agent acts. It
 links to the task and your notification preferences. Comment and
 description text stays in Qivo.
 If you turn off **Email** for a kind of update, Qivo skips any of that
