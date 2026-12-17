@@ -299,10 +299,10 @@ browser without copying a key or token.
    choose **Create and connect**. **Cancel** declines the request without
    creating an agent.
 
-Qivo then returns you to the assistant. When the page says **Returns to an
-app on this device**, as it does for Claude's desktop app and Cursor, the
-browser opens that app and the page says you can close the tab. If the app
-did not open, start the connection again from the app.
+Qivo then returns you to the assistant. If **Returns to** shows a web
+address, the browser goes there. If it says **Returns to an app on this
+device**, the browser opens that app and the page says you can close the
+tab. If the app did not open, start the connection again from the app.
 
 If you need to sign in, you have up to 10 minutes. Once signed in,
 you have up to 10 minutes to approve the connection. Reloading the
@@ -363,12 +363,22 @@ registration. Client ID Metadata Documents and device-code flows are not
 supported.
 
 For manual setup as yourself, use **Personal access tokens** on the same
-page. Your client must accept a custom Authorization header. **New token** asks for a name,
-whether to **Allow changes** (on by default) and when the token expires:
-**Never**, or **On** a date that is the last day it works. You cannot change
-access or expiry after you create the token; create another one instead. Copy
-the token when it is created; it cannot be shown again. Qivo also supplies a
-`claude mcp add …` command.
+page. Your client must accept a custom Authorization header. **New token**
+asks for a name, whether to **Allow changes** (on by default) and when the
+token expires. Choose **Never** or select **On** and enter the last day the
+token should work. To change access or expiry later, create another token.
+
+Copy the token before you close **Token created**. Qivo shows it only once.
+Under **Setup instructions**, choose your client and copy the command or
+configuration.
+
+- **Claude Code** is selected by default. Its command includes your token.
+- **Codex** reads your token from the `QIVO_TOKEN` environment variable.
+  Make sure that variable holds your token each time you start Codex.
+- **Other MCP clients (JSON)** gives you a configuration that includes your
+  token. Check that your client accepts `type: "http"`, `url` and `headers`
+  under `mcpServers`. If it uses a different format, follow its instructions
+  for the server address and Authorization header.
 
 The list shows each token's access, expiry and last use, newest first, 25 at
 a time, and **Load more** shows more. Once you have more than 25 tokens, a

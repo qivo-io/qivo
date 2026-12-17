@@ -56,7 +56,7 @@ type Token = {
 }
 
 const NOW = new Date(2026, 9, 15, 10, 0)
-const MCP_URL = 'https://api.qivo.io/mcp'
+const MCP_URL = 'https://tools.example.test/mcp'
 const local = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).toISOString()
 
 // Imported after resetModules, so they share the store's module instances.
@@ -483,6 +483,56 @@ describe('New token', () => {
     )
     // the list reloads with the new token
     expect(document.querySelector('[data-mcp-token="raycast"]')).not.toBeNull()
+  })
+
+  it('copies the selected client’s setup for the same server and newly created token', async () => {
+    await render()
+    await openDialog()
+    await type('input[aria-label="Name"]', 'Work laptop')
+    await click(createButton())
+    await settle()
+
+    const secret = find('[data-fresh-token]').textContent?.replace('Copy token ', '')
+    const client = find<HTMLSelectElement>('[data-new-mcp-token] select')
+    expect(client.labels?.[0].textContent).toBe('Setup instructions')
+    expect(client.selectedOptions[0].text).toBe('Claude Code')
+    const select = async (label: string) => {
+      const option = [...client.options].find((item) => item.text === label)
+      if (!option) throw new Error(`Missing setup instructions for ${label}`)
+      await act(async () => {
+        client.value = option.value
+        client.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    }
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const copySetup = async () => {
+      const setup = find('[data-fresh-token-command]')
+      writeText.mockClear()
+      await click(setup)
+      expect(writeText).toHaveBeenCalledOnce()
+      const [text] = writeText.mock.calls[0]
+      expect(setup.textContent).toContain(text)
+      return text
+    }
+
+    expect(await copySetup()).toBe(
+      `claude mcp add --transport http qivo "${MCP_URL}" --header "Authorization: Bearer ${secret}"`,
+    )
+    await select('Codex')
+    expect(find('[data-new-mcp-token]').textContent).toContain(
+      'Set the QIVO_TOKEN environment variable to your token before starting Codex.',
+    )
+    expect(await copySetup()).toBe(
+      `codex mcp add qivo --url ${MCP_URL} --bearer-token-env-var QIVO_TOKEN`,
+    )
+    await select('Other MCP clients (JSON)')
+    expect(JSON.parse(await copySetup())).toEqual({
+      mcpServers: {
+        qivo: { type: 'http', url: MCP_URL, headers: { Authorization: `Bearer ${secret}` } },
+      },
+    })
+    expect(createCalls()).toHaveLength(1)
   })
 
   it('creates a read-only token with a last day, which selects On', async () => {

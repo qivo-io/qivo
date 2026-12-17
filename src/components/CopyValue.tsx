@@ -21,6 +21,9 @@ type Probe = { [attr: `data-${string}`]: string | undefined }
    would otherwise break after the first hyphen of --header. A word longer
    than the line still breaks inside its block. */
 function Wrapped({ value }: { value: string }) {
+  if (value.includes('\n')) {
+    return <span className="whitespace-pre-wrap wrap-anywhere">{value}</span>
+  }
   if (!/\s/.test(value)) return <span className="break-all">{value}</span>
   const words: ReactNode[] = []
   let at = 0

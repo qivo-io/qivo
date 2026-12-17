@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { NativeSelect } from '@/components/ui/native-select'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../../convex/lib/limits'
 import { CopyValue } from '../../components/CopyValue'
@@ -64,10 +65,6 @@ const ACTION_COL = 'w-[72px]'
 const HEADING = 'shrink-0 text-xs leading-none font-semibold text-text-2'
 const CELL = 'shrink-0 text-sm'
 const noteClass = 'px-0.5 py-1 text-sm text-text-2'
-
-/** The Claude Code command that adds Qivo's MCP server with this secret. */
-const claudeCommand = (mcpUrl: string, secret: string) =>
-  `claude mcp add --transport http qivo "${mcpUrl}" --header "Authorization: Bearer ${secret}"`
 
 const tokenId = (t: Token) => t.id
 /** The button of the token row with id `id`, its revoke or delete. */
@@ -568,7 +565,7 @@ function NewTokenDialog({
         }
       >
         <div ref={shown} data-new-mcp-token="created">
-          <div className="text-base font-semibold">{created.name}</div>
+          <div className="text-base font-semibold wrap-anywhere">{created.name}</div>
           <div data-new-mcp-token-summary="" className="mt-0.5 mb-4 text-sm text-text-1">
             {ACCESS_LABEL[created.choice.access]},{' '}
             {expiryPhrase(created.choice.expiresAt ?? null, now)}
@@ -577,14 +574,7 @@ function NewTokenDialog({
           <div className="mt-1">
             <CopyValue value={created.secret} label="Copy token" data-fresh-token="" />
           </div>
-          <div className="mt-3 text-sm text-text-2">Claude Code setup command</div>
-          <div className="mt-1">
-            <CopyValue
-              value={claudeCommand(mcpUrl, created.secret)}
-              label="Copy Claude Code setup command"
-              data-fresh-token-command=""
-            />
-          </div>
+          <SetupInstructions mcpUrl={mcpUrl} secret={created.secret} />
         </div>
       </ModalShell>
     )
@@ -682,5 +672,72 @@ function NewTokenDialog({
         </p>
       </div>
     </ModalShell>
+  )
+}
+
+const SETUP_CLIENTS = [
+  {
+    id: 'claude',
+    name: 'Claude Code',
+    copyLabel: 'Copy Claude Code setup command',
+    format: (mcpUrl: string, secret: string) =>
+      `claude mcp add --transport http qivo "${mcpUrl}" --header "Authorization: Bearer ${secret}"`,
+  },
+  {
+    id: 'codex',
+    name: 'Codex',
+    copyLabel: 'Copy Codex setup command',
+    hint: 'Set the QIVO_TOKEN environment variable to your token before starting Codex.',
+    format: (mcpUrl: string) =>
+      `codex mcp add qivo --url ${mcpUrl} --bearer-token-env-var QIVO_TOKEN`,
+  },
+  {
+    id: 'json',
+    name: 'Other MCP clients (JSON)',
+    copyLabel: 'Copy JSON configuration',
+    format: (mcpUrl: string, secret: string) => {
+      const qivo = { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${secret}` } }
+      return JSON.stringify({ mcpServers: { qivo } }, null, 2)
+    },
+  },
+]
+
+function SetupInstructions({ mcpUrl, secret }: { mcpUrl: string; secret: string }) {
+  const id = useId()
+  const [client, setClient] = useState(SETUP_CLIENTS[0])
+  return (
+    <div className="mt-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Label htmlFor={id} className="font-normal text-text-2">
+          Setup instructions
+        </Label>
+        <NativeSelect
+          id={id}
+          aria-describedby={client.hint ? `${id}-hint` : undefined}
+          value={client.id}
+          onChange={(e) => setClient(SETUP_CLIENTS[e.currentTarget.selectedIndex])}
+          className="max-w-full bg-surface-1 font-sans text-sm"
+        >
+          {SETUP_CLIENTS.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name}
+            </option>
+          ))}
+        </NativeSelect>
+      </div>
+      {client.hint && (
+        <p id={`${id}-hint`} className="mt-2 text-sm text-text-2">
+          {client.hint}
+        </p>
+      )}
+      <div className="mt-1">
+        <CopyValue
+          key={client.id}
+          value={client.format(mcpUrl, secret)}
+          label={client.copyLabel}
+          data-fresh-token-command=""
+        />
+      </div>
+    </div>
   )
 }
