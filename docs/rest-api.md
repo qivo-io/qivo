@@ -2827,8 +2827,14 @@ items with `tasks`, or send `"all": true` instead:
   messages alone.
 - `snooze` hides the named items until `until`, an ISO date-time in the
   future and at most 366 days ahead, and marks them unread so they return
-  bold. `"until": null` brings snoozed items back now. A new update on the
-  task also brings its item back.
+  bold. `"until": null` brings snoozed items back now. A new Inbox message
+  about the task also brings its item back.
+
+When you act for a person, marking an item read, removing it or snoozing
+it cancels pending email for the updates the action covers. This also
+applies to each completed batch of `read` with `all`. Marking the item
+unread or ending the snooze leaves that email canceled. Updates the
+person chose for email alone stay eligible and do not end a snooze.
 
 `unread` and `snooze`, with a date or `null`, refuse a task that is archived
 or in an archived project. No inbox lists such a task, and its messages stay

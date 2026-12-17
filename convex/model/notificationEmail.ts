@@ -15,6 +15,7 @@ import {
   type NotificationChange,
 } from '../lib/notificationPreferences'
 import { issueKey } from '../lib/taskRefs'
+import { stateRows } from './inboxItems'
 import { accountRow } from './notificationSessions'
 
 const GRACE_MS = 5 * 60_000
@@ -69,10 +70,15 @@ function activityKey({ category, change }: Event['reasons'][number]) {
   return change ?? category
 }
 
-function unacknowledged(arrival: number | undefined, receipt: Receipt | null) {
+function unacknowledged(
+  arrival: number | undefined,
+  receipt: Receipt | null,
+  bulkThrough?: number,
+) {
   return (
     arrival !== undefined &&
     receipt !== null &&
+    (bulkThrough === undefined || arrival > bulkThrough) &&
     (receipt.through === undefined || arrival > receipt.through)
   )
 }
@@ -240,6 +246,9 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
 
   const seen = new Set<ReturnType<typeof activityKey>>()
   const receipt = batch.receipt_id ? await ctx.db.get(batch.receipt_id) : null
+  const bulkThrough = receipt
+    ? (await stateRows(ctx, recipient.id).first())?.bulk_read_through
+    : undefined
   const byActor = new Map<Event['actor_id'], Set<string>>()
   const reasons: string[] = []
   for (const event of batch.events) {
@@ -247,7 +256,7 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
       (reason) =>
         !seen.has(activityKey(reason)) &&
         canEmail(reason.category, event.occurred_at) &&
-        (!reason.linked || unacknowledged(event.arrived_at, receipt)),
+        (!reason.linked || unacknowledged(event.arrived_at, receipt, bulkThrough)),
     )
     if (!changes.length) continue
     const summary = byActor.get(event.actor_id) ?? new Set<string>()

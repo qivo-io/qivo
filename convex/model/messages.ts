@@ -58,7 +58,7 @@ import { effectiveRoleId, type TaskRole } from '../lib/taskDelegation'
 import { issueKey, PRIORITY_NAMES, STATUS_NAMES } from '../lib/taskRefs'
 import { scheduleArchiveMarks } from './archiveMarks'
 import { textsOf } from './descriptions'
-import { type ItemEdits, itemEdits, type Written } from './inboxItems'
+import { type ItemEdits, itemEdits, stateRows, type Written } from './inboxItems'
 import { acknowledgeNotificationEmails, enqueueNotificationEmail } from './notificationEmail'
 import { accountRow } from './notificationSessions'
 import { newUuid } from './orgs'
@@ -646,8 +646,8 @@ async function selectNotices(
     if (login !== undefined) cache?.set(login, preferences)
   }
   const occurred_at = Date.parse(notice.now)
-  const email: { part: NoticePart; category: NotificationCategory }[] = []
-  const inbox: NoticePart[] = []
+  let email: { part: NoticePart; category: NotificationCategory }[] = []
+  let inbox: NoticePart[] = []
   let inboxHandoff = false
   for (const part of notice.parts) {
     let include = false
@@ -671,9 +671,9 @@ async function selectNotices(
       inbox.push(part)
   }
   if (notice.newFollower) {
-    if (!inboxHandoff) inbox.length = 0
+    if (!inboxHandoff) inbox = inbox.filter((part) => part.category === 'mention')
     if (!email.some(({ category }) => category === 'assignment' || category === 'review'))
-      email.length = 0
+      email = email.filter(({ category }) => category === 'mention')
   }
   // Keep the mention first, then the recipient's handoffs before changes
   // to other people. The Inbox preview only has room for two lines.
@@ -1346,12 +1346,17 @@ export async function markAllMessagesRead(
   const rows = await bulkRows(ctx, me.id, 'read', cutoff).take(INBOX_BATCH + 1)
   const batch = rows.slice(0, INBOX_BATCH)
   const hasMore = rows.length > INBOX_BATCH
-  const through = hasMore ? batch[INBOX_BATCH - 1]._creationTime : cutoff
+  // A trimmed message can fall between pages without its task appearing
+  // on the last page. Remember how far the whole Inbox action reached.
+  const last = batch.at(-1)?._creationTime ?? 0
+  const through = hasMore ? last : Math.min(cutoff, Math.max(Date.now(), last))
+  const state = await stateRows(ctx, me.id).first()
+  if (state && through > (state.bulk_read_through ?? 0))
+    await ctx.db.patch(state._id, { bulk_read_through: through })
   const edits = itemEdits(ctx)
   for (const row of batch) await edits.patch(row, { read_at: now })
   for (const issue_id of new Set(batch.map((row) => row.issue_id))) {
     const pair = { recipient_id: me.id, issue_id }
-    await acknowledgeNotificationEmails(ctx, pair, through)
     await pruneStampedItem(ctx, edits, pair, INBOX_BATCH)
   }
   await edits.flush()
@@ -1866,12 +1871,11 @@ function followerParts(
   note: FollowerNotice['note'] | Infer<typeof vCreatedNote>,
   projectId: string,
   profile: Doc<'profiles'>,
-  following: boolean,
   alreadyMentioned = false,
 ): NoticePart[] {
   const profileId = profile.id
   if (note.kind === 'comment')
-    return following && !alreadyMentioned
+    return !alreadyMentioned
       ? [{ category: 'comment', line: 'New comment', coveredByMention: true }]
       : []
   const mine: NoticePart[] = []
@@ -1887,29 +1891,28 @@ function followerParts(
     note.personal_assigned?.owner_id === owner ? note.personal_assigned.line : note.assigned
   if (assigned !== undefined) {
     if (assignee) mine.push({ category: 'assignment', line: ASSIGNED_TO_YOU })
-    else if (following) mine.push({ category: 'other', line: assigned, change: 'assignee' })
+    else mine.push({ category: 'other', line: assigned, change: 'assignee' })
   }
   const returned = assignee && assigned === undefined
   const reviewLine =
     note.personal_reviewer?.owner_id === owner ? note.personal_reviewer.line : note.reviewer
   if (reviewer && note.handed) mine.push({ category: 'review', line: REVIEW_READY })
-  else if (reviewLine !== undefined && (following || (returned && note.status === undefined))) {
+  else if (reviewLine !== undefined) {
     const handoff = returned && note.status === undefined
     mine.push({
       category: handoff ? 'assignment' : 'other',
-      also: handoff && following ? 'other' : undefined,
+      also: handoff ? 'other' : undefined,
       change: 'reviewer',
       line: reviewer ? 'Reviewer set to you' : reviewLine,
     })
   }
-  if (note.status !== undefined && (following || returned)) {
+  if (note.status !== undefined) {
     mine.push({
       category: returned ? 'assignment' : 'status',
-      also: returned && following ? 'status' : undefined,
+      also: returned ? 'status' : undefined,
       line: note.status,
     })
   }
-  if (!following) return mine
   for (const [index, part] of note.parts.entries()) {
     const { line, change } = typeof part === 'string' ? { line: part, change: undefined } : part
     const description =
@@ -1984,7 +1987,7 @@ async function tellFollowers(
     }
     if (cx.also.length > 0 && !(await seesAll(cx.also))) continue
     const { note, event_id } = notice
-    const parts = followerParts(note, notice.project_id, recipient, true, mentioned)
+    const parts = followerParts(note, notice.project_id, recipient, mentioned)
     if (parts.length === 0) continue
     // Older queued steps have no event ID or status field. Finish the
     // original Inbox delivery without guessing email eligibility from text.
@@ -2146,22 +2149,22 @@ const notifyMentionsRef = makeFunctionReference<'mutation', MentionStep, null>(
   'messages:notifyMentions',
 )
 
-function mentionParts(
+function mentionNotice(
   body: string,
   note: MentionStep['note'],
   projectId: string,
   recipient: Doc<'profiles'>,
   following: boolean,
-): NoticePart[] {
+): Pick<RecipientNotice, 'parts' | 'newFollower'> {
   const parts: NoticePart[] = [{ category: 'mention', line: body }]
   if (note !== undefined && recipient.kind !== 'agent')
-    parts.push(...followerParts(note, projectId, recipient, following))
-  return parts
+    parts.push(...followerParts(note, projectId, recipient))
+  return { parts, newFollower: !following }
 }
 
-/** A mention starts a follow even when both channels are off. Only an
- * existing follower can hear about this same edit as a follower. Carry
- * that fact to the background step, where both look like followers. */
+/** A mention can start a follow even when both channels are off. Remember
+ * who followed before the edit so selectNotices applies the same handoff
+ * rules to immediate and deferred mentions. */
 async function tellMentioned(
   ctx: MutationCtx,
   a: {
@@ -2205,7 +2208,7 @@ async function tellMentioned(
       recipient_id: m.id,
       issue_id: issue.id,
       event_id: a.event_id,
-      parts: mentionParts(a.body, a.note, issue.project_id, m, subscription === 'existing'),
+      ...mentionNotice(a.body, a.note, issue.project_id, m, subscription === 'existing'),
       actor_id: a.actor?.id,
       actor: a.actor,
       now: a.now,
@@ -2272,7 +2275,7 @@ export async function notifyMentionsStep(step: MutationCtx, a: MentionStep): Pro
         ? { kind: 'mention', body: a.body }
         : {
             event_id: a.event_id,
-            parts: mentionParts(a.body, a.note, a.project_id, recipient, following),
+            ...mentionNotice(a.body, a.note, a.project_id, recipient, following),
           }
     await postMessage(ctx, {
       org_id: a.org_id,
@@ -2402,7 +2405,7 @@ export async function notifyIssueInsert(
       recipient_id: id,
       issue_id: issue.id,
       event_id,
-      parts: followerParts(note, issue.project_id, recipient, false),
+      parts: followerParts(note, issue.project_id, recipient),
       actor_id: actor.id,
       actor,
       now,

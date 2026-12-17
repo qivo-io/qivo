@@ -746,7 +746,7 @@ export default defineSchema({
   }).index('by_auth_user', ['auth_user_id']),
 
   // A read can cover linked changes that the Inbox has already trimmed.
-  // A full acknowledgment deletes this row. Later arrivals then get a
+  // A full item acknowledgment deletes this row. Later arrivals then get a
   // different receipt, even if an earlier batch is still retrying.
   notification_email_receipts: defineTable({
     recipient_id: v.string(),
@@ -3027,6 +3027,7 @@ export default defineSchema({
     profile_id: v.string(),
     built: v.boolean(),
     built_through: v.optional(v.string()), // an issue_id, while built is false
+    bulk_read_through: v.optional(v.number()),
   }).index('by_profile', ['profile_id']),
 
   user_prefs: defineTable({

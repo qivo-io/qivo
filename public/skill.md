@@ -635,6 +635,11 @@ independent of these choices.
   marks everything read, and with `remove` removes every read item; repeat
   while `has_more` is `true`. With `read`, send back the `before` each
   answer returns, so messages that arrive meanwhile stay unread.
+  When you act for a person, reading, removing or snoozing an item
+  cancels pending email for the updates the action covers, including
+  each completed batch of `read` with `all`. Marking the item unread or
+  ending the snooze leaves that email canceled. Email-only updates stay
+  eligible. A new Inbox message about the task ends its snooze.
   `snooze` needs `until` (an ISO date-time at most 366 days ahead, or `null`
   to bring items back). `unread` and `snooze` refuse an archived task, or a task in an
   archived project, until whatever is archived (the task, its project or both)

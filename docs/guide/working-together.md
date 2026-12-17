@@ -253,7 +253,10 @@ If someone mentions you in a comment on a task you already follow,
 either the mention or the comment choice can notify you. Even with both
 on, you get the update only once in each place. If one edit mentions you
 and assigns the task to you or asks for a review, your Inbox shows the
-updates you chose together in one message. Assignments to you and
+updates you chose together in one message. If the assignment or review
+request starts you following the task, each channel that delivers it
+also includes the status and other changes you chose for that channel.
+This works even if you turned off mentions. Assignments to you and
 requests for your review appear before other changes. If someone creates a task
 **In Review** with you as both assignee and reviewer, one message can
 show both **Assigned to you** and **Ready for your review**. When this
@@ -570,8 +573,9 @@ in a different position may stay out of view. Choose **Try again** above
 **Snoozed** to load the latest messages.
 
 If you leave the notification snoozed, it returns unread at the chosen
-time with a desktop notification if enabled. A new task update brings
-it back early. Automatic retention leaves snoozed rows alone.
+time with a desktop notification if enabled. A new Inbox message about
+the task brings it back early. Email-only updates leave it snoozed.
+Automatic retention leaves snoozed rows alone.
 
 **Retention.** In **Settings → Preferences → Inbox → Remove read messages**,
 choose 1, 7, 30 or 90 days, or **Never**. New users start at **7 days**. The

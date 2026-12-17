@@ -1979,6 +1979,24 @@ describe('task notification preferences', () => {
       }
     }
     const finish = () => advance(10)
+    const fillInbox = async (count: number) => {
+      for (let left = count; left > 0; left -= ITEM_UNREAD_CAP) {
+        const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+        await t.run(async (ctx) => {
+          for (let i = 0; i < Math.min(left, ITEM_UNREAD_CAP); i++) {
+            await postMessage(ctx, {
+              org_id: f.org.id,
+              recipient_id: f.guest.id,
+              issue_id: task.id,
+              kind: 'comment',
+              body: 'New comment',
+              actor_id: f.admin.id,
+              now: NOW,
+            })
+          }
+        })
+      }
+    }
     const spacedComments = async (count: number) => {
       for (let i = 0; i < count; i++) {
         await comment(`Page ${i + 1} approved`)
@@ -2015,6 +2033,7 @@ describe('task notification preferences', () => {
       set,
       comment,
       spacedComments,
+      fillInbox,
       mention,
       inbox,
       advance,
@@ -2206,6 +2225,37 @@ describe('task notification preferences', () => {
     expect(text).not.toContain('updated your assignment')
   })
 
+  it('includes chosen status and other changes when a muted mention accompanies a new review request', async () => {
+    const { guest, issue, f, actor, set, inbox, finish, sent } = await setup()
+    await guest.mutation(api.issues.unsubscribe, { org_id: f.org.id, issue_id: issue.id })
+    await set('inbox', 'mention', false)
+    await set('inbox', 'status', true)
+    await set('inbox', 'other', true)
+    await set('email', 'review', true)
+    await set('email', 'other', true)
+    await actor.mutation(api.issues.update, {
+      org_id: f.org.id,
+      id: issue.id,
+      patch: {
+        description: `For @[guest](user:${f.guest.id})`,
+        reviewer_id: f.guest.id,
+        status: 'review',
+        priority: 'high',
+      },
+    })
+    await finish()
+    const rows = await inbox()
+    expect(rows).toHaveLength(1)
+    expect(rows[0].kind).toBe('change')
+    expect(rows[0].detail).toContain('Ready for your review. Status:')
+    expect(rows[0].detail).toContain('Priority: Medium → High')
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('asked you to review the task')
+    expect(text).toContain('changed the priority')
+    expect(text).not.toMatch(/mentioned|changed the task status/)
+  })
+
   it('starts following on a muted mention without replaying it as a comment or losing an assignment', async () => {
     const { guest, issue, f, actor, set, mention, inbox, comment } = await setup()
     await guest.mutation(api.issues.unsubscribe, { org_id: f.org.id, issue_id: issue.id })
@@ -2376,24 +2426,54 @@ describe('task notification preferences', () => {
     expect(text).not.toContain('user commented')
   })
 
+  it('cancels a trimmed update when the final bulk page has no rows left for its task', async () => {
+    const { f, guest, issue, actor, set, advance, comment, fillInbox, inbox, finish, sent } =
+      await setup()
+    const task = { org_id: f.org.id, id: issue.id }
+    await set('inbox', 'other', true)
+    await set('email', 'other', true)
+    await comment('Opening feedback')
+    await fillInbox(INBOX_BATCH)
+    await advance(1)
+    await actor.mutation(api.issues.update, { ...task, patch: { priority: 'high' } })
+    const { seats } = await guest.query(api.messages.bulkReach, { action: 'read' })
+    const args = { org_id: f.org.id, before: seats[0].before }
+    await advance(1)
+    await actor.mutation(api.issues.update, { ...task, patch: { due_date: '2027-01-08' } })
+    for (let n = 0; n < ITEM_UNREAD_CAP - 2; n++) await comment(`Page ${n + 1} approved`)
+    const rows = await inbox()
+    expect(rows).toHaveLength(ITEM_UNREAD_CAP)
+    expect(rows.map((row) => row._creationTime)).not.toContain(args.before)
+    expect(await guest.mutation(api.messages.markAllRead, args)).toMatchObject({
+      marked: INBOX_BATCH,
+      hasMore: true,
+    })
+    expect(await guest.mutation(api.messages.markAllRead, args)).toMatchObject({
+      marked: 1,
+      hasMore: false,
+    })
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('changed the due date')
+    expect(text).not.toContain('changed the priority')
+  })
+
+  it('a future bulk cutoff cannot silence later Inbox messages', async () => {
+    const { f, guest, set, comment, lateComment, advance, finish, sent } = await setup()
+    await set('email', 'comment', true)
+    await lateComment()
+    await guest.mutation(api.messages.markAllRead, { org_id: f.org.id, before: Date.now() + DAY })
+    await advance(1)
+    await comment('I added the diagram')
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('user commented on the task')
+  })
+
   it('keeps the unread comment eligible when Mark all as read stops mid-item', async () => {
-    const { t, f, guest, set, advance, comment, inbox, finish, sent } = await setup()
-    for (let left = INBOX_BATCH - 1; left > 0; left -= ITEM_UNREAD_CAP) {
-      const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-      await t.run(async (ctx) => {
-        for (let i = 0; i < Math.min(left, ITEM_UNREAD_CAP); i++) {
-          await postMessage(ctx, {
-            org_id: f.org.id,
-            recipient_id: f.guest.id,
-            issue_id: task.id,
-            kind: 'comment',
-            body: 'New comment',
-            actor_id: f.admin.id,
-            now: NOW,
-          })
-        }
-      })
-    }
+    const { f, guest, set, advance, comment, fillInbox, inbox, finish, sent } = await setup()
+    await fillInbox(INBOX_BATCH - 1)
     await set('email', 'comment', true)
     await advance(1)
     await comment('Last on the first page')
