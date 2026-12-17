@@ -111,14 +111,26 @@ afterEach(async () => {
   vi.resetAllMocks()
 })
 
-async function openSettings() {
+async function openSettings({ withBillingNotice = false } = {}) {
   const store = await import('../../store/planner')
   await store.initStore()
   const { AccountPage } = await import('./AccountSettings')
+  const { BillingNotice } = await import('../../components/BillingNotice')
   const { TooltipProvider } = await import('../../components/ui/tooltip')
   await act(async () => {
     root.render(
       <TooltipProvider>
+        {withBillingNotice && (
+          <BillingNotice
+            orgId={org}
+            orgSlug="northstar"
+            orgName="Northstar Labs"
+            admin={false}
+            hidden
+            onBilling={vi.fn()}
+            onExport={vi.fn()}
+          />
+        )}
         <AccountPage page="account" narrow section="mcp" setPage={vi.fn()} />
       </TooltipProvider>,
     )
@@ -138,6 +150,11 @@ function button(text: string) {
   return match
 }
 const press = async (label: string) => act(async () => button(label).click())
+async function visibility(value: 'hidden' | 'visible') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value })
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+}
+
 async function type(label: string, name: string) {
   const input = dialog()?.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)
   if (!input) throw new Error(`Missing ${label}`)
@@ -345,6 +362,105 @@ it('shows all connections after a failed agent read and regroups them on retry',
   expect(row('a')?.closest('[data-personal-agent]')?.getAttribute('aria-label')).toBe('Atlas')
 })
 
+it('keeps a returning file and the opening picture version through a failed agent refresh', async () => {
+  agents = [agent('Atlas')]
+  connections = [connection('a', agents[0])]
+  await openSettings()
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-avatar-pick]')?.click())
+  await press('Upload image')
+  const input = dialog()!.querySelector<HTMLInputElement>('input[type="file"]')!
+  const read = network.query.getMockImplementation()
+  let reject!: () => void
+  network.query.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) === 'personalAgents:list' && !reject) {
+      return new Promise((_, fail) => {
+        reject = () => fail(new Error('Offline'))
+      })
+    }
+    return read?.(ref, args)
+  })
+  await visibility('hidden')
+  await visibility('visible')
+  await act(async () => reject())
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('Retry')
+  expect(row('a')?.textContent).toContain('Connected as Atlas')
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 96, height: 96 }))
+  vi.stubGlobal(
+    'OffscreenCanvas',
+    class {
+      getContext() {
+        return { drawImage: vi.fn() }
+      }
+      async convertToBlob() {
+        return new Blob(['fresh pixels'], { type: 'image/webp' })
+      }
+    },
+  )
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = () => 'blob:atlas'
+      static override revokeObjectURL = vi.fn()
+    },
+  )
+  Object.defineProperty(input, 'files', {
+    value: [new File(['photo'], 'atlas.jpg', { type: 'image/jpeg' })],
+  })
+  await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+  const preview = dialog()!.querySelector('img')!
+  expect(preview.getAttribute('src')).toBe('blob:atlas')
+  await act(async () => preview.dispatchEvent(new Event('load')))
+  expect(button('Save').disabled).toBe(true)
+  agents[0].picture_version = 'changed-elsewhere'
+  await act(async () => button('Retry').focus())
+  await press('Retry')
+  expect(dialog()?.contains(document.activeElement)).toBe(true)
+  expect(dialog()?.querySelector('img')?.getAttribute('src')).toBe('blob:atlas')
+  expect(row('a')).toBeNull()
+  vi.stubGlobal('fetch', async () => Response.json({ storageId: 'new-image' }))
+  network.mutation.mockResolvedValueOnce('https://files.test/upload')
+  await press('Save')
+  expect(
+    network.mutation.mock.calls.map(([ref, args]) => [getFunctionName(ref), args]),
+  ).toContainEqual([
+    'files:setAgentPicture',
+    { org_id: org, agent_id: 'atlas', expected_version: 'saved-atlas', picture: 'new-image' },
+  ])
+})
+
+it('blocks saving a picture while the roster refreshes and after the agent disappears', async () => {
+  agents = [agent('Atlas'), agent('Scout', 'scout')]
+  await openSettings()
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-avatar-pick]')?.click())
+  await act(async () =>
+    dialog()?.querySelector<HTMLButtonElement>('[aria-label="Choose Orbit"]')?.click(),
+  )
+  expect(button('Save').disabled).toBe(false)
+  await visibility('hidden')
+  const read = network.query.getMockImplementation()
+  let release!: () => void
+  network.query.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) === 'personalAgents:list')
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+    return read?.(ref, args)
+  })
+  await visibility('visible')
+  expect(button('Save').disabled).toBe(true)
+  expect(dialog()?.textContent).toContain('Checking access')
+  agents.shift()
+  await act(async () => release())
+  expect(dialog()?.textContent).toContain('You can no longer change this picture.')
+  expect(button('Save').disabled).toBe(true)
+  await press('Save')
+  expect(network.mutation.mock.calls.map(([ref]) => getFunctionName(ref))).not.toContain(
+    'files:setAgentPicture',
+  )
+  await press('Cancel')
+  await vi.waitFor(() => expect(document.activeElement).toBe(button('Scout')))
+})
+
 it('shows a key only after a successful save, sends just its hash and prefix and confirms revocation', async () => {
   agents = [agent('Atlas')]
   await openSettings()
@@ -428,12 +544,72 @@ it('allows only revocation and retirement in a read-only organization', async ()
   agents = [agent('Atlas')]
   agents[0].keys = [{ id: 'key-1', name: 'Laptop', prefix: 'qva_123...45678' }]
   await openSettings()
-  expect(button('Add agent').disabled).toBe(true)
   await press('Atlas')
-  expect(button('New key').disabled).toBe(true)
-  expect(button('Rename').disabled).toBe(true)
+  for (const label of ['Add agent', 'New key', 'Rename']) {
+    expect(button(label).getAttribute('aria-disabled')).toBe('true')
+    await press(label)
+    expect(dialog()).toBeNull()
+  }
   expect(button('Revoke').disabled).toBe(false)
   expect(button('Retire').disabled).toBe(false)
+})
+
+it.each(['Add agent', 'Rename', 'New key'])(
+  'keeps focus on %s without allowing edits until billing returns',
+  async (label) => {
+    agents = [agent('Atlas')]
+    await openSettings()
+    await press('Atlas')
+    const trigger = button(label)
+    await act(async () => trigger.focus())
+    await visibility('hidden')
+    expect(document.activeElement).toBe(trigger)
+    expect(trigger.disabled).toBe(false)
+    await press(label)
+    expect(dialog()).toBeNull()
+    await visibility('visible')
+    expect(document.activeElement).toBe(trigger)
+    await press(label)
+    expect(dialog()?.querySelector('input')?.getAttribute('aria-label')).toBe(
+      label === 'New key' ? 'Key name' : 'Agent name',
+    )
+  },
+)
+
+it.each([
+  ['Add agent', 'Agent name', 'Add agent'],
+  ['Rename', 'Agent name', 'Save'],
+  ['New key', 'Key name', 'Create key'],
+])('retries billing inside %s without losing the name or focus', async (open, label, submit) => {
+  agents = [agent('Atlas')]
+  await openSettings()
+  await press('Atlas')
+  await press(open)
+  const input = await type(label, 'Review assistant')
+  const billing = () =>
+    network.onUpdate.mock.calls.filter(([ref]) => getFunctionName(ref) === 'billing:status').at(-1)!
+  await act(async () => button(submit).focus())
+  await act(async () => billing()[3](new Error('Offline')))
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('make changes')
+  expect(button(submit).disabled).toBe(true)
+  expect(dialog()?.contains(document.activeElement)).toBe(true)
+  expect(document.activeElement?.matches(':disabled')).toBe(false)
+  const subscribe = network.onUpdate.getMockImplementation()
+  network.onUpdate.mockImplementation((ref, ...args) =>
+    getFunctionName(ref) === 'billing:status' ? () => {} : subscribe?.(ref, ...args),
+  )
+  await act(async () => button('Retry').focus())
+  await press('Retry')
+  expect(dialog()?.textContent).toContain('Checking access')
+  expect(document.activeElement).toBe(input)
+  await press(submit)
+  await act(async () => billing()[2]({ writable: false }))
+  expect(dialog()?.textContent).toContain('Editing is paused')
+  await press(submit)
+  expect(writes()).toEqual([])
+  await act(async () => billing()[2]({ writable: true }))
+  expect(input.value).toBe('Review assistant')
+  expect(button(submit).disabled).toBe(false)
 })
 
 it('keeps focus on the same agent when its focused picture becomes read-only', async () => {
@@ -456,9 +632,14 @@ it('keeps focus on the same agent when its focused picture becomes read-only', a
   expect(document.activeElement).toBe(button('Atlas'))
 })
 
-it('waits for a fresh billing check on return and retries it inside the personal picture picker', async () => {
+it('retries the billing check shared by the personal picture picker and the hidden banner', async () => {
   agents = [agent('Atlas')]
-  await openSettings()
+  await openSettings({ withBillingNotice: true })
+  const toast = vi.fn()
+  vi.stubGlobal('showToast', toast)
+  const checks = () =>
+    network.onUpdate.mock.calls.filter(([ref]) => getFunctionName(ref) === 'billing:status')
+  expect(checks()).toHaveLength(1)
   await act(async () =>
     document.querySelector<HTMLButtonElement>('[aria-label="Change Atlas’s picture"]')?.click(),
   )
@@ -472,22 +653,27 @@ it('waits for a fresh billing check on return and retries it inside the personal
   network.onUpdate.mockImplementation((ref, ...args) =>
     getFunctionName(ref) === 'billing:status' ? () => {} : subscribe?.(ref, ...args),
   )
-  for (const value of ['hidden', 'visible']) {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
-  }
-  const status = () =>
-    network.onUpdate.mock.calls.filter(([ref]) => getFunctionName(ref) === 'billing:status').at(-1)!
+  await visibility('hidden')
   expect(button('Save').disabled).toBe(true)
+  await visibility('visible')
+  expect(button('Save').disabled).toBe(false)
+  expect(checks()).toHaveLength(1)
   expect(document.activeElement).toBe(choice)
-  await act(async () => status()[3](new Error('Offline')))
+  await act(async () => checks()[0][3](new Error('Offline')))
+  expect(button('Save').disabled).toBe(true)
   expect(dialog()?.textContent).not.toContain('paused')
   expect(document.activeElement).toBe(choice)
   await act(async () => button('Retry').focus())
   await press('Retry')
+  expect(checks()).toHaveLength(2)
   expect(button('Save').disabled).toBe(true)
   expect(dialog()?.contains(document.activeElement)).toBe(true)
-  await act(async () => status()[2]({ writable: true }))
+  const answer = checks()[1][2]
+  await act(async () => answer({ enabled: true, writable: false, status: 'pending' }))
+  expect(button('Save').disabled).toBe(true)
+  expect(dialog()?.textContent).toContain('Editing is paused')
+  await act(async () => answer({ enabled: true, writable: true, status: 'active' }))
+  expect(toast).toHaveBeenCalledWith('Your subscription is active.')
   expect(choice.getAttribute('aria-pressed')).toBe('true')
   await press('Save')
   const calls = network.mutation.mock.calls.map(([ref, args]) => [getFunctionName(ref), args])
@@ -511,10 +697,13 @@ it('keeps new keys disabled if the organization’s write status fails to load, 
   agents = [agent('Atlas')]
   await openSettings()
   await press('Atlas')
-  expect(button('New key').disabled).toBe(true)
+  expect(button('New key').getAttribute('aria-disabled')).toBe('true')
+  await press('New key')
+  expect(dialog()).toBeNull()
   expect(button('Retire').disabled).toBe(false)
   await press('Retry')
-  expect(button('New key').disabled).toBe(false)
+  await press('New key')
+  expect(dialog()?.textContent).toContain('Key name')
 })
 
 it('shows the demo restriction without requesting personal agents or keys', async () => {

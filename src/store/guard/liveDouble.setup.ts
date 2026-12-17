@@ -47,9 +47,9 @@ import {
    labelPagesStandIn, mentionStandIn, teamSyncStandIn, projectNavStandIn,
    boardStandIn and the other views' stand-ins, taskWindowStandIn). Any
    other query, such as a task's thread or the Board's, is watched through the
-   client's own onUpdate, each result a transition of its own, and no
-   other watch shares its subscription, so a view's `fresh` watch
-   (lib/liveQueries.ts) has nothing more to start again. The task
+   client's own onUpdate, each result a transition of its own. Most
+   watches have their own subscription. The billing banner and Settings
+   share one per organization, so Retry must restart it for both. The task
    window's side queries (SHARED) share one subscription and one token per
    store between watches of the same arguments, as Convex does, and a watch
    that joins one whose answer arrived hears no transition for it
@@ -179,6 +179,7 @@ const INBOX_READS = new Set(['inbox:summary', 'inbox:item', 'inbox:page', 'inbox
 /* The project cache's read, answered from the whole beside the parts
    unless a test leaves it to the client (forceProjectNav('client')). */
 const BY_IDS: ProjectNavRead = 'projectNav:byIds'
+const RESTARTABLE = new Set([BY_IDS, 'billing:status'])
 
 /* What a byIds read that never answers holds back. */
 const NO_ANSWER = Symbol('no answer')
@@ -516,23 +517,16 @@ export function liveOver(
       // starts after vi.resetModules, which keeps this double, subscribes to
       // the whole workspace afresh and gets the test's own.
       if (name === 'workspace:root') subscribeWhole()
-      // Any other query is watched through the client's own onUpdate, one
-      // subscription per watch, since a test resets the client between
-      // stores while this double lives on, but a side query's watches of
-      // one store share one (SHARED), and so do the project cache's reads.
+      // A test resets the client between stores while this double lives on,
+      // so subscriptions can only be shared within a store generation.
       const token = isPart(name)
         ? `${name}:${JSON.stringify(args)}`
-        : SHARED.has(name) || name === BY_IDS
+        : SHARED.has(name) || RESTARTABLE.has(name)
           ? `${name}:${JSON.stringify(args)}@${generation}`
           : `${name}:${JSON.stringify(args)}#${++watches}`
       const known = watched.get(token)
-      // a side query's watch that joins one whose answer arrived reads it at
-      // once and hears no transition for it
       let joined = false
-      if (known && name === BY_IDS && !isPart(name) && sharing?.fresh) {
-        // a fresh watch starts the shared subscription again, so the client
-        // runs the query once more and its answer comes in a transition;
-        // the side queries' watches (SHARED) keep the double's older rule
+      if (known && RESTARTABLE.has(name) && !isPart(name) && sharing?.fresh) {
         known.count++
         known.stop?.()
         known.value = undefined

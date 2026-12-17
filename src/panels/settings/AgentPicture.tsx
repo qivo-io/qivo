@@ -18,7 +18,6 @@ import { cn } from '@/lib/utils'
 import { P, type AgentPicture as SavedAgentPicture } from '@/store/planner'
 import { ModalShell } from '../Modals'
 import type { AgentAccess } from './useAgentAccess'
-import { useMcpDialog } from './useMcpDialog'
 
 type Props = {
   agent: SavedAgentPicture & {
@@ -29,11 +28,6 @@ type Props = {
 }
 
 export type PictureEdit = { agent: Props['agent']; focusAfterClose: () => HTMLElement | null }
-
-type EditorProps = {
-  access: AgentAccess | { state: 'unavailable' }
-  reload?: () => Promise<void>
-}
 
 function SavedPicture({ agent, alt }: { agent: Props['agent']; alt: string }) {
   const src = P.agentPictureUrl(agent)
@@ -58,30 +52,6 @@ function Picture({ src, initials, alt }: { src: string | null; initials: string;
     >
       {initials}
     </span>
-  )
-}
-
-export function AgentPicture({ agent, access, reload, fallback }: Props & EditorProps) {
-  const [editing, setEditing] = useState<PictureEdit>()
-  useMcpDialog(!!editing)
-  return (
-    <>
-      <AgentPictureButton
-        agent={agent}
-        readOnly={access.state !== 'writable'}
-        fallback={fallback}
-        open={!!editing}
-        onOpen={setEditing}
-      />
-      {editing && (
-        <AgentPictureDialog
-          {...editing}
-          access={access}
-          reload={reload}
-          onClose={() => setEditing(undefined)}
-        />
-      )}
-    </>
   )
 }
 
@@ -147,7 +117,7 @@ export function AgentPictureDialog({
   reload,
   onClose,
   focusAfterClose,
-}: PictureEdit & EditorProps & { onClose: () => void }) {
+}: PictureEdit & { access: AgentAccess; reload?: () => Promise<void>; onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   const uploadButton = useRef<HTMLButtonElement>(null)
   const retryButton = useRef<HTMLButtonElement>(null)

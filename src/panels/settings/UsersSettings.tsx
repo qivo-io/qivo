@@ -81,7 +81,7 @@ import {
   UserRoleSelect,
   WAITING,
 } from './UserControls'
-import { type AgentAccess, useAgentAccess } from './useAgentAccess'
+import { agentEditAccess, useAgentAccess } from './useAgentAccess'
 import type { PersonSettingsRead } from './usePersonSettings'
 
 /* How long typing pauses before the Add row says why an address is refused. */
@@ -122,20 +122,6 @@ const shownOf = (answer: SettingsPersonRow): ShownPerson => ({
 const rowShown = (id: string, answer: SettingsPersonRow | null): ShownPerson | null => {
   const vm = held(id)
   return vm ? { id, ...personShownOf(vm) } : answer ? shownOf(answer) : null
-}
-
-function pictureAccess(billing: AgentAccess, person: PersonSettingsRead | null): AgentAccess {
-  if (!person || person.state === 'ok' || billing.state === 'readOnly') return billing
-  if (person.state === 'failed') {
-    return {
-      state: 'failed',
-      retry: () => {
-        person.retry()
-        if (billing.state === 'failed') billing.retry()
-      },
-    }
-  }
-  return billing.state === 'failed' ? billing : { state: 'loading' }
 }
 
 /** A row's face, P.person's, with the picture editor for an admin. In a
@@ -1073,7 +1059,7 @@ export function OrgUsersPage({
   const inviteRows = useInviteDeliveries(org, pendingIds)
 
   const billing = useAgentAccess(admin && (shownAgents.size || picture) ? org : null)
-  const access = pictureAccess(billing, personPage ? person : null)
+  const access = agentEditAccess(billing, personPage ? person : null)
   const pictureFocus = (id: string) =>
     focusAround(
       'data-user-row',
