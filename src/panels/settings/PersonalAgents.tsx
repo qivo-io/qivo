@@ -46,7 +46,8 @@ export function PersonalAgents() {
     const answer = await P.personalAgents().catch(() => null)
     if (request.current !== mine) return
     const active = document.activeElement
-    focusBeforeUpdate.current = group.current?.contains(active) ? active : null
+    const section = active?.closest('[data-personal-agents], [data-connected-apps]')
+    focusBeforeUpdate.current = section ? active : null
     setList(answer)
     setRefreshing(false)
   }, [])

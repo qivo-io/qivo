@@ -362,6 +362,24 @@ it('shows all connections after a failed agent read and regroups them on retry',
   expect(row('a')?.closest('[data-personal-agent]')?.getAttribute('aria-label')).toBe('Atlas')
 })
 
+it('moves focus from Connected apps to Retry when a failed agent refresh removes its row', async () => {
+  agents = [agent('Atlas')]
+  connections = [connection('me')]
+  await openSettings()
+  const remove = row('me')!.querySelector('button')!
+  await act(async () => remove.focus())
+  await visibility('hidden')
+  expect(document.activeElement).toBe(remove)
+  const read = network.query.getMockImplementation()
+  network.query.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) === 'personalAgents:list') throw new Error('Offline')
+    return read?.(ref, args)
+  })
+  await visibility('visible')
+  expect(document.activeElement).toBe(button('Retry'))
+  expect(row('me')?.textContent).toContain('Connected as Nora Berg (you)')
+})
+
 it('keeps a returning file and the opening picture version through a failed agent refresh', async () => {
   agents = [agent('Atlas')]
   connections = [connection('a', agents[0])]
