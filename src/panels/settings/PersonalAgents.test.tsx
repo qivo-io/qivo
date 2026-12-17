@@ -612,6 +612,21 @@ it.each([
   expect(button(submit).disabled).toBe(false)
 })
 
+it('returns focus to another agent or Add agent when a refresh removes the focused row', async () => {
+  agents = [agent('Atlas'), agent('Scout', 'scout')]
+  await openSettings()
+  await press('Atlas')
+  await act(async () => button('Rename').focus())
+  await visibility('hidden')
+  agents.shift()
+  await visibility('visible')
+  expect(document.activeElement).toBe(button('Scout'))
+  await visibility('hidden')
+  agents = []
+  await visibility('visible')
+  expect(document.activeElement).toBe(button('Add agent'))
+})
+
 it('keeps focus on the same agent when its focused picture becomes read-only', async () => {
   agents = [agent('Atlas'), agent('Scout', 'scout')]
   await openSettings()

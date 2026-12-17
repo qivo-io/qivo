@@ -9,6 +9,7 @@ import { Icon } from '../../components/qivo'
 import { SettingsGroup } from '../../components/settingsPage'
 import { SUBSCRIPTION_WARNING } from '../../lib/apiAccess'
 import { cleanName, limitSentence, overLimit } from '../../lib/fieldLimits'
+import { restoreFocus } from '../../lib/focusVisibility'
 import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
 import { useViewVisibility } from '../../lib/viewVisibility'
 import { P } from '../../store/planner'
@@ -36,6 +37,7 @@ export function PersonalAgents() {
   const agentIds = list?.eligible ? list.agents.map((agent) => agent.id) : []
   useOrgPeople(P.homeOrg, agentIds)
   const group = useRef<HTMLDivElement>(null)
+  const focusBeforeUpdate = useRef<Element | null>(null)
   const request = useRef(0)
   const { visible } = useViewVisibility()
   const reload = useCallback(async () => {
@@ -43,6 +45,8 @@ export function PersonalAgents() {
     setRefreshing(true)
     const answer = await P.personalAgents().catch(() => null)
     if (request.current !== mine) return
+    const active = document.activeElement
+    focusBeforeUpdate.current = group.current?.contains(active) ? active : null
     setList(answer)
     setRefreshing(false)
   }, [])
@@ -66,7 +70,13 @@ export function PersonalAgents() {
     list && (!list.eligible || missingAgent) ? { state: 'unavailable' } : access
   const editor = { access: editAccess, reload, onClose: () => setAction(undefined) }
   useFocusWhenGone(list === null || access.state === 'failed', fallback)
-  useFocusWhenGone(!!list?.eligible, fallback)
+  useLayoutEffect(() => {
+    const before = focusBeforeUpdate.current
+    focusBeforeUpdate.current = null
+    if (!before || (before.isConnected && !before.matches(':disabled'))) return
+    const active = document.activeElement
+    if (active === document.body || active === before) restoreFocus(fallback())
+  }, [list])
   const readOnly = access.state !== 'writable'
   const full = list && list.agents.length >= LIMITS.personalAgents.max
   const suffixes = nameSuffixes(list?.agents ?? [])
