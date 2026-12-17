@@ -255,7 +255,8 @@ on, you get the update only once in each place. If one edit mentions you
 and assigns the task to you or asks for a review, your Inbox shows the
 updates you chose together in one message. If someone creates a task
 **In Review** with you as both assignee and reviewer, one message can
-show both **Assigned to you** and **Ready for your review**.
+show both **Assigned to you** and **Ready for your review**. When this
+is the latest message, you can see both details in the Inbox list.
 
 Qivo groups updates about the same task into one email and waits five
 minutes after the latest eligible update. The email says who made the

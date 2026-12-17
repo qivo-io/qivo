@@ -40,6 +40,7 @@ import {
 import { api } from '../../convex/_generated/api'
 import { messagePreview } from '../../convex/lib/inbox'
 import { LIMITS } from '../../convex/lib/limits'
+import { ASSIGNED_TO_YOU, REVIEW_READY } from '../../convex/lib/messageDetails'
 import { PageFold } from '../components/pageFold'
 import { pagesState, useMoveFocus } from '../components/pageMoves'
 import {
@@ -249,7 +250,10 @@ function MessageRow({
   const Kind = { comment: MessageSquare, mention: AtSign, change: History }[row.kind]
   const places = row.parent ? [row.parent, row.project] : [row.project]
   const preview = messagePreview(row.latest, row.latest.actor_name)
-  const combined = row.latest.kind === 'mention' && preview.detail !== ''
+  const showDetail =
+    (row.latest.kind === 'mention' && preview.detail !== '') ||
+    (row.latest.kind === 'change' &&
+      (preview.detail.startsWith(ASSIGNED_TO_YOU) || preview.detail.startsWith(REVIEW_READY)))
   return (
     <div
       ref={ref}
@@ -369,7 +373,7 @@ function MessageRow({
           <div
             className="inbox-message-preview"
             data-personal-sender={row.latest.personal_agent ? '' : undefined}
-            data-combined-mention={combined ? '' : undefined}
+            data-show-detail={showDetail ? '' : undefined}
           >
             {row.latest.personal_agent ? (
               <>

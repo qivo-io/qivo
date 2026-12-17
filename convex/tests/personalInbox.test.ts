@@ -104,7 +104,11 @@ describe('personal agent Inboxes', () => {
     const review = await create(checker)
     const mentioned = await create(builder, owner.id, `Please confirm, ${mention(owner)}.`)
     expect(await messagesFor(t, owner.id)).toMatchObject([
-      { issue_id: assigned.id, actor_id: builder.id, detail: 'Assigned to you' },
+      {
+        issue_id: assigned.id,
+        actor_id: builder.id,
+        detail: 'Assigned to you. Ready for your review',
+      },
       { issue_id: review.id, actor_id: checker.id, detail: 'Ready for your review' },
       { issue_id: mentioned.id, kind: 'mention' },
     ])

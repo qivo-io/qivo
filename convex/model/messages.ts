@@ -45,7 +45,7 @@ import type { MessageKind } from '../lib/enums'
 import { badRequest, forbidden, rule } from '../lib/functions'
 import { LIMITS } from '../lib/limits'
 import { mentionIds } from '../lib/mentions'
-import { MENTION_DETAILS } from '../lib/messageDetails'
+import { ASSIGNED_TO_YOU, MENTION_DETAILS, REVIEW_READY } from '../lib/messageDetails'
 import {
   deliveryPreferences,
   type NotificationCategory,
@@ -64,9 +64,6 @@ import { accountRow } from './notificationSessions'
 import { newUuid } from './orgs'
 import { messageRetentionDays } from './people'
 import { emitTaskEvent } from './taskEvents'
-
-/* The line a reviewer reads when a task becomes theirs to review. */
-const REVIEW_READY = 'Ready for your review'
 
 /* The placeholder of the parent-attach line (0114:212) in a change's
  * parts, which the fan-out fills with the parent's key, or with an
@@ -1864,7 +1861,7 @@ function followerParts(
   const assignee = note.assignee_id === profileId
   const reviewer = note.reviewer_id === profileId
   if (note.kind === 'created') {
-    if (assignee) mine.push({ category: 'assignment', line: 'Assigned to you' })
+    if (assignee) mine.push({ category: 'assignment', line: ASSIGNED_TO_YOU })
     if (reviewer) mine.push({ category: 'review', line: REVIEW_READY })
     return mine
   }
@@ -1872,7 +1869,7 @@ function followerParts(
   const assigned =
     note.personal_assigned?.owner_id === owner ? note.personal_assigned.line : note.assigned
   if (assigned !== undefined) {
-    if (assignee) mine.push({ category: 'assignment', line: 'Assigned to you' })
+    if (assignee) mine.push({ category: 'assignment', line: ASSIGNED_TO_YOU })
     else if (following) mine.push({ category: 'other', line: assigned, change: 'assignee' })
   }
   const returned = assignee && assigned === undefined

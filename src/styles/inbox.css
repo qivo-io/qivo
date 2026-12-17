@@ -46,7 +46,7 @@
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
-.inbox-message-preview[data-combined-mention] {
+.inbox-message-preview[data-show-detail] {
   display: -webkit-box;
 }
 .inbox-message-preview[data-personal-sender] {
