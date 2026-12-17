@@ -18,7 +18,7 @@ import type { ApiAccessEntry } from '@/lib/apiAccess'
 import { api } from '../../convex/_generated/api'
 import type { ApiAccountRow, ApiAccounts } from '../../convex/lib/billingTypes'
 import { LIMITS } from '../../convex/lib/limits'
-import { LimitedInput } from '../components/LimitedField'
+import { FilterSearch } from '../components/FilterSearch'
 import { SettingsGroup } from '../components/settingsPage'
 import { ACCOUNT_LIST } from '../lib/billingDisplay'
 import { convex } from '../lib/convex'
@@ -116,23 +116,15 @@ export function BillingApiAccounts({
       description="Most calls first. Each account’s total covers all of its credentials."
       data-billing-accounts=""
     >
-      <LimitedInput
+      <FilterSearch
+        limited
         ref={searchBox}
-        limit={LIMITS.search}
         aria-label="Search accounts"
         data-billing-accounts-search=""
         placeholder="Search accounts"
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          // Escape clears a typed search first
-          if (e.key === 'Escape' && text) {
-            e.stopPropagation()
-            setText('')
-          }
-        }}
-        wrapperClassName="mb-2"
-        className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+        onValue={setText}
+        className="mb-2"
       />
       <div
         data-billing-accounts-list=""

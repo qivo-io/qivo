@@ -17,6 +17,7 @@ const seat = (over: Partial<SeatRow>): SeatRow => ({
   org_id: 'o-pine',
   org_name: 'Pine',
   org_role: 'user',
+  active: true,
   has_login: true,
   last_sign_in_at: null,
   banned_until: null,
@@ -35,6 +36,7 @@ const SEATS = [
     org_id: 'o-alder',
     org_name: 'Alder',
     org_role: 'admin',
+    active: false,
     has_login: false,
   }),
 ]
@@ -99,6 +101,8 @@ vi.mock('../convex', () => ({
   sendMutation: vi.fn(),
   runAction: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref)
+    if (server.held.has(name))
+      return new Promise((resolve, reject) => server.held.set(name, { resolve, reject }))
     if (name === 'adminPeople:userPage') return { rows: SEATS, next: null }
     if (name === 'adminPeople:orphanLoginPage') return { rows: LOGINS, next: null }
     server.sent.push([name, args])
@@ -127,11 +131,13 @@ const linkFor = (name: string) => ({
   name,
   email: `${name.toLowerCase()}@x.test`,
 })
+const loadRows = () => act(async () => vi.runOnlyPendingTimersAsync())
 
 let root: Root
 let host: HTMLDivElement
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -143,14 +149,14 @@ beforeEach(async () => {
       </TooltipProvider>,
     ),
   )
-  // the page reads its rows on a timer
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  await loadRows()
 })
 afterEach(() => {
   sent.length = 0
   server.held.clear()
   act(() => root.unmount())
   host.remove()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -161,9 +167,8 @@ const row = (name: string) => {
   if (found === undefined) throw new Error(`no row for ${name}`)
   return found
 }
-/** The labels of a row's buttons, without the busy label each keeps room for. */
 const buttons = (name: string) =>
-  [...row(name).querySelectorAll('button')].map((b) => b.textContent?.replace(/…$/, ''))
+  [...row(name).querySelectorAll('button')].map((b) => b.textContent)
 const summary = () => host.querySelector('[role="status"]')?.textContent
 
 const click = (name: string, label: string) => {
@@ -185,6 +190,22 @@ const pick = (label: string, value: string) => {
 }
 
 describe('the Users page', () => {
+  it('removes earlier matches and their actions when a new search fails', async () => {
+    expect(buttons('Ada')).toContain('Recovery link')
+    const input = host.querySelector<HTMLInputElement>('[aria-label="Search users"]')!
+    hold('adminPeople:userPage')
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      set?.call(input, 'Alder')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await loadRows()
+    await answer('adminPeople:userPage', (held) => held.reject(new Error('Search failed')))
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Search failed')
+    expect(names()).toEqual([])
+    expect(summary()).toBeUndefined()
+  })
+
   it('lists the logins with no organization after every organization, with the actions a login has', () => {
     expect(names()).toEqual(['Bo', 'Ada', 'Entra', 'Fresh', 'Loose', 'Spare'])
     expect(summary()).toBe('6 accounts, 4 with no organization')
@@ -203,6 +224,7 @@ describe('the Users page', () => {
   it('names the login of a row with no organization, and the seat of a seat row', async () => {
     await click('Loose', 'Recovery link')
     await click('Loose', 'Unban')
+    await loadRows()
     await click('Ada', 'Recovery link')
     expect(sent).toEqual([
       ['adminAuth:recoveryLink', { email: 'loose@leftover.test', auth_user_id: 'u-loose' }],
@@ -259,32 +281,68 @@ describe('the Users page', () => {
     )
   })
 
+  it('moves focus into the recovery panel and returns it to the row on Done', async () => {
+    const trigger = row('Loose').querySelector('button')!
+    await act(async () => trigger.focus())
+    await click('Loose', 'Recovery link')
+    const [copy, done] = host.querySelectorAll<HTMLButtonElement>('[data-link-reveal] button')
+    expect(document.activeElement).toBe(copy)
+    await act(async () => done.focus())
+    await act(async () => done.click())
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('leaves focus with an operator who moved on while a recovery request was pending', async () => {
+    hold('u-loose')
+    await act(async () => row('Loose').querySelector('button')!.focus())
+    await click('Loose', 'Recovery link')
+    const search = host.querySelector<HTMLInputElement>('[aria-label="Search users"]')!
+    await act(async () => search.focus())
+    await answer('u-loose', (held) => held.resolve(linkFor('Loose')))
+    expect(host.querySelector('[data-link-reveal]')?.textContent).toContain('Loose')
+    expect(document.activeElement).toBe(search)
+  })
+
   it('drops a refusal when another action starts or the list is refreshed, and keeps a link until it is closed', async () => {
     const refused = 'this login has no recovery link'
     const reveal = () => host.querySelector('[data-link-reveal]')?.textContent
     await click('Fresh', 'Recovery link')
     await click('Entra', 'Ban')
+    await loadRows()
     expect(host.textContent).not.toContain(refused)
     await click('Fresh', 'Recovery link')
     expect(host.textContent).toContain(refused)
     const refresh = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Refresh')
     await act(async () => refresh?.click())
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    await loadRows()
     expect(host.textContent).not.toContain(refused)
     await click('Loose', 'Recovery link')
     await click('Entra', 'Ban')
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    await loadRows()
     expect(reveal()).toContain('One-time recovery link for Found Person (found@x.test)')
   })
 
   it('filters the logins with no organization by role and access', async () => {
     const role = 'Filter users by role'
     const access = 'Filter users by access'
+    const roles = host.querySelectorAll(`select[aria-label="${role}"] option`)
+    expect([...roles].map((option) => option.textContent)).toEqual([
+      'All roles',
+      'Org admin',
+      'Standard user',
+      'Viewer',
+      'Guest',
+      'No organization',
+    ])
+    expect(row('Bo').textContent).toContain('Org admin')
+    expect(row('Bo').textContent).toContain('Inactive')
+    expect(row('Ada').textContent).not.toContain('Inactive')
     await pick(role, 'none')
     expect(names()).toEqual(['Entra', 'Fresh', 'Loose', 'Spare'])
     expect(summary()).toBe('4 accounts matching your filters')
     await pick(role, 'user')
     expect(names()).toEqual(['Ada'])
+    expect(row('Ada').textContent).toContain('Standard user')
     await pick(role, 'all')
     // Password sign-in refuses an unconfirmed address, and a Microsoft
     // sign-in gets a session that asks to confirm it.

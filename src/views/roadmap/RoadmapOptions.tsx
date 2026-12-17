@@ -1,6 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { MenuLabel } from '@/components/MenuLabel'
 import { Icon, MenuDivider, Popover, PriorityIcon, StatusDot } from '@/components/qivo'
+import { SwitchRow } from '@/components/SwitchRow'
 import { Button } from '@/components/ui/button'
 import { FilterMenuButton, PriorityRows } from '@/components/viewFilters'
 import { useAppearance } from '@/lib/appearanceContext'
@@ -46,27 +47,21 @@ function OptionSwitch({
   [key: `data-${string}`]: unknown
 }) {
   return (
-    <Button
+    <SwitchRow
       {...props}
-      type="button"
-      variant="ghost"
-      role="switch"
-      aria-checked={checked}
+      checked={checked}
       aria-disabled={disabled || undefined}
       onClick={disabled ? undefined : () => onChange(!checked)}
-      className={cn(row, 'group aria-disabled:cursor-default aria-disabled:opacity-55')}
+      className={cn(
+        row,
+        'h-auto! min-h-control text-left whitespace-normal aria-disabled:opacity-55',
+      )}
     >
       <span aria-hidden className="pointer-events-none grid size-4 place-items-center text-text-2">
         {icon}
       </span>
-      {label}
-      <span
-        aria-hidden
-        className="ml-auto flex h-5 w-[34px] shrink-0 items-center rounded-pill bg-[var(--switch-off)] p-0.5 transition-colors group-aria-checked:bg-primary forced-colors:outline"
-      >
-        <span className="size-4 rounded-full bg-white shadow-card transition-transform group-aria-checked:translate-x-3.5 forced-colors:outline" />
-      </span>
-    </Button>
+      <span className="min-w-0 wrap-anywhere">{label}</span>
+    </SwitchRow>
   )
 }
 

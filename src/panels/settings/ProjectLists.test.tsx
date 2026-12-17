@@ -630,14 +630,14 @@ describe('Settings › Projects', () => {
     await projects()
     expect(projectNames()).toEqual(['Design', 'Ops', 'Plan'])
     expect(await projectMenu('plan')).toEqual([
-      'New sub-project…',
       'Project settings',
       'Archived tasks',
+      'New sub-project…',
     ])
     expect(await projectMenu('design7')).toEqual([
-      'New sub-project…',
       'Project settings',
       'Archived tasks',
+      'New sub-project…',
     ])
     expect(await projectMenu('ops')).toEqual(['Project settings', 'Archived tasks'])
     // and Add sub-project at the end of Design #7's empty list

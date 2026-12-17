@@ -1,4 +1,4 @@
-*Updated 14 December 2026*
+*Updated 17 December 2026*
 
 Techqi AB (organisation number 559535-1023), Ostra Torpavagen 101 L1404, 41650
 Gothenburg, Sweden, provides Qivo. Contact support@qivo.io.
@@ -21,8 +21,9 @@ Google account when the provider supplies it.
 **Joining an organisation.** To help you avoid creating a separate
 organisation by mistake, we check whether a Qivo admin shares your
 Microsoft organisation or managed Google domain. If so, we tell you
-that your company already uses Qivo. We show no names or email addresses.
-You still need an invitation to join.
+that your company already uses Qivo. We show the email address you signed
+in with. We do not show anyone else’s name or email address or the name
+of the organisation. You still need an invitation to join.
 
 **Why we use it.** If you are personally the customer, we use your account and
 billing data to perform our contract with you. Otherwise we rely on our

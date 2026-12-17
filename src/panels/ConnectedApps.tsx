@@ -13,10 +13,10 @@ import { Button } from '@/components/ui/button'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { focusAround, useFocusAfterRender, useFocusWhenGone } from '@/lib/focusWhenGone'
 import { LIMITS } from '../../convex/lib/limits'
-import { LimitedInput } from '../components/LimitedField'
+import { FilterSearch } from '../components/FilterSearch'
 import { Icon } from '../components/qivo'
 import { SettingsGroup } from '../components/settingsPage'
-import { PERSONAL_AGENT_STATUS } from '../lib/apiAccess'
+import { PERSONAL_AGENT_STATUS, SUBSCRIPTION_WARNING } from '../lib/apiAccess'
 import { useClosingWords } from '../lib/closingWords'
 import { APP_LIST } from '../lib/credentialLists'
 import { limitSentence } from '../lib/fieldLimits'
@@ -196,23 +196,15 @@ export function ConnectedApps({
         </p>
       )}
       {showSearch && (
-        <LimitedInput
+        <FilterSearch
+          limited
           ref={searchBox}
-          limit={LIMITS.search}
           aria-label={agent ? `Search connected apps for ${agent.label}` : 'Search connected apps'}
           data-connected-apps-search=""
           placeholder="Search connected apps"
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            // Escape clears a typed search first
-            if (e.key === 'Escape' && text) {
-              e.stopPropagation()
-              setText('')
-            }
-          }}
-          wrapperClassName="mb-3"
-          className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+          onValue={setText}
+          className="mb-3"
         />
       )}
       <div
@@ -320,8 +312,8 @@ export function ConnectedApps({
             <AlertDialogDescription>
               {shown.connection && <ConnectionIdentity connection={shown.connection} />}
               <span className="mt-2 block">
-                This stops access and automatic renewal for this connection only. You can connect
-                again from the app.
+                This stops access and automatic renewal for this connection only.{' '}
+                {SUBSCRIPTION_WARNING} You can connect again from the app.
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>

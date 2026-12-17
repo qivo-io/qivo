@@ -38,6 +38,7 @@
    sentences live in lib/deletedItems.ts, and times in lib/deletedTime.ts. */
 
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { FieldTrigger } from '@/components/FieldTrigger'
 import { PageTitle } from '@/components/settingsPage'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -46,7 +47,7 @@ import { HoverTooltip } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
 import { LIMITS } from '../../../convex/lib/limits'
-import { LimitedInput } from '../../components/LimitedField'
+import { FilterSearch } from '../../components/FilterSearch'
 import { PickChips, ProjectPicker } from '../../components/ProjectPicker'
 import { PageFold } from '../../components/pageFold'
 import { pagesState, useMoveFocus } from '../../components/pageMoves'
@@ -842,43 +843,16 @@ export function DeletedItemsPage() {
                 onPick={choosePick}
                 className="deleted-scope h-control"
               />
-              <div className="deleted-search flex h-control items-center gap-2 rounded-md border border-border bg-surface-1 px-2">
-                <Icon name="search" size={16} color="var(--text-3)" />
-                <LimitedInput
-                  limit={LIMITS.search}
-                  ref={searchRef}
-                  data-deleted-search
-                  aria-label="Search deleted items"
-                  placeholder="Search deleted items…"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => {
-                    // Escape clears the search first; an empty field lets it
-                    // reach Settings, which closes
-                    if (e.key === 'Escape' && text) {
-                      e.stopPropagation()
-                      setText('')
-                    }
-                  }}
-                  wrapperClassName="h-full flex-1"
-                  className="h-full rounded-none border-none bg-transparent p-0 text-base text-text-1 shadow-none focus-visible:ring-0"
-                />
-                {text && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-6 shrink-0"
-                    aria-label="Clear the search"
-                    onClick={() => {
-                      setText('')
-                      searchRef.current?.focus()
-                    }}
-                  >
-                    <Icon name="close" size={12} />
-                  </Button>
-                )}
-              </div>
+              <FilterSearch
+                limited
+                ref={searchRef}
+                data-deleted-search
+                aria-label="Search deleted items"
+                placeholder="Search deleted items…"
+                value={text}
+                onValue={setText}
+                className="deleted-search"
+              />
             </div>
             <div className="deleted-filters-row flex flex-wrap items-center gap-2">
               <Seg<KindFilter>
@@ -1212,26 +1186,22 @@ function PeoplePicker({
   onFixed: (id: string) => void
   onPerson: (person: DeletedPerson) => void
 }) {
-  const trigger = (toggle: () => void, open: boolean) => (
-    <Button
-      type="button"
-      variant="default"
+  const trigger = (toggle: () => void) => (
+    <FieldTrigger
       {...{ [hook]: '' }}
-      data-on={open ? '' : undefined}
       aria-disabled={why !== null || undefined}
       data-disabled-why={why ?? undefined}
       onClick={() => why === null && toggle()}
       className={cn(
-        'deleted-person h-control min-w-0 max-w-[260px] justify-between gap-2 bg-surface-1 font-sans text-sm',
+        'deleted-person min-w-0 max-w-[260px] font-sans text-sm',
         why !== null && 'cursor-default text-text-2',
       )}
     >
       <span className="min-w-0 truncate">{label}</span>
-      <Icon name="chevronDown" size={14} color="var(--text-2)" />
-    </Button>
+    </FieldTrigger>
   )
   if (why !== null || org === null)
-    return <HoverTooltip content={why ?? undefined}>{trigger(() => undefined, false)}</HoverTooltip>
+    return <HoverTooltip content={why ?? undefined}>{trigger(() => undefined)}</HoverTooltip>
   return (
     <Popover
       picker
@@ -1316,9 +1286,9 @@ function PeopleChoices({
             onClick={() => onPerson(person)}
           >
             <span className="min-w-0 truncate">{person.name}</span>
-            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">agent</span>}
+            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">Agent</span>}
             {person.pending && person.kind === 'person' && (
-              <span className="ml-auto text-xs text-text-2">invited</span>
+              <span className="ml-auto text-xs text-text-2">Invited</span>
             )}
           </MenuItem>
         ))}

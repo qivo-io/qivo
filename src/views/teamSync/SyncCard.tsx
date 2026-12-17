@@ -35,6 +35,7 @@ import { overLimit, sentence } from '@/lib/fieldLimits'
 import { type UnsentScope, UnsentScopeContext, useUnsaved, useUnsentScope } from '@/lib/leaveGuard'
 import { listEnd, usePagedList, useSettledSearch } from '@/lib/pagedList'
 import { PICKER_CAPS } from '@/lib/pickerCaps'
+import { OPEN_TASK_ON_BOARD } from '@/lib/reveal'
 import {
   dayLabel,
   type LoadFigure,
@@ -782,7 +783,7 @@ function PhoneJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
       >
         <MenuItem data-sync-board={it.id} onClick={() => jump('kanban')}>
           <Icon name="board" size={15} />
-          Show on the Board
+          {OPEN_TASK_ON_BOARD}
         </MenuItem>
         <MenuItem data-sync-roadmap={it.id} onClick={() => jump('roadmap')}>
           <Icon name="timeline" size={15} />
@@ -804,8 +805,8 @@ function RowJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
         variant="ghost"
         size="icon"
         data-sync-board={it.id}
-        title="Show on the Board"
-        aria-label="Show on the Board"
+        title={OPEN_TASK_ON_BOARD}
+        aria-label={OPEN_TASK_ON_BOARD}
         onClick={() => ctx.onShowTask('kanban', it.id)}
         className={JUMP_GLYPH}
       >

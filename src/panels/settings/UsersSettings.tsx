@@ -31,17 +31,20 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
 import { emailRefusal } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
 import { CopyValue } from '../../components/CopyValue'
+import { FilterSearch } from '../../components/FilterSearch'
 import { LimitedInput } from '../../components/LimitedField'
 import { PageFold } from '../../components/pageFold'
 import { pagesState, useMoveFocus } from '../../components/pageMoves'
 import { Avatar, Icon, Seg } from '../../components/qivo'
 import { FieldHint, PageTitle, SettingsGroup, SettingsSection } from '../../components/settingsPage'
 import { usePeople } from '../../components/usePeople'
+import { organizationKeyRevoke } from '../../lib/apiAccess'
 import { type Contact, pasteIntoEmail, pasteIntoName } from '../../lib/contactPaste'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { cleanName, limitSentence, overLimit, sentence, wholeIn } from '../../lib/fieldLimits'
@@ -62,6 +65,7 @@ import type {
 import { P, personShownOf } from '../../store/planner'
 import { BackLink, DemoCapabilityNotice } from './controls'
 import { AvatarPicker } from './ProfileControls'
+import { RevokeWindow } from './RevokeWindow'
 import { type ChosenTeam, TeamsSelect } from './TeamsSelect'
 import {
   InviteLabel,
@@ -174,7 +178,7 @@ function AgentKeyPanel({
   shownAt,
   onKeysChanged,
 }: {
-  agent: Pick<UserVM, 'id' | 'name'>
+  agent: Pick<UserVM, 'id' | 'name' | 'active'>
   /** when the tab or window last showed (lib/viewVisibility.ts) */
   shownAt: number
   onKeysChanged: () => void
@@ -187,6 +191,10 @@ function AgentKeyPanel({
   >({ state: 'loading' })
   const [attempt, setAttempt] = useStateS(0)
   const confirm = useConfirmArm<string>()
+  const [revoking, setRevoking] = useStateS<AgentKeysRow['keys'][number] | null>(null)
+  const panelId = React.useId()
+  const revokeId = (id: string) => `${panelId}-revoke-${id}`
+  const nameField = useRefS<HTMLInputElement>(null)
   useUpdateBlocker(!!name || !!fresh || busy)
   useUnsaved(!!name.trim(), 'name')
   useEffectS(() => {
@@ -194,10 +202,14 @@ function AgentKeyPanel({
     setRead({ state: 'loading' })
     void P.agentKeys(P.homeOrg, [agent.id]).then((answer) => {
       if (!live) return
-      setRead(
-        answer === null
-          ? { state: 'failed' }
-          : { state: 'ok', row: answer.agents.find((a) => a.agent_id === agent.id) ?? null },
+      if (!answer) {
+        setRead({ state: 'failed' })
+        return
+      }
+      const row = answer.agents.find((a) => a.agent_id === agent.id) ?? null
+      setRead({ state: 'ok', row })
+      setRevoking((current) =>
+        current && row?.keys.some((k) => k.id === current.id && !k.revokedAt) ? current : null,
       )
     })
     return () => {
@@ -272,7 +284,12 @@ function AgentKeyPanel({
           <div className={note}>No keys. This agent cannot sign in until it has one.</div>
         )}
         {mine.map((k) => {
-          const arm = confirm.armed === k.id
+          const arm = !!k.revokedAt && confirm.armed === k.id
+          const action = k.revokedAt
+            ? arm
+              ? 'Confirm key deletion'
+              : 'Delete this revoked key'
+            : `Revoke ${k.name}`
           return (
             <div
               key={k.id}
@@ -297,44 +314,28 @@ function AgentKeyPanel({
                 </div>
               </div>
               <Button
+                id={k.revokedAt ? undefined : revokeId(k.id)}
                 type="button"
                 variant="ghost"
-                size={arm && k.revokedAt ? 'sm' : 'icon-sm'}
-                style={{ color: arm ? 'var(--danger)' : undefined }}
-                className="[flex-shrink:0]"
-                aria-label={
-                  k.revokedAt
-                    ? arm
-                      ? 'Confirm key deletion'
-                      : 'Delete this revoked key'
-                    : arm
-                      ? 'Confirm revocation. This key loses access immediately'
-                      : 'Revoke this key'
-                }
-                title={
-                  k.revokedAt
-                    ? arm
-                      ? 'Confirm key deletion'
-                      : 'Delete this revoked key'
-                    : arm
-                      ? 'Confirm revocation. This key loses access immediately'
-                      : 'Revoke this key'
-                }
+                size={k.revokedAt ? (arm ? 'sm' : 'icon-sm') : 'default'}
+                className={cn('shrink-0', arm && 'text-danger')}
+                aria-label={action}
+                title={k.revokedAt ? action : undefined}
                 onClick={() => {
-                  // press disarms before the request, so a click while it
-                  // runs arms the button again instead of sending it twice
+                  if (!k.revokedAt) {
+                    confirm.disarm()
+                    setRevoking(k)
+                    return
+                  }
                   confirm.press(k.id, async () => {
-                    const ok = k.revokedAt
-                      ? await P.deleteAgentKey(k.id)
-                      : await P.revokeAgentKey(k.id)
-                    if (ok) window.showToast?.(k.revokedAt ? 'Key deleted' : `“${k.name}” revoked`)
+                    if (await P.deleteAgentKey(k.id)) window.showToast?.('Key deleted')
                     else window.showToast?.("That didn't go through", 'error')
                     reload()
                   })
                 }}
               >
-                <Icon name={k.revokedAt ? 'trash' : 'blocked'} size={16} />
-                {arm && k.revokedAt && 'Delete?'}
+                {k.revokedAt ? <Icon name="trash" size={16} /> : 'Revoke'}
+                {arm && 'Delete?'}
               </Button>
             </div>
           )
@@ -347,6 +348,7 @@ function AgentKeyPanel({
       </div>
       <div className="[display:flex] [gap:8px] [align-items:center]">
         <LimitedInput
+          ref={nameField}
           limit={LIMITS.keyName}
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -367,6 +369,25 @@ function AgentKeyPanel({
           New key
         </Button>
       </div>
+      {revoking && (
+        <RevokeWindow
+          name={revoking.name}
+          kind="agent_keys"
+          prefix={agentKeyFingerprint(revoking.prefix)}
+          message={organizationKeyRevoke(agent.name, agent.active)}
+          revoke={() => P.revokeAgentKey(revoking.id)}
+          focusAfterClose={() =>
+            document.getElementById(revokeId(revoking.id)) ?? nameField.current
+          }
+          onClose={(attempted) => {
+            setRevoking((current) => (current === revoking ? null : current))
+            if (attempted) {
+              setRead({ state: 'loading' })
+              reload()
+            }
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -699,7 +720,8 @@ function PhoneRow({
           {note ? ` · ${note}` : ''}
         </span>
         <span>
-          {u.isAgent ? 'Agent' : u.email || 'No email'} · {u.active ? u.orgRole : 'Inactive'}
+          {u.isAgent ? 'Agent' : u.email || 'No email'} ·{' '}
+          {u.active ? ORG_ROLE_LABELS[u.orgRole] : 'Inactive'}
         </span>
       </span>
       <Icon name="chevronRight" size={16} />
@@ -709,7 +731,7 @@ function PhoneRow({
 
 /** The line a page shows while a read of its invitation rows failed,
     with Try again, which reads them all afresh. Meanwhile the labels of
-    those seats say Qivo couldn't check them, never "invited". */
+    those seats say Qivo couldn't check them, never "Invited". */
 function InviteReadsFailed({ reads }: { reads: InviteReads }) {
   if (reads.failed.size === 0) return null
   return (
@@ -1341,23 +1363,15 @@ export function OrgUsersPage({
         )}
 
         <SettingsSection title={narrow ? undefined : 'Users'}>
-          <LimitedInput
+          <FilterSearch
+            limited
             ref={searchBox}
-            limit={LIMITS.search}
             aria-label="Search people"
             placeholder="Search by name or email address"
             data-users-search=""
             value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              // a typed search clears before Settings' own Escape leaves
-              if (e.key === 'Escape' && text) {
-                e.stopPropagation()
-                setText('')
-              }
-            }}
-            wrapperClassName="mb-2"
-            className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+            onValue={setText}
+            className="mb-2"
           />
           <InviteReadsFailed reads={inviteRows} />
           <div
@@ -1521,9 +1535,9 @@ export function OrgUsersPage({
                     onChange={(e) => setAddRole(e.target.value as NewUserInput['orgRole'])}
                     className="h-control w-[132px] shrink-0 bg-surface-1 font-sans text-sm"
                   >
-                    <option value="user">Standard user</option>
-                    <option value="viewer">Viewer</option>
-                    {!agentMode && <option value="admin">Org admin</option>}
+                    <option value="user">{ORG_ROLE_LABELS.user}</option>
+                    <option value="viewer">{ORG_ROLE_LABELS.viewer}</option>
+                    {!agentMode && <option value="admin">{ORG_ROLE_LABELS.admin}</option>}
                   </NativeSelect>
                 </div>
                 <div

@@ -20,9 +20,11 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../../convex/lib/limits'
 import { CopyValue } from '../../components/CopyValue'
+import { FilterSearch } from '../../components/FilterSearch'
 import { LimitedInput } from '../../components/LimitedField'
 import { Icon } from '../../components/qivo'
 import { SettingsGroup } from '../../components/settingsPage'
+import { PERSONAL_TOKEN_REVOKE } from '../../lib/apiAccess'
 import { TOKEN_LIST } from '../../lib/credentialLists'
 import { isoFromDate } from '../../lib/dates'
 import { limitSentence, overLimit } from '../../lib/fieldLimits'
@@ -40,6 +42,7 @@ import {
 import { useConfirmArm } from '../../lib/useConfirmArm'
 import { type McpTokenChoice, P, type PersonalTokenBatch } from '../../store/planner'
 import { MField, ModalShell } from '../Modals'
+import { RevokeWindow } from './RevokeWindow'
 import { useMcpDialog } from './useMcpDialog'
 
 /** One token as the list shows it (tokens.personalTokens). */
@@ -51,12 +54,13 @@ const ACCESS_LABEL: Record<McpTokenChoice['access'], string> = {
 }
 
 /* Column widths, shared by the headings and every row. The columns need
-   about 520px, so in a narrower token list (a phone, or a tablet beside the
+   about 560px, so in a narrower token list (a phone, or a tablet beside the
    settings menu) a container query in styles/mobile-settings.css hides the
    headings and cells and each row's summary line says the same. */
 const ACCESS_COL = 'w-[126px]'
 const EXPIRES_COL = 'w-[82px]'
 const USED_COL = 'w-[60px]'
+const ACTION_COL = 'w-[72px]'
 const HEADING = 'shrink-0 text-xs leading-none font-semibold text-text-2'
 const CELL = 'shrink-0 text-sm'
 const noteClass = 'px-0.5 py-1 text-sm text-text-2'
@@ -103,8 +107,9 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
     if (showSearch) setSearchShown(true)
   }, [showSearch])
   const confirm = useConfirmArm<string>()
+  const [revoking, setRevoking] = useState<Token | null>(null)
   const [creating, setCreating] = useState(false)
-  useMcpDialog(creating)
+  useMcpDialog(creating || !!revoking)
   // Labels such as "Today" follow the calendar day without a reload.
   const [now, setNow] = useState(() => new Date())
   useEffect(() => watchLocalDay(setNow), [])
@@ -172,6 +177,23 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
     list.retry()
   }
   const refresh = () => void list.refresh()
+  const trackFocus = (id: string) => {
+    setActed({
+      id,
+      focus: focusAround(
+        'data-mcp-token',
+        id,
+        (row) => row.querySelector<HTMLElement>('button'),
+        () => retryButton() ?? newTokenButton(),
+      ),
+    })
+  }
+  const deleteToken = async (id: string) => {
+    trackFocus(id)
+    if (await P.deleteMcpToken(id)) window.showToast?.('MCP token deleted')
+    else window.showToast?.("That didn't go through", 'error')
+    refresh()
+  }
   // New token shows once the list has answered in this visit, and stays
   // while a search reads its first batch and after a search or a refresh
   // failed; it waits only while the first batch is on its way or failed.
@@ -190,23 +212,15 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
         here when you no longer need it.
       </p>
       {showSearch && (
-        <LimitedInput
+        <FilterSearch
+          limited
           ref={searchBox}
-          limit={LIMITS.search}
           aria-label="Search tokens"
           data-mcp-tokens-search=""
           placeholder="Search tokens"
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            // Escape clears a typed search first
-            if (e.key === 'Escape' && text) {
-              e.stopPropagation()
-              setText('')
-            }
-          }}
-          wrapperClassName="mb-3"
-          className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+          onValue={setText}
+          className="mb-3"
         />
       )}
       <div
@@ -227,7 +241,7 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
               <div className={cn(HEADING, ACCESS_COL)}>Access</div>
               <div className={cn(HEADING, EXPIRES_COL)}>Expires</div>
               <div className={cn(HEADING, USED_COL)}>Last used</div>
-              <div className="w-control-sm shrink-0" />
+              <div className={cn('shrink-0', ACTION_COL)} />
             </div>
             {list.rows.map((t) => (
               <TokenRow
@@ -235,21 +249,11 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
                 token={t}
                 now={now}
                 armed={confirm.armed === t.id}
-                onPress={(action) =>
-                  confirm.press(t.id, () => {
-                    setActed({
-                      id: t.id,
-                      focus: focusAround(
-                        'data-mcp-token',
-                        t.id,
-                        (row) => row.querySelector<HTMLElement>('button'),
-                        () => retryButton() ?? newTokenButton(),
-                      ),
-                    })
-                    action()
-                  })
-                }
-                onChanged={refresh}
+                onDelete={() => confirm.press(t.id, () => void deleteToken(t.id))}
+                onRevoke={() => {
+                  confirm.disarm()
+                  setRevoking(t)
+                }}
               />
             ))}
           </div>
@@ -270,7 +274,6 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
           type="button"
           data-mcp-new-token=""
           onClick={() => {
-            // an armed Delete or Revoke must not survive a trip through the dialog
             confirm.disarm()
             setCreating(true)
           }}
@@ -278,6 +281,20 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
           <Icon name="plus" size={16} />
           New token
         </Button>
+      )}
+      {revoking && (
+        <RevokeWindow
+          name={revoking.name}
+          kind="mcp_tokens"
+          prefix={revoking.prefix}
+          message={PERSONAL_TOKEN_REVOKE}
+          revoke={() => P.revokeMcpToken(revoking.id)}
+          onClose={(attempted) => {
+            if (attempted) trackFocus(revoking.id)
+            setRevoking(null)
+            if (attempted) refresh()
+          }}
+        />
       )}
       {creating && (
         <NewTokenDialog mcpUrl={mcpUrl} onCreated={refresh} onClose={() => setCreating(false)} />
@@ -374,24 +391,18 @@ function TokensEnd({
   }
 }
 
-/* One token. A revoked or expired token is dimmed and offers Delete, an
-   active one Revoke; both take a second click to confirm, which turns the
-   icon red. A token an organization admin revoked on API access says so.
-   The button stays icon-sized when armed, so the cells stay under their
-   headings. */
 function TokenRow({
   token: t,
   now,
   armed,
-  onPress,
-  onChanged,
+  onDelete,
+  onRevoke,
 }: {
   token: Token
   now: Date
   armed: boolean
-  // the list's useConfirmArm press for this row, which arms it or runs `action`
-  onPress: (action: () => void) => void
-  onChanged: () => void
+  onDelete: () => void
+  onRevoke: () => void
 }) {
   const revoked = !!t.revokedAt
   const expired = !revoked && isExpired(t.expiresAt, now)
@@ -407,9 +418,7 @@ function TokenRow({
     ? armed
       ? 'Confirm token deletion'
       : `Delete ${revoked ? 'revoked' : 'expired'} token`
-    : armed
-      ? 'Confirm revocation. Connected clients lose access immediately'
-      : 'Revoke this token'
+    : `Revoke ${t.name}`
   return (
     <div
       data-mcp-token={t.id}
@@ -462,26 +471,19 @@ function TokenRow({
         <span className="sr-only">Last used </span>
         {lastUsed ?? 'Never'}
       </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className={cn('[flex-shrink:0]', armed && 'text-danger')}
-        aria-label={action}
-        title={action}
-        onClick={() => {
-          // press disarms before the request, so a click while it runs arms
-          // the button again instead of sending it twice
-          onPress(async () => {
-            const ok = ended ? await P.deleteMcpToken(t.id) : await P.revokeMcpToken(t.id)
-            if (ok) window.showToast?.(ended ? 'MCP token deleted' : `“${t.name}” revoked`)
-            else window.showToast?.("That didn't go through", 'error')
-            onChanged()
-          })
-        }}
-      >
-        <Icon name={ended ? 'trash' : 'blocked'} size={16} />
-      </Button>
+      <div className={cn('flex shrink-0 justify-end', ACTION_COL)}>
+        <Button
+          type="button"
+          variant="ghost"
+          size={ended ? 'icon-sm' : 'default'}
+          className={cn(armed && 'text-danger')}
+          aria-label={action}
+          title={ended ? action : undefined}
+          onClick={ended ? onDelete : onRevoke}
+        >
+          {ended ? <Icon name="trash" size={16} /> : 'Revoke'}
+        </Button>
+      </div>
     </div>
   )
 }

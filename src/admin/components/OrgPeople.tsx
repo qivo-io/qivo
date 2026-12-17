@@ -15,8 +15,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { copyText } from '@/lib/clipboard'
 import { restoreFocus } from '@/lib/focusVisibility'
+import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { UserActions } from '../actions'
 import {
@@ -31,6 +31,7 @@ import {
 } from '../api'
 import type { BeginRecoveryLink } from '../recoveryLink'
 import { Badge, ConfirmAction, StableLabel } from '../ui'
+import { useLinkCopy } from '../useLinkCopy'
 import { EditInviteDialog, InvitePeopleDialog } from './InviteDialogs'
 import { LockedRole, RoleSelect } from './RoleControls'
 
@@ -162,7 +163,7 @@ const focusLost = () => document.activeElement === null || document.activeElemen
 function PersonStatus({ member: m }: { member: OrgMember }) {
   let text = 'Invited'
   let danger = false
-  if (m.kind === 'agent') text = 'Agent'
+  if (m.kind === 'agent') text = m.active === false ? 'Agent · Inactive' : 'Agent'
   else if (!m.active) text = 'Inactive'
   else if (m.has_login)
     text = m.last_sign_in_at ? `Signed in ${fmtWhen(m.last_sign_in_at)}` : 'Signed in'
@@ -200,7 +201,8 @@ function PersonRow({
 }) {
   const [busy, setBusy] = useState('')
   const [pendingRole, setPendingRole] = useState<InviteRole | null>(null)
-  const [copied, setCopied] = useState(false)
+  const link = signupLink()
+  const { copy, copied } = useLinkCopy(link)
   const rowRef = useRef<HTMLTableRowElement>(null)
   /* A write disables the row's controls, which drops keyboard focus. These
      remember the focused control to return to afterwards, and where to go
@@ -208,11 +210,6 @@ function PersonRow({
   const returnFocus = useRef<HTMLElement | null>(null)
   const fallbackFocus = useRef<() => HTMLElement | null>(() => null)
   useUpdateBlocker(busy !== '')
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 2000)
-    return () => clearTimeout(timer)
-  }, [copied])
   useEffect(() => {
     const target = returnFocus.current
     if (busy !== '' || !target) return
@@ -248,12 +245,8 @@ function PersonRow({
   }
 
   const copyLink = () => {
-    const link = signupLink()
     onError('')
-    void copyText(link).then((ok) => {
-      if (ok) setCopied(true)
-      else onError(`Could not copy. The sign-up link is ${link}.`)
-    })
+    void copy(() => onError(`Could not copy. The sign-up link is ${link}.`))
   }
 
   const pending = m.kind === 'person' && !m.has_login && m.active && m.org_role !== 'guest'
@@ -264,7 +257,7 @@ function PersonRow({
       <TableCell className="text-sm text-text-1">{m.email}</TableCell>
       <TableCell>
         {m.org_role === 'guest' ? (
-          <Badge kind="muted">guest</Badge>
+          <Badge kind="muted">{ORG_ROLE_LABELS.guest}</Badge>
         ) : soleAdmin ? (
           <LockedRole title={ANOTHER_ADMIN} className="w-[148px]" />
         ) : (

@@ -115,27 +115,6 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
     min-width: 114px;
     margin-right: 4px;
   }
-  .inbox-search-row:focus-within {
-    border-color: var(--primary);
-    outline: 1px solid var(--primary);
-  }
-  .inbox-check {
-    display: grid;
-    place-items: center;
-    width: 14px;
-    height: 14px;
-    border-radius: 4px;
-    border: 1px solid var(--text-3);
-  }
-  [aria-pressed="true"] > .inbox-check {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: var(--primary-foreground);
-  }
-  .inbox-check > svg {
-    width: 12px;
-    height: 12px;
-  }
   .inbox-message-list {
     align-self: stretch;
   }

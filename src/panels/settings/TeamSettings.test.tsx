@@ -608,6 +608,11 @@ describe('Settings › Teams', () => {
 /* ------------------------------------------------------ a team's page */
 
 describe("a team's page", () => {
+  const leader = (id: string) =>
+    find<HTMLButtonElement>(
+      `[data-settings-team-member="${id}"] [data-team-leader-toggle] [role="checkbox"]`,
+    )
+
   it('waits for the server, then shows its name, count and members, and reads no task', async () => {
     await load()
     opened = []
@@ -685,11 +690,8 @@ describe("a team's page", () => {
     })
     await answer('teams:update', 'accept')
     // the Leader box decides from what the row showed
-    const leader = find<HTMLInputElement>(
-      '[data-settings-team-member="leo"] [data-team-leader-toggle] input',
-    )
-    expect(leader.disabled).toBe(false)
-    await click(leader)
+    expect(leader('leo').disabled).toBe(false)
+    await click(leader('leo'))
     expect(requests.at(-1)).toMatchObject({
       name: 'teams:setLeader',
       args: { org_id: org, team_id: 'crew', profile_id: 'leo', is_leader: true },
@@ -750,9 +752,9 @@ describe("a team's page", () => {
     expect(find<HTMLInputElement>(`[data-plannable-for="${me}"]`).value).toBe('32')
     // the store holds nobody else: Leo and Vic show as the answer has them
     expect(find<HTMLInputElement>('[data-plannable-for="leo"]').value).toBe('40')
-    expect(
-      document.querySelector('[data-settings-team-member="vic"] [data-viewer-chip]'),
-    ).not.toBeNull()
+    expect(find('[data-settings-team-member="vic"] [data-viewer-chip]').textContent).toContain(
+      'Viewer',
+    )
     // the agent shows from the answer, and nothing waits for the store
     const bot = find('[data-settings-team-member="bot"]')
     expect(bot.hasAttribute('data-team-member-waiting')).toBe(false)
@@ -763,20 +765,18 @@ describe("a team's page", () => {
   it('locks Leader for a Viewer and an agent, and shows a change at once while it is on its way', async () => {
     await load()
     await teamPage()
-    const leader = (id: string) =>
-      find<HTMLInputElement>(`[data-settings-team-member="${id}"] [data-team-leader-toggle] input`)
     // a Viewer never leads; an agent's old leader row can still be cleared
     expect(leader('vic').disabled).toBe(true)
-    expect(leader('vic').checked).toBe(true)
+    expect(leader('vic').getAttribute('aria-checked')).toBe('true')
     expect(leader('bot').disabled).toBe(false)
-    expect(leader('leo').checked).toBe(false)
+    expect(leader('leo').getAttribute('aria-checked')).toBe('false')
     await click(leader('leo'))
     expect(requests.map((r) => r.name)).toEqual(['teams:setLeader'])
-    expect(leader('leo').checked).toBe(true)
+    expect(leader('leo').getAttribute('aria-checked')).toBe('true')
     // a refusal shows the answer's again, as the store holds no one else's
     // membership to take back
     await answer('teams:setLeader', 'refuse')
-    expect(leader('leo').checked).toBe(false)
+    expect(leader('leo').getAttribute('aria-checked')).toBe('false')
     // an accepted change shows from the answer, which holds it first
     await click(leader('leo'))
     const crewLeo = server.snap.teamMembers.find(
@@ -785,19 +785,17 @@ describe("a team's page", () => {
     if (crewLeo) crewLeo.is_leader = true
     await rerun()
     await answer('teams:setLeader', 'accept')
-    expect(leader('leo').checked).toBe(true)
+    expect(leader('leo').getAttribute('aria-checked')).toBe('true')
   })
 
   it('sends a Leader box turned back before the first answer, so the server and the box end unticked', async () => {
     await load()
     await teamPage()
-    const leader = () =>
-      find<HTMLInputElement>('[data-settings-team-member="leo"] [data-team-leader-toggle] input')
     const crewLeo = () =>
       server.snap.teamMembers.find((m) => m.team_id === 'crew' && m.profile_id === 'leo')
-    await click(leader())
-    await click(leader())
-    expect(leader().checked).toBe(false)
+    await click(leader('leo'))
+    await click(leader('leo'))
+    expect(leader('leo').getAttribute('aria-checked')).toBe('false')
     expect(requests.map((r) => [r.name, r.args.is_leader])).toEqual([
       ['teams:setLeader', true],
       ['teams:setLeader', false],
@@ -811,12 +809,12 @@ describe("a team's page", () => {
     leads(true)
     await rerun()
     await answer('teams:setLeader', 'accept')
-    expect(leader().checked).toBe(false)
+    expect(leader('leo').getAttribute('aria-checked')).toBe('false')
     leads(false)
     await rerun()
     await answer('teams:setLeader', 'accept')
     expect(crewLeo()?.is_leader).toBe(false)
-    expect(leader().checked).toBe(false)
+    expect(leader('leo').getAttribute('aria-checked')).toBe('false')
   })
 
   it('searches the members on the server and loads more, and says no member matches only at a real end', async () => {
@@ -957,10 +955,9 @@ describe("a team's page", () => {
         c.querySelector('.ml-auto')?.textContent ?? null,
       ],
     )
-    // members and guests left out; switched-off and invited people offered
     expect(offered).toEqual([
-      ['inv', 'Ina Invited', 'invited'],
-      ['off', 'Oli Off', 'switched off'],
+      ['inv', 'Ina Invited', 'Invited'],
+      ['off', 'Oli Off', 'Inactive'],
       [me(), 'Planner', null],
     ])
     await click(document.querySelector('[data-team-member-choice="off"]'))

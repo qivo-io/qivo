@@ -26,7 +26,8 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../../convex/lib/limits'
-import { LimitedInput } from '../../components/LimitedField'
+import { FieldTrigger } from '../../components/FieldTrigger'
+import { FilterSearch } from '../../components/FilterSearch'
 import { PickerList } from '../../components/pickerParts'
 import { Avatar, Icon, MenuItem, Popover, Seg } from '../../components/qivo'
 import { PageTitle } from '../../components/settingsPage'
@@ -61,8 +62,8 @@ import {
   useSettledSearch,
 } from '../../lib/pagedList'
 import { type ApiAccessPageArgs, P } from '../../store/planner'
-import { ModalShell } from '../Modals'
 import { DemoCapabilityNotice } from './controls'
+import { RevokeWindow } from './RevokeWindow'
 
 /* Column widths, shared by the headings and every row. The columns need
    about 720px, so in a narrower list a container query in
@@ -534,27 +535,15 @@ function ApiAccessPage({
               me={me}
               onChange={(person) => filter({ person })}
             />
-            <div className="flex h-control w-[200px] items-center gap-2 rounded-md border border-border bg-surface-1 px-2">
-              <Icon name="search" size={16} color="var(--text-3)" />
-              <LimitedInput
-                limit={LIMITS.search}
-                aria-label="Filter credentials"
-                data-api-access-search=""
-                placeholder="Filter credentials"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  // Escape clears a filter first; an empty field lets it
-                  // close Settings
-                  if (e.key === 'Escape' && text) {
-                    e.stopPropagation()
-                    setText('')
-                  }
-                }}
-                wrapperClassName="h-full flex-1"
-                className="h-full min-w-0 flex-1 rounded-none border-none bg-transparent p-0 text-base text-text-1 shadow-none focus-visible:ring-0"
-              />
-            </div>
+            <FilterSearch
+              limited
+              aria-label="Filter credentials"
+              data-api-access-search=""
+              placeholder="Filter credentials"
+              value={text}
+              onValue={setText}
+              className="w-[200px]"
+            />
             {range && !tooLong && (
               <span data-api-access-count="" className="ml-auto text-sm text-text-2 tabular-nums">
                 {range}
@@ -651,17 +640,16 @@ function ApiAccessPage({
       )}
       {revoking && (
         <RevokeWindow
-          row={revoking}
-          me={me}
-          onClose={() => {
-            // closed without a revoke, so a later end of the credential, as
-            // another admin's revoke, moves nothing
-            setAsked(undefined)
+          name={revoking.name}
+          kind={revoking.table}
+          prefix={credentialPrefix(revoking)}
+          credentialKey={credentialKey(revoking)}
+          message={revokeSentence(revoking, me)}
+          revoke={() => P.revokeApiCredential(revoking.table, revoking.id)}
+          onClose={(attempted) => {
             setRevoking(null)
-          }}
-          onRevoked={() => {
-            setRevoking(null)
-            refresh()
+            if (attempted) refresh()
+            else setAsked(undefined)
           }}
         />
       )}
@@ -732,19 +720,15 @@ function PersonFilter({
         if (field instanceof HTMLInputElement && field.matches('[data-api-access-people-search]'))
           if (field.value !== '') event.preventDefault()
       }}
-      button={(toggle, open) => (
-        <Button
-          type="button"
-          variant="outline"
+      button={(toggle) => (
+        <FieldTrigger
           data-api-access-person=""
-          data-on={open ? '' : undefined}
           aria-label={`Person: ${label}`}
           onClick={toggle}
-          className="h-control w-[160px] shrink-0 justify-between bg-surface-1 px-2 text-sm font-normal"
+          className="w-[160px] text-sm"
         >
           <span className="min-w-0 truncate">{label}</span>
-          <Icon name="chevronDown" size={14} />
-        </Button>
+        </FieldTrigger>
       )}
     >
       {(close) => (
@@ -795,21 +779,13 @@ function PersonChoices({
   const matches = query === '' ? list.rows.filter((person) => person.id !== me) : list.rows
   return (
     <div data-api-access-people="" className="flex flex-col gap-1">
-      <LimitedInput
-        limit={LIMITS.search}
+      <FilterSearch
+        limited
         aria-label="Search people"
         data-api-access-people-search=""
         placeholder="Search people"
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          // Escape clears the search first; an empty field closes the list
-          if (e.key === 'Escape' && text) {
-            e.stopPropagation()
-            setText('')
-          }
-        }}
-        className="h-control text-sm"
+        onValue={setText}
       />
       <PickerList className="max-h-[280px] overflow-y-auto">
         <MenuItem active={chosen === null} onClick={() => onPick(null)}>
@@ -835,7 +811,7 @@ function PersonChoices({
               {person.name}
               {person.id === me ? ' (you)' : ''}
             </span>
-            {person.agent && <span className="ml-auto text-xs text-text-2">agent</span>}
+            {person.agent && <span className="ml-auto text-xs text-text-2">Agent</span>}
           </MenuItem>
         ))}
         {tooLong ? (
@@ -1006,67 +982,5 @@ function CredentialRow({
         </div>
       </div>
     </div>
-  )
-}
-
-/* The window that revokes one credential. It says whose access stops and
-   what they can do next, and stays open until the server answers. */
-function RevokeWindow({
-  row,
-  me,
-  onClose,
-  onRevoked,
-}: {
-  row: ApiCredentialRow
-  me: string
-  onClose: () => void
-  onRevoked: () => void
-}) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const prefix = credentialPrefix(row)
-  const submit = async () => {
-    if (busy) return
-    setBusy(true)
-    setError('')
-    const ok = await P.revokeApiCredential(row.table, row.id)
-    setBusy(false)
-    if (!ok) {
-      setError("That didn't go through. Try again.")
-      return
-    }
-    window.showToast?.(`“${row.name}” revoked`)
-    onRevoked()
-  }
-  return (
-    <ModalShell
-      icon="warning"
-      title={`Revoke ${row.name}?`}
-      danger
-      width={440}
-      onClose={() => (busy ? false : onClose())}
-      onSubmit={() => void submit()}
-      canSubmit={!busy}
-      submitLabel={busy ? 'Revoking…' : 'Revoke'}
-      footerLeft={error ? <span className="text-sm text-danger">{error}</span> : undefined}
-    >
-      <div data-api-access-revoke={credentialKey(row)}>
-        <p className="text-base leading-normal text-text-2">{revokeSentence(row, me)}</p>
-        <div className="mt-3 flex items-center gap-2.5 rounded-md border border-border px-3 py-2">
-          <Icon name={KIND_ICON[row.table]} size={16} color="var(--text-2)" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-semibold text-text-1">{row.name}</div>
-            <div className="truncate text-xs text-text-2">
-              {KIND_LABEL[row.table]}
-              {prefix && (
-                <>
-                  , <span className="font-mono">{prefix}</span>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    </ModalShell>
   )
 }

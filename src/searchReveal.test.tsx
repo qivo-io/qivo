@@ -15,7 +15,7 @@ import { queryProjectNav } from './store/projectNavStandIn.setup'
 import { Appearance } from './views/appearanceStandIn.setup'
 
 /* A task picked in Search while the Board shows, and a task an Inbox row
-   or the Inbox pane's Task actions open with Open task in board, on App
+   or the Inbox pane's Task actions open with Open task on Board, on App
    and the real store in a session that never asked for every task. The task window opens over the Board,
    and the Board rings the task's card, which only its answer brings, as
    the workspace holds no task. And an Inbox row of another
@@ -206,7 +206,7 @@ describe('a task picked in Search over the Board', { timeout: 30_000 }, () => {
   })
 })
 
-describe("an Inbox row's Open task in board", { timeout: 30_000 }, () => {
+describe("an Inbox row's Open task on Board", { timeout: 30_000 }, () => {
   it("rings the Board's card of a task the workspace does not hold, by its handle", async () => {
     vi.resetModules()
     history.replaceState(null, '', '/app/~/inbox')
@@ -270,7 +270,7 @@ describe("an Inbox row's Open task in board", { timeout: 30_000 }, () => {
     })
     const board = await waitFor(
       () => document.querySelector<HTMLElement>('[data-msg-menu-board]'),
-      'Open task in board',
+      'Open task on Board',
     )
     await act(async () => board.click())
     // the Board of the task's project, its window over it and its card ringed
@@ -283,7 +283,7 @@ describe("an Inbox row's Open task in board", { timeout: 30_000 }, () => {
   })
 })
 
-describe("the Inbox pane's Open task in board", { timeout: 30_000 }, () => {
+describe("the Inbox pane's Open task on Board", { timeout: 30_000 }, () => {
   it("rings the Board's card of a task the pane shows from its answer, by its reference", async () => {
     vi.resetModules()
     history.replaceState(null, '', '/app/~/inbox')
@@ -370,7 +370,7 @@ describe("the Inbox pane's Open task in board", { timeout: 30_000 }, () => {
     await act(async () => actions.click())
     const board = await waitFor(
       () => document.querySelector<HTMLElement>('[data-task-open-board]'),
-      'Open task in board',
+      'Open task on Board',
     )
     await act(async () => board.click())
     // the Board of the task's project, its window over it and its card ringed

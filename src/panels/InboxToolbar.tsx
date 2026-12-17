@@ -1,11 +1,12 @@
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, Check, CheckCheck, ListX } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, CheckCheck, ListX } from 'lucide-react'
 import type { RefObject } from 'react'
-import { LIMITS } from '../../convex/lib/limits'
-import { LimitedInput } from '../components/LimitedField'
+import { FilterSearch } from '../components/FilterSearch'
+import { menuControl } from '../components/ground'
 import { MenuLabel } from '../components/MenuLabel'
 import { Icon, MenuDivider, MenuItem, Popover } from '../components/qivo'
 import { Button } from '../components/ui/button'
 import { DropdownChevron } from '../components/ui/select'
+import { Toggle } from '../components/ui/toggle'
 import { WorkspaceBar } from '../components/WorkspaceShell'
 import { KIND_LABELS } from '../lib/inboxPage'
 import type { BulkAction } from '../store/inboxBulk'
@@ -43,44 +44,17 @@ export function InboxToolbar({
   const SortIcon = choices.oldest ? ArrowUpNarrowWide : ArrowDownWideNarrow
   return (
     <WorkspaceBar kind="inbox">
-      <div
-        data-filter-search
-        className="inbox-search-row flex items-center gap-2 rounded-md border border-border bg-surface-1 px-2"
-      >
-        <Icon name="search" size={16} color="var(--text-2)" />
-        <LimitedInput
-          limit={LIMITS.search}
-          ref={searchRef}
-          data-inbox-search
-          aria-label="Search messages"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && search) {
-              e.stopPropagation()
-              setSearch('')
-            }
-          }}
-          wrapperClassName="h-full min-w-0 flex-1"
-          className="h-full min-w-0 rounded-none border-none bg-transparent p-0 font-sans text-base text-text-1 shadow-none focus-visible:outline-none focus-visible:ring-0"
-        />
-        {search && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-6 shrink-0"
-            aria-label="Clear the search"
-            onClick={() => {
-              setSearch('')
-              searchRef.current?.focus()
-            }}
-          >
-            <Icon name="close" size={12} />
-          </Button>
-        )}
-      </div>
+      <FilterSearch
+        limited
+        ref={searchRef}
+        data-inbox-search
+        aria-label="Search messages"
+        value={search}
+        placeholder="Search"
+        onValue={setSearch}
+        ground="well"
+        className="inbox-search-row"
+      />
       <Popover
         width={166}
         button={(toggle) => (
@@ -120,22 +94,18 @@ export function InboxToolbar({
       </Popover>
       <span className="workspace-bar-divider" />
       {toggles.map(([key, label]) => (
-        <Button
+        <Toggle
           key={key}
           type="button"
           variant="quiet"
-          className="menu-control"
+          className={menuControl('well')}
           data-inbox-toggle={key}
-          data-on={choices[key] ? '' : undefined}
           disabled={!save}
-          aria-pressed={choices[key]}
-          onClick={() => save?.({ ...choices, [key]: !choices[key] })}
+          pressed={choices[key]}
+          onPressedChange={(pressed) => save?.({ ...choices, [key]: pressed })}
         >
-          <span className="inbox-check" aria-hidden>
-            {choices[key] && <Check size={12} strokeWidth={2.5} />}
-          </span>
           <MenuLabel>{label}</MenuLabel>
-        </Button>
+        </Toggle>
       ))}
       <span className="workspace-bar-divider" />
       <Popover

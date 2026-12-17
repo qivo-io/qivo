@@ -1,7 +1,7 @@
 Projects can be shared with teams and individual people. Access also applies
 to their tasks and sub-projects.
 
-- **Organization admin** manages the organization and every project's
+- **Org admin** manages the organization and every project's
   settings, sharing and sub-projects, including users, billing, teams and
   labels. Like anyone else, an admin sees and works on only the projects they
   lead, hold a grant on or reach through a team share. Admin status alone

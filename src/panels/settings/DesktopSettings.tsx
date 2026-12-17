@@ -1,9 +1,10 @@
 import { useEffect, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { PageTitle, SettingsSection } from '../../components/settingsPage'
+import { useFocusWhenGone } from '../../lib/focusWhenGone'
 import { noteCapabilityChange } from '../../lib/notify'
 import { useUpdateBlocker } from '../../lib/updateSafety'
-import { Toggle } from './controls'
+import { SettingsSwitch } from './controls'
 
 const fields = [
   {
@@ -28,6 +29,19 @@ const fields = [
   },
 ] satisfies { key: keyof QivoDesktopSettings; label: string; hint: string }[]
 
+function Retry({ busy, onClick }: { busy: boolean; onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      className="mt-3 aria-disabled:cursor-default! aria-disabled:opacity-55"
+      aria-disabled={busy || undefined}
+      onClick={busy ? undefined : onClick}
+    >
+      Retry
+    </Button>
+  )
+}
+
 /** Native preferences are local to this installation and save through the shell. */
 export function DesktopSettingsPage({
   settings,
@@ -40,6 +54,10 @@ export function DesktopSettingsPage({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
   useUpdateBlocker(saving)
+  const showLoadRetry = !values && (loadError !== null || loadAttempt > 0)
+  const startupSwitch = () => document.getElementById(`${id}-startAtLogin`)
+  useFocusWhenGone(showLoadRetry, startupSwitch)
+  useFocusWhenGone(!!values?.startAtLoginError, startupSwitch)
 
   useEffect(() => {
     let active = true
@@ -88,60 +106,50 @@ export function DesktopSettingsPage({
           <div className="space-y-6">
             {fields.map((field) => {
               const controlId = `${id}-${field.key}`
-              const hintId = `${controlId}-hint`
               const errorId = `${controlId}-error`
               const startupError =
                 field.key === 'startAtLogin' ? values.startAtLoginError : undefined
               return (
-                <div key={field.key} className="flex items-center justify-between gap-6">
-                  <div className="min-w-0">
-                    <label htmlFor={controlId} className="text-base text-text-1">
-                      {field.label}
-                    </label>
-                    <p id={hintId} className="mt-1.5 text-sm leading-normal text-text-2">
-                      {field.hint}
-                    </p>
-                    {startupError && (
-                      <div className="mt-2">
-                        <p id={errorId} role="alert" className="text-sm leading-normal text-danger">
-                          {startupError}
-                        </p>
-                        <Button
-                          type="button"
-                          className="mt-2"
-                          disabled={saving}
-                          onClick={() => void save({ startAtLogin: values.startAtLogin })}
-                        >
-                          Retry
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                  <Toggle
+                <div key={field.key}>
+                  <SettingsSwitch
                     id={controlId}
-                    aria-label={field.label}
-                    aria-describedby={startupError ? `${hintId} ${errorId}` : hintId}
-                    on={values[field.key]}
-                    disabled={saving}
+                    label={field.label}
+                    hint={field.hint}
+                    errorId={startupError ? errorId : undefined}
+                    checked={values[field.key]}
+                    saving={saving}
                     onClick={() => void save({ [field.key]: !values[field.key] })}
                   />
+                  {startupError && (
+                    <div className="mt-2">
+                      <p id={errorId} role="alert" className="text-sm leading-normal text-danger">
+                        {startupError}
+                      </p>
+                      <Retry
+                        busy={saving}
+                        onClick={() => void save({ startAtLogin: values.startAtLogin })}
+                      />
+                    </div>
+                  )}
                 </div>
               )
             })}
           </div>
-        ) : loadError ? (
-          <div>
-            <p role="alert" className="text-sm text-danger">
-              {loadError}
-            </p>
-            <Button type="button" className="mt-3" onClick={() => setLoadAttempt((n) => n + 1)}>
-              Retry
-            </Button>
-          </div>
         ) : (
-          <p role="status" className="text-sm text-text-2">
-            Loading desktop settings…
-          </p>
+          <div>
+            {loadError ? (
+              <p role="alert" className="text-sm text-danger">
+                {loadError}
+              </p>
+            ) : (
+              <p role="status" className="text-sm text-text-2">
+                Loading desktop settings…
+              </p>
+            )}
+            {showLoadRetry && (
+              <Retry busy={!loadError} onClick={() => setLoadAttempt((n) => n + 1)} />
+            )}
+          </div>
         )}
       </SettingsSection>
     </>

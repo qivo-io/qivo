@@ -1,5 +1,5 @@
-/* Shared settings navigation, fields and toggles. */
 import type React from 'react'
+import { SwitchRow } from '@/components/SwitchRow'
 import { Button } from '@/components/ui/button'
 import { limitSentence, overLimit } from '@/lib/fieldLimits'
 import { cn } from '@/lib/utils'
@@ -210,51 +210,46 @@ export function TextField({
   )
 }
 
-// Shared boolean setting control.
-export function Toggle({
-  on,
+export function SettingsSwitch({
+  id,
+  label,
+  hint,
+  errorId,
+  checked,
   disabled,
   saving,
   onClick,
   title,
-  id,
-  'aria-label': ariaLabel,
-  'aria-describedby': ariaDescribedBy,
 }: {
-  on: boolean
+  id: string
+  label: string
+  hint: React.ReactNode
+  errorId?: string
+  checked: boolean
   disabled?: boolean
   saving?: boolean
   onClick: () => void
   title?: string
-} & Pick<React.ComponentProps<typeof Button>, 'id' | 'aria-label' | 'aria-describedby'>) {
+}) {
+  const hintId = `${id}-hint`
   return (
-    <Button
-      type="button"
-      role="switch"
+    <SwitchRow
       id={id}
-      aria-checked={on}
+      checked={checked}
       disabled={disabled}
       aria-disabled={saving || undefined}
       onClick={saving ? undefined : onClick}
-      aria-label={ariaLabel ?? title}
-      aria-describedby={ariaDescribedBy}
+      aria-label={label}
+      aria-describedby={errorId ? `${hintId} ${errorId}` : hintId}
       title={title}
-      style={
-        {
-          '--toggle-color': on ? 'var(--primary)' : 'var(--switch-off, var(--surface-3))',
-          opacity: disabled || saving ? 0.5 : 1,
-          cursor: disabled || saving ? 'default' : 'pointer',
-        } as React.CSSProperties
-      }
-      className="flex h-8 w-[34px] shrink-0 items-center rounded-md border-0 bg-transparent p-0"
-      variant="unstyled"
+      className="-mx-2 -my-1 h-auto! w-[calc(100%+1rem)] max-w-none! gap-6 border-0 px-2 py-1 text-left text-base font-normal whitespace-normal disabled:opacity-100 disabled:hover:bg-transparent aria-disabled:opacity-55 aria-disabled:hover:bg-transparent"
     >
-      <span className="relative h-5 w-full rounded-pill bg-[var(--toggle-color)] [transition:background-color_var(--dur-fast)_var(--ease-out)]">
-        <span
-          style={{ left: on ? 16 : 2 }}
-          className="absolute top-0.5 size-4 rounded-full bg-white shadow-card [transition:left_var(--dur-fast)_var(--ease-out)]"
-        />
+      <span className="min-w-0 wrap-anywhere">
+        <span className="block">{label}</span>
+        <span id={hintId} className="mt-1.5 block text-sm leading-normal text-text-2">
+          {hint}
+        </span>
       </span>
-    </Button>
+    </SwitchRow>
   )
 }

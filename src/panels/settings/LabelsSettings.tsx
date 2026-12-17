@@ -38,6 +38,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
 import { BY_IDS_MAX, grouped, LIMITS } from '../../../convex/lib/limits'
+import { FilterSearch } from '../../components/FilterSearch'
 import { LimitedInput } from '../../components/LimitedField'
 import { Icon, Popover } from '../../components/qivo'
 import { FieldHint, PageTitle, SettingsGroup, SettingsSection } from '../../components/settingsPage'
@@ -722,23 +723,15 @@ export function OrgLabelsPage() {
       >
         {admin ? (
           <>
-            <LimitedInput
+            <FilterSearch
+              limited
               ref={searchBox}
-              limit={LIMITS.search}
               aria-label="Search labels"
               data-labels-search=""
               placeholder="Search labels"
               value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                // Escape clears a typed search first
-                if (e.key === 'Escape' && text) {
-                  e.stopPropagation()
-                  setText('')
-                }
-              }}
-              wrapperClassName="mb-2"
-              className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+              onValue={setText}
+              className="mb-2"
             />
             {counting && (
               <p data-labels-counting="" className={cn(noteClass, 'mb-1')}>

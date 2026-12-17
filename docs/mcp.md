@@ -3732,7 +3732,7 @@ the same project-visibility rule applies to `assignee_id`, with the
 additional requirement that its roster row says `assignable: true`: active
 with effective User or Lead access, including inherited team/parent
 access and the organization Viewer ceiling. Existing assignments survive a
-permission downgrade, a switched-off account and updates that omit
+permission downgrade, an account marked **Inactive** and updates that omit
 `assignee_id`. Resubmitting the current person or organization agent
 passes even when that user is no longer eligible, as in the app,
 unless the same call moves the task, which checks that person against the

@@ -94,8 +94,10 @@ connected in the browser.
 
 Each personal agent can have up to 50 active keys. OAuth connections don't
 count toward that limit. To replace a key, create another, switch your
-client to it, then **Revoke** the old one. Only that key stops working.
-Apps you connected in the browser keep working.
+client to it, then choose **Revoke** beside the old key. Check the name
+and fingerprint, then choose **Cancel** to keep the key or **Revoke** to
+confirm. Any task event subscriptions linked to that key end with it.
+Other keys and apps you connected in the browser keep working.
 
 ## What you can do with REST and MCP
 
@@ -332,7 +334,8 @@ Each list shows the newest connections first, 25 at a time. When a list
 has more than 25 connections, use **Load more** or search that list by
 app, organization, account or personal agent name. **Delete** asks for
 confirmation, stops further access and renewal, and removes just that
-connection. It leaves the agent, its other connections and its keys intact.
+connection. Any task event subscriptions linked to that connection also end.
+The agent, its other connections and its keys stay intact.
 
 Each connection shows who the app acts as, for example **Connected as
 Nora Berg (you)** or **Connected as Atlas (personal agent)**. The connection
@@ -375,9 +378,15 @@ list when you open it and again after you change it. Renaming or retiring
 a personal agent here also updates its connections in **Connected apps**.
 A token's or connection's last use shows as of the list's last read.
 An expired token is refused like a revoked one and stays in the list
-until you delete it. Revoke a token when you no longer need it.
-Every personal token also works with the
-REST API. Tokens created before Qivo recorded access never expire and can
+until you delete it.
+
+When you no longer need a token, choose **Revoke** beside it. Check its
+name and prefix in the confirmation window. Choose **Cancel** to keep it
+or **Revoke** to confirm. Tools using that token lose access immediately.
+Any task event subscriptions linked to that token also end.
+
+Every personal token also works with the REST API. Tokens created before
+Qivo recorded access never expire and can
 only read, so the list shows them as **Read only**. If such a client needs to
 make changes, create a new token with **Allow changes**. A personal token
 always acts as you. For manual setup as an agent, use that agent's key.

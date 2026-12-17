@@ -51,8 +51,9 @@ dates, open a subtask and choose **Plan on roadmap**.
 The planning panel offers:
 
 - **Auto-fit end to workload**, on by default for tasks without subtasks
-  that are not Done, with an owner and positive Remaining hours. After each
-  drag, Qivo looks for the earliest week by which the delay projection
+  that are not Done, with an owner and positive Remaining hours. Click
+  the label or the switch on its right to turn auto-fit on or off. With
+  auto-fit on, after each drag Qivo looks for the earliest week by which the delay projection
   finishes the task and sets the end there, with the owner's other tasks sharing their weekly hours
   ([How the projection works](./will-it-be-ready-in-time-the-delay-status.md#how-the-projection-works)).
   An end Qivo sets this way is not Behind plan, though it is Late when it is
@@ -376,10 +377,11 @@ Use the row controls to change tasks without opening them:
   The window closes once the comment is saved, and the note cannot change
   while Qivo saves it. If Qivo refuses it, for example after you lose edit
   access, your note stays in the window, also if you closed it meanwhile.
-- **Board / Roadmap** opens the task there. The rows of **On it** and
-  **Next**, **Later** included, have these controls. **Done since** and
-  **Waiting on review** rows have neither, and their title opens the task
-  window. Board opens its task window and shows its card behind it,
+- Choose **Open task on Board** or **Show on the Roadmap** on a task in
+  **On it** or **Next**, including **Later**. Both actions open the task's
+  sub-project. On **Done since** and **Waiting on review** rows, select
+  the title to open the task window instead.
+  Board opens the task window and shows its card behind it,
   scrolled into view and ringed until a moment after the window closes
   ([Showing a task on the Board](./the-board.md#showing-a-task-on-the-board)).
   Roadmap finds its bar or unplanned row without starting a planning session.
@@ -389,8 +391,7 @@ Use the row controls to change tasks without opening them:
   last updated and the Roadmap can no longer find it, it says so.
 - The **review tick** marks the task reviewed without changing it.
 
-A row's **Board** and **Roadmap** links open the task's sub-project. The
-links beside a person's name filter to that person, using
+The links beside a person's name filter to that person, using
 the selected project when applicable; for an all-project or team sync they
 open the project list with that person's filter kept and a line saying
 whose tasks a pick will show, and the project you choose opens on the Board

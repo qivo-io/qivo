@@ -563,7 +563,7 @@ describe('the list', () => {
     expect(again.hasAttribute('data-user-waiting')).toBe(false)
     await click(again)
     expect(sentNames()).toContain('invites:sendAgain')
-    const right = find<HTMLInputElement>('[data-can-create-projects="abby"]')
+    const right = find<HTMLButtonElement>('[data-can-create-projects="abby"]')
     expect(right.disabled).toBe(false)
     await click(right)
     expect(pending.at(-1)).toMatchObject({
@@ -600,14 +600,14 @@ describe('the list', () => {
     })
     await show()
     const abby = () => snap.profiles.find((p) => p.id === 'abby')
-    const box = () => find<HTMLInputElement>('[data-can-create-projects="abby"]')
+    const box = () => find<HTMLButtonElement>('[data-can-create-projects="abby"]')
     const updates = () => pending.filter((p) => p.name === 'profiles:update')
-    expect(box().checked).toBe(false)
+    expect(box().getAttribute('aria-checked')).toBe('false')
     await click(box())
-    expect(box().checked).toBe(true)
+    expect(box().getAttribute('aria-checked')).toBe('true')
     // turned back before the server answered the first click
     await click(box())
-    expect(box().checked).toBe(false)
+    expect(box().getAttribute('aria-checked')).toBe('false')
     expect(updates().map((p) => p.args)).toMatchObject([
       {
         id: 'abby',
@@ -627,13 +627,13 @@ describe('the list', () => {
     await act(async () => server.rerun())
     await act(async () => first.resolve(null))
     await settle()
-    expect(box().checked).toBe(false)
+    expect(box().getAttribute('aria-checked')).toBe('false')
     Object.assign(abby() ?? {}, { can_create_projects: undefined })
     await act(async () => server.rerun())
     await act(async () => second.resolve(null))
     await settle()
     expect(abby()?.can_create_projects).toBeUndefined()
-    expect(box().checked).toBe(false)
+    expect(box().getAttribute('aria-checked')).toBe('false')
   })
 
   it('reads nothing while the tab is hidden, and reads again on return', async () => {
@@ -1022,6 +1022,64 @@ describe('the last-admin lock', () => {
 /* ------------------------------------------------ key lines and the panel */
 
 describe('key lines and the key panel', () => {
+  it('names the key and warns about subscriptions before revoking only the confirmed key', async () => {
+    await load()
+    extra.keys.push(keyOf('atlas', 1), keyOf('atlas', 2))
+    await openKeys()
+    const revoke = find('[data-agent-keys="atlas"] [aria-label="Revoke Key 1"]')
+    const dialog = () => find('[data-modal-shell]', document)
+    const action = (label: string) => {
+      const button = [...dialog().querySelectorAll('button')].find((b) => b.textContent === label)
+      if (!button) throw new Error(`Missing ${label}`)
+      return button
+    }
+    expect(revoke.textContent).toBe('Revoke')
+    await click(revoke)
+    expect(dialog().textContent).toContain('Revoke Key 1?')
+    expect(dialog().textContent).toContain('qva_001...abcd1')
+    expect(dialog().textContent).toContain('Any linked task event subscriptions will also end.')
+    const release = holdKeyReads()
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    await release()
+    await click(action('Cancel'))
+    await settle()
+    expect(document.querySelector('[data-modal-shell]')).toBeNull()
+    expect(sentNames()).not.toContain('tokens:revokeAgentKey')
+    const refreshed = find('[data-agent-keys="atlas"] [aria-label="Revoke Key 1"]')
+    expect(document.activeElement).toBe(refreshed)
+    await click(refreshed)
+    await click(action('Revoke'))
+    await settle()
+    expect(sentNames().filter((name) => name === 'tokens:revokeAgentKey')).toHaveLength(1)
+    expect(find('[data-agent-keys="atlas"]').textContent).toContain('Key 1revoked')
+    expect(keyLine('atlas')).toBe('qva_002...abcd2')
+    expect(document.activeElement).toBe(nameField())
+  })
+
+  it('disarms deletion when opening Revoke and drops a confirmation another admin settled', async () => {
+    await load()
+    extra.keys.push(keyOf('atlas', 1, { revokedAt: '2026-10-09T08:00:00.000Z' }), keyOf('atlas', 2))
+    await openKeys()
+    await click(find('[aria-label="Delete this revoked key"]'))
+    expect(has('[aria-label="Confirm key deletion"]')).toBe(true)
+    await click(find('[aria-label="Revoke Key 2"]'))
+    expect(find('[data-modal-shell]', document).textContent).toContain('Revoke Key 2?')
+    expect(has('[aria-label="Delete this revoked key"]')).toBe(true)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    extra.keys[1].revokedAt = '2026-10-09T10:00:00.000Z'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    await settle()
+    expect(find('[data-agent-keys="atlas"]').textContent).toContain('Key 2revoked')
+    expect(document.querySelector('[data-modal-shell]')).toBeNull()
+    expect(document.activeElement).toBe(nameField())
+    expect(sentNames()).not.toContain('tokens:revokeAgentKey')
+  })
+
   it('reads the lines once for the agents on screen, again after a page move and a key write, never subscribed', async () => {
     await load((s) =>
       s.profiles.push(
@@ -1352,13 +1410,13 @@ describe('invitation labels', () => {
     ).toEqual([100, 1])
     expect([label(seats[0]), label(seats[50]), label(seats[100])]).toEqual([
       'invitation not sent',
-      'invited',
+      'Invited',
       'invitation not sent',
     ])
     // each read is live, so a send that went out since shows
     extra.deliveries[1].state = 'sent'
     await act(async () => server.rerun())
-    expect(label(seats[100])).toBe('invited')
+    expect(label(seats[100])).toBe('Invited')
   })
 
   it("says it couldn't check a pending seat's invitation while its read fails, with Try again, never invited", async () => {
@@ -1410,6 +1468,22 @@ describe('invitation labels', () => {
 /* ------------------------------------------------ the phone and the shell */
 
 describe("the phone's user page and Settings' check", () => {
+  it('names the role in the phone list and shows Inactive instead when access is off', async () => {
+    await load((s) =>
+      s.profiles.push(
+        person('vic', 'Vic Hansen', { org_role: 'viewer' }),
+        person('olivia', 'Olivia Lowe', { active: false }),
+      ),
+    )
+    narrowScreen(true)
+    await render(() => <Screen initial="org-users" reset={vi.fn()} />)
+    const row = (id: string) => find(`[data-settings-open-user="${id}"]`).textContent
+    expect(row(me.id)).toContain(' · Org admin')
+    expect(row('atlas')).toContain('Agent · Standard user')
+    expect(row('vic')).toContain(' · Viewer')
+    expect(row('olivia')).toContain(' · Inactive')
+  })
+
   it('opens a person on no loaded page from people.get, and goes back to the page it came from', async () => {
     await load((s) => s.profiles.push(...people(30)))
     narrowScreen(true)

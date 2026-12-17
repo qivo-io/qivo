@@ -211,6 +211,7 @@ describe('the Users page', () => {
     const t = newT()
     const { f, pending, banExpires, sessionCreated } = await peopleFixture(t)
     const asOp = await operator(t)
+    await t.run((ctx) => ctx.db.patch(f.agent._id, { active: false }))
 
     const rows = await allUsers(asOp, '')
     // withOrg's admin, user, viewer, guest and agent, the pending seat, and
@@ -233,12 +234,14 @@ describe('the Users page', () => {
       org_id: f.org.id,
       org_name: 'Testbed Labs',
       org_role: 'viewer',
+      active: true,
       has_login: true,
       last_sign_in_at: new Date(sessionCreated).toISOString(),
       banned_until: new Date(banExpires).toISOString(),
       created_at: NOW,
       own_login: false,
     })
+    expect(rows.find((r) => r.profile_id === f.agent.id)?.active).toBe(false)
     // a profile with no login has no auth columns
     for (const id of [f.agent.id, pending.id]) {
       expect(rows.find((r) => r.profile_id === id)).toMatchObject({

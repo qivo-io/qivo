@@ -1295,6 +1295,7 @@ export function AuthGate() {
             ? 'We couldn’t check whether your company uses Qivo'
             : 'Your company already uses Qivo'}
         </h1>
+        {account.current?.email && <SignedInAddress email={account.current.email} />}
         <p className="mb-3 text-base leading-normal text-text-2">
           {COMPANY_GUIDANCE[phase.company].message}
         </p>

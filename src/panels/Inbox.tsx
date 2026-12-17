@@ -76,6 +76,7 @@ import { useLiveView } from '../lib/liveView'
 import { noProjectsHint } from '../lib/noProjects'
 import { notificationPermission, requestNotificationPermission } from '../lib/notify'
 import { pageEnd, usePagedPages, useSettledSearch } from '../lib/pagedList'
+import { OPEN_TASK_ON_BOARD } from '../lib/reveal'
 import { sameTask, taskFacts } from '../lib/router'
 import { fmtSnoozeUntil, SNOOZE_UNIT_MS, type SnoozeUnit, snoozeStepMax } from '../lib/snooze'
 import type { UnreadStart } from '../lib/spine'
@@ -1100,8 +1101,6 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     setMenu(null)
   }
   const menuRow = menu?.row ?? null
-  // the row's project, which Open task in board opens the Board of, by the
-  // open rule of every scope: the project cache checks it there
   const menuBoard = menuRow ? menuRow.project.id : undefined
 
   return (
@@ -1439,7 +1438,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                     }
                   >
                     <Icon name="board" size={13} />
-                    Open task in board
+                    {OPEN_TASK_ON_BOARD}
                   </MenuItem>
                 )}
                 <MenuItem

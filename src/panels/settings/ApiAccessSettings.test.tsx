@@ -510,17 +510,20 @@ describe('the API access page', () => {
     expect(summaryCalls()).toHaveLength(1)
   })
 
+  const choices = () =>
+    [...find('[data-api-access-people] [data-picker-results]').querySelectorAll('button')].map(
+      (b) => b.textContent,
+    )
+
   it('picks a person from a searchable list read from the server, and keeps them named', async () => {
     await render(<ui.OrgApiAccessPage />)
     await click(find('[data-api-access-person]'))
-    const choices = () =>
-      [...find('[data-api-access-people]').querySelectorAll('button')].map((b) => b.textContent)
-    expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Release botagent'])
+    expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Release botAgent'])
     expect(calls('apiAccess:people').at(-1)?.[1]).toEqual({ org_id: snap.profiles[0].org_id })
     await type(find<HTMLInputElement>('[data-api-access-people-search]'), 'rel')
     await rest()
     expect(calls('apiAccess:people').at(-1)?.[1]).toMatchObject({ search: 'rel' })
-    expect(choices()).toEqual(['Everyone', 'Release botagent'])
+    expect(choices()).toEqual(['Everyone', 'Release botAgent'])
     await click(find('[data-api-access-person-choice="relay"]'))
     expect(pageCalls().at(-1)).toEqual({
       kind: 'all',
@@ -561,8 +564,6 @@ describe('the API access page', () => {
     server.peopleBatch = 2
     await render(<ui.OrgApiAccessPage />)
     await click(find('[data-api-access-person]'))
-    const choices = () =>
-      [...find('[data-api-access-people]').querySelectorAll('button')].map((b) => b.textContent)
     expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Load more'])
     vi.spyOn(console, 'error').mockImplementation(() => {})
     network.query.mockRejectedValueOnce(new Error('offline'))
@@ -579,7 +580,7 @@ describe('the API access page', () => {
     await settle()
     expect(calls('apiAccess:people')).toHaveLength(before + 1)
     expect(calls('apiAccess:people').at(-1)?.[1]).toMatchObject({ cursor: '2' })
-    expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Release botagent'])
+    expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Release botAgent'])
   })
 
   it('continues from its place on Retry after a failed Load more that followed batches with no match', async () => {
@@ -1013,9 +1014,11 @@ describe('revoking', () => {
     expect(document.querySelector('[data-modal-shell]')?.textContent).toContain(
       'Revoke Sheets export script?',
     )
-    expect(dialog.textContent).toBe(
-      "Daniel Berg's personal token stops working right away. Daniel sees it as revoked by an admin and can create a new one.Sheets export scriptPersonal token, qvt_sheets ",
+    expect(dialog.textContent).toContain(
+      "Daniel Berg's personal token stops working right away. Daniel sees it as revoked by an admin and can create a new one.",
     )
+    expect(dialog.textContent).toContain('Any linked task event subscriptions will also end.')
+    expect(dialog.textContent).toContain('Personal token, qvt_sheets')
     // Cancel sends nothing
     await click(buttonIn(find('[data-modal-shell]'), 'Cancel'))
     expect(document.querySelector('[data-modal-shell]')).toBeNull()

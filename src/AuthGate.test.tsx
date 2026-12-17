@@ -589,7 +589,12 @@ describe('when the company already uses Qivo', () => {
     backend.answers[check] = () => 'match'
   })
 
-  it('warns without identifying anyone and opens the usual form without creating or charging', async () => {
+  function expectOnlySignedInAddress(email: string) {
+    expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(email)
+    expect(container.textContent?.replace(email, '')).not.toMatch(/ada|@|example\.com|\d/i)
+  }
+
+  it('shows only the signed-in address and opens the usual form without creating or charging', async () => {
     backend.answers['billing:newOrganizationPrice'] = () => ({
       seat_price_cents: 100,
       currency: 'usd',
@@ -603,7 +608,7 @@ describe('when the company already uses Qivo', () => {
     expect(container.textContent).toContain(
       'If you continue, you’ll create a separate organization with its own projects, users and subscription.',
     )
-    expect(container.textContent).not.toMatch(/ada|@|example\.com|\d/i)
+    expectOnlySignedInAddress('ada@example.com')
     expect(field('organization-name')).toBeNull()
     expect(backend.calls).toContainEqual({ name: check, args: {} })
     await act(async () => button('Create a separate organization').click())
@@ -634,7 +639,7 @@ describe('when the company already uses Qivo', () => {
     await render()
     expect(container.textContent).toContain(warning)
     expect(container.textContent).toContain('ask your Qivo admin to reactivate your access')
-    expect(container.textContent).not.toContain('@')
+    expectOnlySignedInAddress('ada@example.com')
     await act(async () => button('Check for invitation').click())
     expect(container.querySelector('[role="status"]')?.textContent).toBe(
       'No access yet. Check again after your admin invites you or restores your access.',
@@ -668,6 +673,7 @@ describe('when the company already uses Qivo', () => {
     backend.answers[check] = () => 'incomplete'
     await render()
     expect(container.textContent).toContain('We couldn’t check whether your company uses Qivo')
+    expectOnlySignedInAddress('ada@example.com')
     expect(container.textContent).toContain(
       'If your company uses Qivo, ask its admin to invite you.',
     )
@@ -687,6 +693,7 @@ describe('when the company already uses Qivo', () => {
     }
     await act(async () => button('Create a separate organization').click())
     expect(container.textContent).toContain(warning)
+    expectOnlySignedInAddress('bo@example.com')
     expect(field('organization-name')).toBeNull()
     const reload = stubLocation()
     await act(async () => button('Use another account').click())

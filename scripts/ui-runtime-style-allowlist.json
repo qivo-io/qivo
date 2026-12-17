@@ -64,12 +64,8 @@
     "reason": "measured name width and face, capacity field width and permission-derived opacity"
   },
   "src/panels/settings/UsersSettings.tsx": {
-    "count": 6,
+    "count": 5,
     "reason": "key action state, user role state, and protected/deleting roster row emphasis"
-  },
-  "src/panels/settings/controls.tsx": {
-    "count": 2,
-    "reason": "toggle state geometry"
   },
   "src/views/Kanban.tsx": {
     "count": 13,
@@ -92,8 +88,8 @@
     "reason": "a person's load line, filled to the share of their week their planned hours take"
   },
   "src/views/roadmap/PlanCard.tsx": {
-    "count": 4,
-    "reason": "auto-fit control state and visible/hidden-project workload presentation"
+    "count": 1,
+    "reason": "visible and hidden project workload presentation"
   },
   "src/views/roadmap/TimelineMarks.tsx": {
     "count": 7,

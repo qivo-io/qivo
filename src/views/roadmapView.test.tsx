@@ -2059,6 +2059,37 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     expect(document.querySelector('[data-plan-card]')).toBeNull()
   })
 
+  it('lets the label and hint toggle auto-fit only once the owner’s hours are known', async () => {
+    const board = await loadBoard(network, ownedByGina, { scope: 'plan' })
+    board.server.people.hold = true
+    board.server.holdLoads = true
+    await board.deliver()
+    board.P.roadmapContext(true, false)
+    const { start: _start, end: _end, ...unscheduled } = planOne(board)
+    await renderRoadmap(board, { focusPlan: unscheduled })
+    await flush()
+    const autoFit = () => planCard()?.querySelector<HTMLButtonElement>('[role="switch"]')
+    const clickText = (text: string) =>
+      act(async () => {
+        const target = [...(planCard()?.querySelectorAll<HTMLElement>('*') ?? [])].find(
+          (el) => el.textContent === text,
+        )
+        if (!target) throw new Error(`Missing ${text}`)
+        target.click()
+      })
+    expect(autoFit()?.disabled).toBe(true)
+    await clickText('Loading the owner’s hours…')
+    board.server.people.hold = false
+    await board.answer()
+    await settle()
+    await flush()
+    expect(autoFit()?.getAttribute('aria-checked')).toBe('true')
+    await clickText('Auto-fit end to workload')
+    expect(autoFit()?.getAttribute('aria-checked')).toBe('false')
+    await clickText('Drag the end freely')
+    expect(autoFit()?.getAttribute('aria-checked')).toBe('true')
+  })
+
   it('says the workload is unavailable and pauses auto-fit, a drag sending its own dates', async () => {
     const board = await loadBoard(network, plan, { scope: 'plan' })
     board.P.roadmapContext(true, false)

@@ -66,7 +66,6 @@ let held: {
   refuse: () => void
 }[]
 let holding: boolean
-// what Open task in board asked App to open
 let boardOpens: { project: string; open: string }[]
 // the tasks the Inbox opened in its pane
 let opened: (string | null)[]
@@ -1397,7 +1396,7 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     expect({ left: menu?.style.left, top: menu?.style.top }).toEqual({ left: '64px', top: '450px' })
   })
 
-  it('offers Open task in board for a task the workspace does not hold, by its reference, on every row with a project', async () => {
+  it('offers Open task on Board for a task the workspace does not hold, by its reference, on every row with a project', async () => {
     await openInbox(() => {
       project('firmware', 'Firmware', { parent_id: 'atlas' })
       group(0, 'firmware')

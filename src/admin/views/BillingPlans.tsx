@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LimitedInput } from '@/components/LimitedField'
-import { PageTitle, SettingsField, SettingsGroup, SettingsSection } from '@/components/settingsPage'
+import { SettingsField, SettingsGroup, SettingsSection } from '@/components/settingsPage'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,6 +25,7 @@ import { api } from '../../../convex/_generated/api'
 import type { BillingPlan } from '../../../convex/lib/billingTypes'
 import { LIMITS, PLAN_CURRENCIES } from '../../../convex/lib/limits'
 import { runAction, sendMutation } from '../convex'
+import { AdminPageHeader, AdminRefresh } from '../ui'
 
 const initial = {
   name: '',
@@ -49,17 +50,29 @@ export function BillingPlans() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const latestRead = useRef(0)
   const activeWrite = useRef(false)
   const dirty = Object.keys(initial).some((key) => form[key] !== initial[key])
   useUpdateBlocker(dirty || busy)
 
   const reload = useCallback(async () => {
-    const result = await convex.query(api.adminBilling.listPlans, {})
-    setPlans(result.plans)
-    setDefaultId(result.default_plan_id)
+    const read = ++latestRead.current
+    setLoading(true)
+    setError('')
+    try {
+      const result = await convex.query(api.adminBilling.listPlans, {})
+      if (read !== latestRead.current) return
+      setPlans(result.plans)
+      setDefaultId(result.default_plan_id)
+    } catch (cause) {
+      if (read === latestRead.current) setError(billingError(cause))
+    } finally {
+      if (read === latestRead.current) setLoading(false)
+    }
   }, [])
   useEffect(() => {
-    void reload().catch((cause: unknown) => setError(billingError(cause)))
+    void reload()
   }, [reload])
 
   /** Runs one change, then reloads the catalogue. Answers whether the
@@ -80,7 +93,7 @@ export function BillingPlans() {
         refuse(billingError(cause))
         return false
       }
-      await reload().catch((cause: unknown) => setError(billingError(cause)))
+      await reload()
       return true
     } finally {
       activeWrite.current = false
@@ -138,24 +151,11 @@ export function BillingPlans() {
 
   return (
     <div data-billing-plans>
-      <PageTitle
-        sub="Create a new plan version when pricing changes. Existing organizations retain their assigned terms."
-        action={
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              setError('')
-              void reload().catch((cause: unknown) => setError(billingError(cause)))
-            }}
-          >
-            Refresh
-          </Button>
-        }
-      >
-        Billing plans
-      </PageTitle>
+      <AdminPageHeader
+        title="Billing plans"
+        description="Create a new plan version when pricing changes. Existing organizations retain their assigned terms."
+        actions={<AdminRefresh loading={loading} disabled={busy} onClick={reload} />}
+      />
       {error && (
         <p role="alert" className="mb-4 text-sm text-danger">
           {error}

@@ -1,15 +1,15 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { DropdownChevron } from '@/components/ui/select'
+import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { LIMITS } from '../../convex/lib/limits'
 import { ACCESS_CAPS } from '../lib/accessCaps'
 import { restoreFocus } from '../lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { usePickerPlacement } from '../lib/usePickerPlacement'
 import { type AccessChoices, type AccessLevel, P, type TeamAccessLevel } from '../store/planner'
+import { FieldTrigger } from './FieldTrigger'
 import { ChoiceEnd, PickerList, PickerSearch } from './pickerParts'
 import { ACCESS_WORDS, escapeClearsFirst } from './pickerWords'
 import { Avatar } from './qivo'
@@ -140,20 +140,16 @@ export function ProjectAccessSelect({
       }}
     >
       <PopoverTrigger asChild>
-        <Button
+        <FieldTrigger
           ref={placement.trigger}
-          type="button"
           data-new-project-access
-          data-field-trigger
           aria-label={`Project users: ${summary}`}
-          // the dropdown face (deviation #326): text 10px in, arrow 8px in
-          className="w-full justify-between bg-surface-1 pr-2 pl-2.5 text-base font-normal has-[>svg]:pr-2"
+          className="w-full"
         >
           <span className={selectionCount ? 'min-w-0 truncate' : 'min-w-0 truncate text-text-2'}>
             {summary}
           </span>
-          <DropdownChevron />
-        </Button>
+        </FieldTrigger>
       </PopoverTrigger>
       <PopoverContent
         data-new-project-access-popup
@@ -365,7 +361,7 @@ function AccessChoiceList({
     <legend className="w-full px-2 pt-2 pb-1 text-xs font-semibold text-text-2">{text}</legend>
   )
   const markOf = (row: PersonChoice) =>
-    row.kind === 'agent' ? 'agent' : row.org_role === 'viewer' ? 'viewer' : undefined
+    row.kind === 'agent' ? 'Agent' : row.org_role === 'viewer' ? ORG_ROLE_LABELS.viewer : undefined
   return (
     <>
       <div className="shrink-0 border-b border-border p-2">

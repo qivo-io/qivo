@@ -276,8 +276,10 @@ describe('Who can create new projects?', () => {
 })
 
 describe('Can create projects in Organization > Users', () => {
+  const box = (id: string) => query<HTMLButtonElement>(`[data-can-create-projects="${id}"]`)
+
   const boxes = () =>
-    [...container.querySelectorAll<HTMLInputElement>('[data-can-create-projects]')].map(
+    [...container.querySelectorAll<HTMLButtonElement>('[data-can-create-projects]')].map(
       (box) => box.dataset.canCreateProjects,
     )
 
@@ -294,7 +296,9 @@ describe('Can create projects in Organization > Users', () => {
     expect(query('[data-project-creators-header]')?.textContent).toBe('Can create projects')
     // the server's name order
     expect(boxes()).toEqual(['aisha', 'atlas', 'leo', 'mira', 'nora'])
-    const disabled = [...container.querySelectorAll<HTMLInputElement>('[data-can-create-projects]')]
+    const disabled = [
+      ...container.querySelectorAll<HTMLButtonElement>('[data-can-create-projects]'),
+    ]
       .filter((box) => box.disabled)
       .map((box) => box.dataset.canCreateProjects)
     expect(disabled).toEqual(['nora'])
@@ -302,21 +306,21 @@ describe('Can create projects in Organization > Users', () => {
     expect(container.querySelectorAll('[data-project-right-cell]')).toHaveLength(
       snap.profiles.length,
     )
-    const leo = query<HTMLInputElement>('[data-can-create-projects="leo"]')
-    expect(leo?.checked).toBe(true)
+    const leo = box('leo')
+    expect(leo?.getAttribute('aria-checked')).toBe('true')
     expect(leo?.getAttribute('aria-label')).toBe('Leo Martins can create projects')
-    expect(query<HTMLInputElement>('[data-can-create-projects="aisha"]')?.checked).toBe(false)
+    expect(box('aisha')?.getAttribute('aria-checked')).toBe('false')
   })
 
   it('keeps the org admin ticked whatever is stored, and a click changes nothing', async () => {
     await load('selected')
     await render(() => <pages.users.OrgUsersPage setPage={vi.fn()} />)
-    const nora = query<HTMLInputElement>('[data-can-create-projects="nora"]')
+    const nora = box('nora')
     expect(P.user('nora')?.canCreateProjects).toBe(false)
-    expect(nora?.checked).toBe(true)
+    expect(nora?.getAttribute('aria-checked')).toBe('true')
     expect(nora?.getAttribute('aria-label')).toBe('Nora Berg can create projects')
     await act(async () => nora?.click())
-    expect(nora?.checked).toBe(true)
+    expect(nora?.getAttribute('aria-checked')).toBe('true')
     expect(requests.filter((r) => r.name === 'profiles:update')).toEqual([])
     expect(window.showToast).not.toHaveBeenCalled()
   })
@@ -324,7 +328,7 @@ describe('Can create projects in Organization > Users', () => {
   it('saves the right and says so', async () => {
     await load('selected')
     await render(() => <pages.users.OrgUsersPage setPage={vi.fn()} />)
-    await act(async () => query<HTMLInputElement>('[data-can-create-projects="aisha"]')?.click())
+    await act(async () => box('aisha')?.click())
     expect(requests.at(-1)).toMatchObject({
       name: 'profiles:update',
       args: { id: 'aisha', patch: { can_create_projects: true } },
@@ -332,24 +336,24 @@ describe('Can create projects in Organization > Users', () => {
     expect(window.showToast).toHaveBeenCalledWith('Aisha Rahman can create projects')
     // the box shows it while the write is on its way; the store holds
     // nobody but the signed-in person to paint
-    expect(query<HTMLInputElement>('[data-can-create-projects="aisha"]')?.checked).toBe(true)
+    expect(box('aisha')?.getAttribute('aria-checked')).toBe('true')
     expect(P.user('aisha')).toBeUndefined()
 
-    await act(async () => query<HTMLInputElement>('[data-can-create-projects="leo"]')?.click())
+    await act(async () => box('leo')?.click())
     expect(window.showToast).toHaveBeenCalledWith('Leo Martins can no longer create projects')
   })
 
   it('ticks a Standard user agent, and the summary marks it as an agent', async () => {
     await load('selected')
     await render(() => <pages.users.OrgUsersPage setPage={vi.fn()} />)
-    await act(async () => query<HTMLInputElement>('[data-can-create-projects="atlas"]')?.click())
+    await act(async () => box('atlas')?.click())
     expect(requests.at(-1)).toMatchObject({
       name: 'profiles:update',
       args: { id: 'atlas', patch: { can_create_projects: true } },
     })
     expect(window.showToast).toHaveBeenCalledWith('Atlas can create projects')
-    expect(query<HTMLInputElement>('[data-can-create-projects="atlas"]')?.checked).toBe(true)
-    await act(async () => query<HTMLInputElement>('[data-can-create-projects="leo"]')?.click())
+    expect(box('atlas')?.getAttribute('aria-checked')).toBe('true')
+    await act(async () => box('leo')?.click())
 
     // the server holds both rights once their writes land
     for (const p of snap.profiles) {
@@ -380,7 +384,7 @@ describe('Can create projects in Organization > Users', () => {
 
     await render(() => <PersonPage id="nora" />)
     expect(query('[data-project-right-cell="nora"]')?.textContent).toBe('Can create projects')
-    expect(query<HTMLInputElement>('[data-can-create-projects="nora"]')?.disabled).toBe(true)
+    expect(box('nora')?.disabled).toBe(true)
 
     await render(() => <PersonPage id="atlas" />)
     expect(query('[data-project-right-cell="atlas"]')?.textContent).toBe('Can create projects')

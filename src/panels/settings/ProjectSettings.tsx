@@ -44,7 +44,13 @@ import type { AccessLevel } from '../../store/planner'
 import { grantRemoval, P } from '../../store/planner'
 import { ArchiveOrDeleteProjectModal } from '../Modals'
 import { useAccessRemoval } from '../useAccessRemoval'
-import { BackLink, DemoCapabilityNotice, DraftConflictLine, TextField, Toggle } from './controls'
+import {
+  BackLink,
+  DemoCapabilityNotice,
+  DraftConflictLine,
+  SettingsSwitch,
+  TextField,
+} from './controls'
 import { BatchNotes, SubProjectsEnd, TaggedName } from './ProjectLists'
 import { tagsOf, useSubProjects } from './projectListReads'
 import { InviteOutcome } from './UserControls'
@@ -314,6 +320,7 @@ function ProjectSettingsFields({
   // the choice controls' values on their way to the server: they keep no
   // draft (row 373), and show what was chosen until the write is answered
   const [delayChosen, setDelayChosen] = useStateS<boolean | null>(null)
+  const delayId = React.useId()
   const [leadChosen, setLeadChosen] = useStateS<{ id: string; name: string } | null>(null)
   const accessHeading = React.useRef<HTMLDivElement>(null)
   const isMeta = project.type === 'meta'
@@ -397,53 +404,52 @@ function ProjectSettingsFields({
             width={520}
           />
         )}
-        <SettingsField
-          label="Delay tracking"
-          hint={
-            trackDelay ? (
-              <>
-                Behind plan, in yellow, is projected to finish after the planned end.
-                <br />
-                Late, in red, is past the due date or projected to miss it.
-              </>
-            ) : (
-              'Turn on to highlight tasks that are past their due date, or projected to miss it or their planned end.'
-            )
-          }
+        <div
+          data-project-delay-toggle
+          aria-busy={delayChosen !== null || undefined}
+          className="mb-6"
         >
-          <div className="[display:flex] [align-items:center] [gap:8px]">
-            <span
-              data-project-delay-toggle
-              aria-busy={delayChosen !== null || undefined}
-              className="[display:inline-flex]"
-            >
-              <Toggle
-                on={trackDelay}
-                disabled={!answer.can_edit || blocked || delayChosen !== null}
-                title={trackDelay ? 'Delay tracking is on' : 'Delay tracking is off'}
-                onClick={() => {
-                  const v = !project.track_delay
-                  setDelayChosen(v)
-                  void P.updateProject(
-                    project.id,
-                    { trackDelay: v },
-                    { seen: { track_delay: project.track_delay } },
-                    shown,
-                  ).then((saved) => {
-                    setDelayChosen(null)
-                    if (saved)
-                      window.showToast?.(
-                        v ? 'Projected delays are highlighted' : 'Tasks stay neutral',
-                      )
-                  })
-                }}
-              />
-            </span>
-            <span className="[font-size:var(--fs-base)] [color:var(--text-1)]">
-              {trackDelay ? 'Projected delays highlighted' : 'Tasks stay neutral'}
-            </span>
-          </div>
-        </SettingsField>
+          <SettingsSwitch
+            id={delayId}
+            label="Delay tracking"
+            hint={
+              <>
+                <span className="block">
+                  {trackDelay ? 'Projected delays highlighted' : 'Tasks stay neutral'}
+                </span>
+                <span className="block">
+                  {trackDelay ? (
+                    <>
+                      Behind plan, in yellow, is projected to finish after the planned end.
+                      <br />
+                      Late, in red, is past the due date or projected to miss it.
+                    </>
+                  ) : (
+                    'Turn on to highlight tasks that are past their due date, or projected to miss it or their planned end.'
+                  )}
+                </span>
+              </>
+            }
+            checked={trackDelay}
+            disabled={!answer.can_edit || blocked}
+            saving={delayChosen !== null}
+            title={trackDelay ? 'Delay tracking is on' : 'Delay tracking is off'}
+            onClick={() => {
+              const v = !project.track_delay
+              setDelayChosen(v)
+              void P.updateProject(
+                project.id,
+                { trackDelay: v },
+                { seen: { track_delay: project.track_delay } },
+                shown,
+              ).then((saved) => {
+                setDelayChosen(null)
+                if (saved)
+                  window.showToast?.(v ? 'Projected delays are highlighted' : 'Tasks stay neutral')
+              })
+            }}
+          />
+        </div>
         <ReviewTimeField
           answer={answer}
           disabled={!answer.can_edit}

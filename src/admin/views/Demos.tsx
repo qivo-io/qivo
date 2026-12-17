@@ -1,4 +1,3 @@
-import { RefreshCw } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -24,7 +23,7 @@ import {
 } from '@/lib/demoMetrics'
 import type { DemoMetricsReport, DemoMetricsResult } from '../../../convex/lib/demoMetricsReport'
 import { demoMetrics } from '../api'
-import { AdminPageHeader, AdminStat, ErrorNote, Loading } from '../ui'
+import { AdminPageHeader, AdminRefresh, AdminStat, ErrorNote, Loading } from '../ui'
 
 const COST_KEY = 'qivo:admin:demo-cost-estimate:v1'
 const number = (value: number) => value.toLocaleString()
@@ -73,10 +72,7 @@ export function Demos() {
         title="Demos"
         description="24-hour demo workspaces, usage and monthly cost estimate."
         actions={
-          <Button type="button" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>
-            <RefreshCw className="size-4" aria-hidden="true" />
-            {loading ? 'Refreshing…' : 'Refresh'}
-          </Button>
+          <AdminRefresh loading={loading} onClick={() => setAttempt((value) => value + 1)} />
         }
       />
       {error && (

@@ -485,7 +485,6 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
   [data-modal-shell] > :first-child {
-    flex-wrap: wrap;
     padding-inline: 16px;
   }
   [data-modal-shell] > :nth-child(2) {

@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils'
 import { grouped, LIMITS } from '../../convex/lib/limits'
 import { projectKeyBase, projectKeyCandidate } from '../../convex/lib/projectKeys'
 import { issueKey } from '../../convex/lib/taskRefs'
+import { FieldTrigger } from '../components/FieldTrigger'
+import { FilterSearch } from '../components/FilterSearch'
 import { LegalLink } from '../components/LegalLink'
 import { LimitedInput, LimitedTextarea } from '../components/LimitedField'
 import { MilestoneSectionPart } from '../components/MilestoneSectionPart'
@@ -257,15 +259,14 @@ function ModalShell({
             air before the footer actions, all on the same 20px inset. */}
         <div className="flex shrink-0 items-center gap-2 px-5 pt-4 pb-0">
           <Icon name={icon} size={16} color={danger ? 'var(--danger)' : 'var(--primary)'} />
-          <DialogTitle className="text-xl font-semibold text-text-1">{title}</DialogTitle>
-          {/* the resting-control treatment every other box in the dialog wears
-              — --surface-3 was the pill of a card that no longer exists */}
-          {badge && (
-            <span className="rounded-sm border border-border bg-surface-1 px-2 py-px font-mono text-xs text-text-3">
-              {badge}
-            </span>
-          )}
-          <div className="flex-1" />
+          <div className="flex max-h-[50dvh] min-w-0 flex-1 flex-wrap items-center gap-2 overflow-y-auto wrap-anywhere">
+            <DialogTitle className="text-xl font-semibold text-text-1">{title}</DialogTitle>
+            {badge && (
+              <span className="rounded-sm border border-border bg-surface-1 px-2 py-px font-mono text-xs text-text-3">
+                {badge}
+              </span>
+            )}
+          </div>
           <Button type="button" variant="ghost" size="icon" onClick={closeLayer} aria-label="Close">
             <Icon name="close" size={16} />
           </Button>
@@ -940,19 +941,18 @@ function NewSubProjectModal({
         </div>
       )}
       {offersStarter && (
-        <label
+        <Label
           htmlFor="subproject-starter"
-          className="flex flex-wrap items-center gap-2 [font-size:var(--fs-base)] [color:var(--text-1)] [margin-bottom:24px] [cursor:pointer]"
+          className="mb-6 flex cursor-pointer items-center gap-2 text-base font-normal text-text-1"
         >
-          <Input
+          <Checkbox
             id="subproject-starter"
-            type="checkbox"
             checked={withStarter}
-            onChange={(e) => setWithStarter(e.target.checked)}
-            className="[accent-color:var(--primary)]"
+            onCheckedChange={(checked) => setWithStarter(checked === true)}
+            className="cursor-pointer"
           />
           Create a starter task
-        </label>
+        </Label>
       )}
     </ModalShell>
   )
@@ -996,12 +996,9 @@ function ParentPicker({
       modal
       onEscapeKeyDown={escapeClearsFirst('data-new-subproject-parent-search')}
       wrapStyle={{ minWidth: 0 }}
-      button={(toggle, open) => (
-        <Button
-          type="button"
-          variant="outline"
+      button={(toggle) => (
+        <FieldTrigger
           data-new-subproject-parent={named ? (parent?.id ?? '') : ''}
-          data-on={open ? '' : undefined}
           aria-label={`Project: ${named ?? 'none chosen'}`}
           aria-busy={loading || undefined}
           aria-disabled={loading || undefined}
@@ -1011,13 +1008,12 @@ function ParentPicker({
             if (loading) event.preventDefault()
             else toggle()
           }}
-          className="h-control w-full max-w-full justify-between gap-2 bg-surface-1 px-2.5 text-base font-normal text-text-1 aria-disabled:cursor-progress aria-disabled:opacity-55"
+          className="w-full max-w-full aria-disabled:cursor-progress aria-disabled:opacity-55"
         >
           <span className={named ? 'min-w-0 truncate' : 'min-w-0 truncate text-text-2'}>
             {label}
           </span>
-          <Icon name="chevronDown" size={14} color="var(--text-2)" />
-        </Button>
+        </FieldTrigger>
       )}
     >
       {(close) => (
@@ -1675,23 +1671,19 @@ function ReassignPicker({
           if (field.value !== '') event.preventDefault()
       }}
       wrapStyle={{ minWidth: 0 }}
-      button={(toggle, open) => (
-        <Button
-          type="button"
-          variant="outline"
+      button={(toggle) => (
+        <FieldTrigger
           data-reassign-to={to?.id ?? ''}
-          data-on={open ? '' : undefined}
           aria-label={`New assignee: ${label}`}
           disabled={disabled}
           onClick={toggle}
-          // sized and drawn as the select it replaces (FieldSelect), taller
-          // with the chosen person's avatar
-          className="h-control max-w-full gap-2 bg-surface-1 px-2.5 text-base font-normal text-text-1 has-[[data-slot=avatar]]:h-auto has-[[data-slot=avatar]]:min-h-[46px] has-[[data-slot=avatar]]:py-2"
+          className="max-w-full has-[[data-slot=avatar]]:h-auto has-[[data-slot=avatar]]:min-h-[46px] has-[[data-slot=avatar]]:py-2"
         >
-          {to !== null && <Avatar id={to.id} size={28} />}
-          <span className="min-w-0 truncate">{label}</span>
-          <Icon name="chevronDown" size={14} color="var(--text-2)" />
-        </Button>
+          <span className="flex min-w-0 items-center gap-2">
+            {to !== null && <Avatar id={to.id} size={28} />}
+            <span className="min-w-0 truncate">{label}</span>
+          </span>
+        </FieldTrigger>
       )}
     >
       {(close) => (
@@ -1749,21 +1741,13 @@ function ReassignChoiceList({
             : null
   return (
     <div data-reassign-people="" className="flex flex-col gap-1">
-      <LimitedInput
-        limit={LIMITS.search}
+      <FilterSearch
+        limited
         aria-label="Search people"
         data-reassign-search=""
         placeholder="Search people"
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          // Escape clears the search first; an empty field closes the list
-          if (e.key === 'Escape' && text) {
-            e.stopPropagation()
-            setText('')
-          }
-        }}
-        className="h-control text-sm"
+        onValue={setText}
       />
       <PickerList className="max-h-[280px] overflow-y-auto">
         <MenuItem active={to === null} onClick={() => onPick(null)} data-reassign-choice="">
@@ -1782,7 +1766,7 @@ function ReassignChoiceList({
           >
             <Avatar id={person.id} size={20} />
             <span className="min-w-0 truncate">{person.name}</span>
-            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">agent</span>}
+            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">Agent</span>}
           </MenuItem>
         ))}
         {tooLong ? (

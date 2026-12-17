@@ -4,9 +4,9 @@
  * cover the loaded entries, and Load older entries adds the next 200. Each
  * action shows its label (convex/lib/auditActions.ts). */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { FilterSearch } from '@/components/FilterSearch'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import {
   Table,
@@ -18,7 +18,14 @@ import {
 } from '@/components/ui/table'
 import { auditActionLabel } from '../../../convex/lib/auditActions'
 import { type AuditRow, auditLog, listOrgNames } from '../api'
-import { AdminEmptyState, AdminPageHeader, AdminToolbar, ErrorNote, Loading } from '../ui'
+import {
+  AdminEmptyState,
+  AdminPageHeader,
+  AdminRefresh,
+  AdminToolbar,
+  ErrorNote,
+  Loading,
+} from '../ui'
 
 /* Billing actions taken in Qivo Admin store this word in place of the
    administrator's address (convex/adminBilling.ts). */
@@ -42,6 +49,7 @@ export function Audit() {
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest')
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [loadingNames, setLoadingNames] = useState(true)
 
   useEffect(() => {
     let active = true
@@ -61,12 +69,16 @@ export function Audit() {
       .finally(() => {
         if (active) setLoading(false)
       })
+    setLoadingNames(true)
     listOrgNames()
       .then((orgs) => {
         if (active) setOrgNames(Object.fromEntries(orgs.map((org) => [org.id, org.name])))
       })
       .catch(() => {
         // Organization names are decoration; the audit log still renders.
+      })
+      .finally(() => {
+        if (active) setLoadingNames(false)
       })
     return () => {
       active = false
@@ -135,20 +147,16 @@ export function Audit() {
         title="Audit log"
         description="Review the actions that changed accounts, billing and image curation."
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            disabled={loading}
+          <AdminRefresh
+            loading={loading || loadingNames}
             onClick={() => setAttempt((value) => value + 1)}
-          >
-            {loading ? 'Refreshing…' : 'Refresh'}
-          </Button>
+          />
         }
       />
       <AdminToolbar>
-        <Input
+        <FilterSearch
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onValue={setSearch}
           placeholder="Search actions, people, organizations…"
           aria-label="Search audit log"
           className="min-w-0 flex-1 basis-72"

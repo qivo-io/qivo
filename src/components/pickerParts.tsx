@@ -16,7 +16,7 @@ import { CommandItem, CommandList } from '@/components/ui/command'
 import { LIMITS } from '../../convex/lib/limits'
 import { limitSentence } from '../lib/fieldLimits'
 import type { ListEnd, PagedList } from '../lib/pagedList'
-import { LimitedInput } from './LimitedField'
+import { FilterSearch } from './FilterSearch'
 import { type ChoiceWords, ESCAPE_CLEARS, type HeldPick } from './pickerWords'
 import { MenuItem } from './qivo'
 
@@ -217,20 +217,13 @@ export function PickerSearch({
   placeholder?: string
 }) {
   return (
-    <LimitedInput
-      limit={LIMITS.search}
+    <FilterSearch
+      limited
       aria-label={label}
       placeholder={placeholder}
       {...{ [probe]: '', [ESCAPE_CLEARS]: '' }}
       value={text}
-      onChange={(e) => onText(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && text) {
-          e.stopPropagation()
-          onText('')
-        }
-      }}
-      className="h-control text-sm"
+      onValue={onText}
     />
   )
 }

@@ -169,7 +169,15 @@ export function MobileHeader({
                           actions.openSettings(`project:${project.id}`)
                         }}
                       >
-                        <Icon name="people" size={16} /> People & settings
+                        <Icon name="cog" size={16} /> Project settings
+                      </MenuItem>
+                      <MenuItem
+                        onClick={() => {
+                          close()
+                          actions.openArchivedTasks(project.id)
+                        }}
+                      >
+                        <Icon name="inbox" size={16} /> Archived tasks
                       </MenuItem>
                       {project.type === 'meta' && P.canManageOwnProjectAccess(project.id) && (
                         <MenuItem
@@ -179,17 +187,9 @@ export function MobileHeader({
                             actions.newProject({ parent: project.id }, () => trigger)
                           }}
                         >
-                          <Icon name="plus" size={16} /> New sub-project
+                          <Icon name="plus" size={16} /> New sub-project…
                         </MenuItem>
                       )}
-                      <MenuItem
-                        onClick={() => {
-                          close()
-                          actions.openArchivedTasks(project.id)
-                        }}
-                      >
-                        <Icon name="inbox" size={16} /> Archived tasks
-                      </MenuItem>
                       {project.parent && (
                         <MenuItem
                           onClick={() => {

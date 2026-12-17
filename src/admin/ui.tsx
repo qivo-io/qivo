@@ -1,12 +1,16 @@
 /* Small shared pieces for the operator views — table, badges, headings. */
-import { type ReactNode, type Ref, useEffect } from 'react'
+import { Check, Copy, RefreshCw } from 'lucide-react'
+import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef } from 'react'
 import { Badge as UiBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Textarea } from '@/components/ui/textarea'
+import { restoreFocus } from '@/lib/focusVisibility'
 import { useUpdateBlocker } from '@/lib/updateSafety'
 import { useConfirmArm } from '@/lib/useConfirmArm'
 import { cn } from '@/lib/utils'
 import type { RecoveryLink } from './api'
+import { useLinkCopy } from './useLinkCopy'
 
 /* `headingRef` lets a view move focus to its title when it opens in place
    of something that had focus, such as a dialog that has just closed. The
@@ -36,8 +40,47 @@ export function AdminPageHeader({
           <p className="mt-2 max-w-2xl text-sm leading-6 text-text-2">{description}</p>
         )}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && (
+        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+          {actions}
+        </div>
+      )}
     </header>
+  )
+}
+
+export function AdminRefresh({
+  loading,
+  disabled,
+  onClick,
+}: {
+  loading: boolean
+  disabled?: boolean
+  onClick: () => void
+}) {
+  const returnTo = useRef<HTMLButtonElement | null>(null)
+  const off = loading || disabled
+  useLayoutEffect(() => {
+    if (off || !returnTo.current) return
+    if (document.activeElement === document.body) restoreFocus(returnTo.current)
+    returnTo.current = null
+  }, [off])
+  return (
+    <Button
+      type="button"
+      className="min-w-[130px]"
+      disabled={off}
+      onClick={(event) => {
+        if (document.activeElement === event.currentTarget) returnTo.current = event.currentTarget
+        onClick()
+      }}
+    >
+      <RefreshCw className="size-4" aria-hidden="true" />
+      <StableLabel
+        labels={['Refresh', 'Refreshing…']}
+        current={loading ? 'Refreshing…' : 'Refresh'}
+      />
+    </Button>
   )
 }
 
@@ -124,29 +167,69 @@ export function Loading() {
    It names whose link it is, as the server found the login, so it is not
    sent to someone else. Rendered inline (not a browser dialog) so nothing
    blocks the session. */
-export function LinkReveal({ recovery, onClose }: { recovery: RecoveryLink; onClose: () => void }) {
+export function LinkReveal({
+  recovery,
+  source,
+  onClose,
+}: {
+  recovery: RecoveryLink
+  source?: HTMLElement | null
+  onClose: () => void
+}) {
   useUpdateBlocker(true)
+  const { copy, copied, failed } = useLinkCopy(recovery.link)
+  const reveal = useRef<HTMLDivElement>(null)
+  const copyButton = useRef<HTMLButtonElement>(null)
+  const manual = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (active && active !== document.body && active !== source) return
+    reveal.current?.scrollIntoView?.({ block: 'nearest' })
+    restoreFocus(copyButton.current)
+  }, [source])
+  useLayoutEffect(() => {
+    if (failed && document.activeElement === copyButton.current) restoreFocus(manual.current)
+  }, [failed])
   return (
     <div
+      ref={reveal}
       data-link-reveal
-      className="animate-in fade-in zoom-in-95 my-6 rounded-lg border border-border-strong bg-surface-2 p-5"
+      className="animate-in fade-in zoom-in-95 my-6 scroll-my-4 rounded-lg border border-border-strong bg-surface-2 p-5"
     >
       <div className="mb-2 break-words text-md font-semibold">
         One-time recovery link for {recovery.name} ({recovery.email})
       </div>
       <p className="mb-2 text-sm text-text-2">Copy it now. It won’t be shown again.</p>
-      <div className="mb-2 break-all whitespace-normal font-mono text-sm text-text-1">
-        {recovery.link}
-      </div>
+      {failed ? (
+        <>
+          <Textarea
+            ref={manual}
+            aria-label="Recovery link"
+            readOnly
+            value={recovery.link}
+            className="mb-2 break-all font-mono text-sm"
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          <p role="alert" className="mb-2 text-sm text-danger">
+            Could not copy. Select and copy the link.
+          </p>
+        </>
+      ) : (
+        <div className="mb-2 select-all break-all whitespace-normal font-mono text-sm text-text-1">
+          {recovery.link}
+        </div>
+      )}
       <div className="flex gap-2">
         <Button
+          ref={copyButton}
           type="button"
           variant="primary"
-          onClick={() => {
-            void navigator.clipboard.writeText(recovery.link)
-          }}
+          className="min-w-[104px]"
+          aria-live="polite"
+          onClick={() => void copy()}
         >
-          Copy link
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          <StableLabel labels={['Copy link', 'Copied']} current={copied ? 'Copied' : 'Copy link'} />
         </Button>
         <Button type="button" onClick={onClose}>
           Done
@@ -165,9 +248,12 @@ export function StableLabel({ labels, current }: { labels: readonly string[]; cu
       {labels
         .filter((label) => label !== current)
         .map((label) => (
-          <span key={label} className="invisible col-start-1 row-start-1">
-            {label}
-          </span>
+          <span
+            key={label}
+            aria-hidden="true"
+            data-label={label}
+            className="invisible col-start-1 row-start-1 after:content-[attr(data-label)]"
+          />
         ))}
     </span>
   )

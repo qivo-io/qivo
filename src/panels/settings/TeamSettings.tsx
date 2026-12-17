@@ -29,11 +29,15 @@
    rows in one keyed list, so a search never drops typed hours, nor the
    field a refused save brings them back in. */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { FieldTrigger } from '@/components/FieldTrigger'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { api } from '../../../convex/_generated/api'
 import { grouped, LIMITS } from '../../../convex/lib/limits'
+import { FilterSearch } from '../../components/FilterSearch'
 import { LimitedInput } from '../../components/LimitedField'
 import { ChoiceEnd, PickerList, PickerSearch } from '../../components/pickerParts'
 import { escapeClearsFirst, MEMBER_WORDS } from '../../components/pickerWords'
@@ -636,23 +640,15 @@ function TeamFields({
             </Button>
           </div>
         )}
-        <LimitedInput
+        <FilterSearch
+          limited
           ref={searchBox}
-          limit={LIMITS.search}
           aria-label="Search members"
           data-team-members-search=""
           placeholder="Search members"
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            // Escape clears a typed search first
-            if (e.key === 'Escape' && text) {
-              e.stopPropagation()
-              setText('')
-            }
-          }}
-          wrapperClassName="mb-2"
-          className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+          onValue={setText}
+          className="mb-2"
         />
         <div
           data-team-members=""
@@ -778,12 +774,10 @@ function MemberRow({
       <Avatar id={id} size={28} />
       <div className="[flex:1] [min-width:0]">
         <span className="[font-size:var(--fs-base)] [font-weight:500]">{name}</span>
-        {role === 'admin' && (
-          <span className="[font-size:var(--fs-xs)] [color:var(--text-2)]">, org admin</span>
-        )}
+        {role === 'admin' && <span className="text-xs text-text-2">, {ORG_ROLE_LABELS.admin}</span>}
         {role === 'viewer' && (
-          <span data-viewer-chip className="[font-size:var(--fs-xs)] [color:var(--text-2)]">
-            , read-only
+          <span data-viewer-chip className="text-xs text-text-2">
+            , {ORG_ROLE_LABELS.viewer}
           </span>
         )}
         {note && (
@@ -816,13 +810,12 @@ function MemberRow({
           style={{ cursor: leaderOn ? 'pointer' : 'default', opacity: leaderOn ? 1 : 0.55 }}
           className="[display:flex] [align-items:center] [gap:6px] [font-size:var(--fs-sm)] [color:var(--text-2)] [flex-shrink:0]"
         >
-          <Input
+          <Checkbox
             id={`team-leader-${teamId}-${id}`}
-            type="checkbox"
             checked={sentLeader?.on ?? isLeader}
             disabled={!leaderOn}
-            onChange={(e) => {
-              const next = e.target.checked
+            onCheckedChange={(checked) => {
+              const next = checked === true
               // from what the box showed, an earlier write's value while it
               // waits, so a reversal goes out too
               const shownLeader = { orgId: org, isLeader: sentLeader?.on ?? isLeader }
@@ -833,7 +826,7 @@ function MemberRow({
               // an older write's answer leaves the newer one's value
               void sent.then(() => setSentLeader((was) => (was?.write === write ? null : was)))
             }}
-            className="[accent-color:var(--primary)]"
+            className="enabled:cursor-pointer disabled:opacity-100"
           />
           Leader
         </label>
@@ -907,17 +900,14 @@ function AddMember({
           backLayer
           onEscapeKeyDown={escapeClearsFirst('data-team-member-picker-search')}
           wrapStyle={{ minWidth: 160, flexGrow: 1 }}
-          button={(toggle, open) => (
-            <Button
-              type="button"
-              variant="outline"
+          button={(toggle) => (
+            <FieldTrigger
               data-team-member-picker=""
               data-team-member-target={target?.id ?? ''}
-              data-on={open ? '' : undefined}
               aria-label={`Add member: ${target ? target.name : 'none chosen'}`}
               disabled={disabled}
               onClick={toggle}
-              className="h-control w-full justify-between gap-2 bg-surface-1 px-2.5 text-base font-normal text-text-1"
+              className="w-full"
             >
               <span className="flex min-w-0 items-center gap-2">
                 {target && <Avatar id={target.id} size={20} />}
@@ -925,8 +915,7 @@ function AddMember({
                   {target?.name ?? 'Add member…'}
                 </span>
               </span>
-              <Icon name="chevronDown" size={14} color="var(--text-2)" />
-            </Button>
+            </FieldTrigger>
           )}
         >
           {(close) => (
@@ -995,13 +984,13 @@ function MemberChoiceList({
       <PickerList className="max-h-[300px] overflow-y-auto">
         {list.rows.map((person) => {
           const status = !person.active
-            ? 'switched off'
+            ? 'Inactive'
             : person.pending && !DEMO_MODE
-              ? 'invited'
+              ? 'Invited'
               : person.kind === 'agent'
-                ? 'agent'
+                ? 'Agent'
                 : person.org_role === 'viewer'
-                  ? 'viewer'
+                  ? ORG_ROLE_LABELS.viewer
                   : null
           return (
             <MenuItem
@@ -1168,23 +1157,15 @@ export function OrgTeamsPage({ setPage }: { setPage: (page: string) => void }) {
       >
         {leads ? (
           <>
-            <LimitedInput
+            <FilterSearch
+              limited
               ref={searchBox}
-              limit={LIMITS.search}
               aria-label="Search teams"
               data-teams-search=""
               placeholder="Search teams"
               value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                // Escape clears a typed search first
-                if (e.key === 'Escape' && text) {
-                  e.stopPropagation()
-                  setText('')
-                }
-              }}
-              wrapperClassName="mb-2"
-              className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+              onValue={setText}
+              className="mb-2"
             />
             <div
               data-org-teams=""

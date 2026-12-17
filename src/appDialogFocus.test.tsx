@@ -735,7 +735,7 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     // she will see Docs, as a Viewer
     const shell = await waitFor(() => document.querySelector('[data-modal-shell]'), 'the dialog')
     expect(shell.textContent).not.toContain("You won't see this sub-project.")
-    const offered = document.querySelector<HTMLInputElement>('#subproject-starter')?.checked
+    const offered = document.querySelector('#subproject-starter')?.getAttribute('aria-checked')
     await finish(true)
     const create = sent.find((w) => w.name === 'projects:create')
     expect(create?.args).toMatchObject({ parent_id: 'ops', lead_id: 'leo', name: 'Docs' })
@@ -745,7 +745,7 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     expect(document.body.textContent).toContain('Sub-project “Docs” created')
     expect(document.body.textContent).not.toContain("You don't have access to it.")
     expect(sent.some((w) => w.name.startsWith('issues:'))).toBe(false)
-    return offered === true
+    return offered === 'true'
   }
 
   it('offers no starter task to an admin who views the parent and names another lead, and sends none', async () => {
@@ -757,20 +757,20 @@ describe('New sub-project', { timeout: 30_000 }, () => {
   })
 
   it.each([
-    ['sidebar', 'Create', '', 'Project actions', 'New sub-project…'],
-    ['sidebar', 'Cancel', '', 'Project actions', 'New sub-project…'],
-    ['phone header', 'Create', '', 'Project actions', 'New sub-project'],
-    ['phone header', 'Cancel', '', 'Project actions', 'New sub-project'],
-    ['Settings › Projects', 'Create', 'settings/projects', 'Project actions', 'New sub-project…'],
-    ['Projects page', 'Create', 'projects', 'Plan actions', 'New sub-project…'],
+    ['sidebar', 'Create', '', 'Project actions'],
+    ['sidebar', 'Cancel', '', 'Project actions'],
+    ['phone header', 'Create', '', 'Project actions'],
+    ['phone header', 'Cancel', '', 'Project actions'],
+    ['Settings › Projects', 'Create', 'settings/projects', 'Project actions'],
+    ['Projects page', 'Create', 'projects', 'Plan actions'],
   ])(
     "gives focus back to the %s menu's button after %s",
-    async (where, choice, path, label, item) => {
+    async (where, choice, path, triggerLabel) => {
       phone(where === 'phone header')
       if (path) history.replaceState(null, '', `/app/testbed/${path}`)
       await boot()
       if (where === 'phone header') await openOnPhone('Overview')
-      const trigger = await find(label)
+      const trigger = await find(triggerLabel)
       // the second time, the dialog's code is loaded and it opens at once
       for (const create of [false, choice === 'Create']) {
         await press(trigger)
@@ -778,7 +778,11 @@ describe('New sub-project', { timeout: 30_000 }, () => {
           () => document.querySelector('[data-slot="popover-content"]'),
           'the menu',
         )
-        await press(await find(item, menu))
+        if (where === 'phone header') {
+          const items = [...menu.querySelectorAll('button')].map((b) => b.textContent?.trim())
+          expect(items).toEqual(['Project settings', 'Archived tasks', 'New sub-project…'])
+        }
+        await press(await find('New sub-project…', menu))
         await finish(create)
       }
       expect(document.activeElement).toBe(trigger)
@@ -797,11 +801,11 @@ describe("New sub-project's starter task", { timeout: 30_000 }, () => {
     const { __layerProbe } = await import('./store/planner')
     await press(await find('Add sub-project'))
     const box = await waitFor(
-      () => document.querySelector<HTMLInputElement>('#subproject-starter'),
+      () => document.querySelector<HTMLButtonElement>('#subproject-starter'),
       'Create a starter task',
     )
     if (!starter) await press(box)
-    expect(box.checked).toBe(starter)
+    expect(box.getAttribute('aria-checked')).toBe(String(starter))
     await finish(true)
     await save()
     expect(sent.some((w) => w.name === 'issues:create')).toBe(starter)

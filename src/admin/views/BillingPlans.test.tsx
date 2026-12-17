@@ -14,6 +14,7 @@ import { BillingPlans } from './BillingPlans'
 const server = vi.hoisted(() => ({
   defaultId: 'team-2025',
   changes: [] as { resolve: () => void; reject: (cause: Error) => void }[],
+  read: Promise.resolve(),
   // the catalogue's reads fail from now on
   down: false,
 }))
@@ -38,10 +39,12 @@ const plan = (id: string, name: string): BillingPlan => ({
 vi.mock('@/lib/convex', () => ({
   convex: {
     query: async () => {
+      const defaultId = server.defaultId
+      await server.read
       if (server.down) throw new Error('The catalogue could not be read')
       return {
         plans: [plan('team-2025', 'Team 2025'), plan('team-2026', 'Team 2026')],
-        default_plan_id: server.defaultId,
+        default_plan_id: defaultId,
       }
     },
   },
@@ -67,6 +70,7 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   playClosingAnimations()
   server.defaultId = 'team-2025'
+  server.read = Promise.resolve()
   server.changes.length = 0
   server.down = false
   container = document.createElement('div')
@@ -79,10 +83,6 @@ beforeEach(async () => {
       </TooltipProvider>,
     ),
   )
-  const use = [
-    ...document.querySelectorAll<HTMLElement>('[data-billing-plan="team-2026"] button'),
-  ].find((button) => button.textContent === 'Use for new customers')
-  await act(async () => use?.click())
 })
 
 afterEach(async () => {
@@ -97,7 +97,55 @@ const dialog = () => document.querySelector('[role="alertdialog"]')
 const confirm = () => document.querySelector<HTMLButtonElement>('[data-make-default]')
 const line = () => document.querySelector('[data-billing-plan="team-2026"] p.font-semibold')
 
+async function openQuestion() {
+  const use = [
+    ...document.querySelectorAll<HTMLElement>('[data-billing-plan="team-2026"] button'),
+  ].find((button) => button.textContent === 'Use for new customers')
+  await act(async () => use?.click())
+}
+
+async function startRefresh() {
+  const refresh = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Refresh')
+  let release!: () => void
+  server.read = new Promise((resolve) => {
+    release = resolve
+  })
+  await act(async () => refresh?.click())
+  server.read = Promise.resolve()
+  return { refresh, release }
+}
+
+it('keeps Refresh disabled until the catalogue answers and lets the operator retry a failed read', async () => {
+  const { refresh, release } = await startRefresh()
+  expect(refresh?.disabled).toBe(true)
+  expect(refresh?.textContent).toBe('Refreshing…')
+  server.down = true
+  await act(async () => release())
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    'The catalogue could not be read',
+  )
+  expect(refresh?.disabled).toBe(false)
+  expect(refresh?.textContent).toBe('Refresh')
+  server.down = false
+  server.defaultId = 'team-2026'
+  await act(async () => refresh?.click())
+  expect(line()?.textContent).toBe('Default for new customers')
+  expect(container.querySelector('[role="alert"]')).toBeNull()
+})
+
+it('keeps a newly saved default when an earlier refresh finishes last', async () => {
+  const { release } = await startRefresh()
+  await openQuestion()
+  await act(async () => confirm()?.click())
+  await act(async () => server.changes[0].resolve())
+  expect(line()?.textContent).toBe('Default for new customers')
+  await act(async () => release())
+  expect(line()?.textContent).toBe('Default for new customers')
+})
+
 describe('the Make default question', () => {
+  beforeEach(openQuestion)
+
   it('waits for the change, fades as the default line replaces its button, and gives that line focus', async () => {
     await act(async () => confirm()?.click())
     expect(dialog()?.getAttribute('data-state')).toBe('open')

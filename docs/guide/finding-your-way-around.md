@@ -60,8 +60,9 @@ same projects as the tree. **Settings › Projects › All projects** lists
 every project of the organization, and a project they only manage opens
 from there, on its settings page.
 
-A project row's **…** menu opens settings, **Archived tasks** and, for its
-lead and organization admins, **New sub-project…**. Sub-project rows have settings and **Archived tasks**.
+The **…** menu on a project row and the **Project** menu on a phone list
+**Project settings** and **Archived tasks** first. For the project lead
+and organization admins, **New sub-project…** comes last on a parent project.
 The Projects header's **+** creates a project. It appears for organization
 admins, and for standard users when
 [Who can create projects](./organization-and-team-settings.md#who-can-create-projects)
@@ -110,6 +111,9 @@ On desktop, the bar below the view selector changes with the page.
 - **Team sync** shows the meeting scope, date, participants and review
   progress. Select a portrait or use **Previous** and **Next** to change steps.
 
+In a toolbar or a Settings list, choose **×** at the right of the search
+field to clear the text. Your other filters stay in place.
+
 Create tasks from the Board controls described in [Creating a task](./how-work-is-organized.md#creating-a-task).
 
 ## All projects
@@ -149,7 +153,7 @@ once, as the sidebar does. On a desktop a click anywhere on its row opens
 it, except on the arrow, the star and the **…** menu. A project's **…**
 menu opens its **Project settings** on a desktop, its **Archived tasks**
 and, for those who may add one, **New sub-project…**. On a phone
-**People & settings** on the card opens the project's settings.
+**Project settings** opens directly from the card.
 
 **Filter projects…** at the top finds projects and sub-projects by their
 own names, every word in any order, ignoring case and accents, so “cafe”
@@ -254,7 +258,7 @@ view, that one opens instead. Opening **My
 view**, **All projects** or Team sync does not change the project Qivo
 remembers, and neither does reading a task in the Inbox or opening one by
 its link. A jump from Team sync or the Inbox to a project's Board or
-Roadmap, such as **Open task in board**, remembers that project, as opening
+Roadmap, such as **Open task on Board**, remembers that project, as opening
 it yourself does. If Qivo could not finish the check, it says so with
 **Retry**, which checks again. The top bar stays meanwhile, so the Inbox
 and the view you will open are one click away. On a phone, Qivo opens the
@@ -329,7 +333,8 @@ chose first. It shows and searches no email address.
 **Me only** applies the same filter as **My tasks**; **Anyone** removes the
 people restriction. My tasks and selected assignees are mutually exclusive.
 Both match the reviewer while a task is In Review with one ([Task ownership](./how-work-is-organized.md#the-task)).
-**Priority** selects one level. On the Roadmap timeline, open **Options →
+**Priority** selects one level. Choosing it again keeps the filter on.
+On the Roadmap timeline, open **Options →
 Priority** and choose a level. The button then shows that level in place
 of **Options**. Choose **All priorities** or use the **×** beside the level
 to clear it. **Stale** selects unfinished tasks untouched for more than 120 days.

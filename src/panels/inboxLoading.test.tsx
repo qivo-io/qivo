@@ -55,7 +55,6 @@ let root: Root
 let windowReads: { args: Record<string, unknown>; next: (value: unknown) => void }[]
 /* The reads of a task's comments, which a test answers. */
 let threadReads: ((value: unknown) => void)[]
-/* What the Inbox's Open task in board asked App to open. */
 const boardOpens: { project: string; open: string }[] = []
 
 beforeEach(() => {
@@ -292,7 +291,7 @@ describe('an Inbox item whose task is still to arrive', { timeout: 20_000 }, () 
     await vi.waitFor(() => expect(paneWindow()?.textContent).toContain('Run the soak test'))
   })
 
-  it('offers Open task in board for a task the workspace does not hold, in the row menu and the pane', async () => {
+  it('offers Open task on Board for a task the workspace does not hold, in the row menu and the pane', async () => {
     // the row menu places itself with a ResizeObserver, which jsdom lacks
     vi.stubGlobal(
       'ResizeObserver',
@@ -311,7 +310,7 @@ describe('an Inbox item whose task is still to arrive', { timeout: 20_000 }, () 
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     })
     const board = document.querySelector<HTMLElement>('[data-msg-menu-board]')
-    expect(board?.textContent).toBe('Open task in board')
+    expect(board?.textContent).toBe('Open task on Board')
     await act(async () => board?.click())
     const { refParts } = await import('../lib/taskReference')
     expect(boardOpens).toHaveLength(1)
@@ -326,12 +325,12 @@ describe('an Inbox item whose task is still to arrive', { timeout: 20_000 }, () 
     await vi.waitFor(() => expect(paneWindow()?.querySelector('[data-issue-key]')).not.toBeNull())
     const shown = await paneActions()
     expect(shown('Copy link')).toBeDefined()
-    await act(async () => shown('Open task in board')?.click())
+    await act(async () => shown('Open task on Board')?.click())
     expect(boardOpens).toHaveLength(2)
     expect(boardOpens[1].project).toBe(snap.projects[0].id)
   })
 
-  it("offers the pane's Open task in board for a task whose project the cache answered gone, which the open rule says it cannot open", async () => {
+  it("offers the pane's Open task on Board for a task whose project the cache answered gone, which the open rule says it cannot open", async () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -355,8 +354,8 @@ describe('an Inbox item whose task is still to arrive', { timeout: 20_000 }, () 
     await vi.waitFor(() => expect(store.P.projectState(project)).toBe('gone'))
     // must fail for an item that needs the project's facts
     const shown = await paneActions()
-    expect(shown('Open task in board')).toBeDefined()
-    await act(async () => shown('Open task in board')?.click())
+    expect(shown('Open task on Board')).toBeDefined()
+    await act(async () => shown('Open task on Board')?.click())
     expect(boardOpens.at(-1)?.project).toBe(project)
   })
 

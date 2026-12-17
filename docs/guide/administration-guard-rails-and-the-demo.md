@@ -75,12 +75,18 @@ In **Organization → Users**, choose **Agent**, enter a name, optionally
 choose its **Teams**, press **Add agent** and copy the key.
 Qivo shows it once and stores only its hash and a display fingerprint, such as
 `qva_d9e...58b76`. To rotate a key, create another from the agent's row, update
-your client, then revoke the old key. Agent and key names, like personal token
-names, allow up to 80 characters.
+your client, then choose **Revoke** beside the old key. Check the key name
+and fingerprint before you confirm. Revoking the key also ends its task
+event subscriptions. Other keys keep working. Agent and key names, like
+personal token names, allow up to 80 characters.
 
 An agent's row shows its newest active key's fingerprint, read when the page
 opens, and its keys load when you open them. Both are read again when you
-return to the tab. While a read is on its way, the row says **Checking
+return to the tab. If another admin has already revoked the key, the
+confirmation closes when the list refreshes. If two admins confirm at the
+same time, Qivo records only the first revocation.
+
+While a read is on its way, the row says **Checking
 keys…** rather than an earlier answer. If Qivo cannot check them, the row
 says so rather than claiming the agent has no key. A key panel lists the
 newest 50 keys, and **Organization → API access** lists every key.
@@ -167,10 +173,12 @@ opens API access on that account and Billing's usage period, with every
 kind and state and no search. If that period is no longer available, the
 page says so and **Show the current period** changes it.
 
-**Revoke** asks for confirmation and stops the credential at once, including
-its task event subscriptions. The person sees a token or connected app
-revoked this way as revoked by an admin and can create a new token or connect
-the app again. Admins create replacement keys for organization agents in
+**Revoke** asks for confirmation and permanently ends the credential and
+its task event subscriptions. If the account is **Inactive**, the credential
+is already unusable and will stay that way when access returns. The owner
+sees a token or connected app revoked this way as revoked by an admin.
+With an active account, they can create a new token or connect the app again.
+Admins create replacement keys for organization agents in
 **Users**. Only a personal agent's owner can create a replacement key.
 In **Settings → Account → MCP access → Personal agents**, select the agent's name and choose
 **New key** under **Manual keys**. A revocation is kept in
@@ -252,12 +260,15 @@ reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
 of the sign-in page. **Confirm your email address** shows the address
 you signed in with. A confirmed address claims its pending invitations.
 
-If you see **Your company already uses Qivo**, ask your organization's
-admin for an invitation. If you were a guest there and your access was
-deactivated, ask the admin to reactivate it. Then choose **Check for
-invitation**. If they invited a different address, choose **Use another
-account** and sign in with that address. The message shows no names or
-email addresses.
+If you see **Your company already uses Qivo**, check the email address
+under the heading. It's the address you signed in with. This message
+doesn't show the organization's name or anyone else's name or email address.
+If your admin invited a different address, choose **Use another account**
+and sign in with that address.
+
+If you need an invitation, ask your organization's admin. If you were a
+guest there and your access was deactivated, ask the admin to reactivate
+it. Then choose **Check for invitation**.
 
 Qivo can show this message when your sign-in provider has supplied the
 same Microsoft work or school directory or managed Google domain for you
@@ -419,6 +430,15 @@ Restoring payment restores editing.
 
 **Qivo Admin** at `/admin` is only for Qivo IT administrators and has a
 separate session. Signing in or out there does not change your planner session.
+
+In **Qivo Admin → Users**, filter by **Org admin**, **Standard user**,
+**Viewer** or **Guest**. Choose **No organization** to find accounts that
+do not belong to an organization. When you copy a one-time recovery link,
+**Copied** confirms the copy. If the browser refuses, select and copy the
+link yourself before choosing **Done**.
+
+On pages with **Refresh**, the button reads **Refreshing…** and stays
+disabled until the page finishes loading.
 
 Qivo Admin pauses changes the way the app does. If the connection drops,
 **You’re offline** waits for you to use Qivo Admin and for at least two

@@ -1,3 +1,5 @@
+import { useId } from 'react'
+import { SwitchRow } from '@/components/SwitchRow'
 import { Button } from '@/components/ui/button'
 import { Avatar, Icon } from '../../components/qivo'
 import { personLabel } from '../../components/usePeople'
@@ -18,42 +20,6 @@ const NO_FIT_END = 'Auto-fit found no end within its limits, so the end stays as
 /** What the planning panel says under auto-fit for a Done task, whose
     dates auto-fit leaves alone. */
 const DONE_NO_FIT = 'Done, so auto-fit is off'
-
-/* a small on/off switch for the PlanCard's auto-fit control; the off track
-   reads the palette's --switch-off, else --surface-3 */
-function PlanSwitch({
-  on,
-  disabled,
-  onClick,
-}: {
-  on: boolean
-  disabled: boolean
-  onClick: () => void
-}) {
-  return (
-    <Button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      disabled={disabled}
-      onClick={onClick}
-      aria-label="Auto-fit"
-      title={on ? 'Auto-fit is on' : 'Auto-fit is off'}
-      style={{
-        background: on ? 'var(--primary)' : 'var(--switch-off, var(--surface-3))',
-        opacity: disabled ? 0.5 : 1,
-        cursor: disabled ? 'default' : 'pointer',
-      }}
-      className="[width:34px] [height:20px] [border-radius:var(--r-pill)] [border:none] [padding:0] [flex-shrink:0] [position:relative] [transition:background-color_var(--dur-fast)_var(--ease-out)]"
-      variant="unstyled"
-    >
-      <span
-        style={{ left: on ? 16 : 2 }}
-        className="[position:absolute] [top:2px] [width:16px] [height:16px] [border-radius:50%] [background:#fff] [box-shadow:var(--qivo-shadow-card)] [transition:left_var(--dur-fast)_var(--ease-out)]"
-      />
-    </Button>
-  )
-}
 
 // Roadmap owns this session. Only a leaf is planned, since a group's dates
 // come from its subtasks. The session names its task by handle, uuid and key,
@@ -112,6 +78,9 @@ export function PlanCard({
   const ownerLoading = hoursLoading(owner)
   const done = P.isDone(issue)
   const canFit = !!owner && cap !== null && remaining > 0 && !done
+  const autoFit = session.autoFit && canFit
+  const autoFitLabel = useId()
+  const autoFitHint = useId()
   const first = owner?.state === 'ok' ? owner.name.split(' ')[0] : ''
   // As the task's hours spread (spreadWindow), weeks before the measurement
   // week cannot dilute load.
@@ -185,16 +154,20 @@ export function PlanCard({
           </span>
         </div>
 
-        <div className="[display:flex] [align-items:center] [gap:8px]">
-          <PlanSwitch on={session.autoFit && canFit} disabled={!canFit} onClick={onToggleAutoFit} />
-          <div className="[flex:1] [min-width:0]">
-            <div
-              style={{ color: canFit ? 'var(--text-1)' : 'var(--text-3)' }}
-              className="[font-size:var(--fs-sm)] [font-weight:500]"
-            >
+        <SwitchRow
+          checked={autoFit}
+          disabled={!canFit}
+          onClick={onToggleAutoFit}
+          aria-labelledby={autoFitLabel}
+          aria-describedby={autoFitHint}
+          title={autoFit ? 'Auto-fit is on' : 'Auto-fit is off'}
+          className="-mx-2 h-auto! min-h-16 border-0 px-2 py-1 text-left whitespace-normal disabled:text-text-3 disabled:opacity-100 disabled:hover:bg-transparent"
+        >
+          <span className="min-w-0 flex-1 wrap-anywhere">
+            <span id={autoFitLabel} className="block">
               Auto-fit end to workload
-            </div>
-            <div className="[font-size:var(--fs-xs)] [color:var(--text-3)]">
+            </span>
+            <span id={autoFitHint} className="block text-xs font-normal text-text-3">
               {done
                 ? DONE_NO_FIT
                 : !owner
@@ -214,9 +187,9 @@ export function PlanCard({
                               : session.noFit
                                 ? NO_FIT_END
                                 : `On drop, ends in a week ${first} is projected to finish it`}
-            </div>
-          </div>
-        </div>
+            </span>
+          </span>
+        </SwitchRow>
 
         {canFit && (
           <div className="[border-top:1px_solid_var(--border)] [padding-top:24px] [display:flex] [flex-direction:column] [gap:8px]">

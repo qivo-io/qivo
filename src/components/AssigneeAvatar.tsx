@@ -527,6 +527,7 @@ export function OwnerField({
           type="button"
           variant="unstyled"
           data-fieldselect
+          data-field-trigger
           data-owner-field={field}
           aria-label={[`${named}, ${label}`, detail].filter(Boolean).join(', ')}
           aria-haspopup="dialog"

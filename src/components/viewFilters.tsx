@@ -503,8 +503,8 @@ function ViewFilters({
           {(close) => (
             <PriorityRows
               priority={filters.priority}
-              onPick={(value) => {
-                setFilters({ ...filters, priority: filters.priority === value ? null : value })
+              onPick={(priority) => {
+                if (priority !== filters.priority) setFilters({ ...filters, priority })
                 close()
               }}
             />

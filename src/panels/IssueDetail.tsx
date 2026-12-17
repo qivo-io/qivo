@@ -69,6 +69,7 @@ import {
 } from '../lib/leaveGuard'
 import { subtaskBlock } from '../lib/relationCandidates'
 import { remainingPatchFromInput, remainingValue } from '../lib/remaining'
+import { OPEN_TASK_ON_BOARD } from '../lib/reveal'
 import {
   BACKLOG_HIDDEN,
   DONE_WITHOUT_DATES,
@@ -4059,7 +4060,7 @@ function IssueDetail({
                               }}
                             >
                               <Icon name="board" size={14} />
-                              Open task in board
+                              {OPEN_TASK_ON_BOARD}
                             </MenuItem>
                           )}
                           <MenuItem

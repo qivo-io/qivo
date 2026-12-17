@@ -214,6 +214,7 @@ type AdminUserRow = OwnLogin & {
   org_id: string
   org_name: string
   org_role: OrgRole
+  active: boolean
   has_login: boolean
   last_sign_in_at: string | null
   banned_until: string | null
@@ -291,6 +292,7 @@ const userRow = (
     org_id: p.org_id,
     org_name: p.org_name,
     org_role: p.org_role,
+    active: p.active,
     has_login: p.auth_user_id !== undefined,
     last_sign_in_at: cols?.last_sign_in_at ?? null,
     banned_until: cols?.banned_until ?? null,

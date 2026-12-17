@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button'
 import { api } from '../../convex/_generated/api'
 import type { StorageProjectRow, StorageProjects } from '../../convex/lib/billingTypes'
 import { LIMITS } from '../../convex/lib/limits'
-import { LimitedInput } from '../components/LimitedField'
+import { FilterSearch } from '../components/FilterSearch'
 import { SettingsGroup } from '../components/settingsPage'
 import { billingBytes, STORAGE_LIST, storageRowId } from '../lib/billingDisplay'
 import { convex } from '../lib/convex'
@@ -108,23 +108,15 @@ export function BillingStorage({ orgId, refresh }: { orgId: string; refresh: num
       description="Largest first. Archived projects and projects in Deleted items included."
       data-billing-storage=""
     >
-      <LimitedInput
+      <FilterSearch
+        limited
         ref={searchBox}
-        limit={LIMITS.search}
         aria-label="Search projects"
         data-billing-storage-search=""
         placeholder="Search projects"
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          // Escape clears a typed search first
-          if (e.key === 'Escape' && text) {
-            e.stopPropagation()
-            setText('')
-          }
-        }}
-        wrapperClassName="mb-2"
-        className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+        onValue={setText}
+        className="mb-2"
       />
       <div
         data-billing-storage-list=""

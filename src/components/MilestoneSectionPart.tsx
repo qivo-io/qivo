@@ -28,7 +28,7 @@ import { useFocusWhenGone } from '../lib/focusWhenGone'
 import { SCROLL_ANCHORING } from '../lib/scrollAnchoring'
 import { cn } from '../lib/utils'
 import type { MilestoneSection } from '../views/useMilestoneSection'
-import { LimitedInput } from './LimitedField'
+import { FilterSearch } from './FilterSearch'
 
 /* The class of a section's notes, as the Overview's lists set theirs. */
 const sectionNoteClass = 'flex flex-wrap items-center gap-2 px-0.5 py-1 text-sm text-text-2'
@@ -199,16 +199,16 @@ export function MilestoneSectionPart({
       {header}
       <div id={bodyId} className="flex flex-col gap-2">
         {open && searchable && (
-          <LimitedInput
-            limit={LIMITS.search}
+          <FilterSearch
+            limited
             data-milestone-search
             aria-label={
               side === 'upcoming' ? 'Search upcoming milestones' : 'Search past milestones'
             }
             placeholder="Search"
             value={section.text}
-            onChange={(e) => section.setText(e.target.value)}
-            className="h-control-sm w-full bg-surface-1 font-sans text-sm"
+            onValue={section.setText}
+            className="h-control-sm w-full [&_input]:text-sm"
           />
         )}
         {open && view.dropped && (

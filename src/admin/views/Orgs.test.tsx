@@ -18,7 +18,7 @@ const ORG: OrgRow = {
   plan: null,
   seats: null,
   renewal_date: null,
-  member_count: 1,
+  member_count: 2,
   guest_count: 0,
   login_count: 1,
   team_count: 0,
@@ -40,6 +40,20 @@ const DETAIL: OrgDetail = {
       kind: 'person',
       active: true,
       has_login: true,
+      last_sign_in_at: null,
+      banned_until: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+      invite: null,
+      own_login: false,
+    },
+    {
+      profile_id: 'p-relay',
+      name: 'Relay',
+      email: null,
+      org_role: 'user',
+      kind: 'agent',
+      active: false,
+      has_login: false,
       last_sign_in_at: null,
       banned_until: null,
       created_at: '2026-01-01T00:00:00.000Z',
@@ -124,6 +138,12 @@ async function submitBreakGlass(email: string) {
 }
 
 describe("an organization's page", () => {
+  it('identifies an inactive agent and its status in People', () => {
+    const agent = people().querySelector('[data-person="p-relay"]')
+    expect(agent?.textContent).toContain('Agent')
+    expect(agent?.textContent).toContain('Inactive')
+  })
+
   it('returns focus to the organization button so the operator can reopen its details', async () => {
     const back = button(host, '← All organizations')
     back.focus()

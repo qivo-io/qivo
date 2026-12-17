@@ -91,11 +91,12 @@ import {
   originalListSlice,
   pastedContent,
 } from './descPaste'
+import { menuControl } from './ground'
 import { toast } from './imgActions'
 import { InlineImageBody } from './inlineImage'
 import { Markdown, type MarkdownCaret } from './markdown'
 import { mentionSuggestion } from './mentionSuggestion'
-import { Icon } from './qivo'
+import { Icon, MenuItem } from './qivo'
 import './descEditor.css'
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform)
@@ -1500,6 +1501,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         canIndent: !!item && ed.can().sinkListItem(item),
         table: isInTable(ed.state),
         summary: ed.isActive('detailsSummary'),
+        paragraph: ed.isActive('paragraph'),
         codeBlock: ed.isActive('codeBlock'),
         h1: ed.isActive('heading', { level: 1 }),
         h2: ed.isActive('heading', { level: 2 }),
@@ -1510,19 +1512,20 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   const swallow = (e: React.MouseEvent) => e.preventDefault() // keep focus + selection in the editor
   const inlineOnly = active?.table || active?.summary
+  const styled = active?.h1 || active?.h2 || active?.h3 || active?.codeBlock
   const btn = (
     title: string,
     on: boolean | undefined,
     onClick: () => void,
     child: React.ReactNode,
-    className = '',
     disabled = false,
   ) => (
     <Button
       type="button"
       variant="ghost"
       size="icon-sm"
-      className={`text-text-1 aria-pressed:bg-primary-soft ${className}`}
+      className={menuControl('well')}
+      data-on={on ? '' : undefined}
       title={title}
       aria-label={title}
       aria-pressed={on}
@@ -1543,19 +1546,15 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     selected: boolean | undefined,
     apply: (ed: Editor) => boolean,
   ) => (
-    <Button
+    <MenuItem
       key={label}
-      type="button"
-      noTooltip
-      variant="ghost"
-      size="sm"
-      className="w-full justify-start aria-pressed:bg-primary-soft"
+      active={!!selected}
       aria-pressed={selected}
       onClick={() => {
         if (!editor) return
         applyingStyle.current = true
         setHeadMenu(false)
-        apply(editor)
+        if (!selected) apply(editor)
         focusEditor()
       }}
     >
@@ -1563,23 +1562,13 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         {symbol}
       </span>
       {label}
-    </Button>
+    </MenuItem>
   )
   const openLinkFromToolbar = () => {
     focusEditor() // the view-mode popover has no input to take focus for us
     openLinkPopover()
   }
-  // "Text" is pressed for a plain paragraph only: a bare !h1 && !h2 && !h3 is
-  // also true inside a quote or a list item, and while `active` is still null
-  const plainBlock =
-    !!active &&
-    !active.h1 &&
-    !active.h2 &&
-    !active.h3 &&
-    !active.codeBlock &&
-    !active.quote &&
-    !active.list &&
-    !inlineOnly
+  const plainBlock = !!active?.paragraph && !active.quote && !active.list && !inlineOnly
 
   const applyLink = () => {
     const ed = editorRef.current
@@ -1659,10 +1648,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  className="w-auto gap-1 px-1.5 text-text-1 aria-expanded:bg-primary-soft aria-pressed:bg-primary-soft"
+                  className={cn(menuControl('well'), 'w-auto gap-1 px-1.5')}
+                  data-on={styled ? '' : undefined}
                   title="Text style"
                   aria-label="Text style"
-                  aria-pressed={active?.h1 || active?.h2 || active?.h3 || active?.codeBlock}
+                  aria-pressed={styled}
                   disabled={formattingLocked || inlineOnly}
                 >
                   <span className="[font-size:var(--fs-sm)]">Aa</span>
@@ -1683,11 +1673,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                 {styleOption('Text', '¶', plainBlock, (ed) => ed.commands.setParagraph())}
                 {([1, 2, 3] as const).map((level) =>
                   styleOption(`Heading ${level}`, `H${level}`, active?.[`h${level}`], (ed) =>
-                    ed.commands.toggleHeading({ level }),
+                    ed.commands.setHeading({ level }),
                   ),
                 )}
                 {styleOption('Code block', '```', active?.codeBlock, (ed) =>
-                  ed.commands.toggleCodeBlock(),
+                  ed.commands.setCodeBlock(),
                 )}
               </PopoverContent>
             </Popover>
@@ -1724,7 +1714,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               <span className="[font-size:var(--fs-md)] [font-weight:700] [line-height:10px] [height:10px]">
                 ”
               </span>,
-              '',
               inlineOnly,
             )}
             {btn(
@@ -1740,7 +1729,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               active?.list === 'bulletList',
               () => chain().toggleBulletList().run(),
               <Icon name="list" size={16} />,
-              '',
               inlineOnly,
             )}
             {btn(
@@ -1748,7 +1736,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               active?.list === 'orderedList',
               () => chain().toggleOrderedList().run(),
               <span className="!font-mono [font-size:var(--fs-xs)]">1.</span>,
-              '',
               inlineOnly,
             )}
             {btn(
@@ -1756,7 +1743,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               active?.list === 'taskList',
               () => chain().toggleTaskList().run(),
               <ListChecks />,
-              '',
               inlineOnly,
             )}
           </span>
@@ -1773,7 +1759,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                 undefined,
                 () => chain().sinkListItem(active.item).run(),
                 <ListIndentIncrease />,
-                '',
                 !active.canIndent,
               )}
             </span>
