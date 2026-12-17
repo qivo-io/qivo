@@ -76,7 +76,7 @@ afterEach(() => {
 
 type Args = {
   text: string
-  label_ids?: string[]
+  labels?: { org_id: string; id: string }[]
   include_archived?: boolean
   scope?: SearchScope
   cursor?: string
@@ -438,10 +438,29 @@ async function labelTasks(t: T, name: string, ...tasks: Doc<'issues'>[]) {
     for (const task of tasks)
       await ctx.db.insert('issue_labels', { org_id, issue_id: task.id, label_id: id })
   })
-  return id
+  return { org_id, id }
 }
 
 describe('the label filter in main Search', () => {
+  it('reserves the search budget for organizations with selected labels', async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    const { sub } = await secondSeat(t, f)
+    const away = await plantIssue(t, {
+      org_id: f.otherOrg.id,
+      project_id: sub.id,
+      title: 'Review the supplier quote',
+    })
+    const label = await labelTasks(t, 'Procurement', away)
+    const ask = { text: 'review', labels: [label] }
+    MAIN_SEARCH.seats = 1
+    const page = await search(t, f.user, ask)
+    expect(ids(page)).toEqual([away.id])
+    expect(page.coverage).toEqual(COMPLETE)
+    expect(await search(t, f.user, { ...ask, scope: { org_id: f.org.id } })).toEqual(EMPTY)
+    expect(await search(t, f.viewer, ask)).toEqual(EMPTY)
+  })
+
   it('finds a sparse label before paging and reports when the search cannot cover every match', async () => {
     const t = newT({ transactionLimits: true })
     const f = await withOrg(t)
@@ -449,7 +468,7 @@ describe('the label filter in main Search', () => {
     const earlier = await task(t, f, f.sub, 'Review the complete supplier checklist')
     await plantMany(t, 299, () => ({ ...scope, title: 'Review' }))
     const label = await labelTasks(t, 'Procurement', earlier)
-    const ask = { scope, text: 'review', label_ids: [label] }
+    const ask = { scope, text: 'review', labels: [label] }
     const page = await search(t, f.user, ask)
     expect(ids(page)).toEqual([earlier.id])
     expect(page.next_cursor).toBeNull()
@@ -470,7 +489,7 @@ describe('the label filter in main Search', () => {
     const old = await task(t, f, shelf, 'Pilot run review')
     await task(t, f, f.sub, 'Design review')
     const bug = await labelTasks(t, 'Bug', first, other, archived, hidden, old)
-    const ask = { text: 'review', label_ids: [bug], include_archived: true }
+    const ask = { text: 'review', labels: [bug], include_archived: true }
     const scope = { org_id: f.org.id, project_id: f.sub.id }
     expect(ids(await search(t, f.guest, ask)).sort()).toEqual(
       [first.id, other.id, archived.id].sort(),
@@ -495,18 +514,15 @@ describe('the label filter in main Search', () => {
     const unrelated = await task(t, f, f.sub, 'Reset the board')
     const bug = await labelTasks(t, 'Bug', first, both)
     const urgent = await labelTasks(t, 'Urgent', both, last, unrelated)
-    const ask = { text: 'firmware', label_ids: [bug, urgent] }
+    const ask = { text: 'firmware', labels: [bug, urgent] }
     expect(ids(await search(t, f.user, ask))).toEqual([first.id, both.id, last.id])
-    expect(ids(await search(t, f.user, { ...ask, label_ids: [bug] }))).toEqual([first.id, both.id])
-    expect(ids(await search(t, f.user, { ...ask, label_ids: [urgent] }))).toEqual([
-      both.id,
-      last.id,
-    ])
+    expect(ids(await search(t, f.user, { ...ask, labels: [bug] }))).toEqual([first.id, both.id])
+    expect(ids(await search(t, f.user, { ...ask, labels: [urgent] }))).toEqual([both.id, last.id])
     expect(ids(await search(t, f.user, { ...ask, text: `QN-${other.num}` }))).toEqual([])
     expect(ids(await search(t, f.user, { ...ask, text: `QN-${first.num}` }))).toEqual([first.id])
     for (const text of ['urgent', 'firmware bug'])
       expect(await search(t, f.user, { ...ask, text })).toEqual(EMPTY)
-    expect(await search(t, f.user, { ...ask, label_ids: [] })).toEqual(
+    expect(await search(t, f.user, { ...ask, labels: [] })).toEqual(
       await search(t, f.user, { text: ask.text }),
     )
   })
@@ -523,18 +539,25 @@ describe('the label filter in main Search', () => {
     })
     const bug = await labelTasks(t, 'Bug', home)
     const other = await labelTasks(t, 'Bug', away)
+    const swapped = [
+      { org_id: bug.org_id, id: other.id },
+      { org_id: other.org_id, id: bug.id },
+    ]
+    expect(await search(t, f.user, { text: 'gearbox', labels: swapped })).toEqual(EMPTY)
+    const both = await search(t, f.user, { text: 'gearbox', labels: [bug, other] })
+    expect(ids(both)).toEqual([home.id, away.id])
     MAIN_SEARCH.projects = 1
-    const ask = { text: 'gearbox', label_ids: [bug] }
+    const ask = { text: 'gearbox', labels: [bug] }
     expect(ids(await search(t, f.user, ask))).toEqual([home.id])
     await t.run(async (ctx) => {
       const label = await ctx.db
         .query('labels')
-        .withIndex('by_uuid', (q) => q.eq('id', bug))
+        .withIndex('by_uuid', (q) => q.eq('id', bug.id))
         .unique()
       if (label !== null) await ctx.db.delete(label._id)
     })
     expect(ids(await search(t, f.user, ask))).toEqual([])
-    expect(ids(await search(t, f.user, { ...ask, label_ids: [bug, other] }))).toEqual([away.id])
+    expect(ids(await search(t, f.user, { ...ask, labels: [bug, other] }))).toEqual([away.id])
   })
 
   it('accepts a reordered selection on the next page and refuses a different set of labels', async () => {
@@ -546,13 +569,18 @@ describe('the label filter in main Search', () => {
     const urgent = await labelTasks(t, 'Urgent', first, next)
     MAIN_SEARCH.rows = 1
     const text = 'gearbox'
-    const page = await search(t, f.user, { text, label_ids: [bug, urgent] })
+    const page = await search(t, f.user, { text, labels: [bug, urgent] })
     expect(ids(page)).toEqual([first.id])
     const cursor = page.next_cursor ?? ''
-    const second = await search(t, f.user, { text, cursor, label_ids: [urgent, bug, bug] })
+    const second = await search(t, f.user, { text, cursor, labels: [urgent, bug, bug] })
     expect(ids(second)).toEqual([next.id])
     expect(second.next_cursor).toBeNull()
-    await expectRefusal(search(t, f.user, { text, cursor, label_ids: [urgent] }), 'bad_request')
+    await expectRefusal(search(t, f.user, { text, cursor, labels: [urgent] }), 'bad_request')
+    const changed = { id: bug.id, org_id: f.otherOrg.id }
+    await expectRefusal(
+      search(t, f.user, { text, cursor, labels: [urgent, changed] }),
+      'bad_request',
+    )
   })
 })
 

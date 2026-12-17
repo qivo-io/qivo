@@ -10731,6 +10731,7 @@ type SearchPageData = FunctionReturnType<typeof api.search.page>
 /** A narrower scope for main Search (P.fetchSearchPage) than every
     organization: one organization, and in it one project. */
 export type SearchScope = NonNullable<FunctionArgs<typeof api.search.page>['scope']>
+export type SearchLabels = NonNullable<FunctionArgs<typeof api.search.page>['labels']>
 /** A task result of main Search, with its display key ("QN-12") and the
     handle the app had for it when the page arrived (handleFor), which the
     list names its row by. Opening it reads the handle again (handleNow). */
@@ -13513,7 +13514,7 @@ const PLANNER = {
   },
   /** One page of main Search for `text` (search:page): task and project
       results ranked together across every organization of this login, or
-      the narrower `scope`. With `labelIds` it returns only tasks with any
+      the narrower `scope`. With `labels` it returns only tasks with any
       of those labels. Includes archived tasks when `includeArchived`, from
       `cursor`, the next_cursor of the page before (none for the first). A
       task row gains its display key and the handle the app has for it now,
@@ -13526,7 +13527,7 @@ const PLANNER = {
     o: {
       includeArchived: boolean
       scope?: SearchScope | null
-      labelIds?: string[]
+      labels?: SearchLabels
       cursor?: string | null
     },
   ): Promise<SearchPageAnswer> => {
@@ -13535,7 +13536,7 @@ const PLANNER = {
         text,
         include_archived: o.includeArchived,
         ...(o.scope ? { scope: o.scope } : {}),
-        ...(o.labelIds?.length ? { label_ids: o.labelIds } : {}),
+        ...(o.labels?.length ? { labels: o.labels } : {}),
         ...(o.cursor ? { cursor: o.cursor } : {}),
       })
       // shaped inside the try, so an answer of another shape is a failure

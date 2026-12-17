@@ -2233,12 +2233,14 @@ const SEARCH_ROWS = 25
  * before projects, then the newest number. 25 rows a page, an opaque
  * cursor that holds the search and where the next page starts, and always
  * complete coverage. A narrower scope keeps the tasks and projects of its
- * project. It reads no access, budget or archive, holds no archived task,
- * and refuses a cursor of another search only as an error.
+ * project. Label selections keep tasks with any selected label of the
+ * fixture organization. It reads no access, budget or archive, holds no
+ * archived task, and refuses a cursor of another search only as an error.
  */
-function searchPage({ text, include_archived, scope, label_ids, cursor }) {
+function searchPage({ text, include_archived, scope, labels = [], cursor }) {
   const terms = searchTerms(text)
-  const selected = new Set(label_ids)
+  const labelKey = ({ org_id, id }) => JSON.stringify([org_id, id])
+  const selected = new Set(labels.map(labelKey))
   const key = JSON.stringify([text, include_archived, scope ?? null, [...selected].sort()])
   let from = 0
   if (cursor !== undefined) {
@@ -2257,9 +2259,15 @@ function searchPage({ text, include_archived, scope, label_ids, cursor }) {
   const matches = []
   if (terms.length > 0) {
     const labeled = new Set()
-    if (selected.size > 0)
+    if (selected.size > 0 && (!scope || scope.org_id === org)) {
+      const local = new Set(
+        snapshot.labels
+          .filter((label) => label.org_id === org && selected.has(labelKey(label)))
+          .map((label) => label.id),
+      )
       for (const { issue_id, label_id } of snapshot.issueLabels)
-        if (selected.has(label_id)) labeled.add(issue_id)
+        if (local.has(label_id)) labeled.add(issue_id)
+    }
     for (const row of tasks) {
       if (selected.size > 0 && !labeled.has(row.id)) continue
       const project = projects.find((p) => p.id === row.project_id)

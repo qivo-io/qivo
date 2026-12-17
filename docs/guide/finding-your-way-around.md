@@ -391,6 +391,10 @@ Search shows only tasks that match your text and have at least one
 selected label. Clearing the text hides the results and keeps your
 selection. Choose **All labels** again to clear the filter.
 
+If someone deletes a selected label, it shows as **Unavailable**.
+Search keeps matching any other selected labels. If none are available,
+the results stay empty. Select the unavailable label to remove it.
+
 With **All projects**, the list groups labels by organization. Choosing a
 project or organization under **Search in** keeps only that organization's
 labels selected. Browse 25 at a time with **Load more**. After 200, use

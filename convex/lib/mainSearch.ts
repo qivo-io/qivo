@@ -2,8 +2,9 @@
  * left menu (search.ts page). One call answers one page of up to
  * MAIN_SEARCH.rows results for a search text, across every organization
  * where the login holds a seat, or the scope the caller narrows it to, with
- * or without archived tasks. A label selection skips the project name
- * searches below and keeps only tasks carrying any selected label.
+ * or without archived tasks. A label selection narrows the seats to the
+ * labels' organizations before the search divides its reads. It skips the
+ * project name searches and keeps only tasks carrying any selected label.
  * It never adds label names to the searched text.
  *
  * Each seat searches its places, which are the live projects the caller
@@ -345,15 +346,19 @@ const searchKey = async (
   terms: readonly SearchTerm[],
   includeArchived: boolean,
   scope: SearchScope | undefined,
-  labels: readonly string[],
-): Promise<string> =>
-  JSON.stringify([
+  labels: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<string> => {
+  const selection = [...labels]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([org, ids]) => [org, [...ids].sort()])
+  return JSON.stringify([
     terms.map((t) => [t.word, t.prefix, t.num === undefined ? 'w' : t.num]),
     includeArchived,
     scope?.org_id ?? null,
     scope?.project_id ?? null,
-    ...(labels.length === 0 ? [] : [await digestText(JSON.stringify(labels))]),
+    ...(selection.length === 0 ? [] : [await digestText(JSON.stringify(selection))]),
   ])
+}
 
 /** The cursor of the position after `position` for the search of `key`. */
 const searchCursorText = async (key: string, p: Position): Promise<string> =>
@@ -1016,7 +1021,7 @@ export async function mainSearchPage(
   args: {
     text: string
     include_archived: boolean
-    label_ids?: string[]
+    labels?: { org_id: string; id: string }[]
     scope?: SearchScope
     cursor?: string
   },
@@ -1024,8 +1029,12 @@ export async function mainSearchPage(
 ): Promise<MainSearchPage> {
   const terms = searchTerms(limitedText(LIMITS.search, args.text))
   const include = args.include_archived
-  const selected = new Set(args.label_ids)
-  const labels = [...selected].sort()
+  const labels = new Map<string, Set<string>>()
+  for (const { org_id, id } of args.labels ?? []) {
+    const ids = labels.get(org_id) ?? new Set<string>()
+    ids.add(id)
+    labels.set(org_id, ids)
+  }
   const key = await searchKey(terms, include, args.scope, labels)
   const after = args.cursor === undefined ? null : await parseSearchCursor(args.cursor, key)
   if (args.cursor !== undefined && after === null)
@@ -1034,6 +1043,7 @@ export async function mainSearchPage(
   if (terms.length === 0) return empty
   const seats = [...myProfiles.values()]
     .filter((me) => args.scope === undefined || me.org_id === args.scope.org_id)
+    .filter((me) => labels.size === 0 || labels.has(me.org_id))
     .sort((a, b) => (seatKey(a) < seatKey(b) ? -1 : 1))
   if (seats.length === 0) return empty
 
@@ -1173,9 +1183,12 @@ export async function mainSearchPage(
   }
 
   const carriesLabel = async (org: string, taskId: string) => {
+    const selected = labels.get(org)
+    if (selected === undefined) return false
+    const single = selected.size === 1 ? selected.values().next().value : undefined
     const assignments = ctx.db.query('issue_labels').withIndex('by_issue_label', (q) => {
       const task = q.eq('issue_id', taskId)
-      return labels.length === 1 ? task.eq('label_id', labels[0]) : task
+      return single === undefined ? task : task.eq('label_id', single)
     })
     await gather.need(1, 1)
     for await (const row of assignments) {
@@ -1201,7 +1214,7 @@ export async function mainSearchPage(
       if (readable === null) return
       fields.description = readable
     }
-    if (labels.length > 0 && !(await carriesLabel(task.org_id, task.id))) return
+    if (labels.size > 0 && !(await carriesLabel(task.org_id, task.id))) return
     const score = scoreOf(terms, fields)
     add({
       score,
@@ -1237,7 +1250,7 @@ export async function mainSearchPage(
     if (!(await seat.shows(row.project_id, gather))) return
     const readable = matchedText({ title: '', description: '' }, row.description)
     if (readable === null) return
-    if (labels.length > 0 && !(await carriesLabel(row.org_id, row.issue_id))) return
+    if (labels.size > 0 && !(await carriesLabel(row.org_id, row.issue_id))) return
     add({
       score: scoreOf(terms, { title: '', description: readable }),
       kind: TASK_KIND,
@@ -1344,7 +1357,7 @@ export async function mainSearchPage(
     const { me } = seat
     try {
       // names it sees, all searched with no read
-      if (labels.length === 0 && seat.names !== null && seat.names.length > 0) {
+      if (labels.size === 0 && seat.names !== null && seat.names.length > 0) {
         begin(seat)
         for (const p of seat.names) if (nameFits(p)) addName(seat, p)
       }
@@ -1369,7 +1382,7 @@ export async function mainSearchPage(
         }
         if (shown !== null) await judgeShown(seat, shown)
       }
-      if (labels.length === 0 && seat.names === null) await searchNames(seat)
+      if (labels.size === 0 && seat.names === null) await searchNames(seat)
       for (const place of seat.places) {
         const titles = ctx.db.query('issues').withSearchIndex('search_title', (q) => {
           let f = q.search('title', text).eq('org_id', me.org_id)

@@ -1,10 +1,10 @@
-import { type RefObject, useRef, useState } from 'react'
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { LIMITS } from '../../convex/lib/limits'
 import { FieldTrigger } from '../components/FieldTrigger'
 import { FilterSearch } from '../components/FilterSearch'
 import { ChoiceEnd, PickerList } from '../components/pickerParts'
 import { escapeClearsFirst, LABEL_WORDS } from '../components/pickerWords'
-import { MenuDivider, MenuItem, Popover } from '../components/qivo'
+import { Icon, MenuDivider, MenuItem, Popover } from '../components/qivo'
 import { limitSentence } from '../lib/fieldLimits'
 import { useFocusAfterRender, useFocusWhenGone } from '../lib/focusWhenGone'
 import { useLoadMore } from '../lib/loadMore'
@@ -13,7 +13,7 @@ import { PICKER_CAPS } from '../lib/pickerCaps'
 import { useMobile } from '../lib/useMobile'
 import { type LabelChoice, type LabelChoices, P } from '../store/planner'
 
-export type SearchLabel = LabelChoice & { org: string }
+export type SearchLabel = LabelChoice & { org_id: string; unavailable?: boolean }
 
 type Selection = {
   selected: SearchLabel[]
@@ -63,13 +63,24 @@ function OrganizationLabels({
   )
   useFocusWhenGone(end === 'failed', focusSearch)
   const focusAfter = useFocusAfterRender()
-  const current = selected.filter((label) => label.org === org)
-  const checked = new Set(current.map((label) => label.id))
+  const current = selected.filter((label) => label.org_id === org)
+  const checked = new Map(current.map((label) => [label.id, label]))
   const loaded = new Set(list.rows.map((label) => label.id))
   const first = list.answers[0]
   const exact = first?.state === 'ready' ? first.exact : null
   const extra = search === '' ? current : exact ? [exact] : []
-  const rows = [...extra.filter((label) => !loaded.has(label.id)), ...list.rows]
+  const batch = [...extra.filter((label) => !loaded.has(label.id)), ...list.rows]
+  const previous = useRef(new Map<string, SearchLabel>())
+  const rows: SearchLabel[] = []
+  for (const row of batch) {
+    const label = checked.get(row.id) ?? previous.current.get(row.id) ?? { ...row, org_id: org }
+    if (!label.unavailable || checked.has(label.id)) rows.push(label)
+  }
+  useLayoutEffect(() => {
+    for (const label of current) previous.current.set(label.id, label)
+    for (const id of previous.current.keys())
+      if (!loaded.has(id) && exact?.id !== id) previous.current.delete(id)
+  })
 
   return (
     <div ref={group}>
@@ -84,16 +95,25 @@ function OrganizationLabels({
           <MenuItem
             key={label.id}
             data-label-option={label.id}
+            data-label-unavailable={label.unavailable || undefined}
+            aria-label={label.unavailable ? `Remove unavailable label ${label.name}` : undefined}
             active={active}
             aria-pressed={active}
             onClick={() => {
               if (active) {
                 focusAfter(focusSearch)
                 onChange(selected.filter((item) => item.id !== label.id))
-              } else onChange([...selected, { ...label, org }])
+              } else onChange([...selected, label])
             }}
           >
-            <LabelDot color={label.color} />
+            {label.unavailable ? (
+              <>
+                <Icon name="close" size={14} />
+                <span className="text-sm text-text-2">Unavailable</span>
+              </>
+            ) : (
+              <LabelDot color={label.color} />
+            )}
             <span className="min-w-0 truncate">{label.name}</span>
           </MenuItem>
         )
@@ -186,8 +206,13 @@ export function SearchLabelPicker({
   onChange,
 }: Selection & { org?: string; disabled: boolean }) {
   const mobile = useMobile()
+  const unavailable = selected.filter((label) => label.unavailable).length
   const text =
-    selected.length > 1 ? `${selected.length} labels` : (selected[0]?.name ?? 'All labels')
+    selected.length > 1
+      ? `${selected.length} labels${unavailable ? `, ${unavailable} unavailable` : ''}`
+      : unavailable
+        ? 'Unavailable label'
+        : (selected[0]?.name ?? 'All labels')
   return (
     <Popover
       picker
@@ -204,7 +229,7 @@ export function SearchLabelPicker({
           aria-label={`Labels, ${text}`}
           className="h-control-sm min-w-0 max-w-[180px] font-sans"
         >
-          {selected.length === 1 && <LabelDot color={selected[0].color} />}
+          {selected.length === 1 && !unavailable && <LabelDot color={selected[0].color} />}
           <span className="min-w-0 truncate">{text}</span>
         </FieldTrigger>
       )}
