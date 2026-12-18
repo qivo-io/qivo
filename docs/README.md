@@ -12,7 +12,7 @@ The table below lists source material and credits.
 | [Instrument Sans license](../public/fonts/instrument-sans-OFL.txt) | Instrument Sans Project Authors | The application's main font |
 | [Geist Mono license](../public/fonts/geist-mono-OFL.txt) | Geist Project Authors | The application's monospaced font |
 | [Manrope license](../website/public/marketing/fonts/manrope-OFL.txt) | Manrope Project Authors | The website's font |
-| [Upper Austria landscape](https://www.pexels.com/photo/38754765/) | Leonhard Niederwimmer via Pexels | Background in product screenshots on the website |
+| [Austrian meadows with cows and a river](../website/public/marketing/README.md) | Qivo | Background in product screenshots on the website |
 | [Agent pictures](../public/agent-portraits/) | Qivo's [original set](https://github.com/qivo-io/qivo/pull/595) and [four revisions](https://github.com/qivo-io/qivo/pull/600) | Robot portraits for personal and organization agents |
 | [Demo portraits](../scripts/demo/assets/) | [Generated for Northstar Labs](../README.md#repository-boundary-and-license) | Fictional people in the demo |
-| [Photo metadata](../src/lib/fixtures/background-windows-exif.json) | Sam Lim via Pexels | Metadata from a supplied photo for testing image uploads. The file contains no pixels. |
+| [Image metadata](../src/lib/fixtures/background-windows-exif.json) | Qivo | Synthetic metadata for testing image uploads. The file contains no pixels. |

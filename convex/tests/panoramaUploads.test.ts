@@ -299,16 +299,16 @@ describe('manual background library uploads', () => {
 
   it('retains trimmed location and a canonical filename through approval and calendar selection', async () => {
     const { t, op } = await setup()
-    const result = await upload(op, await store(t), {
-      title: ' Misty mountain peaks ',
-      location: ' Huangshan, China ',
-      creator: ' Sam Lim ',
+    const result = await upload(op, await store(t, png(1672, 941), 'image/png'), {
+      title: ' Austrian meadows with cows and a river ',
+      location: ' Austria ',
+      creator: ' Qivo ',
     })
     const details = {
-      title: 'Misty mountain peaks',
-      location: 'Huangshan, China',
-      creator: 'Sam Lim',
-      filename: 'misty-mountain-peaks_sam-lim.jpg',
+      title: 'Austrian meadows with cows and a river',
+      location: 'Austria',
+      creator: 'Qivo',
+      filename: 'austrian-meadows-wit_qivo.png',
     }
     expect(result.image).toMatchObject(details)
     const [image] = await images(t)

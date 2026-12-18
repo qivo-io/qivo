@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { panoramaFilename } from '../lib/panoramaFilename'
 
 describe('saved image filenames', () => {
-  it('uses the title and creator from the supplied mountain photo', () => {
-    expect(panoramaFilename('Misty mountain peaks', 'Sam Lim', 'image/jpeg')).toBe(
-      'misty-mountain-peaks_sam-lim.jpg',
+  it('cuts the title at 20 characters even in the middle of a word', () => {
+    expect(panoramaFilename('Austrian meadows with cows and a river', 'Qivo', 'image/png')).toBe(
+      'austrian-meadows-wit_qivo.png',
     )
   })
 
@@ -23,7 +23,7 @@ describe('saved image filenames', () => {
       '雾-山-湖_åse-berg.webp',
     )
     expect(panoramaFilename('../', '"<>|', 'image/jpeg')).toBe('image_creator.jpg')
-    expect(panoramaFilename('Cafe\u0301', 'SAM LIM', 'image/jpeg')).toBe('café_sam-lim.jpg')
+    expect(panoramaFilename('Cafe\u0301', 'QIVO', 'image/jpeg')).toBe('café_qivo.jpg')
   })
 
   it('chooses a canonical extension from the validated image type', () => {

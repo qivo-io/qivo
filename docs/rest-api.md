@@ -3701,7 +3701,8 @@ and `agent_reviewer`. Removed images retain provenance but have no preview.
 Images saved through the uploader in Qivo Admin also expose their generated
 `filename` and optional `location`. The filename joins the first 20 characters
 of the title and creator with `_`, lowercases them and replaces spaces with
-dashes, for example `misty-mountain-peaks_sam-lim.jpg`. Unsafe filename
+dashes. For example, a PNG titled “Austrian meadows with cows and a river”
+by Qivo gets the filename `austrian-meadows-wit_qivo.png`. Unsafe filename
 punctuation is replaced with dashes. These fields may be absent on older
 images; an empty location is omitted. The filename is retained image metadata;
 `image_url` remains an opaque Convex storage URL.
