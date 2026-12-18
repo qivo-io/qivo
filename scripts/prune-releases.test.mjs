@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { pruneReleases } from './prune-releases.mjs'
 
-const published = (id, day) => ({ id, draft: false, published_at: `2026-12-${day}T12:00:00Z` })
+const published = (id, day) => ({
+  id,
+  tag_name: `v1.0.${id}`,
+  draft: false,
+  published_at: `2026-12-${day}T12:00:00Z`,
+})
 const recent = [11, 12, 13, 14, 15].map((day, index) => published(index + 1, day))
+const deployed = (id) => ({
+  action: 'completed',
+  workflow_run: {
+    conclusion: 'success',
+    head_branch: `v1.0.${id}`,
+    created_at: '2026-12-16T12:00:00Z',
+  },
+})
 
 function cleanup(releases, change = {}, duringPause = () => {}) {
   const effects = []
@@ -28,10 +41,35 @@ function cleanup(releases, change = {}, duringPause = () => {}) {
     effects.push(`wait ${ms}`)
     duringPause(remaining)
   }
-  return { run: () => pruneReleases(github, pause), effects, remaining }
+  return { run: (event = deployed(5)) => pruneReleases(github, event, pause), effects, remaining }
 }
 
 describe('pruning GitHub releases', () => {
+  it('keeps five through release 6 when its cleanup runs again after release 7 fails', async () => {
+    const { run, effects } = cleanup([...recent, published(6, 16), published(7, 17)])
+    await run(deployed(6))
+    expect(effects).toEqual(['DELETE /repos/qivo-io/qivo/releases/1'])
+  })
+
+  it.each([
+    ['withdrawn', []],
+    ['republished', [published(6, 18)]],
+  ])('skips cleanup if the deployed release was %s', async (_change, trigger) => {
+    const { run, effects } = cleanup([...recent, ...trigger, published(7, 17)])
+    await expect(run(deployed(6))).resolves.toBe(0)
+    expect(effects).toEqual([])
+  })
+
+  it.each([
+    ['requested', null],
+    ['completed', 'failure'],
+  ])('ignores a production run with action %s and conclusion %s', async (action, conclusion) => {
+    const { run, effects } = cleanup([...recent, published(6, 16)])
+    const event = { action, workflow_run: { ...deployed(6).workflow_run, conclusion } }
+    await expect(run(event)).resolves.toBe(0)
+    expect(effects).toEqual([])
+  })
+
   it('keeps the latest five across all pages and favors higher IDs on ties', async () => {
     const drafts = Array.from({ length: 995 }, (_, index) => ({ id: index + 8, draft: true }))
     const { run, effects } = cleanup([
@@ -72,8 +110,18 @@ describe('pruning GitHub releases', () => {
     const { run, remaining } = cleanup(releases, {}, (list) => {
       list.pop()
     })
-    await expect(run()).resolves.toBe(1)
+    await expect(run(deployed(6))).resolves.toBe(1)
     expect(remaining).toEqual(recent)
+  })
+
+  it('excludes newer publications when rechecking the fifth release', async () => {
+    const releases = [published(7, 10), ...recent, published(6, 16)]
+    const { run, effects } = cleanup(releases, {}, (list) => {
+      const withdrawn = list.findIndex((item) => item.id === 5)
+      list.splice(withdrawn, 1, published(8, 17))
+    })
+    await run(deployed(6))
+    expect(effects).toEqual(['DELETE /repos/qivo-io/qivo/releases/7', 'wait 1000'])
   })
 
   it('continues past an older release deleted by hand during cleanup', async () => {
