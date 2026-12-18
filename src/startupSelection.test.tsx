@@ -1154,24 +1154,47 @@ describe('the access guard and Settings', { timeout: 60_000 }, () => {
     expect(note()).toBe('')
   })
 
-  it('takes the note the guard showed away when a delete’s delivery landed before its answer', async () => {
-    const snap = world()
-    await app(snap, '/app/testbed/board/p/11')
+  async function deleteFirmwareWithDeliveryFirst(parent: 'held' | 'released') {
+    await app(world(), '/app/testbed/board/p/11')
     await until(() => shown() === 'kanban', 'the Board')
     settings.gone = { id: FW, parent: LUMA }
     await click(q('aside [data-settings-nav]'))
     await until(() => q('[data-gone]'), 'Settings')
-    // the delivery without Firmware lands first
+    if (parent === 'held') await act(async () => store.P.nameProjects('another view', [LUMA]))
+    const reading = () => store.P.cacheStats().reads.flat()
+    expect(reading()).toContain(FW)
     publish({
       ...server,
       projects: server.projects.filter((p) => p.id !== FW),
       delivered_at: '2026-09-15T09:00:00.000Z',
     })
-    await settle()
+    await until(() => !reading().includes(FW), 'the guard releasing Firmware')
+    const state = parent === 'held' ? 'ok' : 'loading'
+    await until(() => store.P.projectState(LUMA) === state, `Luma Sensor ${state}`)
     await click(q('[data-gone]'))
+    if (parent === 'held') await act(async () => store.P.nameProjects('another view', []))
     await click(q('[data-exit]'))
-    await until(() => location.pathname === '/app/testbed/board/p/10', "the parent's Board")
+  }
+
+  it("opens the parent's Board when the guard sees the deletion first and another view keeps the parent confirmed", async () => {
+    await deleteFirmwareWithDeliveryFirst('held')
+    await until(
+      () =>
+        shown() === 'kanban' &&
+        q('[data-scope-crumb] h1')?.textContent === 'Luma Sensor' &&
+        location.pathname === '/app/testbed/board/p/10',
+      "Luma Sensor's Board at its own address",
+    )
     expect(q('[data-project-chooser]')).toBeNull()
+  })
+
+  it('shows the chooser without a note when the guard sees the deletion first and the parent is no longer confirmed', async () => {
+    await deleteFirmwareWithDeliveryFirst('released')
+    await until(
+      () => chooserState() === 'choose' && location.pathname === '/app/testbed',
+      'the chooser at the front door',
+    )
+    expect(note()).toBe('')
   })
 })
 
