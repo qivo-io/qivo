@@ -33,7 +33,7 @@ jobs:
           check-latest: true
       - name: Check the Node version
         run: node scripts/node-version.mjs
-      - name: Keep the five most recently published releases
+      - name: Keep the deployed release, the four before it and any newer releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/prune-releases.mjs
