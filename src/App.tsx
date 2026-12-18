@@ -1698,7 +1698,7 @@ function App() {
     if (!liveScope(sc) || sc === scope || hidesUnsaved(sc)) return
     taskScope.current = sc
     setScope(sc)
-  }, [scope, openIssue, rev])
+  }, [scope, openIssue, rev, refRev])
   useEffect(() => () => P.nameProjects(SETTLE_OWNER, []), [])
   /* Remember what each address opened, so the gate can tell a MOVED address
      from one this login has simply never followed. Deliberately after the
