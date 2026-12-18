@@ -369,6 +369,15 @@ async function click(element: Element | null | undefined) {
   if (!(element instanceof HTMLElement)) throw new Error('nothing to click')
   await act(async () => element.click())
 }
+async function press(element: Element | null) {
+  if (!element) throw new Error('nothing to press')
+  const events = element.matches(':disabled')
+    ? ['pointerdown', 'pointerup']
+    : ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']
+  await act(async () => {
+    for (const type of events) element.dispatchEvent(new MouseEvent(type, { bubbles: true }))
+  })
+}
 async function clickAt(word: Element, offset: number) {
   const caret = document.createRange()
   caret.setStart(word.firstChild!, offset)
@@ -697,6 +706,29 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
       ['c-1', 'Gain measured twice'],
     ])
   })
+
+  it.each(['header', 'backdrop'])(
+    'closes only Insert when clicking the Activity window’s %s',
+    async (target) => {
+      await load(true)
+      await openShown(FAR)
+      await answer('snapshot:threadComments', { comments: [], earlier: false })
+      await click(document.querySelector('[data-act-popout]'))
+      await editorOf('Leave a comment')
+      const frame = document.querySelector('[data-focus-window="Activity"]')
+      if (!frame) throw new Error('missing Activity window')
+      const insert = frame.querySelector('[aria-label="Insert"]')
+      await click(insert)
+      await nextFrame()
+      expect(insert?.getAttribute('aria-expanded')).toBe('true')
+      await press(target === 'header' ? frame.querySelector('[data-issue-header]') : frame)
+      expect(document.querySelector('[data-focus-window="Activity"]')).not.toBeNull()
+      expect(insert?.getAttribute('aria-expanded')).toBe('false')
+      await press(frame)
+      expect(document.querySelector('[data-focus-window]')).toBeNull()
+      expect(onClose).not.toHaveBeenCalled()
+    },
+  )
 
   it('keeps a new comment for retry when closing Activity during a refused save', async () => {
     await load(true)
@@ -3112,6 +3144,36 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
       id: FAM,
       patch: { assignee_id: 'mira' },
     })
+  })
+
+  it('closes the owner list without a pick when clicking elsewhere in the task window', async () => {
+    await load()
+    await pickersAnswer()
+    await openShown(FAM)
+    await nextFrame()
+    for (const label of ['Assignee', 'Reviewer']) {
+      await click(field(label))
+      await settle()
+      expect(field(label)?.getAttribute('aria-expanded')).toBe('true')
+      await press(dialog())
+      expect(field(label)?.getAttribute('aria-expanded')).toBe('false')
+    }
+    expect(onClose).not.toHaveBeenCalled()
+    expect(sentArgs('issues:update')).toHaveLength(0)
+  })
+
+  it('closes the owner list on a disabled task control', async () => {
+    await load(false, (next) => next.issues.push(far({ status: 'done' })))
+    await pickersAnswer()
+    await openShown(FAR)
+    await nextFrame()
+    await click(field('Assignee'))
+    await settle()
+    expect(field('Assignee')?.getAttribute('aria-expanded')).toBe('true')
+    await press(document.querySelector('[data-plan-on-roadmap]:disabled'))
+    expect(field('Assignee')?.getAttribute('aria-expanded')).toBe('false')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(sentArgs('issues:update')).toHaveLength(0)
   })
 
   it('shows a reader without Edit the holder’s name, read-only, with nothing read', async () => {

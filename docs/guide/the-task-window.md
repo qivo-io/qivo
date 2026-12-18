@@ -303,8 +303,9 @@ All / Comments filter follows you. A draft does not move between the column
 and the window, so opening or closing the window while that section holds
 unsent text asks before the text is discarded. Wait for a description or
 comment to finish saving before opening or closing that section's window.
-This also applies to collapsing **Description** in Inbox. Close the window
-with **X** or **Esc** to return to the task.
+This also applies to collapsing **Description** in Inbox. If a formatting
+menu is open, clicking outside the window closes the menu first. Close the
+window with **X** or **Esc** to return to the task.
 
 ## The details column
 
@@ -329,7 +330,8 @@ access from the task itself.
 **Assignee** and **Reviewer** open a list of the people who can take the
 task, 25 at a time with **Load more**, after **Unassigned** or
 **No reviewer** and the current assignee or reviewer, checked. Choose
-**Unassigned** or **No reviewer** to clear the field. The search finds a
+**Unassigned** or **No reviewer** to clear the field. Click outside the
+list to close it without changing the field. The search finds a
 person when every word you type is in their name, in any order, ignoring
 case and accents. After 500 people the list asks you to search. A current
 assignee or reviewer who can no longer take the task stays named and

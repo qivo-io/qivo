@@ -23,6 +23,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { hasTooltip } from '@/lib/passEscapeOn'
+import { PopoverFrameContext } from '@/lib/popoverFrame'
 import { useLatest } from '@/lib/useLatest'
 import { cn } from '@/lib/utils'
 import { usePlannerVersion } from '@/store/usePlannerVersion'
@@ -361,6 +362,13 @@ function keepTabInWindow(event: KeyboardEvent) {
   }
 }
 
+function pressedBackdrop(event: React.MouseEvent) {
+  return (
+    event.target === event.currentTarget &&
+    !document.querySelector('[data-fieldselect-menu], [data-slot="popover-content"]')
+  )
+}
+
 /* One section of the task, alone in its own window — the description, or the
    Activity thread — for when there is too much of it to read in a column
    sharing the window with everything else.
@@ -442,21 +450,24 @@ function FocusWindow({
       aria-label={name}
       data-modal-shell
       data-focus-window={name}
-      onMouseDown={onClose}
+      onMouseDown={(event) => {
+        if (pressedBackdrop(event)) onClose()
+      }}
       className="[position:fixed] [inset:0] [z-index:100] [display:grid] [place-items:start_center] [padding:calc(8vh/var(--app-scale,1))_calc(6vw/var(--app-scale,1))]"
     >
       <div
         data-issue-design="alignment"
         data-floating-surface
         className="animate-in fade-in zoom-in-95 [width:980px] [max-width:calc(88vw/var(--app-scale,1))] [height:calc(84vh/var(--app-scale,1))] [display:flex] [flex-direction:column] [background:var(--background)] [border:1px_solid_var(--border)] [border-radius:var(--r-lg)] [box-shadow:var(--qivo-shadow-pop)] [overflow:hidden]"
-        onMouseDown={(e) => e.stopPropagation()}
       >
-        <UnsentScopeContext.Provider value={scope}>{children}</UnsentScopeContext.Provider>
+        <PopoverFrameContext.Provider value={shell}>
+          <UnsentScopeContext.Provider value={scope}>{children}</UnsentScopeContext.Provider>
+        </PopoverFrameContext.Provider>
       </div>
       {/* The backdrop stands beside the window, under it, rather than around
           it, so the window's own blur still reaches the page (appearance.css).
           Last, so the phone rules for the shell's first child keep the window. */}
-      <div data-scrim aria-hidden="true" className="[position:fixed] [inset:0] [z-index:-1]" />
+      <div data-scrim aria-hidden="true" className="pointer-events-none fixed inset-0 -z-1" />
     </div>,
     document.getElementById('root') ?? document.body,
   )
@@ -3901,9 +3912,7 @@ function IssueDetail({
           embedded
             ? undefined
             : (e) => {
-                scrimDownRef.current =
-                  e.target === e.currentTarget &&
-                  !document.querySelector('[data-fieldselect-menu], [data-slot="popover-content"]')
+                scrimDownRef.current = pressedBackdrop(e)
               }
         }
         onClick={
@@ -3958,7 +3967,6 @@ function IssueDetail({
               ? 'min-h-0 min-w-0 flex-1 rounded-none border-0 shadow-none'
               : 'min-w-0 w-full h-[calc(92vh/var(--app-scale,1))] rounded-xl border border-border shadow-pop'
           }`}
-          onClick={embedded ? undefined : (e) => e.stopPropagation()}
           style={
             embedded
               ? undefined
@@ -3989,7 +3997,7 @@ function IssueDetail({
             />
           )}
           {it && (
-            <>
+            <PopoverFrameContext.Provider value={frameRef}>
               {/* Where the task lives, over its title, and the window's own
                 controls hard against the top-right corner. The breadcrumb
                 began as the embedded pane's stand-in for the details column it
@@ -5024,7 +5032,7 @@ function IssueDetail({
                   </aside>
                 )}
               </div>
-            </>
+            </PopoverFrameContext.Provider>
           )}
         </div>
       </div>
