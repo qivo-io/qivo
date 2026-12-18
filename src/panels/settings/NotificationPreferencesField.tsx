@@ -50,7 +50,7 @@ function PreferenceCheckbox({
   return (
     <label
       htmlFor={id}
-      className="flex min-h-11 cursor-pointer items-center justify-center rounded-md hover:bg-hover has-disabled:cursor-not-allowed"
+      className="flex min-h-11 cursor-pointer items-center justify-center rounded-md not-has-aria-disabled:hover:bg-hover has-disabled:cursor-not-allowed"
     >
       <Checkbox
         id={id}
