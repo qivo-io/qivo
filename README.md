@@ -201,11 +201,13 @@ Draft releases and prereleases do not deploy production. Vercel production
 projects reject Git and deploy-hook deployment requests.
 
 The separate **Prune releases** workflow runs its cleanup job only after
-**Production release** succeeds, including on a rerun. If a deployment fails,
-is canceled or is skipped, cleanup waits until the next successful production
-deployment. It keeps the five most recently published GitHub releases,
-including prereleases, and deletes older releases and their attached assets.
-It leaves drafts, Git tags and deployments untouched.
+**Production release** succeeds, including on a rerun. Failed, canceled and
+skipped deployments do not trigger cleanup. Each run keeps the deployed
+release and the four GitHub releases published immediately before it,
+including prereleases. It deletes older releases and their attached assets.
+Even on a retry, cleanup ignores newer releases. It stops if the deployed
+release is missing or was republished after the original production run
+started. Drafts, Git tags and deployments stay untouched.
 
 Setup, validation, failure handling and rollback are described in
 `docs/deployment.md` of the private qivo-internal repository. Never expose

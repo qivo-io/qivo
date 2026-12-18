@@ -1,28 +1,35 @@
+import { readFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { apiClient, listReleases, REPOSITORY } from './deploy-environment.mjs'
 
 const KEEP = 5
 
-async function publishedReleases(github) {
-  return (await listReleases(github))
+async function releasesThroughDeployment(github, run) {
+  const releases = (await listReleases(github))
     .filter((release) => !release.draft)
-    .map(({ id, published_at }) => {
+    .map(({ id, tag_name, published_at }) => {
       const date = new Date(published_at)
       const iso = date.toJSON()
       if (!iso || (iso !== published_at && iso.replace('.000Z', 'Z') !== published_at))
         throw new Error(`Invalid publication time for release ${id}.`)
-      return { id, published_at, time: date.getTime() }
+      return { id, tag_name, published_at, time: date.getTime() }
     })
     .sort((a, b) => b.time - a.time || b.id - a.id)
+  const deployed = releases.findIndex(
+    (release) => release.tag_name === run.head_branch && release.time <= Date.parse(run.created_at),
+  )
+  return deployed < 0 ? [] : releases.slice(deployed)
 }
 
-export async function pruneReleases(github, pause = sleep) {
-  const older = (await publishedReleases(github)).slice(KEEP).reverse()
+export async function pruneReleases(github, event, pause = sleep) {
+  const run = event.workflow_run
+  if (event.action !== 'completed' || run?.conclusion !== 'success' || !run.head_branch) return 0
+  const older = (await releasesThroughDeployment(github, run)).slice(KEEP).reverse()
   let deleted = 0
   for (const [index, release] of older.entries()) {
     if (index > 0) {
       await pause(1000)
-      const keep = (await publishedReleases(github)).slice(0, KEEP)
+      const keep = (await releasesThroughDeployment(github, run)).slice(0, KEEP)
       if (keep.length < KEEP || keep.some((item) => item.id === release.id)) break
     }
     const path = `/repos/${REPOSITORY}/releases/${release.id}`
@@ -47,6 +54,8 @@ if (import.meta.main) {
   )
     throw new Error('Only the upstream release workflow may prune releases.')
   if (!process.env.GH_TOKEN) throw new Error('GH_TOKEN is required.')
-  const count = await pruneReleases(apiClient('https://api.github.com', process.env.GH_TOKEN))
+  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
+  const github = apiClient('https://api.github.com', process.env.GH_TOKEN)
+  const count = await pruneReleases(github, event)
   console.log(`Deleted ${count} older GitHub releases.`)
 }
