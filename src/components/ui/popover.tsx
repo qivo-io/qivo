@@ -2,6 +2,7 @@ import { Popover as PopoverPrimitive } from 'radix-ui'
 import * as React from 'react'
 
 import { CLOSING_INERT, closingGuard } from '@/lib/closingGuard'
+import { useDismissOnDisabledPress } from '@/lib/popoverFrame'
 import { cn } from '@/lib/utils'
 import { LayerOpenContext, useLayerOpen, useViewHidden } from '@/lib/viewHidden'
 
@@ -12,6 +13,7 @@ function Popover({
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Root>) {
   const layer = useLayerOpen({ open, defaultOpen, onOpenChange })
+  useDismissOnDisabledPress(open && !props.modal ? onOpenChange : undefined)
   return (
     <LayerOpenContext.Provider value={layer.open}>
       <PopoverPrimitive.Root data-slot="popover" {...layer.props} {...props} />

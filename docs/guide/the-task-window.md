@@ -303,8 +303,9 @@ All / Comments filter follows you. A draft does not move between the column
 and the window, so opening or closing the window while that section holds
 unsent text asks before the text is discarded. Wait for a description or
 comment to finish saving before opening or closing that section's window.
-This also applies to collapsing **Description** in Inbox. Close the window
-with **X** or **Esc** to return to the task.
+This also applies to collapsing **Description** in Inbox. If a formatting
+menu is open, clicking outside the window closes the menu first. Close the
+window with **X** or **Esc** to return to the task.
 
 ## The details column
 
