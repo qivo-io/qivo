@@ -3958,7 +3958,6 @@ function IssueDetail({
               ? 'min-h-0 min-w-0 flex-1 rounded-none border-0 shadow-none'
               : 'min-w-0 w-full h-[calc(92vh/var(--app-scale,1))] rounded-xl border border-border shadow-pop'
           }`}
-          onClick={embedded ? undefined : (e) => e.stopPropagation()}
           style={
             embedded
               ? undefined

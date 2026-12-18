@@ -329,7 +329,8 @@ access from the task itself.
 **Assignee** and **Reviewer** open a list of the people who can take the
 task, 25 at a time with **Load more**, after **Unassigned** or
 **No reviewer** and the current assignee or reviewer, checked. Choose
-**Unassigned** or **No reviewer** to clear the field. The search finds a
+**Unassigned** or **No reviewer** to clear the field. Click outside the
+list to close it without changing the field. The search finds a
 person when every word you type is in their name, in any order, ignoring
 case and accents. After 500 people the list asks you to search. A current
 assignee or reviewer who can no longer take the task stays named and

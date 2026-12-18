@@ -3114,6 +3114,27 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
     })
   })
 
+  it('closes the owner list without a pick when clicking elsewhere in the task window', async () => {
+    await load()
+    await pickersAnswer()
+    await openShown(FAM)
+    await nextFrame()
+    const taskWindow = dialog()
+    if (!taskWindow) throw new Error('missing task window')
+    for (const label of ['Assignee', 'Reviewer']) {
+      await click(field(label))
+      await settle()
+      expect(field(label)?.getAttribute('aria-expanded')).toBe('true')
+      await act(async () => {
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])
+          taskWindow.dispatchEvent(new MouseEvent(type, { bubbles: true }))
+      })
+      expect(field(label)?.getAttribute('aria-expanded')).toBe('false')
+    }
+    expect(onClose).not.toHaveBeenCalled()
+    expect(sentArgs('issues:update')).toHaveLength(0)
+  })
+
   it('shows a reader without Edit the holder’s name, read-only, with nothing read', async () => {
     await load(false, (next) => {
       next.issues.push(
