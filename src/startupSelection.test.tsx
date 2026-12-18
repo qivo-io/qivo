@@ -1532,14 +1532,17 @@ describe('a task address the workspace does not hold', { timeout: 60_000 }, () =
             : {}
       await app(snap, '/app/testbed/board/tasks/qn-7', row)
       await until(() => windowReads.length > 0, "the window's read")
+      const referenceReads = [...windowReads]
       await act(async () => {
-        for (const read of windowReads) read(taskAnswer('unavailable'))
+        for (const read of referenceReads) read(taskAnswer('unavailable'))
       })
       await until(() => shown() === 'kanban', "Partner portal's Board")
       expect(q('[data-scope-crumb] h1')?.textContent).toBe('Partner portal')
-      await act(async () => {
-        for (const read of windowReads) read(taskAnswer())
+      expect(cacheReads().flat()).not.toContain(FW)
+      act(() => {
+        for (const read of referenceReads) read(taskAnswer())
       })
+      expect(cacheReads().flat()).toContain(FW)
       await until(() => q('[data-task-title]')?.textContent === 'Flash the bootloader', 'the task')
       await until(
         () => shown() === 'kanban' && q('[data-scope-crumb] h1')?.textContent === 'Firmware',
