@@ -1541,8 +1541,10 @@ describe('a task address the workspace does not hold', { timeout: 60_000 }, () =
         for (const read of windowReads) read(taskAnswer())
       })
       await until(() => q('[data-task-title]')?.textContent === 'Flash the bootloader', 'the task')
-      await painted()
-      expect(q('[data-scope-crumb] h1')?.textContent).toBe('Firmware')
+      await until(
+        () => shown() === 'kanban' && q('[data-scope-crumb] h1')?.textContent === 'Firmware',
+        "Firmware's Board",
+      )
       expect(location.pathname).toBe('/app/testbed/board/tasks/qn-7')
       await click(q('[data-task-close]'))
       await until(() => !q('[data-task-close]'), 'the task window closed')
