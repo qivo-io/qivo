@@ -9,6 +9,9 @@ organization/project access controls, and REST and MCP interfaces.
 - User documentation: https://qivo.io/docs/
 - Source: https://github.com/qivo-io/qivo
 
+Browse the [project documentation](docs-agents/README.md) by topic or see
+the [source material](docs/README.md) for legal texts, licenses and credits.
+
 ## Architecture
 
 Vite, React and TypeScript provide the planner and Qivo Admin.
