@@ -1,6 +1,5 @@
 import type { Doc } from '../../convex/_generated/dataModel'
 import aisha from '../../scripts/demo/assets/aisha.jpg'
-import atlas from '../../scripts/demo/assets/atlas.jpg'
 import ben from '../../scripts/demo/assets/ben.jpg'
 import daniel from '../../scripts/demo/assets/daniel.jpg'
 import emil from '../../scripts/demo/assets/emil.jpg'
@@ -8,11 +7,12 @@ import ingrid from '../../scripts/demo/assets/ingrid.jpg'
 import leo from '../../scripts/demo/assets/leo.jpg'
 import nora from '../../scripts/demo/assets/nora.jpg'
 import sofia from '../../scripts/demo/assets/sofia.jpg'
+import { portraitUrl } from './agentPortraits'
 
 type SampleAvatar = NonNullable<Doc<'profiles'>['sample_avatar']>
 const portraits: Record<SampleAvatar, string> = {
   aisha,
-  atlas,
+  atlas: portraitUrl(1),
   ben,
   daniel,
   emil,

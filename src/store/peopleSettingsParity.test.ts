@@ -304,7 +304,7 @@ describe("the Users page's stand-in", () => {
   })
 
   it("answers 25 agents' everyday keys as the server does", async () => {
-    const { t, org, nora } = await northstar()
+    const { t, org, nora, profiles } = await northstar()
     const agents = await t.run(async (ctx) => {
       const out: Doc<'profiles'>[] = []
       for (let i = 0; i < 25; i++) {
@@ -370,13 +370,13 @@ describe("the Users page's stand-in", () => {
     )
     expect((walk.server[0] as unknown as { agents: unknown[] }).agents).toHaveLength(25)
     // a person's id, the Northstar agent and an unknown id
-    const atlas = ws.profiles.find((p) => p.name === 'Atlas')
+    const agent = profiles.find((p) => p.kind === 'agent')!
     await same(
       t,
       nora,
       ws,
       'tokens:agentKeys',
-      { org_id: org.id, agent_ids: [nora.id, atlas?.id ?? '', 'no-such-agent'] },
+      { org_id: org.id, agent_ids: [nora.id, agent.id, 'no-such-agent'] },
       false,
       { keys },
     )

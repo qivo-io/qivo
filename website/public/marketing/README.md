@@ -1,13 +1,11 @@
 # Qivo website assets
 
-The product screenshots show the fictional Northstar Labs demo scenario, not
-customer data. Portraits visible in them were generated for fictional people.
+The product screenshots show the fictional Northstar Labs demo. The people
+have generated portraits. The Code Reviewer agent uses Qivo's built-in
+[Gizmo portrait](https://github.com/qivo-io/qivo/blob/main/public/agent-portraits/01.webp).
 
-The landscape visible in the composed screenshots is Leonhard Niederwimmer's
-Pexels photo 38754765, "Serene Upper Austria Sunset Over Hilly Landscape":
-https://www.pexels.com/photo/38754765/.
-The Pexels license permits this composed product and marketing use:
-https://www.pexels.com/license/. The standalone photo is not published here.
+All three screenshots use “Austrian meadows with cows and a river” by Qivo
+as the background. Only the composed screenshots are published here.
 
 Manrope is hosted locally under the SIL Open Font License, published beside the
 font at `/marketing/fonts/manrope-OFL.txt`.

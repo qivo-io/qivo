@@ -46,7 +46,8 @@ const LOCAL_ENV = {
 }
 const LOCAL = { target: 'local', deployment: 'local-qivo-3210' }
 const DEV_TARGET = resolveTarget({ target: 'dev' }, DEV_ENV)
-const PERSON_KEYS = ['nora', 'leo', 'aisha', 'emil', 'daniel', 'sofia', 'ben', 'ingrid', 'atlas']
+const HUMAN_KEYS = ['nora', 'leo', 'aisha', 'emil', 'daniel', 'sofia', 'ben', 'ingrid']
+const PERSON_KEYS = [...HUMAN_KEYS, 'atlas']
 
 function folder() {
   const path = mkdtempSync(join(tmpdir(), 'qivo-marketing-demo-'))
@@ -75,7 +76,7 @@ function runMarketingDemo(args, dependencies) {
 function writeAvatars(cwd) {
   const assetDir = join(cwd, 'scripts', 'demo', 'assets')
   mkdirSync(assetDir, { recursive: true })
-  for (const key of PERSON_KEYS) writeFileSync(join(assetDir, `${key}.png`), 'test image bytes')
+  for (const key of HUMAN_KEYS) writeFileSync(join(assetDir, `${key}.png`), 'test image bytes')
 }
 
 afterEach(() => {
@@ -477,7 +478,7 @@ describe('private, persistent credentials', () => {
 })
 
 describe('resumable seed execution', () => {
-  it('saves secrets before provision, sends hashes only, uploads portraits, and never logs secrets', async () => {
+  it('saves secrets before provision, sends hashes only, uploads only human portraits, and never logs secrets', async () => {
     const cwd = folder()
     writeAvatars(cwd)
     let state = 'absent'
@@ -526,7 +527,11 @@ describe('resumable seed execution', () => {
       log,
     })
     expect(client.setAdminAuth).toHaveBeenCalledWith(DEV_ENV.CONVEX_DEPLOY_KEY)
-    expect(upload).toHaveBeenCalledTimes(9)
+    expect(upload).toHaveBeenCalledTimes(8)
+    for (const operation of ['avatarUpload', 'adoptAvatar']) {
+      const people = calls.filter((c) => c.name === operation).map((c) => c.args.person)
+      expect(people.toSorted()).toEqual(HUMAN_KEYS.toSorted())
+    }
     expect(calls.at(-1)).toMatchObject({
       name: 'apply',
       args: { mode: 'seed', anchor: '2026-08-31' },
@@ -598,7 +603,8 @@ describe('resumable seed execution', () => {
           credential_set_id: old.credential_set_id,
           people: PERSON_KEYS.map((key) => {
             if (key === 'ingrid') return { key, name: 'Ingrid Holm', provisioned }
-            if (key === 'atlas') return { key, has_avatar: provisioned, provisioned: true }
+            if (key === 'atlas') return { key, has_avatar: false, provisioned: true }
+            if (key === 'leo') return { key, has_avatar: provisioned, provisioned: true }
             return { key, avatar_storage_id: 'existing', provisioned: true }
           }),
         }

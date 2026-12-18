@@ -369,6 +369,7 @@ async function writeStep(
       await ctx.db.patch(profile._id, {
         ...named(p.name),
         initials: p.initials,
+        ...(p.kind === 'agent' ? { sample_avatar: p.key } : {}),
         color: p.color,
         org_role: p.role,
         active: true,
@@ -496,8 +497,7 @@ async function writeStep(
       // A dated last write (updated_at) lets Team sync read the task as
       // untouched, or its review as waiting, since a sync.
       const times = northstarTaskTimes(anchor, now, i)
-      // These are explicitly imported fixtures. Atlas is the import actor;
-      // reporter is separate attribution, never a forged creator history.
+      // The agent imports the tasks. Their reporters are separate from the creator.
       // a mention names its person by key in the data, by id once written
       const description = cleanDescription(resolveMentions(i.description, (key) => personIds[key]))
       const issueDocId = await insertTask(

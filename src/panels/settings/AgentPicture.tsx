@@ -128,7 +128,9 @@ export function AgentPictureDialog({
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const fallback = agent.sampleUrl ? undefined : defaultPortrait(agent.id)
+  const fallback = agent.sampleUrl
+    ? portraitNames.findIndex((_, i) => portraitUrl(i + 1) === agent.sampleUrl) + 1
+    : defaultPortrait(agent.id)
   const selected = choice === null ? fallback : typeof choice === 'number' ? choice : undefined
   const file = choice instanceof File ? choice : undefined
   const preview =

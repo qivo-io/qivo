@@ -53,7 +53,7 @@
  * its pages of 25: as Nora through issues:deleteDeep, every third as Leo
  * Martins, who has a login in Northstar and leads Luma Sensor, where he
  * leads the task's top-level project (Nora deletes the rest of those), and
- * every seventh through issues' REST delete with an agent key of Atlas,
+ * every seventh through issues' REST delete with a key for the first active agent,
  * which Nora makes for the run, when --api-url names the local backend's
  * site origin. It also makes the sub-project "Retired bench fixtures" with
  * three tasks under the live top-level project that holds the fewest

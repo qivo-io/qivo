@@ -9,8 +9,8 @@
  * from .env.local, and the setup refuses to start unless that site belongs
  * to the key's deployment (contract/site.mts). The deployment is SHARED:
  * this setup RESETS the Northstar Labs development copy — manual work and
- * saved views inside that organization are lost by design; logins, portraits
- * and keys survive — so never run the contract pass while `npm run dev` work
+ * saved views inside that organization are lost by design. Logins, custom
+ * pictures and keys survive. Never run the pass while `npm run dev` work
  * or a smoke is in flight.
  *
  * Sequence (cwd = repo root; marketing-demo.mjs also loads .env.local, but
@@ -25,10 +25,9 @@
  *      is the production scenario's Monday (qivo-internal
  *      docs/marketing-demo.md) so a pass never moves the dates local
  *      screenshots are matched against; CONTRACT_ANCHOR overrides it.
- *   2. Mint one qvt_ person token (Nora) and one qva_ agent key (Atlas), both
- *      resolved by their deterministic profile ids (marketingId) — a name
- *      lookup would be ambiguous once any other organization on the
- *      deployment has an Atlas. Secrets are generated locally; only the
+ *   2. Mint a qvt_ token for Nora and a qva_ key for Code Reviewer.
+ *      Resolve both by profile ID because names can repeat across
+ *      organizations. Secrets are generated locally. Only the
  *      sha256 crosses the wire (machine/testing.ts, the same hash contract
  *      machine/auth.ts looks up). Each credential's name carries a random
  *      pass id, so the pass can delete what it minted by name even when it
@@ -114,7 +113,7 @@ type Named = { profile_id: string; name: string }
 
 /**
  * The profile and the start of the name of every credential a pass mints,
- * by kind: Nora's personal token and Atlas's agent key. Passes before the
+ * by kind, for Nora and Code Reviewer. Passes before the
  * pass id used these names alone.
  */
 async function passPrefixes(): Promise<Record<Kind, Named>> {

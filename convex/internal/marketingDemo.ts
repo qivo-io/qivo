@@ -40,6 +40,7 @@ import {
 } from './marketingDemoData'
 
 const KEY = 'northstar-labs'
+const RETIRED_ATLAS_JPEG_SHA256 = 'GJ+OUq9AcDTG4n9srFjnHyQVICxJrOTpsZBvqZ8OV8g='
 const expectedSite = { expected_site_url: v.string() }
 const id = (key: string) => marketingId(KEY, key)
 const email = (key: string) => `${key}@demo.qivo.io`
@@ -73,7 +74,7 @@ async function seatRow(
     kind: p.kind,
     active: true,
     created_at: now,
-    ...(sampleAvatars ? { sample_avatar: p.key } : {}),
+    ...(sampleAvatars || p.kind === 'agent' ? { sample_avatar: p.key } : {}),
     ...(p.kind === 'person'
       ? {
           email: email(p.key),
@@ -741,7 +742,7 @@ const SEED_STEPS = [
   { kind: 'usage' as const },
 ]
 
-/* REST and MCP calls a month for Qivo Admin's Usage page: Atlas through the
+/* REST and MCP calls a month for Qivo Admin's Usage page: the agent through the
  * team's CI with an agent key, Nora and Leo through their desktop assistant
  * with an MCP token. The demo stores no such credentials, so the
  * organization's API access page lists them as deleted ones, with these
@@ -972,6 +973,15 @@ async function seedStep(
       require(await holdsNoWork(ctx, owner.org.id), rule(ADDED_AFTER_WIPE))
     else require(!(await holdsTrash(ctx, owner.org.id)), rule(CHANGED_DURING_SEED))
     await assertReserved(ctx, owner.org, reservedFor(step.step), 'absent')
+    if (step.step.kind === 'setup') {
+      const agentId = await id('person:atlas')
+      const agent = owner.profiles.find((profile) => profile.id === agentId)
+      if (agent?.avatar_storage_id && agent.sample_avatar === undefined) {
+        const upload = await ctx.db.system.get(agent.avatar_storage_id)
+        if (upload?.sha256 === RETIRED_ATLAS_JPEG_SHA256)
+          await changeAgentPicture(ctx, agent, null, agentPictureVersion(agent), 'settings')
+      }
+    }
     await writeNorthstarStep(ctx, { ...owner, namespace: KEY, anchor, now: seed.now }, step.step)
   }
   const next = seed.step + 1

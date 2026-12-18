@@ -24,6 +24,7 @@ import { createHash } from 'node:crypto'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, test } from 'vitest'
+import { marketingId } from '../../convex/internal/marketingDemoData'
 import {
   frame,
   INSTRUCTIONS,
@@ -604,19 +605,19 @@ describe('write trip (modern leg, qva key — creates only what it deletes)', ()
       'Sofia Andersson': true,
       'Ben Carter': false,
       'Ingrid Holm': false,
-      Atlas: true,
+      'Code Reviewer': true,
     })
-    const creator = projectUsers.find((user) => user.name === 'Atlas')
+    const agentId = await marketingId('northstar-labs', 'person:atlas')
+    const creator = projectUsers.find((user) => user.id === agentId)
     const reporter = projectUsers.find((user) => user.name === 'Nora Berg')
     const viewOnly = projectUsers.find((user) => user.name === 'Daniel Park')
-    expect(creator).toBeDefined()
+    expect(creator?.name).toBe('Code Reviewer')
     expect(reporter).toBeDefined()
     expect(viewOnly).toBeDefined()
     if (creator === undefined || reporter === undefined || viewOnly === undefined) {
       throw new Error('seeded Northstar project users are missing')
     }
 
-    // create into the seeded Luma Sensor meta, sub named (Atlas is on its team)
     const createdText = await callTool(
       'create_task',
       { project: 'SENS', sub_project: 'ELEC', title: 'MCP contract trip' },
@@ -713,7 +714,7 @@ describe('write trip (modern leg, qva key — creates only what it deletes)', ()
     >
     expect(defaulted).toMatchObject({
       reporter_id: creator.id,
-      reporter_name: 'Atlas',
+      reporter_name: 'Code Reviewer',
     })
     expect(defaulted).not.toHaveProperty('creator_id')
     expect(defaulted).not.toHaveProperty('creator_name')
@@ -804,7 +805,7 @@ describe('write trip (modern leg, qva key — creates only what it deletes)', ()
     // `updated` echoes requested keys only; the review time still lands
     expect(JSON.parse(await callTool('get_task', { ref: created.key }, 12))).toMatchObject({
       reporter_id: creator.id,
-      reporter_name: 'Atlas',
+      reporter_name: 'Code Reviewer',
       status: 'review',
       remaining_hours: 2,
     })

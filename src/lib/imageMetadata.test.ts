@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import fixture from './fixtures/background-windows-exif.json'
 import { readImageMetadata } from './imageMetadata'
 
-const originalApp1 = Uint8Array.from(atob(fixture.app1Base64), (char) => char.charCodeAt(0))
-const originalTiff = originalApp1.subarray(10) // marker, length, Exif\0\0
+const fixtureApp1 = Uint8Array.from(atob(fixture.app1Base64), (char) => char.charCodeAt(0))
+const fixtureTiff = fixtureApp1.subarray(10) // marker, length, Exif\0\0
 const jpeg = (...segments: Uint8Array[]) =>
   new Uint8Array([0xff, 0xd8, ...segments.flatMap((segment) => [...segment]), 0xff, 0xd9])
 
@@ -61,11 +61,11 @@ function webp(...chunks: Uint8Array[]): Uint8Array {
 }
 
 describe('readImageMetadata', () => {
-  it('prefills the Windows Title, Subject and Authors from the supplied Sam Lim JPEG', () => {
-    expect(readImageMetadata(jpeg(originalApp1))).toEqual(fixture.expected)
+  it('reads Windows Title, Subject and Authors from a JPEG', () => {
+    expect(readImageMetadata(jpeg(fixtureApp1))).toEqual(fixture.expected)
   })
 
-  it('reads the actual TIFF metadata inside PNG and WebP containers', () => {
+  it('reads TIFF metadata inside PNG and WebP containers', () => {
     const png = new Uint8Array([
       137,
       80,
@@ -75,22 +75,22 @@ describe('readImageMetadata', () => {
       10,
       26,
       10,
-      ...pngChunk('eXIf', originalTiff),
+      ...pngChunk('eXIf', fixtureTiff),
       ...pngChunk('IEND', new Uint8Array()),
     ])
     expect(readImageMetadata(png)).toEqual(fixture.expected)
     expect(
       readImageMetadata(
-        webp(webpChunk('JUNK', new Uint8Array([0])), webpChunk('EXIF', originalTiff)),
+        webp(webpChunk('JUNK', new Uint8Array([0])), webpChunk('EXIF', fixtureTiff)),
       ),
     ).toEqual(fixture.expected)
-    expect(readImageMetadata(webp(webpChunk('EXIF', originalApp1.subarray(4))))).toEqual(
+    expect(readImageMetadata(webp(webpChunk('EXIF', fixtureApp1.subarray(4))))).toEqual(
       fixture.expected,
     )
   })
 
   it('respects a typed-array subview when reading offsets', () => {
-    const bytes = new Uint8Array([1, 2, 3, ...jpeg(originalApp1), 4, 5, 6])
+    const bytes = new Uint8Array([1, 2, 3, ...jpeg(fixtureApp1), 4, 5, 6])
     expect(readImageMetadata(bytes.subarray(3, bytes.length - 3))).toEqual(fixture.expected)
   })
 
@@ -107,7 +107,7 @@ describe('readImageMetadata', () => {
   })
 
   it('uses Windows fields before conventional EXIF fallbacks', () => {
-    const bytes = originalTiff.slice()
+    const bytes = fixtureTiff.slice()
     const view = new DataView(bytes.buffer)
     const count = view.getUint16(8)
     for (let index = 0; index < count; index++) {
@@ -119,7 +119,7 @@ describe('readImageMetadata', () => {
   })
 
   it('skips invalid individual fields while keeping valid fields and fallbacks', () => {
-    const bytes = originalTiff.slice()
+    const bytes = fixtureTiff.slice()
     const view = new DataView(bytes.buffer)
     const count = view.getUint16(8)
     for (let index = 0; index < count; index++) {
@@ -141,18 +141,18 @@ describe('readImageMetadata', () => {
   })
 
   it('does not search pixel data or bytes beyond container boundaries for metadata', () => {
-    expect(readImageMetadata(jpeg(new Uint8Array([0xff, 0xda, 0, 2]), originalApp1))).toEqual({})
-    const bytes = webp(webpChunk('EXIF', originalTiff))
+    expect(readImageMetadata(jpeg(new Uint8Array([0xff, 0xda, 0, 2]), fixtureApp1))).toEqual({})
+    const bytes = webp(webpChunk('EXIF', fixtureTiff))
     new DataView(bytes.buffer).setUint32(4, 4, true)
     expect(readImageMetadata(bytes)).toEqual({})
   })
 
   it('never throws on truncated files, malformed TIFF offsets, or arbitrary bytes', () => {
-    const bytes = jpeg(originalApp1)
+    const bytes = jpeg(fixtureApp1)
     for (let length = 0; length < bytes.length; length++) {
       expect(() => readImageMetadata(bytes.subarray(0, length))).not.toThrow()
     }
-    const brokenTiff = originalTiff.slice()
+    const brokenTiff = fixtureTiff.slice()
     new DataView(brokenTiff.buffer).setUint32(4, 0xffffffff)
     expect(readImageMetadata(jpeg(app1(brokenTiff)))).toEqual({})
     fc.assert(

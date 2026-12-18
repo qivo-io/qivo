@@ -10,8 +10,7 @@
  *     both cleaned up, with an afterAll backstop).
  *   - It runs serially (fileParallelism: false in vitest.contract.config.mts)
  *     and only via `npm run test:contract` — plain `npm test` excludes it.
- *   - Every assert on seeded data names the dataset constant (QN-2, Luma
- *     Sensor, Atlas…) so a drifted dataset fails loudly, not weirdly.
+ *   - Assert the seeded names literally so a dataset change is visible here.
  *
  * What this pass proves that convex/tests/rest.test.ts (the unit suite over
  * the internal fns) cannot: the real routing/mount, the real HTTP envelope
@@ -20,6 +19,7 @@
  * convex/machine/{auth,rest}.ts. */
 
 import { afterAll, describe, expect, test } from 'vitest'
+import { marketingId } from '../../convex/internal/marketingDemoData'
 import { readStash } from './stash.mts'
 
 const stash = readStash()
@@ -122,7 +122,7 @@ describe('routing and mount', () => {
     // fifteen projects fit one page of 50, so the page is the whole list
     expect(page.next_cursor).toBeNull()
     const rows = page.projects
-    // Atlas sits in both Northstar teams, each a 'user' on the metas it
+    // Code Reviewer belongs to both Northstar teams, each a 'user' on the metas it
     // manages, so its key reads and writes all fifteen projects, in tree
     // order: each top-level project by key, then its sub-projects by key
     // (the hidden-project 404 lives in the hermetic convex/tests/rest.test.ts)
@@ -167,12 +167,12 @@ describe('routing and mount', () => {
       'Sofia Andersson': true,
       'Ben Carter': false,
       'Ingrid Holm': false,
-      Atlas: true,
+      'Code Reviewer': true,
     })
-    const atlas = rows.find((u) => u.name === 'Atlas')
-    expect(atlas).toEqual({
-      id: atlas?.id,
-      name: 'Atlas',
+    const agentId = await marketingId('northstar-labs', 'person:atlas')
+    expect(rows.find((user) => user.id === agentId)).toEqual({
+      id: agentId,
+      name: 'Code Reviewer',
       org_role: 'user',
       kind: 'agent',
       active: true,

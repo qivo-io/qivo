@@ -2899,7 +2899,7 @@ DELETE /v1/tasks/{ref}/attachments/{id}           delete a file (write)
 {
   "id": "…uuid…", "name": "wiring.pdf", "size_bytes": 48213,
   "content_type": "application/pdf", "inline": false,
-  "uploaded_by_id": "…uuid…", "uploaded_by_name": "Atlas",
+  "uploaded_by_id": "…uuid…", "uploaded_by_name": "Code Reviewer",
   "created_at": "…",
   "url": "https://api.qivo.io/files/…?e=…&m=…&t=…",
   "url_expires_at": "…"
@@ -3701,7 +3701,8 @@ and `agent_reviewer`. Removed images retain provenance but have no preview.
 Images saved through the uploader in Qivo Admin also expose their generated
 `filename` and optional `location`. The filename joins the first 20 characters
 of the title and creator with `_`, lowercases them and replaces spaces with
-dashes, for example `misty-mountain-peaks_sam-lim.jpg`. Unsafe filename
+dashes. For example, a JPEG titled “Austrian meadows with cows and a river”
+by Qivo gets the filename `austrian-meadows-wit_qivo.jpg`. Unsafe filename
 punctuation is replaced with dashes. These fields may be absent on older
 images; an empty location is omitted. The filename is retained image metadata;
 `image_url` remains an opaque Convex storage URL.

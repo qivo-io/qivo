@@ -194,11 +194,11 @@ const componentRow = (t: T, model: 'user' | 'account', field: string, value: str
       where: [{ field, value }],
     }),
   )
-const storeImage = (t: T): Promise<Id<'_storage'>> =>
+const storeImage = (t: T, metadata?: { sha256: string; size: number }): Promise<Id<'_storage'>> =>
   t.run(async (ctx) => {
     const sid = await ctx.storage.store(new Blob(['demo portrait']) as never)
     // convex-test omits the upload request's content type; emulate its metadata.
-    await ctx.db.patch(sid as never, { contentType: 'image/jpeg' } as never)
+    await ctx.db.patch(sid as never, { contentType: 'image/jpeg', ...metadata } as never)
     return sid
   })
 
@@ -278,12 +278,17 @@ describe('marketing demo provisioning', () => {
     expect(first).toMatchObject({
       state: 'empty',
       credential_set_id: CREDENTIAL_SET,
-      counts: { users: 9, tasks: 0, avatars: 0 },
+      counts: { users: 9, tasks: 0, avatars: 1 },
     })
     const roster = await profiles(t, first.org_id)
     expect(roster.filter((p) => p.org_role === 'admin').map((p) => p.name)).toEqual(['Nora Berg'])
     expect(roster.filter((p) => p.kind === 'agent')).toHaveLength(1)
-    expect(roster.find((p) => p.kind === 'agent')).toMatchObject({ name: 'Atlas' })
+    expect(roster.find((p) => p.kind === 'agent')).toMatchObject({
+      id: await demoId('person:atlas'),
+      name: 'Code Reviewer',
+      initials: 'CR',
+      sample_avatar: 'atlas',
+    })
     expect(roster.find((p) => p.kind === 'agent')?.auth_user_id).toBeUndefined()
     for (const key of HUMANS) {
       const person = roster.find((p) => p.email === `${key}@demo.qivo.io`)
@@ -684,7 +689,7 @@ describe('marketing demo rebuild ownership', () => {
     })
   })
 
-  it('gives every human but the Viewer, and Atlas, unread notifications for tasks they can see, using real assignment, review and comment events', async () => {
+  it('gives every human but the Viewer, and Code Reviewer, unread notifications for tasks they can see, using real assignment, review and comment events', async () => {
     const t = newAuthT()
     await seeded(t)
     await t.run(async (ctx) => {
@@ -838,7 +843,7 @@ describe('marketing demo rebuild ownership', () => {
     await assertNoDanglingRefs(t, 'marketing demo conversations')
   })
 
-  it('tells Leo of the mention of him in a seeded description, from Atlas, and no one else', async () => {
+  it('tells Leo of the mention of him in a seeded description, from Code Reviewer, and no one else', async () => {
     const t = newAuthT()
     await seeded(t)
     const task = await demoId('issue:offline-buffer')
@@ -2273,7 +2278,7 @@ describe('marketing demo seed steps', () => {
 })
 
 describe('marketing demo dataset upgrades', () => {
-  it.each([1, 2, 3, MARKETING_DEMO_VERSION + 1])(
+  it.each([1, 2, 3, 12, MARKETING_DEMO_VERSION + 1])(
     'preserves every row on seed from dataset version %s and requires an explicit reset',
     async (version) => {
       const t = newAuthT()
@@ -2281,9 +2286,27 @@ describe('marketing demo dataset upgrades', () => {
       const avatar = await storeImage(t)
       await t.mutation(avatarRef, { ...TARGET, person: 'nora', storage_id: avatar })
       const roster = await profiles(t, demo.org_id)
+      const oldRobot =
+        version === 12
+          ? await storeImage(t, {
+              sha256: 'GJ+OUq9AcDTG4n9srFjnHyQVICxJrOTpsZBvqZ8OV8g=',
+              size: 248461,
+            })
+          : undefined
       const task = (await t.run(async (ctx) => ctx.db.query('issues').collect()))[0]
       await t.run(async (ctx) => {
         await ctx.db.patch(task._id, { title: 'Preserve this edited task until reset' })
+        if (oldRobot) {
+          const agent = roster.find((p) => p.kind === 'agent')!
+          await ctx.db.patch(agent._id, {
+            name: 'Atlas',
+            name_key: 'atlas',
+            initials: 'AT',
+            sample_avatar: undefined,
+            avatar_storage_id: oldRobot,
+            agent_picture_version: 'previous-picture',
+          })
+        }
         const receipt = await ctx.db.query('marketing_demo').unique()
         await ctx.db.patch(receipt!._id, { version })
       })
@@ -2293,9 +2316,16 @@ describe('marketing demo dataset upgrades', () => {
       expect(await reset(t)).toMatchObject({
         version: MARKETING_DEMO_VERSION,
         state: 'ready',
-        counts: { ...demo.counts, avatars: 1 },
+        counts: { ...demo.counts, avatars: 2 },
       })
-      expect(await profiles(t, demo.org_id)).toEqual(roster)
+      const updated = await profiles(t, demo.org_id)
+      if (oldRobot) {
+        const agent = updated.find((p) => p.kind === 'agent')!
+        expect(agent.avatar_storage_id).toBeUndefined()
+        expect(agent.agent_picture_version).not.toBe('previous-picture')
+        roster.find((p) => p.kind === 'agent')!.agent_picture_version = expect.any(String)
+      }
+      expect(updated).toEqual(roster)
       expect(await t.run(async (ctx) => ctx.db.get(task._id))).toBeNull()
       expect(await t.run(async (ctx) => ctx.db.system.get(avatar))).not.toBeNull()
       await assertNoDanglingRefs(t, 'marketing demo version reset')
@@ -2360,10 +2390,11 @@ describe('marketing demo newcomers', () => {
 })
 
 describe('marketing demo avatar ownership', () => {
-  it('versions the first Atlas upload and preserves admin choices during later seeds', async () => {
+  it('protects the sample, versions the first upload on an older agent and preserves admin choices', async () => {
     const t = newAuthT()
     const { org_id } = await provision(t)
-    const admin = as(t, (await profiles(t, org_id)).find((p) => p.org_role === 'admin')!)
+    const roster = await profiles(t, org_id)
+    const admin = as(t, roster.find((p) => p.org_role === 'admin')!)
     const agent_id = await demoId('person:atlas')
     const face = async () =>
       (await admin.query(api.people.byIds, { org_id, ids: [agent_id] })).rows[0]
@@ -2371,8 +2402,14 @@ describe('marketing demo avatar ownership', () => {
       admin.mutation(api.files.setAgentPicture, { org_id, agent_id, expected_version, picture })
     const adopt = (storage_id: Id<'_storage'>) =>
       t.mutation(avatarRef, { ...TARGET, person: 'atlas', storage_id })
-    const original = await face()
     const first = await storeImage(t)
+    const sample = await face()
+    expect(sample).toMatchObject({ avatar: null, portrait: null, sample_avatar: 'atlas' })
+    await adopt(first)
+    expect(await face()).toEqual(sample)
+    const agent = roster.find((p) => p.id === agent_id)!
+    await t.run((ctx) => ctx.db.patch(agent._id, { sample_avatar: undefined }))
+    const original = await face()
     await adopt(first)
     await expectRefusal(set(original.picture_version!, 2), 'conflict')
     const uploaded = await face()
@@ -2380,16 +2417,21 @@ describe('marketing demo avatar ownership', () => {
     const late = await storeImage(t)
     await adopt(late)
     expect(await face()).toEqual(uploaded)
+    await seed(t)
+    expect(await face()).toEqual({ ...uploaded, sample_avatar: 'atlas' })
     for (const picture of [3, null]) {
       await set((await face()).picture_version!, picture)
       const selected = await face()
-      expect(selected).toMatchObject({ avatar: null, portrait: picture })
+      expect(selected).toMatchObject({ avatar: null, portrait: picture, sample_avatar: 'atlas' })
       const inspection = await t.query(inspectRef, TARGET)
       expect(inspection.people.find((p) => p.key === 'atlas')).toMatchObject({ has_avatar: true })
       expect(inspection.counts.avatars).toBe(1)
       await adopt(late)
       expect(await face()).toEqual(selected)
     }
+    const chosenDefault = await face()
+    await reset(t)
+    expect(await face()).toEqual(chosenDefault)
   })
 
   it('adopts fresh bytes idempotently and refuses bytes belonging to another profile or an attachment', async () => {

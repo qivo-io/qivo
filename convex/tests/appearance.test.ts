@@ -476,7 +476,8 @@ describe('account appearance preferences', () => {
 describe('approved weekly Canvas images', () => {
   async function scheduled(t: T, status: 'pending' | 'approved' = 'approved') {
     return t.run(async (ctx) => {
-      const storage_id = await ctx.storage.store(new Blob([jpeg()]) as never)
+      const bytes = jpeg(1672, 941)
+      const storage_id = await ctx.storage.store(new Blob([bytes]) as never)
       const id = uuid()
       const row = await ctx.db.insert('panorama_images', {
         id,
@@ -485,16 +486,16 @@ describe('approved weekly Canvas images', () => {
         source_id: 'canvas-test-image',
         source_url: 'https://example.org/source',
         download_url: 'https://example.org/private-download',
-        title: 'Mountain lake',
-        creator: 'Example photographer',
-        license: 'CC0',
-        license_url: 'https://creativecommons.org/publicdomain/zero/1.0/',
-        attribution: 'Mountain lake · Example photographer · CC0',
+        title: 'Austrian meadows with cows and a river',
+        creator: 'Qivo',
+        license: 'Example license',
+        license_url: 'https://example.org/license',
+        attribution: 'Austrian meadows with cows and a river · Qivo · Example license',
         source_metadata: '{"internal":"provider metadata"}',
         sha256: 'test-image-hash',
-        width: 1920,
-        height: 1080,
-        byte_size: jpeg().length,
+        width: 1672,
+        height: 941,
+        byte_size: bytes.length,
         imported_at: '2026-09-01T00:00:00Z',
         review_note: 'Operator-only review notes',
       })
@@ -519,8 +520,8 @@ describe('approved weekly Canvas images', () => {
     const image = await scheduled(t)
     await t.run((ctx) =>
       ctx.db.patch(image.row, {
-        location: 'Huangshan, China',
-        filename: 'mountain-lake_example-photographer.jpg',
+        location: 'Austria',
+        filename: 'austrian-meadows-wit_qivo.jpg',
       }),
     )
     const result = await owner.caller.query(api.appearance.dailyImage, { date: '2026-09-07' })
@@ -528,13 +529,13 @@ describe('approved weekly Canvas images', () => {
       id: image.id,
       image_url: expect.any(String),
       preview_url: null,
-      title: 'Mountain lake',
-      location: 'Huangshan, China',
-      creator: 'Example photographer',
-      filename: 'mountain-lake_example-photographer.jpg',
-      license: 'CC0',
-      license_url: 'https://creativecommons.org/publicdomain/zero/1.0/',
-      attribution: 'Mountain lake · Example photographer · CC0',
+      title: 'Austrian meadows with cows and a river',
+      location: 'Austria',
+      creator: 'Qivo',
+      filename: 'austrian-meadows-wit_qivo.jpg',
+      license: 'Example license',
+      license_url: 'https://example.org/license',
+      attribution: 'Austrian meadows with cows and a river · Qivo · Example license',
       source_url: 'https://example.org/source',
     })
     for (const date of ['2026-09-08', '2026-09-13'])

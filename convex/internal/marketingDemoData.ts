@@ -8,7 +8,7 @@ import type { IssuePriority, IssueStatus, LinkType } from '../lib/enums'
 
 export { marketingId } from '../lib/marketingId'
 
-export const MARKETING_DEMO_VERSION = 12
+export const MARKETING_DEMO_VERSION = 13
 
 export type DemoPerson = {
   key: NonNullable<Doc<'profiles'>['sample_avatar']>
@@ -180,7 +180,14 @@ const people: DemoPerson[] = [
     role: 'viewer',
     kind: 'person',
   },
-  { key: 'atlas', name: 'Atlas', initials: 'AT', color: '#475569', role: 'user', kind: 'agent' },
+  {
+    key: 'atlas',
+    name: 'Code Reviewer',
+    initials: 'CR',
+    color: '#475569',
+    role: 'user',
+    kind: 'agent',
+  },
 ]
 
 const teams: DemoTeam[] = [
@@ -1891,7 +1898,7 @@ export type DemoChange = {
  * anchor. A move into Done is at DEMO_DONE_DAY and DEMO_DONE_TIME, and the
  * last move into Review of a task still In Review, or reviewed to Done, is
  * at its reviewDay and DEMO_EVENT_TIME, so the stamps agree with the history
- * (northstarTaskTimes). Atlas, an agent, writes only the MCP change. */
+ * (northstarTaskTimes). The agent writes only the MCP change. */
 const history: DemoChange[] = [
   {
     key: 'pcb-review-started',
@@ -2234,7 +2241,7 @@ export const MARKETING_DEMO = {
       issue: 'beta-release',
       author: 'daniel',
       day: -1,
-      body: 'The beta release is waiting on the reconnect scenario and notification path. Atlas has the verification tasks; I will review their evidence before signing off.',
+      body: 'The beta release is waiting on the reconnect scenario and notification path. Code Reviewer has the verification tasks. I will review the results before signing off.',
     },
     {
       key: 'sensor-selection-supply-note',

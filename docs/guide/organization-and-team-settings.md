@@ -69,7 +69,7 @@ order. With more, it shows two names and counts the others exactly up to
 37 more, including 2 agents, can create projects.** Past 100 it says **and
 more than 100 others**, naming agents when it saw some. Pending invitations
 and organization agents with the **Standard user** role count, and an agent's name says so, such as
-**Atlas (agent)**. Inactive users, viewers and guests do not. Right after
+**Code Reviewer (agent)**. Inactive users, viewers and guests do not. Right after
 you change the setting, the line says **Checking who can create projects…**
 until Qivo has counted under the new choice, and it says so when it cannot
 check or count. With **Org admins**, it adds **Project leads still create

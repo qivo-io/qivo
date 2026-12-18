@@ -85,7 +85,9 @@ describe('website build', () => {
     expect(readFileSync(join(outDir, 'marketing/fonts/manrope-OFL.txt'), 'utf8')).toContain(
       'SIL OPEN FONT LICENSE',
     )
-    expect(readFileSync(join(outDir, 'marketing/README.md'), 'utf8')).toContain('Pexels')
+    expect(readFileSync(join(outDir, 'marketing/README.md'), 'utf8')).toContain(
+      '“Austrian meadows with cows and a river” by Qivo',
+    )
     const sitemap = readFileSync(join(outDir, 'sitemap.xml'), 'utf8')
     for (const path of ['/pricing/', '/terms/', '/privacy/'])
       expect(sitemap).toContain(`<loc>https://qivo.io${path}</loc>`)

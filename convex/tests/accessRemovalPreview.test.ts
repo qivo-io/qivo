@@ -734,7 +734,7 @@ describe('the removal preview on Northstar', () => {
         team_id: await id('team:northstar'),
       })),
     )
-    // Leo leads Luma Sensor, and Nora, Sofia and Atlas keep it through
+    // Leo leads Luma Sensor, and Nora, Sofia and the agent keep it through
     // Cloud & Launch's Viewer share; Aisha and Emil keep only the
     // sub-projects they lead
     expect(names(p)).toEqual(['Aisha Rahman', 'Emil Strand'])
@@ -760,7 +760,7 @@ describe('the removal preview on Northstar', () => {
     const { p } = await expectParity(
       northstar(async (id) => ({ kind: 'delete_team', team_id: await id('team:cloud-launch') })),
     )
-    // Daniel leads Luma Cloud, Ben Pilot & Launch, and Sofia and Atlas keep
+    // Daniel leads Luma Cloud, Ben Pilot & Launch, and Sofia and the agent keep
     // both through Hardware's Viewer shares; Ben's two open Quality &
     // Release tasks leave his sight
     expect(names(p)).toEqual(['Ben Carter'])

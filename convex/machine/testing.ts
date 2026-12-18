@@ -1,5 +1,5 @@
 /* Contract-test credential minting — the seam the wire suites need. The
- * dataset's agent (Atlas) ships without a key, and no seeded secret could
+ * dataset's agent ships without a key, and no seeded secret could
  * authenticate a test anyway, so the contract scripts mint their own pair:
  * node mints `qva_…`/`qvt_…` + sha256 locally, then
  *   npx convex run machine/testing:mintCredential '{"profile_id":…, "kind":…,

@@ -128,7 +128,7 @@ describe('background image batch upload', () => {
 
   it('refuses a file whose embedded credit is over its limit instead of cutting it', async () => {
     decoder()
-    const long = { title: 'T'.repeat(LIMITS.imageTitle.max + 1), creator: 'Sam Lim' }
+    const long = { ...fixture.expected, title: 'T'.repeat(LIMITS.imageTitle.max + 1) }
     vi.mocked(readImageMetadata).mockReturnValueOnce(long)
     const files = [file('long-title.jpg'), file('fits.jpg')]
     const save = vi.fn().mockResolvedValue({ reused: false })
