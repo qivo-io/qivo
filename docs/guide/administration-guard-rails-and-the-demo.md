@@ -120,7 +120,7 @@ agent rate limits, budgets or queues. One agent key works with both REST and
 MCP ([Automation and AI](./automation-ai-the-rest-api-and-the-mcp-server.md)).
 
 The Northstar Labs demo includes eight fictional people and an organization
-agent named **Code Reviewer**. Its default picture is the orange robot.
+agent named **Code Reviewer**. Its default picture is **Gizmo**, the orange robot.
 The Luma Sensor, Luma Cloud and Pilot & Launch projects contain planned work,
 reviews, comments and archived tasks. Nora is the organization admin. Her
 teams' shares give her **User** on every project, so she works on all of

@@ -677,7 +677,7 @@ function printPlan(options, target, log) {
     'Seed creates an absent or empty demo. With the same anchor and dataset version, it fills in missing human portraits and preserves existing work. Use reset to replace work, refresh dates, or update the dataset version.',
   )
   log(
-    'Reset and wipe remove work only inside the marked Northstar demo organization. Logins, profile images, and its ownership marker are preserved.',
+    'Reset and wipe remove work only inside the marked Northstar demo organization. Both keep logins, custom pictures and the ownership marker. Rebuilding the demo replaces the old stock agent picture with Gizmo.',
   )
   log(
     'Reset runs two steps, wipe then seed. The demo is empty between them; if the seed step fails, re-run the same reset.',
@@ -727,7 +727,8 @@ With --local it may also be a private directory under the checkout's
 git-ignored dev-temp/.
 Credentials are stored under <directory>/<deployment>/credentials.json (0600).
 No secret command-line flags are supported. plan is fully offline.
-Wipe preserves logins and portraits; it removes all demo organization work.
+Wipe keeps logins and portraits and removes all demo organization work.
+Rebuilding the demo replaces the old stock agent picture with Gizmo and keeps custom pictures.
 Seed checks and writes the work in many short calls; if one fails, re-run seed
 with the same anchor to continue from it.
 Reset is a wipe followed by a seed; if the seed fails, re-run the same reset.`)

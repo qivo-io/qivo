@@ -22,7 +22,6 @@ import { monthOf } from '../lib/usage'
 import { writeUsageRow } from '../model/billingUsage'
 import { pendingRemoval } from '../model/cascade'
 import {
-  hasDemoAvatar,
   layoutHash,
   NORTHSTAR_COMMENTS,
   NORTHSTAR_STEPS,
@@ -41,6 +40,7 @@ import {
 } from './marketingDemoData'
 
 const KEY = 'northstar-labs'
+const RETIRED_ATLAS_JPEG_SHA256 = 'GJ+OUq9AcDTG4n9srFjnHyQVICxJrOTpsZBvqZ8OV8g='
 const expectedSite = { expected_site_url: v.string() }
 const id = (key: string) => marketingId(KEY, key)
 const email = (key: string) => `${key}@demo.qivo.io`
@@ -190,6 +190,17 @@ async function countTasks(ctx: QueryCtx, orgId: string) {
   return { tasks, partial: false }
 }
 
+function hasAvatar(profile: Doc<'profiles'>) {
+  return (
+    profile.avatar_storage_id !== undefined ||
+    (profile.kind === 'agent' &&
+      (profile.agent_portrait !== undefined ||
+        profile.sample_avatar !== undefined ||
+        // A reset to the default leaves only the version.
+        profile.agent_picture_version !== undefined))
+  )
+}
+
 async function inspectCore(ctx: QueryCtx, expected: string) {
   site(expected)
   const record = await receipt(ctx)
@@ -245,7 +256,7 @@ async function inspectCore(ctx: QueryCtx, expected: string) {
           // provisioned, whose login and seat provision adds
           provisioned: profile !== undefined,
           avatar_storage_id: profile?.avatar_storage_id,
-          has_avatar: profile !== undefined && hasDemoAvatar(profile),
+          has_avatar: profile !== undefined && hasAvatar(profile),
         }
       }),
     ),
@@ -255,7 +266,7 @@ async function inspectCore(ctx: QueryCtx, expected: string) {
       tasks: tasks.tasks,
       ...(tasks.partial ? { tasks_partial: true as const } : {}),
       users: profiles.length,
-      avatars: profiles.filter(hasDemoAvatar).length,
+      avatars: profiles.filter(hasAvatar).length,
     },
   }
 }
@@ -962,6 +973,15 @@ async function seedStep(
       require(await holdsNoWork(ctx, owner.org.id), rule(ADDED_AFTER_WIPE))
     else require(!(await holdsTrash(ctx, owner.org.id)), rule(CHANGED_DURING_SEED))
     await assertReserved(ctx, owner.org, reservedFor(step.step), 'absent')
+    if (step.step.kind === 'setup') {
+      const agentId = await id('person:atlas')
+      const agent = owner.profiles.find((profile) => profile.id === agentId)
+      if (agent?.avatar_storage_id && agent.sample_avatar === undefined) {
+        const upload = await ctx.db.system.get(agent.avatar_storage_id)
+        if (upload?.sha256 === RETIRED_ATLAS_JPEG_SHA256)
+          await changeAgentPicture(ctx, agent, null, agentPictureVersion(agent), 'settings')
+      }
+    }
     await writeNorthstarStep(ctx, { ...owner, namespace: KEY, anchor, now: seed.now }, step.step)
   }
   const next = seed.step + 1
@@ -1002,7 +1022,7 @@ export const adoptAvatar = internalMutation({
     site(args.expected_site_url)
     const profile = await avatarPerson(ctx, args.person)
     if (profile.kind === 'agent') {
-      if (hasDemoAvatar(profile)) return null
+      if (hasAvatar(profile)) return null
       const version = agentPictureVersion(profile)
       await changeAgentPicture(ctx, profile, args.storage_id, version, 'settings')
       return null

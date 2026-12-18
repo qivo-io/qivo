@@ -54,17 +54,6 @@ import { deleteStamp, writeStamp } from './syncStamps'
 import { insertTeamCount } from './teamCounts'
 import { cleanTeamName } from './teams'
 
-export function hasDemoAvatar(profile: Doc<'profiles'>) {
-  return (
-    profile.avatar_storage_id !== undefined ||
-    (profile.kind === 'agent' &&
-      (profile.agent_portrait !== undefined ||
-        profile.sample_avatar !== undefined ||
-        // A reset to the default leaves only the version.
-        profile.agent_picture_version !== undefined))
-  )
-}
-
 /** The current UTC Monday, independent of the visitor's clock or timezone. */
 export function demoMonday(now: number): string {
   const day = new Date(now)
@@ -380,7 +369,7 @@ async function writeStep(
       await ctx.db.patch(profile._id, {
         ...named(p.name),
         initials: p.initials,
-        ...(p.kind === 'agent' && !hasDemoAvatar(profile) ? { sample_avatar: p.key } : {}),
+        ...(p.kind === 'agent' ? { sample_avatar: p.key } : {}),
         color: p.color,
         org_role: p.role,
         active: true,

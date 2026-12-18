@@ -1,6 +1,5 @@
 {
-  "source": "background.jpg",
-  "description": "This fixture contains only the synthetic EXIF APP1 segment embedded in the JPEG, with no image pixels. It includes Windows Title, Subject and Authors and matching ImageDescription and Artist fallbacks.",
+  "description": "Synthetic EXIF APP1 segment for Qivo's meadow JPEG, with no image pixels. It includes Windows Title, Subject and Authors and matching ImageDescription and Artist fallbacks.",
   "app1Base64": "/+EA6EV4aWYAAE1NACoAAAAIAAUBDgACAAAAJwAAAEoBOwACAAAABQAAAHKcmwABAAAATgAAAHicnQABAAAACgAAAMacnwABAAAAEAAAANAAAAAAQXVzdHJpYW4gbWVhZG93cyB3aXRoIGNvd3MgYW5kIGEgcml2ZXIAAFFpdm8AAEEAdQBzAHQAcgBpAGEAbgAgAG0AZQBhAGQAbwB3AHMAIAB3AGkAdABoACAAYwBvAHcAcwAgAGEAbgBkACAAYQAgAHIAaQB2AGUAcgAAAFEAaQB2AG8AAABBAHUAcwB0AHIAaQBhAAAA",
   "expected": {
     "title": "Austrian meadows with cows and a river",
