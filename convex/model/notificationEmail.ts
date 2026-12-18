@@ -196,6 +196,7 @@ const CHANGE: Record<NotificationCategory | NotificationChange, string> = {
   assignment: 'updated your assignment',
   review: 'asked you to review the task',
   comment: 'commented on the task',
+  own_agent_comment: 'commented on the task',
   status: 'changed the task status',
   other: 'updated the task',
   assignee: 'changed the assignee',
@@ -264,7 +265,11 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
     for (const reason of changes) {
       const { category, change } = reason
       seen.add(activityKey(reason))
-      if (mentioned && (category === 'comment' || change === 'description')) continue
+      if (
+        mentioned &&
+        (category === 'comment' || category === 'own_agent_comment' || change === 'description')
+      )
+        continue
       summary.add(CHANGE[change ?? category])
     }
     byActor.set(event.actor_id, summary)

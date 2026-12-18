@@ -2045,6 +2045,39 @@ describe('task notification preferences', () => {
     }
   }
 
+  async function setupAgentComments() {
+    const { t, f, issue, actor, finish, sent } = await setup()
+    const owner = (await signIn(t, f.admin.auth_user_id as string)).as
+    const task = { org_id: f.org.id, issue_id: issue.id }
+    await owner.mutation(api.issues.subscribe, task)
+    const set = (channel: 'email' | 'inbox', category: NotificationCategory, enabled: boolean) =>
+      owner.mutation(api.notifications.setPreference, { channel, category, enabled })
+    const inbox = async () => {
+      const { rows } = await owner.query(api.inbox.page, {
+        order: 'newest',
+        unread_only: true,
+        include_snoozed: false,
+        kinds: [],
+      })
+      return rows
+    }
+    const agent = async (person: Caller, name: string) => {
+      const callerId = await person.mutation(api.personalAgents.create, { org_id: f.org.id, name })
+      return (body: string) =>
+        t.mutation(internal.machine.rest.addComment, {
+          callerId,
+          access: 'write',
+          ref: issue.id,
+          body: JSON.stringify({ body }),
+        })
+    }
+    const builder = await agent(owner, 'Builder')
+    const checker = await agent(actor, 'Checker')
+    const mention = () => builder(`Please review @[admin](user:${f.admin.id})`)
+    const read = () => owner.mutation(api.messages.readItem, task)
+    return { owner, builder, checker, mention, set, inbox, read, finish, sent }
+  }
+
   it('uses quiet defaults and keeps each login’s choices across sessions and desktop delivery changes', async () => {
     const { t, f, login, guest, issue, actor, set, inbox, finish, sent } = await setup()
     const defaults = { inbox: ['mention', 'assignment', 'review', 'comment'], email: [] }
@@ -2077,6 +2110,71 @@ describe('task notification preferences', () => {
     await finish()
     expect(sent).toHaveBeenCalledTimes(1)
     expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('changed the title')
+  })
+
+  it('keeps an owner’s agent quiet until the owner opts in to its comments in the Inbox', async () => {
+    const { owner, builder, checker, set, inbox, finish, sent } = await setupAgentComments()
+    await set('email', 'comment', true)
+    await builder('Draft ready')
+    await finish()
+    expect(await inbox()).toEqual([])
+    expect(sent).not.toHaveBeenCalled()
+
+    await set('inbox', 'comment', false)
+    await set('inbox', 'own_agent_comment', true)
+    expect(await owner.query(api.notifications.preferences, {})).toEqual({
+      inbox: ['mention', 'assignment', 'review', 'own_agent_comment'],
+      email: ['comment'],
+    })
+    await checker('Please revise the diagram')
+    await builder('Diagram revised')
+    await finish()
+    expect(await inbox()).toMatchObject([
+      { unread_count: 1, latest: { kind: 'comment', actor_name: 'Builder (admin’s agent)' } },
+    ])
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('Checker (user’s agent) commented on the task')
+    expect(text).not.toContain('Builder')
+  })
+
+  it('emails comments from the owner’s agent while other agents’ comments go to the Inbox', async () => {
+    const { builder, checker, set, inbox, finish, sent } = await setupAgentComments()
+    await set('email', 'own_agent_comment', true)
+    await builder('Ready for review')
+    await checker('Approved')
+    await finish()
+    expect(await inbox()).toMatchObject([
+      { unread_count: 1, latest: { kind: 'comment', actor_name: 'Checker (user’s agent)' } },
+    ])
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('Builder (admin’s agent) commented on the task')
+    expect(text).not.toContain('Checker')
+  })
+
+  it('shows a mention from the owner’s agent once and cancels both email reasons on read', async () => {
+    const { mention, set, inbox, read, finish, sent } = await setupAgentComments()
+    await set('inbox', 'own_agent_comment', true)
+    await set('email', 'own_agent_comment', true)
+    await set('email', 'mention', true)
+    await mention()
+    expect(await inbox()).toMatchObject([
+      { unread_count: 1, latest: { kind: 'mention', detail: 'Mentioned you in a comment' } },
+    ])
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text.match(/mentioned you|commented on the task/g)).toEqual(['mentioned you'])
+
+    await set('inbox', 'mention', false)
+    await mention()
+    expect(await inbox()).toMatchObject([
+      { unread_count: 2, latest: { kind: 'comment', detail: 'New comment' } },
+    ])
+    await read()
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
   })
 
   it('delays an overlapping mention and comment for five minutes and sends only one linked email', async () => {

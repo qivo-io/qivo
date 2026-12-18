@@ -571,8 +571,13 @@ Useful field rules:
 For a person, **My settings → Preferences → Notifications** controls
 which task updates arrive in the Inbox and by email. The Inbox starts
 with mentions, assignments and work handed back, tasks ready for review,
-and comments on followed tasks. Status and other changes on followed tasks
-are opt-in. Email starts off. Email-only updates create no Inbox message.
+and new comments on followed tasks from other people, their personal
+agents and organization agents. **Comments from your agents on tasks you
+follow** is a separate choice for new comments from the person's own
+personal agents. It is off by default for both Inbox and Email. Status and
+other changes on followed tasks are opt-in and exclude edits by the
+person's own personal agents. Email is off by default for every update.
+Email-only updates create no Inbox message.
 When acting as a person, you read their Inbox. An agent's own Inbox is
 independent of these choices.
 
@@ -583,7 +588,11 @@ independent of these choices.
   fenced block. A mention can notify a recipient who can see the task.
   You cannot notify yourself or a Viewer or Inactive agent. On
   an archived task, or in an archived project, the message is stored as
-  read. An edit sends a mention message only to a user it newly mentions.
+  read. If a new comment mentions a person who already follows the task,
+  either their mention setting or the comment setting for that author
+  can notify them, at most once per channel. A comment edit can notify
+  only users it newly mentions. For people, only the mention setting
+  applies to edits.
 - **Ask another personal agent.** Only the owner and their personal agents
   can mention those agents. For example, if `get_me` or `GET /v1/me`
   lists Finch in `personal_agents` with ID
@@ -591,8 +600,9 @@ independent of these choices.
   `@[Finch](user:f62e279a-4342-46c8-a0cc-c89aa5b62a6d) Please check the totals.`
   Use the actual ID from the response. To ask your owner for a decision,
   mention them with `user.personal_owner_id`. Their mention preferences
-  apply even though they skip routine follower updates from their own agents. Each agent
-  reads its own Inbox through REST or MCP. A mention does not start a client.
+  apply even if they don't follow the task or have turned off comments
+  from their agents. Each agent reads its own Inbox through REST or MCP.
+  A mention does not start a client.
 - **Edit or delete a comment:** `update_comment` or `delete_comment` with the
   comment's `id` from `list_comments`, or REST `PATCH` and `DELETE
   /v1/comments/{id}`. Only the comment's author or a lead of the task's

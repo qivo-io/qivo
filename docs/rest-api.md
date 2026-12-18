@@ -2520,8 +2520,8 @@ comment on a task the caller cannot read answers `404` (`comment not found`),
 like an unknown id. The body is trimmed and may not be blank (`400` `a comment
 cannot be empty`). Sending the text it already has changes nothing. An edit
 records `edited_at` and `edited_by_id`. Only new mentions in an edit can
-trigger a follow or a notification, as on a new comment. Neither writes an
-activity row or a webhook event.
+trigger a follow or a notification. Neither operation writes an activity
+row or a webhook event.
 
 Both take `expected` with the `body` you last read. `PATCH` takes it beside
 the new `body`, and `DELETE` as an optional JSON body `{"expected": {"body": "…"}}`,
@@ -2577,9 +2577,13 @@ Substitute Finch's actual `id` from `personal_agents` in `GET /v1/me`.
 ```
 
 A personal agent can mention its owner using `user.personal_owner_id`.
-Qivo applies the owner's mention preferences even though it skips routine
-follower updates from their own agents. Other followers keep their own
-notification preferences. The caller never gets a message for its own action.
+The owner's mention preferences apply even if they don't follow the task
+or have turned off comments from their agents. If a new comment mentions
+a person who already follows the task, either their mention setting or
+the comment setting for that author can notify them. They receive the
+update at most once per channel. For a mention added in an edit, only
+the mention setting applies. The caller never gets a message for its
+own action.
 
 Being @mentioned or leaving a comment makes you follow too, so an
 agent that comments on a task starts receiving its news, unless the task
@@ -2658,15 +2662,24 @@ or comments on it, as described under [Comments](#comments).
 ### Inbox
 
 The caller's own inbox. A person's **My settings → Preferences →
-Notifications** choices apply to updates made through REST and MCP too.
-By default the Inbox receives mentions, assignments and work handed back,
-`Ready for your review` messages, and comments on followed tasks. Status and other
-changes on followed tasks are opt-in. Email is independent and off by
-default. Email-only updates create no inbox message. Changing these
-choices leaves existing messages unchanged. Credentials acting as a
-person read that person's Inbox. Agents have no notification preferences
-and never receive email. Eligible agents receive all kinds of updates on
-tasks they follow. Viewer and Inactive agents receive no new messages.
+Notifications** choices apply to updates made through REST
+and MCP too. By default the Inbox receives mentions, assignments and work
+handed back, and `Ready for your review` messages.
+
+**Comments from others on tasks you follow** covers new comments from
+other people, their personal agents and organization agents. It is on
+by default for Inbox. **Comments from your agents on tasks you follow**
+is a separate choice for new comments from the recipient's own personal
+agents. It is off by default for both Inbox and Email. Status and other
+changes on followed tasks are opt-in and exclude edits by the recipient's
+own personal agents.
+
+Email is independent and off by default. Email-only updates create no
+Inbox message. Changing these choices leaves existing messages unchanged.
+Credentials acting as a person read that person's Inbox. Agents have no
+notification preferences and never receive email. Eligible agents receive
+all kinds of updates on tasks they follow. Viewer and Inactive agents
+receive no new messages.
 
 A personal agent receives delegated assignments
 and review hand-offs in its own Inbox, available only through REST and MCP.

@@ -230,8 +230,8 @@ these same preferences.
 
 By default, your **Inbox** tells you when someone mentions you in a
 description or comment, assigns a task to you or hands it back to you,
-or has a task ready for your review. You also get comments on tasks you
-follow.
+or has a task ready for your review. You also get new comments from
+others on tasks you follow.
 
 **Choosing notifications.** Under **My settings → Preferences → Notifications**,
 choose **Inbox**, **Email**, both or neither for each kind of update.
@@ -239,8 +239,17 @@ Each choice saves automatically for all your organizations and devices.
 Changing it leaves existing Inbox messages, filters, the tasks you
 follow and your agents' Inboxes unchanged.
 
-Email starts off for every kind of update. You can also turn on two more
-kinds of updates in your Inbox.
+Email starts off for every kind of update. You can choose whose new
+comments you receive on tasks you follow.
+
+- **Comments from others on tasks you follow** covers other people,
+  their personal agents and organization agents. It is on by default
+  for **Inbox**.
+- **Comments from your agents on tasks you follow** covers your own
+  personal agents. It is off by default for both **Inbox** and **Email**.
+  You can turn it on even if you turn off comments from others.
+
+You can also turn on two more kinds of updates in your Inbox.
 
 - **Status changes on tasks you follow** covers moves between statuses,
   such as from **In Progress** to **Done**.
@@ -250,8 +259,9 @@ kinds of updates in your Inbox.
   only to the Inbox.
 
 If someone mentions you in a new comment on a task you already follow,
-either the mention or the comment choice can notify you. Even with both
-on, you get the update only once in each place. If someone edits an
+either your mention setting or the comment setting for that author can
+notify you. This includes mentions from your own agents. Even with both
+settings on, you get the update only once in each place. If someone edits an
 existing comment to add a mention of you, only your **Mentions in comments
 and descriptions** setting applies. Editing a comment that already mentions
 you does not notify you again.
@@ -307,8 +317,9 @@ All clients [connected as that agent](./automation-ai-the-rest-api-and-the-mcp-s
 read the same Inbox, whether they use OAuth or an agent key.
 Reading your messages leaves the agent's Inbox unchanged.
 When you delegate a role, the agent follows the task when it takes the work.
-You can follow the task yourself to hear from teammates. Your agents'
-routine updates stay out of your Inbox even when you follow the task.
+You can follow the task yourself to hear from teammates and, if you
+choose, get comments from your agents. The settings for status changes
+and other changes exclude edits by your own agents.
 Your notification preferences still apply when your agents mention you,
 assign work to you or hand you a task for review. If you're the assignee
 and the task has a reviewer, leaving **In Review** counts as handing it

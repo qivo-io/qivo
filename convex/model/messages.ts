@@ -651,16 +651,14 @@ async function selectNotices(
   let inboxHandoff = false
   for (const part of notice.parts) {
     let include = false
-    for (const reason of [part.category, part.also]) {
+    for (let reason of [part.category, part.also]) {
       if (reason === undefined) continue
       if (reason === 'mention') {
         if (!canAddress(actor, recipient)) continue
-      } else if (
-        actor?.personal_owner_id === recipient.id &&
-        reason !== 'assignment' &&
-        reason !== 'review'
-      )
-        continue
+      } else if (actor?.personal_owner_id === recipient.id) {
+        if (reason === 'comment') reason = 'own_agent_comment'
+        else if (reason !== 'assignment' && reason !== 'review') continue
+      }
       if (preferences === undefined || preferences.inbox.includes(reason)) {
         include = true
         if (reason === 'assignment' || reason === 'review') inboxHandoff = true
@@ -705,8 +703,9 @@ function isArchived(issue: Doc<'issues'>, project: Doc<'projects'> | null) {
 /* ------------------------------------------------------------- postMessage
  * THE single insert path (0109:95-114) — no other code may insert messages.
  * Silent drops, never errors: the actor's own copy, an agent's owner unless
- * mentioned or handed work, an inaccessible personal agent, a recipient outside the
- * issue's org, a recipient without an inbox (a Viewer or Inactive agent,
+ * mentioned, handed work or opted in to comments from their own agents
+ * on tasks they follow, an inaccessible personal agent, a recipient outside
+ * the issue's org, a recipient without an inbox (a Viewer or Inactive agent,
  * lib/access.ts keepsInbox, which could never read or remove the row) and a
  * recipient who cannot see the project are all skipped without a trace — a
  * mention must not leak a hidden project's existence (0074), and a
@@ -925,6 +924,13 @@ async function followersFull(ctx: QueryCtx, issueId: string): Promise<boolean> {
   return rows.length >= LIMITS.followers.max
 }
 
+function taskSubscription(ctx: QueryCtx, issueId: string, profileId: string) {
+  return ctx.db
+    .query('issue_subscriptions')
+    .withIndex('by_issue_profile', (q) => q.eq('issue_id', issueId).eq('profile_id', profileId))
+    .unique()
+}
+
 /* --------------------------------------------------------------- subscribe
  * subscribe_to_issue (0114:134-149): same fence as postMessage (org, an
  * inbox and visibility — a subscription row decides who gets messages, so it
@@ -955,12 +961,7 @@ async function subscribe(
   if (a.profile.org_id !== a.org_id || !keepsInbox(a.profile)) return 'skipped'
   if (a.project === null) return 'skipped'
   if (!(await recipientCanSee(ctx, a.profile, a.project, a.visibility))) return 'skipped'
-  const existing = await ctx.db
-    .query('issue_subscriptions')
-    .withIndex('by_issue_profile', (q) =>
-      q.eq('issue_id', a.issue_id).eq('profile_id', a.profile.id),
-    )
-    .unique()
+  const existing = await taskSubscription(ctx, a.issue_id, a.profile.id)
   if (existing !== null) return 'existing'
   if (a.cap !== 'pass' && (await followersFull(ctx, a.issue_id))) {
     if (a.cap === 'refuse') throw rule(LIMITS.followers.refusal)
@@ -1009,10 +1010,7 @@ export async function unfollowTask(
   ctx: MutationCtx,
   a: { me: Doc<'profiles'>; issueId: string },
 ): Promise<boolean> {
-  const row = await ctx.db
-    .query('issue_subscriptions')
-    .withIndex('by_issue_profile', (q) => q.eq('issue_id', a.issueId).eq('profile_id', a.me.id))
-    .unique()
+  const row = await taskSubscription(ctx, a.issueId, a.me.id)
   if (row === null) return false
   await ctx.db.delete(row._id)
   return true
@@ -1780,9 +1778,10 @@ async function mentionedIn(
  * FOLLOWER_FANOUT.step followers tell the rest, in by_issue_profile order. A bulk save leaves them all to the steps
  * (NotifyPreload.deferFollowers). A step tells the followers it finds then:
  * someone who stops following meanwhile hears nothing, and someone who
- * starts following before their turn hears too. A task deleted meanwhile
- * tells nobody more. A task archived at the write or at delivery stores
- * the notice already read (postMessage). */
+ * starts following before their turn hears too, except that an agent's
+ * owner must already follow when the agent posts a comment. A task deleted
+ * meanwhile tells nobody more. A task archived at the write or at delivery
+ * stores the notice already read (postMessage). */
 
 /** How many followers one comment or change tells in its own transaction
  * (`inline`), and how many each background step tells after that (`step`).
@@ -2041,8 +2040,13 @@ async function fanOut(
   const handled = await tellFollowers(ctx, notice, now, cx)
   if (handled === now.length && subs.length <= inline) return
   const after = now[handled - 1]?.profile_id
+  const owner = cx.actor?.personal_owner_id
+  let new_followers = notice.new_followers
+  if (notice.note.kind === 'comment' && owner && new_followers === undefined)
+    new_followers = (await taskSubscription(ctx, notice.issue_id, owner)) ? [] : [owner]
   await ctx.scheduler.runAfter(0, notifyFollowersRef, {
     ...notice,
+    new_followers,
     after,
     archived: notice.archived ?? isArchived(cx.issue, cx.project),
   })
@@ -2265,11 +2269,7 @@ export async function notifyMentionsStep(step: MutationCtx, a: MentionStep): Pro
     if (recipient === undefined) continue
     if (then !== project && !(await recipientCanSee(ctx, recipient, then, visibility))) continue
     const following =
-      a.followers?.includes(id) === true &&
-      (await ctx.db
-        .query('issue_subscriptions')
-        .withIndex('by_issue_profile', (q) => q.eq('issue_id', issue.id).eq('profile_id', id))
-        .unique()) !== null
+      a.followers?.includes(id) === true && (await taskSubscription(ctx, issue.id, id)) !== null
     const delivery: MessageText | RecipientNotice =
       a.event_id === undefined
         ? { kind: 'mention', body: a.body }

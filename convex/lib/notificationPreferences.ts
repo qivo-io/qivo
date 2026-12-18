@@ -7,6 +7,7 @@ export const NOTIFICATION_CATEGORIES = [
   'assignment',
   'review',
   'comment',
+  'own_agent_comment',
   'status',
   'other',
 ] as const

@@ -14,7 +14,8 @@ const reasons = [
   ['mention', 'Mentions in comments and descriptions'],
   ['assignment', 'Tasks assigned or handed back to you'],
   ['review', 'Ready for your review'],
-  ['comment', 'Comments on tasks you follow'],
+  ['comment', 'Comments from others on tasks you follow'],
+  ['own_agent_comment', 'Comments from your agents on tasks you follow'],
   ['status', 'Status changes on tasks you follow'],
   ['other', 'Other changes on tasks you follow'],
 ] as const
