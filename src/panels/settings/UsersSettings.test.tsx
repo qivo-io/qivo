@@ -7,7 +7,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { NO_PASSWORD_LOGIN } from '../../../convex/lib/email'
 import { CHOSEN_TEAM_GONE, LIMITS } from '../../../convex/lib/limits'
-import atlasSample from '../../../scripts/demo/assets/atlas.jpg'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import { limitSentence, sentence } from '../../lib/fieldLimits'
 import type { InviteDeliveryRow } from '../../lib/inviteDeliveries'
@@ -1783,6 +1782,7 @@ describe('the picture editor', () => {
 
   it('keeps the opening version during a concurrent picture change and restores the sample on reset', async () => {
     await load()
+    const atlasSample = '/agent-portraits/01.webp'
     const atlas = snap.profiles.find((p) => p.id === 'atlas')!
     atlas.sample_avatar = 'atlas'
     atlas.agent_picture_version = 'first'
@@ -1790,7 +1790,7 @@ describe('the picture editor', () => {
     expect(picture()).toBe(atlasSample)
     await click(find(trigger))
     expect(preview()).toBe(atlasSample)
-    expect(document.querySelector('[role="dialog"] [aria-pressed="true"]')).toBeNull()
+    expect(pictureButton('Choose Gizmo').getAttribute('aria-pressed')).toBe('true')
     await press('Choose Orbit')
     atlas.agent_portrait = 2
     atlas.agent_picture_version = 'second'
@@ -1812,7 +1812,7 @@ describe('the picture editor', () => {
     expect(preview()).toBe('/agent-portraits/02.webp')
     await press('Use default')
     expect(preview()).toBe(atlasSample)
-    expect(document.querySelector('[role="dialog"] [aria-pressed="true"]')).toBeNull()
+    expect(pictureButton('Choose Gizmo').getAttribute('aria-pressed')).toBe('true')
     await press('Save')
     const reset = pending.at(-1)!
     expect(reset.args).toEqual({

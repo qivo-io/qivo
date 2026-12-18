@@ -2899,7 +2899,7 @@ DELETE /v1/tasks/{ref}/attachments/{id}           delete a file (write)
 {
   "id": "…uuid…", "name": "wiring.pdf", "size_bytes": 48213,
   "content_type": "application/pdf", "inline": false,
-  "uploaded_by_id": "…uuid…", "uploaded_by_name": "Atlas",
+  "uploaded_by_id": "…uuid…", "uploaded_by_name": "Code Reviewer",
   "created_at": "…",
   "url": "https://api.qivo.io/files/…?e=…&m=…&t=…",
   "url_expires_at": "…"

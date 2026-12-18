@@ -67,7 +67,7 @@ function weeksOf(i: (typeof issues)[number]): { start?: number; end?: number } {
 
 describe('the versioned Northstar marketing scenario', () => {
   it('keeps the agreed organization, project mix, sole administrator and one human Viewer', () => {
-    expect(MARKETING_DEMO_VERSION).toBe(12)
+    expect(MARKETING_DEMO_VERSION).toBe(13)
     expect(people).toHaveLength(9)
     expect(people.filter((person) => person.role === 'admin').map((person) => person.key)).toEqual([
       'nora',
@@ -535,7 +535,7 @@ const ANCHOR = '2026-09-28'
 /** What is wrong with a dataset's change history, one line per problem:
  * each task's status moves chain and end at its status, its moves into Done
  * and Review agree with its stamps, nothing is dated after its last write,
- * Atlas writes only through MCP, and every actor may edit the task. */
+ * the agent writes only through MCP, and every actor may edit the task. */
 function historyProblems(data: Dataset): string[] {
   const out: string[] = []
   const at = (c: DemoChange) => marketingInstant(ANCHOR, c.day, c.time)
@@ -562,7 +562,7 @@ function historyProblems(data: Dataset): string[] {
         continue
       }
       const mcp = c.kind === 'status' && c.via === 'mcp'
-      if (mcp !== (person.kind === 'agent')) out.push(`${where} Atlas writes only through MCP`)
+      if (mcp !== (person.kind === 'agent')) out.push(`${where} the agent writes only through MCP`)
       const canWrite =
         person.role === 'admin' ||
         root.lead === person.key ||

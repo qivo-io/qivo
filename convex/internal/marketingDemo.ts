@@ -22,6 +22,7 @@ import { monthOf } from '../lib/usage'
 import { writeUsageRow } from '../model/billingUsage'
 import { pendingRemoval } from '../model/cascade'
 import {
+  hasDemoAvatar,
   layoutHash,
   NORTHSTAR_COMMENTS,
   NORTHSTAR_STEPS,
@@ -73,7 +74,7 @@ async function seatRow(
     kind: p.kind,
     active: true,
     created_at: now,
-    ...(sampleAvatars ? { sample_avatar: p.key } : {}),
+    ...(sampleAvatars || p.kind === 'agent' ? { sample_avatar: p.key } : {}),
     ...(p.kind === 'person'
       ? {
           email: email(p.key),
@@ -189,17 +190,6 @@ async function countTasks(ctx: QueryCtx, orgId: string) {
   return { tasks, partial: false }
 }
 
-function hasAvatar(profile: Doc<'profiles'>) {
-  return (
-    profile.avatar_storage_id !== undefined ||
-    (profile.kind === 'agent' &&
-      (profile.agent_portrait !== undefined ||
-        profile.sample_avatar !== undefined ||
-        // A reset to the default leaves only the version.
-        profile.agent_picture_version !== undefined))
-  )
-}
-
 async function inspectCore(ctx: QueryCtx, expected: string) {
   site(expected)
   const record = await receipt(ctx)
@@ -255,7 +245,7 @@ async function inspectCore(ctx: QueryCtx, expected: string) {
           // provisioned, whose login and seat provision adds
           provisioned: profile !== undefined,
           avatar_storage_id: profile?.avatar_storage_id,
-          has_avatar: profile !== undefined && hasAvatar(profile),
+          has_avatar: profile !== undefined && hasDemoAvatar(profile),
         }
       }),
     ),
@@ -265,7 +255,7 @@ async function inspectCore(ctx: QueryCtx, expected: string) {
       tasks: tasks.tasks,
       ...(tasks.partial ? { tasks_partial: true as const } : {}),
       users: profiles.length,
-      avatars: profiles.filter(hasAvatar).length,
+      avatars: profiles.filter(hasDemoAvatar).length,
     },
   }
 }
@@ -741,7 +731,7 @@ const SEED_STEPS = [
   { kind: 'usage' as const },
 ]
 
-/* REST and MCP calls a month for Qivo Admin's Usage page: Atlas through the
+/* REST and MCP calls a month for Qivo Admin's Usage page: the agent through the
  * team's CI with an agent key, Nora and Leo through their desktop assistant
  * with an MCP token. The demo stores no such credentials, so the
  * organization's API access page lists them as deleted ones, with these
@@ -1012,7 +1002,7 @@ export const adoptAvatar = internalMutation({
     site(args.expected_site_url)
     const profile = await avatarPerson(ctx, args.person)
     if (profile.kind === 'agent') {
-      if (hasAvatar(profile)) return null
+      if (hasDemoAvatar(profile)) return null
       const version = agentPictureVersion(profile)
       await changeAgentPicture(ctx, profile, args.storage_id, version, 'settings')
       return null

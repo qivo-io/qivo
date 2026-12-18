@@ -45,7 +45,7 @@ const PEOPLE = [
 // no account, until a reset, or a seed of a demo that is not ready, adds
 // both (addNewcomers).
 const NEWCOMERS = new Set(['ingrid'])
-const KNOWN_PEOPLE = [...PEOPLE.map(([key]) => key), 'atlas']
+const HUMAN_KEYS = PEOPLE.map(([key]) => key)
 const COMMANDS = new Set(['plan', 'seed', 'reset', 'wipe'])
 // Only exact known refusals are safe to repeat. Other backend errors may
 // contain serialized arguments (including password hashes).
@@ -587,7 +587,7 @@ function hasAvatar(person) {
 
 function readAvatars(cwd, people) {
   return people.map((person) => {
-    if (!KNOWN_PEOPLE.includes(person.key))
+    if (!HUMAN_KEYS.includes(person.key))
       throw new DemoCliError(
         'The server returned an unknown demo person. Check that client and backend versions agree.',
       )
@@ -665,7 +665,7 @@ function printPlan(options, target, log) {
   )
   log(`Anchor Monday: ${options.anchor} (UTC calendar dates)`)
   log(
-    'Scope: Luma Sensor (5 subprojects), Luma Cloud (4), Pilot & Launch (3). Eight humans and Atlas, all with portraits.',
+    'Scope: Luma Sensor (5 subprojects), Luma Cloud (4), Pilot & Launch (3). Eight humans and the Code Reviewer agent, all with portraits.',
   )
   log(
     'Human logins: name@demo.qivo.io; Nora is the sole org admin and Ingrid a Viewer. Passwords are stored in a private deployment-bound local file.',
@@ -674,7 +674,7 @@ function printPlan(options, target, log) {
     'A reset, or a seed of a demo that is not ready, adds a login for each person the dataset gained since the demo was provisioned, saving the password first.',
   )
   log(
-    'Seed creates an absent or empty demo. With the same anchor and dataset version, it fills in missing portraits and preserves existing work. Use reset to replace work, refresh dates, or update the dataset version.',
+    'Seed creates an absent or empty demo. With the same anchor and dataset version, it fills in missing human portraits and preserves existing work. Use reset to replace work, refresh dates, or update the dataset version.',
   )
   log(
     'Reset and wipe remove work only inside the marked Northstar demo organization. Logins, profile images, and its ownership marker are preserved.',
@@ -758,8 +758,8 @@ Reset is a wipe followed by a seed; if the seed fails, re-run the same reset.`)
     // organization behind. Existing portraits do not need another upload.
     const missingPeople =
       state.state === 'absent'
-        ? KNOWN_PEOPLE.map((key) => ({ key }))
-        : state.people.filter((person) => !hasAvatar(person))
+        ? HUMAN_KEYS.map((key) => ({ key }))
+        : state.people.filter((person) => person.key !== 'atlas' && !hasAvatar(person))
     const avatars = readAvatars(cwd, missingPeople)
     credentials = loadCredentials(credentialsDirectory, target, {
       create: state.state === 'absent',

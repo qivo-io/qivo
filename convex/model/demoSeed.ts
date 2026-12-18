@@ -54,6 +54,17 @@ import { deleteStamp, writeStamp } from './syncStamps'
 import { insertTeamCount } from './teamCounts'
 import { cleanTeamName } from './teams'
 
+export function hasDemoAvatar(profile: Doc<'profiles'>) {
+  return (
+    profile.avatar_storage_id !== undefined ||
+    (profile.kind === 'agent' &&
+      (profile.agent_portrait !== undefined ||
+        profile.sample_avatar !== undefined ||
+        // A reset to the default leaves only the version.
+        profile.agent_picture_version !== undefined))
+  )
+}
+
 /** The current UTC Monday, independent of the visitor's clock or timezone. */
 export function demoMonday(now: number): string {
   const day = new Date(now)
@@ -369,6 +380,7 @@ async function writeStep(
       await ctx.db.patch(profile._id, {
         ...named(p.name),
         initials: p.initials,
+        ...(p.kind === 'agent' && !hasDemoAvatar(profile) ? { sample_avatar: p.key } : {}),
         color: p.color,
         org_role: p.role,
         active: true,
@@ -496,8 +508,7 @@ async function writeStep(
       // A dated last write (updated_at) lets Team sync read the task as
       // untouched, or its review as waiting, since a sync.
       const times = northstarTaskTimes(anchor, now, i)
-      // These are explicitly imported fixtures. Atlas is the import actor;
-      // reporter is separate attribution, never a forged creator history.
+      // The agent imports the tasks. Their reporters are separate from the creator.
       // a mention names its person by key in the data, by id once written
       const description = cleanDescription(resolveMentions(i.description, (key) => personIds[key]))
       const issueDocId = await insertTask(

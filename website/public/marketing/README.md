@@ -1,7 +1,8 @@
 # Qivo website assets
 
-The product screenshots show the fictional Northstar Labs demo scenario, not
-customer data. Portraits visible in them were generated for fictional people.
+The product screenshots show the fictional Northstar Labs demo. The people
+have generated portraits. The Code Reviewer agent uses Qivo's built-in
+[orange robot](../../../public/agent-portraits/01.webp).
 
 All three screenshots use “Austrian meadows with cows and a river” by Qivo
 as the background. Only the composed screenshots are published here.

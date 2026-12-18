@@ -24,6 +24,7 @@ import { mkdirSync } from 'node:fs'
 import zlib from 'node:zlib'
 import { strFromU8, unzipSync } from 'fflate'
 import { chromium } from 'playwright'
+import { marketingId } from '../convex/lib/marketingId.ts'
 import {
   cleanupDemoArtifacts,
   inspectBrowserDemo,
@@ -2267,34 +2268,30 @@ try {
   )
   // Northstar has no permanent agent credential. Mint only this run's key;
   // its secret stays in the browser and cleanup revokes/deletes the row.
-  // the store holds nobody but the signed-in person, so Atlas is found
-  // through API access's person filter, an admin's read whose rows tell an
-  // agent from a person
-  const atlasId = await pageA.evaluate(async (name) => {
-    const P = window.PLANNER
-    const found = await P.apiAccessPeople('Atlas', null)
-    const atlas =
-      found?.state === 'ready'
-        ? found.rows.find((row) => row.name === 'Atlas' && row.agent)
-        : undefined
-    if (!atlas) throw new Error('Northstar has no Atlas profile')
-    const key = await window.PLANNER.createAgentKey(atlas.id, name)
-    return key ? atlas.id : null
-  }, AGENT_KEY_NAME)
-  if (!atlasId) await fail('could not create the temporary Atlas key')
+  const reviewerId = await marketingId(demo.orgSlug, 'person:atlas')
+  const reviewerName = await pageA.evaluate(
+    async ({ id, keyName }) => {
+      const { convex } = await import('/src/lib/convex.ts')
+      const P = window.PLANNER
+      const result = await convex.query('people:get', { org_id: P.org.id, id })
+      if (result.state !== 'ok' || result.person.kind !== 'agent')
+        throw new Error('Northstar has no Code Reviewer profile')
+      const key = await P.createAgentKey(id, keyName)
+      return key ? result.person.name : null
+    },
+    { id: reviewerId, keyName: AGENT_KEY_NAME },
+  )
+  if (!reviewerName) await fail('could not create the temporary Code Reviewer key')
   await pageA.reload({ waitUntil: 'domcontentloaded' })
   await pageA.waitForSelector('[data-org-users][data-users-state="ok"]', { timeout: 30000 })
-  // Atlas's own line, which the page reads once (tokens.agentKeys); in name
-  // order another agent, such as one a staging run left, can come first,
-  // and a later page can hold Atlas, so search for it first
-  const agentKeyline = pageA.locator(`[data-agent-keyline="${atlasId}"]`)
+  const agentKeyline = pageA.locator(`[data-agent-keyline="${reviewerId}"]`)
   if (!(await agentKeyline.count())) {
-    await pageA.locator('[data-users-search]').fill('Atlas')
+    await pageA.locator('[data-users-search]').fill(reviewerName)
     await pageA.waitForFunction(
       (id) =>
         !!document.querySelector(`[data-agent-keyline="${id}"]`) &&
         document.querySelector('[data-org-users]')?.getAttribute('data-users-state') === 'ok',
-      atlasId,
+      reviewerId,
       { timeout: 30000 },
     )
   }
@@ -2304,7 +2301,7 @@ try {
       /^qva_[0-9a-f]{3}\.\.\.[0-9a-f]{5}(?:\s|,|$)/.test(
         document.querySelector(`[data-agent-keyline="${id}"]`)?.textContent?.trim() || '',
       ),
-    atlasId,
+    reviewerId,
     { timeout: 30000 },
   )
   const fingerprint = ((await agentKeyline.textContent()) || '').trim()
