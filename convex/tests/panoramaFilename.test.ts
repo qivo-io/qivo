@@ -3,8 +3,8 @@ import { panoramaFilename } from '../lib/panoramaFilename'
 
 describe('saved image filenames', () => {
   it('cuts the title at 20 characters even in the middle of a word', () => {
-    expect(panoramaFilename('Austrian meadows with cows and a river', 'Qivo', 'image/png')).toBe(
-      'austrian-meadows-wit_qivo.png',
+    expect(panoramaFilename('Austrian meadows with cows and a river', 'Qivo', 'image/jpeg')).toBe(
+      'austrian-meadows-wit_qivo.jpg',
     )
   })
 

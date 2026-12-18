@@ -299,7 +299,7 @@ describe('manual background library uploads', () => {
 
   it('retains trimmed location and a canonical filename through approval and calendar selection', async () => {
     const { t, op } = await setup()
-    const result = await upload(op, await store(t, png(1672, 941), 'image/png'), {
+    const result = await upload(op, await store(t, jpeg(1672, 941)), {
       title: ' Austrian meadows with cows and a river ',
       location: ' Austria ',
       creator: ' Qivo ',
@@ -308,7 +308,7 @@ describe('manual background library uploads', () => {
       title: 'Austrian meadows with cows and a river',
       location: 'Austria',
       creator: 'Qivo',
-      filename: 'austrian-meadows-wit_qivo.png',
+      filename: 'austrian-meadows-wit_qivo.jpg',
     }
     expect(result.image).toMatchObject(details)
     const [image] = await images(t)

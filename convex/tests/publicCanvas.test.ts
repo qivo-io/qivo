@@ -43,7 +43,7 @@ async function libraryImage(t: T, status: 'approved' | 'pending' | 'removed' = '
       title: 'Austrian meadows with cows and a river',
       location: 'Austria',
       creator: 'Qivo',
-      filename: 'austrian-meadows-wit_qivo.png',
+      filename: 'austrian-meadows-wit_qivo.jpg',
       license: 'Permission confirmed by uploader',
       license_url: '',
       attribution: 'Austrian meadows with cows and a river by Qivo',

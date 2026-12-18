@@ -79,7 +79,7 @@ function jpeg(width = 1920, height = 1080, tag = 0) {
     tag,
   ])
 }
-function png(width = 1920, height = 1080, animated = false) {
+function png(animated = false) {
   const bytes = new Uint8Array(animated ? 65 : 45)
   const view = new DataView(bytes.buffer)
   const word = (offset: number, value: string) => {
@@ -88,8 +88,8 @@ function png(width = 1920, height = 1080, animated = false) {
   bytes.set([137, 80, 78, 71, 13, 10, 26, 10])
   view.setUint32(8, 13)
   word(12, 'IHDR')
-  view.setUint32(16, width)
-  view.setUint32(20, height)
+  view.setUint32(16, 1920)
+  view.setUint32(20, 1080)
   bytes[24] = 8
   bytes[25] = 2
   if (animated) {
@@ -476,7 +476,7 @@ describe('account appearance preferences', () => {
 describe('approved weekly Canvas images', () => {
   async function scheduled(t: T, status: 'pending' | 'approved' = 'approved') {
     return t.run(async (ctx) => {
-      const bytes = png(1672, 941)
+      const bytes = jpeg(1672, 941)
       const storage_id = await ctx.storage.store(new Blob([bytes]) as never)
       const id = uuid()
       const row = await ctx.db.insert('panorama_images', {
@@ -521,7 +521,7 @@ describe('approved weekly Canvas images', () => {
     await t.run((ctx) =>
       ctx.db.patch(image.row, {
         location: 'Austria',
-        filename: 'austrian-meadows-wit_qivo.png',
+        filename: 'austrian-meadows-wit_qivo.jpg',
       }),
     )
     const result = await owner.caller.query(api.appearance.dailyImage, { date: '2026-09-07' })
@@ -532,7 +532,7 @@ describe('approved weekly Canvas images', () => {
       title: 'Austrian meadows with cows and a river',
       location: 'Austria',
       creator: 'Qivo',
-      filename: 'austrian-meadows-wit_qivo.png',
+      filename: 'austrian-meadows-wit_qivo.jpg',
       license: 'Example license',
       license_url: 'https://example.org/license',
       attribution: 'Austrian meadows with cows and a river · Qivo · Example license',
@@ -700,7 +700,7 @@ describe('private custom background uploads', () => {
     { name: 'insufficient width', mime: 'image/jpeg', bytes: () => jpeg(1599, 1000) },
     { name: 'portrait image', mime: 'image/jpeg', bytes: () => jpeg(1600, 2000) },
     { name: 'image over the pixel limit', mime: 'image/jpeg', bytes: () => jpeg(8001, 4000) },
-    { name: 'animated PNG', mime: 'image/png', bytes: () => png(1920, 1080, true) },
+    { name: 'animated PNG', mime: 'image/png', bytes: () => png(true) },
   ])(
     'refuses $name without retaining bytes or changing the existing choice',
     async ({ mime, bytes }) => {

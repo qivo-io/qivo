@@ -1,6 +1,6 @@
 {
-  "source": "austrian-meadows-with-cows-river-3.png",
-  "description": "Synthetic JPEG APP1 segment with Windows Title, Subject and Authors and matching ImageDescription and Artist fallbacks. The source PNG has no EXIF data. No image pixels are included.",
+  "source": "background.jpg",
+  "description": "This fixture contains only the synthetic EXIF APP1 segment embedded in the JPEG, with no image pixels. It includes Windows Title, Subject and Authors and matching ImageDescription and Artist fallbacks.",
   "app1Base64": "/+EA6EV4aWYAAE1NACoAAAAIAAUBDgACAAAAJwAAAEoBOwACAAAABQAAAHKcmwABAAAATgAAAHicnQABAAAACgAAAMacnwABAAAAEAAAANAAAAAAQXVzdHJpYW4gbWVhZG93cyB3aXRoIGNvd3MgYW5kIGEgcml2ZXIAAFFpdm8AAEEAdQBzAHQAcgBpAGEAbgAgAG0AZQBhAGQAbwB3AHMAIAB3AGkAdABoACAAYwBvAHcAcwAgAGEAbgBkACAAYQAgAHIAaQB2AGUAcgAAAFEAaQB2AG8AAABBAHUAcwB0AHIAaQBhAAAA",
   "expected": {
     "title": "Austrian meadows with cows and a river",
