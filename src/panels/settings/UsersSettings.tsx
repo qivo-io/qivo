@@ -86,6 +86,7 @@ import type { PersonSettingsRead } from './usePersonSettings'
 
 /* How long typing pauses before the Add row says why an address is refused. */
 const EMAIL_NOTE_DELAY_MS = 500
+const USER_LIST_AVATAR_SIZE = 40
 
 const agentKeyFingerprint = (stored: string) =>
   stored.includes('...') || stored.includes('…') ? stored : `${stored}…`
@@ -143,10 +144,10 @@ function RowFace({ id, pictures }: { id: string; pictures?: RowContext['pictures
           onOpen={pictures.edit}
           fallback={() => pictures.focus(id)}
         >
-          <Avatar id={id} size={28} />
+          <Avatar id={id} size={USER_LIST_AVATAR_SIZE} />
         </AgentPictureButton>
       ) : (
-        <AvatarPicker person={person} />
+        <AvatarPicker person={person} size={USER_LIST_AVATAR_SIZE} />
       )}
     </div>
   )
@@ -738,7 +739,7 @@ function PhoneRow({
       aria-label={`Manage ${u.name}`}
       onClick={() => setPage(`user:${id}`)}
     >
-      <Avatar id={id} size={28} />
+      <Avatar id={id} size={USER_LIST_AVATAR_SIZE} />
       <span className="settings-mobile-menu-copy">
         <span>
           {u.name}
