@@ -24,7 +24,6 @@ import { mkdirSync } from 'node:fs'
 import zlib from 'node:zlib'
 import { strFromU8, unzipSync } from 'fflate'
 import { chromium } from 'playwright'
-import { marketingId } from '../convex/lib/marketingId.ts'
 import {
   cleanupDemoArtifacts,
   inspectBrowserDemo,
@@ -2268,30 +2267,31 @@ try {
   )
   // Northstar has no permanent agent credential. Mint only this run's key;
   // its secret stays in the browser and cleanup revokes/deletes the row.
-  const reviewerId = await marketingId(demo.orgSlug, 'person:atlas')
-  const reviewerName = await pageA.evaluate(
-    async ({ id, keyName }) => {
+  const reviewer = await pageA.evaluate(
+    async ({ orgSlug, keyName }) => {
+      const { marketingId } = await import('/convex/lib/marketingId.ts')
       const { convex } = await import('/src/lib/convex.ts')
       const P = window.PLANNER
+      const id = await marketingId(orgSlug, 'person:atlas')
       const result = await convex.query('people:get', { org_id: P.org.id, id })
       if (result.state !== 'ok' || result.person.kind !== 'agent')
         throw new Error('Northstar has no Code Reviewer profile')
       const key = await P.createAgentKey(id, keyName)
-      return key ? result.person.name : null
+      return key ? { id, name: result.person.name } : null
     },
-    { id: reviewerId, keyName: AGENT_KEY_NAME },
+    { orgSlug: demo.orgSlug, keyName: AGENT_KEY_NAME },
   )
-  if (!reviewerName) await fail('could not create the temporary Code Reviewer key')
+  if (!reviewer) await fail('could not create the temporary Code Reviewer key')
   await pageA.reload({ waitUntil: 'domcontentloaded' })
   await pageA.waitForSelector('[data-org-users][data-users-state="ok"]', { timeout: 30000 })
-  const agentKeyline = pageA.locator(`[data-agent-keyline="${reviewerId}"]`)
+  const agentKeyline = pageA.locator(`[data-agent-keyline="${reviewer.id}"]`)
   if (!(await agentKeyline.count())) {
-    await pageA.locator('[data-users-search]').fill(reviewerName)
+    await pageA.locator('[data-users-search]').fill(reviewer.name)
     await pageA.waitForFunction(
       (id) =>
         !!document.querySelector(`[data-agent-keyline="${id}"]`) &&
         document.querySelector('[data-org-users]')?.getAttribute('data-users-state') === 'ok',
-      reviewerId,
+      reviewer.id,
       { timeout: 30000 },
     )
   }
@@ -2301,7 +2301,7 @@ try {
       /^qva_[0-9a-f]{3}\.\.\.[0-9a-f]{5}(?:\s|,|$)/.test(
         document.querySelector(`[data-agent-keyline="${id}"]`)?.textContent?.trim() || '',
       ),
-    reviewerId,
+    reviewer.id,
     { timeout: 30000 },
   )
   const fingerprint = ((await agentKeyline.textContent()) || '').trim()
