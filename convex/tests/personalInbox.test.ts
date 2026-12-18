@@ -359,6 +359,19 @@ describe('personal agent Inboxes', () => {
     await expectRefusal(manager.mutation(api.issues.subscribe, target), 'rule')
   })
 
+  it('delivers queued comments from the owner’s agent only after the owner starts following', async () => {
+    FOLLOWER_FANOUT.inline = 0
+    const { t, owner, builder, follow, comment, notices } = await setup()
+    await enableAllInbox(t, owner)
+    await comment(builder, 'Initial draft')
+    await follow(owner)
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await notices(owner)).toEqual([])
+    await comment(builder, 'Revised draft')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await notices(owner)).toMatchObject([{ kind: 'comment', actor_id: builder.id }])
+  })
+
   it('keeps queued exchanges quiet for the owner and rechecks access before delivery', async () => {
     Object.assign(FOLLOWER_FANOUT, { inline: 0, inlineRoom: 0 })
     const { t, owner, lead, builder, checker, follow, comment, notices } = await setup()
