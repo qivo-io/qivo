@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { devServerFiles, refuseLinkedFiles } from './dev-server-files.mjs'
 
 const denied = [
+  'temp/review/notes.txt',
   'dev-temp/notes.txt',
   'credentials.json',
   'tests/contract/.credentials.json',
@@ -426,6 +427,7 @@ describe('dev server files', () => {
       'silent',
     )
     const [ignored] = config.server.watch.ignored
+    expect(ignored(join(checkout, 'temp', 'review', 'report.html'))).toBe(true)
     expect(ignored(join(checkout, 'dev-temp', 'shot.png'))).toBe(true)
     expect(ignored(join(checkout, 'src', 'main.tsx'))).toBe(false)
     expect(config.server.fs.deny).toEqual(devServerFiles(checkout).fs.deny)

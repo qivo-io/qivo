@@ -17,7 +17,7 @@ import { agentFiles } from './agent-files.mjs'
  * demo journals and review screenshots, Vercel's pulled settings, other
  * agent sessions' checkouts with their own dev-temp/, and admin console
  * screenshots. */
-const LOCAL = ['dev-temp', '.local', '.vercel', '.claude', 'scripts/shots']
+const LOCAL = ['temp', 'dev-temp', '.local', '.vercel', '.claude', 'scripts/shots']
 
 /** Escapes a literal path for Vite's picomatch globs. */
 const literalGlob = (path) => path.replace(/[\\()[\]{}*?!+@|]/g, '\\$&')
@@ -39,10 +39,8 @@ const literalGlob = (path) => path.replace(/[\\()[\]{}*?!+@|]/g, '\\$&')
  * allowed source too. A local directory that is itself a link counts under
  * its real path as well. Each check looks for those links again, so a local
  * directory created, removed or replaced by a link while the server runs
- * counts from the next check on. That takes seven lstat calls per check,
- * one per local directory, .git and scripts/, about 8 microseconds on
- * Linux, and a realpath call for a directory that is a link. The watcher
- * does not check the rule again before it reports a change to a path it
+ * counts from the next check on. The watcher does not check the rule
+ * again before it reports a change to a path it
  * already watches, so refuseLinkedFiles also drops the events of such a
  * path once the rule ignores it. The env files at the checkout's root keep
  * being watched wherever they link, because Vite restarts the server when

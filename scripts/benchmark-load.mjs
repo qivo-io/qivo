@@ -35,8 +35,7 @@
 // `board-scale-seed.mjs --local --tasks 300` gave its 12 sub-projects about
 // the everyday 30 tasks each. people.json holds the planted session ids,
 // which act only with the admin key; setup writes it only to a working
-// folder outside the checkout or one git ignores, so a sandbox adds
-// dev-temp/ to .git/info/exclude first.
+// folder outside the checkout or one Git ignores, such as dev-temp/load.
 //
 // The parts:
 //

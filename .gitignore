@@ -1,18 +1,24 @@
 node_modules/
 dist/
+build/
+.venv/
+__pycache__/
+*.pyc
 .env.local
 *.local
 .DS_Store
+Thumbs.db
 scripts/shots/
 # Private, deployment-bound marketing demo credentials (never shared artifacts).
 .local/
 # Where older contract passes left their live-credential stash. The setup now
 # keeps it in the private fixture directory and removes this file.
 tests/contract/.credentials.json
-# Maintainer agent instructions are private. A Git hook copies them into each
-# maintainer checkout as AGENTS.md, so never commit that file. CI refuses a
-# tracked AGENTS.md or CLAUDE.md (scripts/check-agent-files.mjs).
-/AGENTS.md
+# A Git hook copies private maintainer instructions into AGENTS.md.
+# CI checks for tracked instruction files only at the repository root.
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
 # Machine-local agent configuration.
 .claude/
 
@@ -24,3 +30,6 @@ desktop/release/
 !.env.example
 .vercel/
 desktop/dist/
+
+/dev-temp/
+/temp/*

@@ -9,6 +9,9 @@ organization/project access controls, and REST and MCP interfaces.
 - User documentation: https://qivo.io/docs/
 - Source: https://github.com/qivo-io/qivo
 
+Browse the [project documentation](docs-agents/README.md) by topic or see
+the [source material](docs/README.md) for legal texts, licenses and credits.
+
 ## Architecture
 
 Vite, React and TypeScript provide the planner and Qivo Admin.
@@ -61,10 +64,14 @@ Set backend `QIVO_ENVIRONMENT=development` explicitly. Fixture provisioning
 requires private generated credentials and an absolute
 `QIVO_FIXTURE_CREDENTIALS_DIR` outside the public checkout. Only a disposable
 local backend (`--local`) may keep them in a private directory under the
-checkout's git-ignored `dev-temp/`, which the dev server does not serve.
+checkout's git-ignored `dev-temp/`.
 Deployments never provision shared accounts or reset data automatically.
 They keep data, except that Convex deletes a branch preview's backend 3 days
 after the branch's last push.
+
+Use `temp/` at the repository root for disposable work. Existing tools use
+`dev-temp/`. Git and the test runner ignore both directories, and the
+development server neither serves nor watches their contents.
 
 After configuring your development backend, `npm run dev` runs Convex and Vite
 on port 5199. `/` redirects to the planner at `/app`, and Qivo Admin
