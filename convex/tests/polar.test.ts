@@ -6,7 +6,6 @@ import {
   getPolarProduct,
   ingestPolarEvents,
   listPolarSubscriptions,
-  POLAR_API_VERSION,
   parsePolarSubscription,
   polarConfigured,
   updatePolarSeats,
@@ -76,7 +75,7 @@ function product() {
 function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), {
     status,
-    headers: { 'Content-Type': 'application/json', 'Polar-Version': POLAR_API_VERSION },
+    headers: { 'Content-Type': 'application/json', 'Polar-Version': '2026-10' },
   })
 }
 const transport = vi.fn()
@@ -142,7 +141,7 @@ describe('Polar outbound billing boundary', () => {
     expect(url).toBe('https://sandbox-api.polar.sh/v1/checkouts/')
     expect(init.headers).toMatchObject({
       Authorization: `Bearer ${token}`,
-      'Polar-Version': '2026-04',
+      'Polar-Version': '2026-10',
     })
     expect(init.redirect).toBe('error')
     expect(JSON.parse(init.body)).toEqual({
@@ -156,6 +155,13 @@ describe('Polar outbound billing boundary', () => {
       allow_trial: false,
       allow_discount_codes: false,
     })
+  })
+
+  it('rejects a valid product returned under Polar API 2026-04', async () => {
+    const response = json(product())
+    response.headers.set('Polar-Version', '2026-04')
+    transport.mockResolvedValueOnce(response)
+    await expect(getPolarProduct(productId)).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
   it('refuses a created checkout that Polar has not linked to a customer', async () => {
@@ -455,17 +461,17 @@ describe('Polar outbound billing boundary', () => {
 describe('Polar webhook authentication', () => {
   // Independently minted with Python hmac/sha256, not the verifier under test.
   const secret = 'whsec_cWl2by1wb2xhci1oZXJtZXRpYy1zaWduaW5nLWtleS0zMg=='
-  const body = '{"type":"subscription.updated","api_version":"2026-04","data":{"name":"Nørthstar"}}'
+  const body = '{"type":"subscription.updated","api_version":"2026-10","data":{"name":"Nørthstar"}}'
   const now = 1789905600000
-  const standardSignature = 'RpGVXzzTogNejDJbj58klZnhEDQlZNnkVYynDR+Bk1g='
-  const legacySignature = 'O7wgTQpy7l17vVvMWDUYVwX8S5J4QEsV5mzoMzppiyM='
+  const standardSignature = 'zPERxVrsvKeQpuXZlmgw+zOKYz8l9PDX9z4oD/OaJrU='
+  const legacySignature = 'tm292MXIDwpjV6q9CCdy4KQjQi4csfggwCOZ+gca6sg='
   const bytes = new TextEncoder().encode(body)
   function headers(signature = standardSignature) {
     return new Headers({
       'webhook-id': 'evt_qivo',
       'webhook-timestamp': '1789905600',
       'webhook-signature': `v1,${signature}`,
-      'webhook-api-version': '2026-04',
+      'webhook-api-version': '2026-10',
     })
   }
 
@@ -482,11 +488,33 @@ describe('Polar webhook authentication', () => {
     }
   })
 
+  it('rejects a signed delivery declaring 2026-04 only in the header', async () => {
+    const raw = new TextEncoder().encode(
+      '{"type":"subscription.updated","data":{"name":"Nørthstar"}}',
+    )
+    const requestHeaders = headers('eZEu6PdN2jdtTANcbwrkOT/IhZVkemBmAqt2hKE4xTI=')
+    requestHeaders.set('webhook-api-version', '2026-04')
+    await expect(verifyPolarWebhook(raw, requestHeaders, { secret, now })).rejects.toMatchObject({
+      code: 'invalid_webhook',
+    })
+  })
+
+  it('rejects a signed delivery declaring 2026-04 only in the body', async () => {
+    const raw = new TextEncoder().encode(
+      '{"type":"subscription.updated","api_version":"2026-04","data":{"name":"Nørthstar"}}',
+    )
+    const requestHeaders = headers('RpGVXzzTogNejDJbj58klZnhEDQlZNnkVYynDR+Bk1g=')
+    requestHeaders.delete('webhook-api-version')
+    await expect(verifyPolarWebhook(raw, requestHeaders, { secret, now })).rejects.toMatchObject({
+      code: 'invalid_webhook',
+    })
+  })
+
   it('rejects body/header tampering, old/future deliveries, and incompatible payload versions', async () => {
     const changedId = headers()
     changedId.set('webhook-id', 'evt_other')
     const changedVersion = headers()
-    changedVersion.set('webhook-api-version', '2026-10')
+    changedVersion.set('webhook-api-version', '2026-04')
     const wrongScheme = headers()
     wrongScheme.set('webhook-signature', `v2,${standardSignature}`)
     for (const [raw, requestHeaders, time] of [
