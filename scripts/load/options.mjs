@@ -393,12 +393,8 @@ const realPath = (path) =>
 
 /**
  * Refuses working folder `dir` where git could commit people.json, which
- * holds the planted session ids: a folder inside checkout `root` that git
- * does not ignore (`ignored`, marketing-demo.mjs ignoredByGit), as in a
- * fresh clone or a sandbox whose dev-temp/ no exclude rule covers. Both
- * are compared by their real paths, so a symlink to the checkout does not
- * hide a folder inside it. A folder outside the checkout passes without
- * asking git. Throws an Error.
+ * holds the planted session ids. Compare real paths so a symlink to the
+ * checkout cannot hide a folder inside it.
  */
 export function refuseTrackedDir(root, dir, ignored = ignoredByGit) {
   const checkout = realPath(root)
@@ -407,7 +403,7 @@ export function refuseTrackedDir(root, dir, ignored = ignoredByGit) {
   const inside = within === '' || (!within.startsWith('..') && !isAbsolute(within))
   if (inside && !ignored(checkout, full))
     throw new Error(
-      `${dir} is inside the checkout and git does not ignore it, so people.json's session ids could be committed. Add it, or dev-temp/, to .git/info/exclude, or choose a --dir outside the checkout.`,
+      `${dir} is inside the checkout and git does not ignore it, so people.json's session ids could be committed. Choose a --dir outside the checkout or under the ignored dev-temp/ directory.`,
     )
 }
 

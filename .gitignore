@@ -8,7 +8,6 @@ __pycache__/
 *.local
 .DS_Store
 Thumbs.db
-/temp/*
 scripts/shots/
 # Private, deployment-bound marketing demo credentials (never shared artifacts).
 .local/
@@ -31,3 +30,6 @@ desktop/release/
 !.env.example
 .vercel/
 desktop/dist/
+
+/dev-temp/
+/temp/*
