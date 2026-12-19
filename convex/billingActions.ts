@@ -343,6 +343,10 @@ export const checkout = orgAction({
         await ctx
           .runMutation(finishRef, { org_id: ctx.orgId, token: reservation.token })
           .catch(() => {})
+      if (error instanceof PolarError && error.code === 'invalid_product')
+        throw rule(
+          'Checkout is unavailable for this plan. Email support@qivo.io now. Export your data before any scheduled deletion date.',
+        )
       throw error
     }
   },
