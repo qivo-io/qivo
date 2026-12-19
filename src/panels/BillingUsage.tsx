@@ -27,11 +27,11 @@ function periodLabel(usage: BillingUsageFigures): string {
 /* The section's line under its title: when the figures were measured, once
    they answered, that usage can change while browsing, and that allowances
    are shared once a plan sets them. */
-function sectionLine(usage: BillingUsageFigures | null, measuredAt: number): string {
+function sectionLine(usage: BillingUsageFigures | null, measuredAt: number, free: boolean): string {
   const browse = 'Usage can change while you browse. Refresh shows the current figures and lists.'
   if (usage === null) return browse
   const shared =
-    usage.included_calls === null ? '' : ' Allowances are shared across your organization.'
+    free || usage.included_calls === null ? '' : ' Allowances are shared across your organization.'
   return `Measured ${new Date(measuredAt).toLocaleString()}. ${browse}${shared}`
 }
 
@@ -76,7 +76,7 @@ export function BillingUsage({
   return (
     <SettingsSection
       title="Usage"
-      description={sectionLine(usage, measuredAt)}
+      description={sectionLine(usage, measuredAt, status === 'free')}
       data-billing-usage=""
     >
       {error && (
@@ -115,7 +115,8 @@ function Figures({
   status: BillingDetails['status'] | undefined
 }) {
   const month = usage.period_kind === 'month'
-  const hints = usageHints(usage, currency)
+  const free = status === 'free'
+  const hints = free ? null : usageHints(usage, currency)
   const sample = storageSampleLine(usage, status)
   const average = storageAverageLine(usage, status)
   return (
@@ -132,7 +133,13 @@ function Figures({
         <p className="text-base" data-billing-period={usage.period_key}>
           {periodLabel(usage)}
         </p>
-        {month && <FieldHint>Calendar month in UTC, used while there is no paid period.</FieldHint>}
+        {month && (
+          <FieldHint>
+            {free
+              ? 'Calendar month in UTC.'
+              : 'Calendar month in UTC, used while there is no paid period.'}
+          </FieldHint>
+        )}
         {usage.period_kind === 'pending' && (
           <FieldHint>Waiting for the renewal to be confirmed.</FieldHint>
         )}
@@ -142,24 +149,28 @@ function Figures({
           {usage.calls === null
             ? CALLS_COUNTING
             : `${usage.calls.toLocaleString()}${
-                usage.included_calls === null
+                free || usage.included_calls === null
                   ? ' calls'
                   : ` of ${usage.included_calls.toLocaleString()} included calls`
               }`}
         </p>
-        <FieldHint>{hints.api}</FieldHint>
+        {hints && <FieldHint>{hints.api}</FieldHint>}
       </SettingsField>
       <SettingsField label="Current storage" width={550}>
         <p className="text-base" data-billing-storage-bytes="">
           {usage.storage_bytes === null
             ? STORAGE_COUNTING
             : `${billingBytes(usage.storage_bytes)}${
-                usage.included_storage_bytes === null
+                free || usage.included_storage_bytes === null
                   ? ' stored'
                   : ` of ${billingBytes(usage.included_storage_bytes)} included`
               }`}
         </p>
-        <FieldHint>{STORAGE_COUNTS}</FieldHint>
+        <FieldHint>
+          {free
+            ? 'Task attachments and description images count until deleted for good, including files in Deleted items. This total excludes profile pictures and backgrounds.'
+            : STORAGE_COUNTS}
+        </FieldHint>
         {sample !== null && (
           <p className="mt-2 text-sm text-text-1" data-billing-storage-sample="">
             {sample}
@@ -170,7 +181,7 @@ function Figures({
             {average}
           </p>
         )}
-        <FieldHint>{hints.storage}</FieldHint>
+        {hints && <FieldHint>{hints.storage}</FieldHint>}
       </SettingsField>
     </>
   )

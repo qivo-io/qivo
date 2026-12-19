@@ -15,10 +15,9 @@
  * restarts a deletion whose step stalled, as labelRemovals.ts does.
  *
  * While billing is on, the sweep reads a removal only once its date has
- * passed. So every write that returns paid or complimentary access must call
- * syncOrgRemoval (model/orgRetention.ts), which stops the period at once, as
- * billingSync.apply and grantComplimentaryMonths do. A write that skips it
- * leaves the organization read-only until the date, when the sweep and
+ * passed. So every write that restores access must call syncOrgRemoval
+ * (model/orgRetention.ts), which stops the period at once. A write that
+ * skips it leaves the organization read-only until the date, when the sweep and
  * `begin` stop the removal instead of deleting.
  *
  * Admins act through `request` (delete the organization, ending any paid
@@ -621,8 +620,8 @@ export const recordRequest = internalMutation({
 })
 
 /** An admin stops a deletion they or another admin asked for, once the
- * organization has paid or complimentary access again. A deletion that
- * billing started stops only when that access returns. */
+ * organization has access again. A deletion that billing started stops
+ * only when that access returns. */
 export const keep = authedMutation({
   args: { org_id: v.string() },
   handler: async (ctx, { org_id }): Promise<null> => {
@@ -633,8 +632,7 @@ export const keep = authedMutation({
     require(removal && removal.phase === undefined && removal.reason === 'requested', rule(
       'This organization has no requested deletion to stop.',
     ))
-    // Without paid or complimentary access, keeping would only start a new
-    // billing period, and repeating it would postpone deletion for free.
+    // Without access, repeating this would postpone deletion for free.
     require(subscriptionWritable(await subscriptionFor(ctx, org_id)), rule(
       'Subscribe again in Billing before keeping this organization.',
     ))

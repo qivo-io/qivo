@@ -366,6 +366,7 @@ const billingAdminRef = makeFunctionReference<
     email: string
     org_name: string
     org_slug: string
+    free_plan: boolean
   }
 >('billing:adminContext')
 export const orgAction = customAction(action, {

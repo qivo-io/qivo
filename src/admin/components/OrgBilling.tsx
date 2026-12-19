@@ -20,13 +20,14 @@ import {
   billingError,
   billingMoney,
   billingUserPrice,
+  FREE_PLAN_TERMS,
 } from '@/lib/billingDisplay'
 import { convex } from '@/lib/convex'
 import { fmtTime } from '@/lib/dates'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { api } from '../../../convex/_generated/api'
-import type { BillingPlan } from '../../../convex/lib/billingTypes'
+import { type BillingPlan, FREE_PLAN_ID } from '../../../convex/lib/billingTypes'
 import { sendMutation } from '../convex'
 
 type Summary = FunctionReturnType<typeof api.adminBilling.orgBilling>
@@ -50,7 +51,15 @@ function grantHint({ grant_block: block, plan }: Summary) {
 /* `seatsVersion` changes when the page reloads its people. The summary then
    reloads in place, so the billable counts follow invitations and cancels
    while a plan picked but not yet assigned stays picked. */
-export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVersion?: number }) {
+export function OrgBilling({
+  orgId,
+  seatsVersion = 0,
+  onAssigned,
+}: {
+  orgId: string
+  seatsVersion?: number
+  onAssigned?: (name: string) => void
+}) {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [plans, setPlans] = useState<BillingPlan[]>([])
   const [planId, setPlanId] = useState('')
@@ -132,6 +141,8 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
   const canAssign = summary?.can_assign_plan
   const canGrant = summary?.can_grant_complimentary
   const hint = summary && !canGrant && grantHint(summary)
+  const free = summary?.status === 'free'
+  const assigningFree = planId === FREE_PLAN_ID
   return (
     <SettingsSection title="Billing" className="mb-6" data-org-billing="">
       {error && (
@@ -170,27 +181,36 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
               {summary.plan?.name ?? 'No plan assigned'}
               {summary.plan && !summary.plan_assigned ? ' (default; not assigned yet)' : ''}
             </p>
-            {summary.plan && (
+            {free && <FieldHint>{FREE_PLAN_TERMS}</FieldHint>}
+            {!free && summary.plan && (
               <FieldHint>
                 {billingUserPrice(summary.plan)}, {summary.plan.minimum_seats}-user minimum.
               </FieldHint>
             )}
           </SettingsField>
-          <SettingsField label="Subscription status" width={550}>
-            <p className="text-base">
-              {summary.enabled ? BILLING_STATUS_LABELS[summary.status] : 'Billing not enabled'}
-            </p>
+          <SettingsField label={free ? 'Access' : 'Subscription status'} width={550}>
+            {!free && (
+              <p className="text-base">
+                {summary.enabled ? BILLING_STATUS_LABELS[summary.status] : 'Billing not enabled'}
+              </p>
+            )}
             <FieldHint>
               {summary.writable ? 'Organization can edit.' : 'Organization is read-only.'}
               {summary.cancel_at_period_end ? ' Cancels at period end.' : ''}
             </FieldHint>
           </SettingsField>
           <SettingsField label="Current count" width={550}>
-            <p className="text-base">
-              {summary.billable_users} billable users · {summary.next_seats} users on the next
-              invoice
-            </p>
-            {summary.plan && (
+            {free ? (
+              <p className="text-base">
+                {summary.active_users} active user{summary.active_users === 1 ? '' : 's'}
+              </p>
+            ) : (
+              <p className="text-base">
+                {summary.billable_users} billable users · {summary.next_seats} users on the next
+                invoice
+              </p>
+            )}
+            {!free && summary.plan && (
               <FieldHint>
                 Monthly user charge at this count:{' '}
                 {billingMoney(summary.next_seat_amount_cents, summary.plan.currency)} before tax and
@@ -218,7 +238,13 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
           )}
           <SettingsGroup
             legend="Plan assignment"
-            description="Assign a plan before the organization starts checkout. Existing subscriptions keep their terms."
+            description={
+              free
+                ? undefined
+                : assigningFree
+                  ? FREE_PLAN_TERMS
+                  : 'Assign a plan before the organization starts checkout. Existing subscriptions keep their terms.'
+            }
           >
             <div className="flex flex-wrap items-center gap-2">
               <NativeSelect
@@ -236,6 +262,7 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
                       {plan.name}
                     </option>
                   ))}
+                <option value={FREE_PLAN_ID}>Free</option>
               </NativeSelect>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
@@ -254,10 +281,16 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
                 </AlertDialogTrigger>
                 <AlertDialogContent size="sm" onCloseAutoFocus={giveFocusBack(assignButton)}>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Assign this billing plan?</AlertDialogTitle>
+                    <AlertDialogTitle>
+                      {assigningFree ? 'Assign Free?' : 'Assign this billing plan?'}
+                    </AlertDialogTitle>
                     <AlertDialogDescription>
-                      This sets the terms used when the organization subscribes. Existing
-                      subscriptions keep their current terms.
+                      {assigningFree
+                        ? FREE_PLAN_TERMS
+                        : 'This sets the terms used when the organization subscribes. Existing subscriptions keep their current terms.'}
+                      {assigningFree && summary.complimentary_until
+                        ? ' Free replaces the current grant of complimentary access.'
+                        : ''}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -269,8 +302,14 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
                             org_id: orgId,
                             plan_id: planId,
                           })
+                          const name = assigningFree
+                            ? BILLING_STATUS_LABELS.free
+                            : plans.find((plan) => plan.id === planId)?.name
+                          if (name) onAssigned?.(name)
                           setMessage(
-                            'Plan assigned. It will be preserved when this organization subscribes.',
+                            assigningFree
+                              ? 'Free assigned.'
+                              : 'Plan assigned. It will be preserved when this organization subscribes.',
                           )
                         })
                       }
@@ -282,51 +321,53 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
               </AlertDialog>
             </div>
           </SettingsGroup>
-          <SettingsGroup
-            legend="Complimentary access"
-            description="Grant six calendar months without a card. User charges and extra usage are waived during the grant. Admins receive automatic reminders and can subscribe themselves."
-          >
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button
-                  ref={grantButton}
-                  type="button"
-                  data-grant-complimentary
-                  disabled={busy || !canGrant}
-                >
-                  {busy ? 'Saving…' : 'Grant six months of complimentary access'}
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent size="sm" onCloseAutoFocus={giveFocusBack(grantButton)}>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Grant six months of complimentary access?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    User charges and extra usage are waived until the grant ends. The assigned plan
-                    remains unchanged.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction
-                    onClick={() =>
-                      void write(async () => {
-                        await sendMutation(api.adminBilling.grantComplimentary, {
-                          org_id: orgId,
-                          months: 6,
-                        })
-                        setMessage(
-                          'Six months of complimentary access granted. The assigned plan is unchanged.',
-                        )
-                      })
-                    }
+          {!free && !assigningFree && (
+            <SettingsGroup
+              legend="Complimentary access"
+              description="Grant six calendar months without a card. User charges and extra usage are waived during the grant. Admins receive automatic reminders and can subscribe themselves."
+            >
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    ref={grantButton}
+                    type="button"
+                    data-grant-complimentary
+                    disabled={busy || !canGrant}
                   >
-                    Grant access
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-            {hint && <FieldHint>{hint}</FieldHint>}
-          </SettingsGroup>
+                    {busy ? 'Saving…' : 'Grant six months of complimentary access'}
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent size="sm" onCloseAutoFocus={giveFocusBack(grantButton)}>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Grant six months of complimentary access?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      User charges and extra usage are waived until the grant ends. The assigned
+                      plan remains unchanged.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction
+                      onClick={() =>
+                        void write(async () => {
+                          await sendMutation(api.adminBilling.grantComplimentary, {
+                            org_id: orgId,
+                            months: 6,
+                          })
+                          setMessage(
+                            'Six months of complimentary access granted. The assigned plan is unchanged.',
+                          )
+                        })
+                      }
+                    >
+                      Grant access
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+              {hint && <FieldHint>{hint}</FieldHint>}
+            </SettingsGroup>
+          )}
         </>
       )}
     </SettingsSection>

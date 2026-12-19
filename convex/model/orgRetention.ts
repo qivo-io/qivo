@@ -31,6 +31,7 @@ import {
   subscriptionFor,
   subscriptionWritable,
 } from '../lib/billingAccess'
+import { FREE_PLAN_ID } from '../lib/billingTypes'
 import { byId } from '../lib/db'
 import type { OrgRemovalReason } from '../lib/enums'
 
@@ -67,8 +68,7 @@ function endedAt(sub: Subscription, now: number): string | null {
 }
 
 /** The checkout deadline that applies to an organization, or null. Only an
- * organization enrolled while billing runs has one, and complimentary access
- * or a provider subscription ends it for good. */
+ * organization enrolled while billing runs has one. Access ends it for good. */
 export function checkoutDeadline(sub: Subscription | null): string | null {
   if (!billingEnabled() || !sub) return null
   return deadlineOf(sub)
@@ -76,6 +76,7 @@ export function checkoutDeadline(sub: Subscription | null): string | null {
 
 /* checkoutDeadline as if billing were on. */
 function deadlineOf(sub: Subscription): string | null {
+  if (sub.plan_id === FREE_PLAN_ID) return null
   if (sub.status !== 'pending' || sub.complimentary_until || sub.polar_subscription_id) return null
   return sub.checkout_due_at ?? null
 }
@@ -155,7 +156,7 @@ export async function scheduleRemoval(
 }
 
 /** Whether a billing-driven removal that has not begun should stop, because
- * paid or complimentary access returned or billing was switched off.
+ * access returned or billing was switched off.
  * Requested and no-checkout removals never stop this way. */
 export function accessReturned(
   removal: Doc<'org_removals'>,

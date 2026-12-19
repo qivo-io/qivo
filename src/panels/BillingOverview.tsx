@@ -17,6 +17,7 @@ import {
   billingDate,
   billingMoney,
   billingUserPrice,
+  FREE_PLAN_TERMS,
 } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
 import { limitSentence } from '@/lib/fieldLimits'
@@ -85,6 +86,27 @@ export function BillingOverview({
   // where focus goes once Cancel subscription has closed without its button
   const portal = useRef<HTMLButtonElement>(null)
   const status = useRef<HTMLParagraphElement>(null)
+  useFocusWhenGone(billing.status !== 'free', () => status.current)
+  if (billing.status === 'free')
+    return (
+      <SettingsSection
+        title="Plan"
+        data-billing-subscription=""
+        aria-busy={refreshing || undefined}
+      >
+        <p
+          ref={status}
+          tabIndex={-1}
+          data-billing-plan
+          data-billing-status
+          className="text-base font-semibold"
+        >
+          {BILLING_STATUS_LABELS[billing.status]}
+        </p>
+        <FieldHint>{FREE_PLAN_TERMS}</FieldHint>
+        {billing.deletion && <FieldHint>{statusExplanation(billing)}</FieldHint>}
+      </SettingsSection>
+    )
   return (
     <>
       <SettingsSection

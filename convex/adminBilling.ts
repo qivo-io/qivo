@@ -1,18 +1,24 @@
 import { v } from 'convex/values'
 import { internalMutation } from './_generated/server'
-import { subscriptionFor } from './lib/billingAccess'
-import { billingPlanFields } from './lib/billingTypes'
+import { billingPlanFields, FREE_PLAN_ID } from './lib/billingTypes'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
-import { notFound, platformMutation, platformQuery, require, rule } from './lib/functions'
+import {
+  badRequest,
+  notFound,
+  platformMutation,
+  platformQuery,
+  require,
+  rule,
+} from './lib/functions'
 import { audit } from './model/admin'
 import {
+  assignOrganizationPlan,
   billingDetailsWithBlock,
   defaultPlan,
-  enrollOrganization,
   grantComplimentaryMonths,
-  hasPendingCheckout,
   isoNow,
+  paidPlanById,
   planRow,
   validatePlan,
 } from './model/billing'
@@ -21,7 +27,9 @@ import { newUuid } from './model/orgs'
 export const listPlans = platformQuery({
   args: {},
   handler: async (ctx) => ({
-    plans: (await ctx.db.query('billing_plans').collect()).map(planRow),
+    plans: (await ctx.db.query('billing_plans').collect())
+      .filter((plan) => plan.id !== FREE_PLAN_ID)
+      .map(planRow),
     default_plan_id: (await defaultPlan(ctx))?.id ?? null,
   }),
 })
@@ -42,6 +50,7 @@ export const insertPlan = internalMutation({
   handler: async (ctx, { plan, actor, email }) => {
     refuseDemoFeature()
     validatePlan(plan)
+    if (plan.name.trim().toLowerCase() === 'free') throw badRequest('Free is a reserved plan name.')
     const id = newUuid()
     await ctx.db.insert('billing_plans', {
       id,
@@ -71,7 +80,7 @@ export const connectPlan = internalMutation({
   },
   handler: async (ctx, { plan_id, actor, email, ...ids }) => {
     refuseDemoFeature()
-    const plan = await byId(ctx, 'billing_plans', plan_id)
+    const plan = await paidPlanById(ctx, plan_id)
     require(plan && !plan.archived, notFound('plan not found'))
     require(!plan.polar_product_id, rule(
       'This plan is already connected. Create a new plan version to change its product.',
@@ -90,7 +99,7 @@ export const connectPlan = internalMutation({
 export const setDefaultPlan = platformMutation({
   args: { plan_id: v.string() },
   handler: async (ctx, { plan_id }) => {
-    const plan = await byId(ctx, 'billing_plans', plan_id)
+    const plan = await paidPlanById(ctx, plan_id)
     require(plan && !plan.archived, notFound('plan not found'))
     const settings = await ctx.db
       .query('billing_settings')
@@ -112,29 +121,13 @@ export const assignPlan = platformMutation({
   args: { org_id: v.string(), plan_id: v.string() },
   handler: async (ctx, { org_id, plan_id }) => {
     require(await byId(ctx, 'organizations', org_id), notFound('organization not found'))
-    const plan = await byId(ctx, 'billing_plans', plan_id)
-    require(plan && !plan.archived, notFound('plan not found'))
-    const sub = await subscriptionFor(ctx, org_id)
-    require(!sub?.polar_subscription_id && !hasPendingCheckout(sub), rule(
-      'An existing checkout or subscription keeps its assigned plan.',
-    ))
-    if (sub)
-      await ctx.db.patch(sub._id, {
-        plan_id,
-        updated_at: isoNow(),
-        checkout_id: undefined,
-        checkout_url: undefined,
-        checkout_expires_at: undefined,
-        checkout_lock: undefined,
-        checkout_lock_until: undefined,
-      })
-    else await enrollOrganization(ctx, org_id, plan_id)
+    const previous_plan_id = await assignOrganizationPlan(ctx, org_id, plan_id)
     await audit(ctx, {
       actor_auth_id: ctx.authUserId,
       actor_email: 'operator',
       action: 'billing.assign_plan',
       target_org_id: org_id,
-      detail: { plan_id, previous_plan_id: sub?.plan_id ?? null },
+      detail: { plan_id, previous_plan_id },
     })
     return null
   },

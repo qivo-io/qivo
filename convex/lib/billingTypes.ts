@@ -1,6 +1,8 @@
 import { v } from 'convex/values'
 import type { OrgRemovalReason } from './enums'
 
+export const FREE_PLAN_ID = 'free'
+
 // Commercial terms are immutable. Changing the default chooses a version for
 // future assignments; it never rewrites a customer's existing agreement.
 export const billingPlanFields = {
@@ -65,6 +67,7 @@ export type BillingDetails = {
   status:
     | 'unconfigured'
     | 'pending'
+    | 'free'
     | 'complimentary'
     | 'active'
     | 'trialing'
@@ -107,8 +110,8 @@ export type BillingDetails = {
  * whenever there is no live paid period. Month dates are UTC days; the end
  * is the month's last day. `period_key` is the bucket's stored key
  * (model/billingUsage.ts usagePeriod), which API calls by account reads
- * and View credentials hands to API access. Allowances are null when no
- * plan exists. */
+ * and View credentials hands to API access. Allowances are null without
+ * a priced plan. */
 export type BillingPeriodHead = {
   period_kind: 'paid' | 'pending' | 'month'
   period_key: string

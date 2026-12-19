@@ -26,7 +26,7 @@ import {
   validatePolarProduct,
 } from './lib/polar'
 import { audit } from './model/admin'
-import { GB, isoNow, nextReminder, openDailyPeriods } from './model/billing'
+import { GB, isoNow, nextReminder, openDailyPeriods, paidPlanById } from './model/billing'
 import { DAY_MS, retentionDue, syncOrgRemoval } from './model/orgRetention'
 import { newUuid } from './model/orgs'
 import {
@@ -375,7 +375,7 @@ export const claim = internalMutation({
     const sub = await subscriptionFor(ctx, org_id)
     if (!sub) return null
     const now = Date.now()
-    const plan = await byId(ctx, 'billing_plans', sub.plan_id)
+    const plan = await paidPlanById(ctx, sub.plan_id)
     if (!plan?.polar_product_id) {
       // Nothing to reconcile until the plan connects, so it waits for the
       // safety pass, also after the sweep's fence or a request set a sooner time.
@@ -516,7 +516,7 @@ async function applySubscription(ctx: MutationCtx, remote: PolarSubscription): P
   require(remote.externalCustomerId, badRequest('Subscription has no Qivo organization.'))
   const sub = await subscriptionFor(ctx, remote.externalCustomerId)
   require(sub, badRequest('Subscription has no assigned organization plan.'))
-  const plan = await byId(ctx, 'billing_plans', sub.plan_id)
+  const plan = await paidPlanById(ctx, sub.plan_id)
   require(plan?.polar_product_id === remote.productId, badRequest(
     'Subscription product does not match the assigned plan.',
   ))

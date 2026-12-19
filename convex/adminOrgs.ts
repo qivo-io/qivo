@@ -67,7 +67,11 @@ import { limitedEmail } from './lib/limitRules'
 import { LIMITS } from './lib/limits'
 import { named } from './lib/nameKey'
 import { audit, operatorEmail } from './model/admin'
-import { enrollOrganization, grantComplimentaryMonths } from './model/billing'
+import {
+  assignOrganizationPlan,
+  enrollOrganization,
+  grantComplimentaryMonths,
+} from './model/billing'
 import { removeProfile } from './model/cascade'
 import { copyNameKey, inlineBudget } from './model/nameKeys'
 import {
@@ -219,11 +223,6 @@ export const insertOrganization = internalMutation({
       slug = a.slug.trim().toLowerCase()
       await assertSlugAvailable(ctx, slug)
     }
-    if (a.plan_id !== undefined) {
-      const plan = await byId(ctx, 'billing_plans', a.plan_id)
-      require(plan !== null && !plan.archived, notFound('plan not found'))
-    }
-
     const now = new Date().toISOString()
     const orgId = newUuid()
     await insertOrgRows(ctx, { id: orgId, name, slug, ...newOrgDefaults(now) })
@@ -235,7 +234,8 @@ export const insertOrganization = internalMutation({
     const leader = firstAdmin === undefined ? null : await byId(ctx, 'profiles', firstAdmin)
     await createStarterTeam(ctx, { org_id: orgId, name, leader: leader ?? undefined, now })
 
-    await enrollOrganization(ctx, orgId, a.plan_id)
+    if (a.plan_id === undefined) await enrollOrganization(ctx, orgId)
+    else await assignOrganizationPlan(ctx, orgId, a.plan_id)
     let complimentaryUntil: string | null = null
     if (a.complimentary_months !== undefined) {
       const grant = await grantComplimentaryMonths(ctx, orgId, a.complimentary_months)

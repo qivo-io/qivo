@@ -7,7 +7,7 @@ import type { UsageMonth } from './api'
 export type Column = { key: UsageField; label: string; bytes?: boolean; hint: string }
 
 export const USAGE_COLUMNS: readonly Column[] = [
-  { key: 'billable', label: 'Billable', hint: 'Seats billed when the row was computed' },
+  { key: 'billable', label: 'Billable', hint: 'Users who would count on a paid plan' },
   { key: 'guests', label: 'Guests', hint: 'Active guests' },
   { key: 'agents', label: 'Agents', hint: 'Active organization agents' },
   {

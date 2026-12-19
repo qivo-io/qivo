@@ -11,6 +11,8 @@ import type { OrgMember } from '../api'
 
 const api = vi.hoisted(() => ({
   editInvite: vi.fn(async () => ({ sent: null })),
+  createOrganization: vi.fn(async () => ({ org_id: 'org-1', invites: [] })),
+  suggestAddress: vi.fn(async () => 'northstar'),
   checkPeople: vi.fn(async () => []),
   listPlans: vi.fn(async () => ({
     plans: ['plan-a', 'plan-b'].map((id) => ({
@@ -40,6 +42,7 @@ afterEach(() => {
   host.remove()
   vi.unstubAllGlobals()
   api.editInvite.mockClear()
+  api.createOrganization.mockClear()
 })
 
 /** Types `value` into `input` as React sees a change. */
@@ -105,7 +108,7 @@ describe('Edit invite', () => {
 })
 
 describe('New organization', () => {
-  it('shows the default plan price and holds back an app update when another plan is chosen', async () => {
+  beforeEach(async () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -123,6 +126,9 @@ describe('New organization', () => {
       ),
     )
     await act(async () => {})
+  })
+
+  it('shows the default plan price and holds back an app update when another plan is chosen', async () => {
     const plan = field('Billing plan')
     expect(plan.value).toBe('plan-a')
     expect(plan.querySelector('option:checked')?.textContent).toBe(
@@ -134,6 +140,28 @@ describe('New organization', () => {
       plan.dispatchEvent(new Event('change', { bubbles: true }))
     })
     expect(isUpdateBlocked()).toBe(true)
+  })
+
+  it('creates on Free without the six-month grant selected on the default plan', async () => {
+    const plan = field('Billing plan')
+    const grant = field('Grant six months of complimentary access')
+    await act(async () => grant.click())
+    expect(grant.getAttribute('aria-checked')).toBe('true')
+    expect(plan.value).toBe('plan-a')
+    await act(async () => {
+      plan.value = 'free'
+      plan.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => type(field('Organization name'), 'Northstar'))
+    const create = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Create organization',
+    )
+    await act(async () => create?.click())
+    expect(api.createOrganization).toHaveBeenCalledExactlyOnceWith({
+      name: 'Northstar',
+      plan_id: 'free',
+      people: [],
+    })
   })
 })
 

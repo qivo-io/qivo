@@ -10,6 +10,7 @@ import type {
 export const BILLING_STATUS_LABELS: Record<BillingDetails['status'], string> = {
   unconfigured: 'Not configured',
   pending: 'Subscription required',
+  free: 'Free',
   complimentary: 'Complimentary access',
   active: 'Active',
   trialing: 'Trial',
@@ -18,6 +19,9 @@ export const BILLING_STATUS_LABELS: Record<BillingDetails['status'], string> = {
   unpaid: 'Payment required',
   paused: 'Paused',
 }
+
+export const FREE_PLAN_TERMS =
+  'All current and future members, API calls and storage are free. No card or expiry date.'
 
 /** What Billing and the workspace's banner say after a finished checkout,
     until the subscription is active. */

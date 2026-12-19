@@ -3,16 +3,18 @@ import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { getBillableUsers, rosterCounts } from '../lib/billableUsers'
 import {
   addCalendarMonths,
+  assertOrgAvailable,
   billingEnabled,
   orgRemovalFor,
   subscriptionFor,
   subscriptionWritable,
 } from '../lib/billingAccess'
-import type {
-  BillingDetails,
-  BillingPeriodHead,
-  BillingPlan,
-  BillingUsageFigures,
+import {
+  type BillingDetails,
+  type BillingPeriodHead,
+  type BillingPlan,
+  type BillingUsageFigures,
+  FREE_PLAN_ID,
 } from '../lib/billingTypes'
 import { byId } from '../lib/db'
 import { badRequest, notFound, require, rule } from '../lib/functions'
@@ -45,12 +47,16 @@ export function hasPendingCheckout(sub: Doc<'billing_subscriptions'> | null, now
   )
 }
 
+export async function paidPlanById(ctx: QueryCtx, planId: string) {
+  return planId === FREE_PLAN_ID ? null : await byId(ctx, 'billing_plans', planId)
+}
+
 export async function defaultPlan(ctx: QueryCtx) {
   const settings = await ctx.db
     .query('billing_settings')
     .withIndex('by_key', (q) => q.eq('key', 'default'))
     .unique()
-  return settings ? await byId(ctx, 'billing_plans', settings.default_plan_id) : null
+  return settings ? await paidPlanById(ctx, settings.default_plan_id) : null
 }
 
 export const planRow = (plan: Doc<'billing_plans'>): BillingPlan => {
@@ -64,7 +70,7 @@ export const planRow = (plan: Doc<'billing_plans'>): BillingPlan => {
 export async function enrollOrganization(ctx: MutationCtx, orgId: string, planId?: string) {
   const old = await subscriptionFor(ctx, orgId)
   if (old) return old
-  const plan = planId ? await byId(ctx, 'billing_plans', planId) : await defaultPlan(ctx)
+  const plan = planId ? await paidPlanById(ctx, planId) : await defaultPlan(ctx)
   if (!plan) return null
   const count = await getBillableUsers(ctx, orgId)
   const now = isoNow()
@@ -91,6 +97,75 @@ export async function enrollOrganization(ctx: MutationCtx, orgId: string, planId
     remind_at: null,
   })
   return await ctx.db.get(id)
+}
+
+async function assignFreePlan(
+  ctx: MutationCtx,
+  orgId: string,
+  sub: Doc<'billing_subscriptions'> | null,
+) {
+  await assertOrgAvailable(ctx, orgId)
+  const now = isoNow()
+  if (!(await byId(ctx, 'billing_plans', FREE_PLAN_ID))) {
+    await ctx.db.insert('billing_plans', {
+      id: FREE_PLAN_ID,
+      name: 'Free',
+      currency: 'usd',
+      seat_price_cents: 0,
+      minimum_seats: 0,
+      storage_gb_per_seat: 0,
+      minimum_storage_gb: 0,
+      api_calls_per_seat: 0,
+      storage_block_price_cents: 0,
+      api_block_price_cents: 0,
+      api_block_size: 0,
+      archived: false,
+      created_at: now,
+    })
+  }
+  const row = {
+    id: sub?.id ?? newUuid(),
+    org_id: orgId,
+    plan_id: FREE_PLAN_ID,
+    status: 'pending',
+    billed_seats: 0,
+    next_seats: 0,
+    cancel_at_period_end: false,
+    sync_due_at: now,
+    retention_at: null,
+    remind_at: null,
+    created_at: sub?.created_at ?? now,
+    updated_at: now,
+  } as const
+  if (sub) await ctx.db.replace(sub._id, row)
+  else await ctx.db.insert('billing_subscriptions', row)
+  await syncOrgRemoval(ctx, orgId)
+}
+
+export async function assignOrganizationPlan(ctx: MutationCtx, orgId: string, planId: string) {
+  const sub = await subscriptionFor(ctx, orgId)
+  require(!sub?.polar_subscription_id && !hasPendingCheckout(sub), rule(
+    'An existing checkout or subscription keeps its assigned plan.',
+  ))
+  if (planId === FREE_PLAN_ID) {
+    await assignFreePlan(ctx, orgId, sub)
+  } else {
+    const plan = await paidPlanById(ctx, planId)
+    require(plan && !plan.archived, notFound('plan not found'))
+    require(sub?.plan_id !== FREE_PLAN_ID, rule('This organization is on Free.'))
+    if (sub)
+      await ctx.db.patch(sub._id, {
+        plan_id: planId,
+        updated_at: isoNow(),
+        checkout_id: undefined,
+        checkout_url: undefined,
+        checkout_expires_at: undefined,
+        checkout_lock: undefined,
+        checkout_lock_until: undefined,
+      })
+    else await enrollOrganization(ctx, orgId, planId)
+  }
+  return sub?.plan_id ?? null
 }
 
 /** How long before a free period ends its two reminders go out, and its end,
@@ -125,6 +200,7 @@ export async function grantComplimentaryMonths(
   require(await byId(ctx, 'organizations', orgId), notFound('organization not found'))
   const sub = await enrollOrganization(ctx, orgId)
   require(sub, rule('Create and select a default billing plan first.'))
+  require(sub.plan_id !== FREE_PLAN_ID, rule('Free already gives access without an expiry date.'))
   require(!sub.polar_subscription_id && !hasPendingCheckout(sub), rule(
     'Complimentary access must be granted before checkout. Manage an existing paid promotion in Polar.',
   ))
@@ -167,7 +243,8 @@ export async function billingDetailsWithBlock(ctx: QueryCtx, orgId: string) {
   const sub = await subscriptionFor(ctx, orgId)
   const removal = await orgRemovalFor(ctx, orgId)
   const plan = sub ? await byId(ctx, 'billing_plans', sub.plan_id) : await defaultPlan(ctx)
-  const next = Math.max(plan?.minimum_seats ?? 5, roster.billable)
+  const free = sub?.plan_id === FREE_PLAN_ID
+  const next = free ? 0 : Math.max(plan?.minimum_seats ?? 5, roster.billable)
   const complimentary =
     !!sub?.complimentary_until && Date.parse(sub.complimentary_until) > Date.now()
   const configured = polarConfigured() && !!plan?.polar_product_id
@@ -185,11 +262,13 @@ export async function billingDetailsWithBlock(ctx: QueryCtx, orgId: string) {
     configured,
     plan: safePlan,
     plan_assigned: !!sub,
-    can_assign_plan: !block,
-    can_grant_complimentary: !!plan && !block,
-    status: complimentary
-      ? 'complimentary'
-      : (sub?.status ?? (enabled ? 'pending' : 'unconfigured')),
+    can_assign_plan: !free && !block,
+    can_grant_complimentary: !free && !!plan && !block,
+    status: free
+      ? 'free'
+      : complimentary
+        ? 'complimentary'
+        : (sub?.status ?? (enabled ? 'pending' : 'unconfigured')),
     writable: subscriptionWritable(sub) && !removal,
     active_users: roster.active,
     inactive_users: roster.inactive,
@@ -231,8 +310,8 @@ export async function billingDetailsOf(ctx: QueryCtx, orgId: string): Promise<Bi
   return details
 }
 
-/** The plan usage allowances follow (the subscription's, else the default
- * plan before enrollment, else none), the seats they are sized by and the API
+/** The plan usage allowances follow (the subscription's priced plan, else
+ * the default before enrollment, else none), the seats they are sized by and the API
  * calls they include. The Billing and API access pages both use it, so their
  * allowances agree. A subscription's billed seats decide both figures, so
  * it counts the billable users (getBillableUsers, a walk of the public roster)
@@ -243,6 +322,7 @@ export async function usageAllowance(
   orgId: string,
   sub: Doc<'billing_subscriptions'> | null,
 ) {
+  if (sub?.plan_id === FREE_PLAN_ID) return { plan: null, seats: 0, includedCalls: null }
   const plan = sub ? await byId(ctx, 'billing_plans', sub.plan_id) : await defaultPlan(ctx)
   // Included calls are the allowance recordApiCall charges against.
   if (sub?.billed_seats) {
@@ -264,7 +344,7 @@ export async function usageAllowance(
  * after it, or the current UTC calendar month, with its key, which API
  * calls by account reads and View credentials hands to API access.
  * Allowances come from the subscription's plan, or the default plan before
- * enrollment, and are null when there is no plan (usageAllowance). A
+ * enrollment, and are null without a priced plan (usageAllowance). A
  * calendar month and a pending interval are always waived. It reads every
  * billing_events row of the bucket for the recorded charges, one row per
  * started block of API overage and per storage charge. `sub` is the

@@ -2,6 +2,7 @@ import type { WithoutSystemFields } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
+import { FREE_PLAN_ID } from './billingTypes'
 import type { RemovedAccessKind } from './enums'
 
 export const billingEnabled = () =>
@@ -26,10 +27,11 @@ export const RENEWAL_GRACE_MS = 24 * 60 * 60_000
 /** How long a subscription stays writable after Polar reports it past due. */
 export const PAST_DUE_GRACE_MS = 7 * 24 * 60 * 60_000
 
-/** Whether the subscription gives paid or complimentary access at `now`, as
+/** Whether the subscription gives access at `now`, as
  * if billing were on. Access only ends as time passes; only a write can
  * return it. */
 export function accessAt(sub: WithoutSystemFields<Doc<'billing_subscriptions'>>, now: number) {
+  if (sub.plan_id === FREE_PLAN_ID) return true
   if (sub.complimentary_until && Date.parse(sub.complimentary_until) > now) return true
   if (sub.ended_at && Date.parse(sub.ended_at) <= now) return false
   if (sub.cancel_at_period_end)
