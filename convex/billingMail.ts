@@ -69,7 +69,9 @@ export const ready = internalQuery({
     return {
       to: profile.email,
       until: sub.complimentary_until,
-      requested_delete_after: requested ? removal.delete_after : undefined,
+      deletion: removal
+        ? { reason: removal.reason, delete_after: removal.delete_after }
+        : undefined,
       url: `${settings}/${requested ? 'org-general' : 'org-billing'}`,
     }
   },

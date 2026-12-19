@@ -422,8 +422,22 @@ export async function sendNotificationEmail(
   return sent ? 'sent' : (retry ?? 'unsent')
 }
 
-const REQUESTED_DELETION_RECOVERY =
-  'To stop deletion, choose Keep organization in Settings before the deadline. If required, subscribe in Billing first. Subscribing alone does not stop deletion.'
+type Deletion = { reason: string; delete_after: string }
+
+function deletionInstructions({ reason, delete_after }: Deletion) {
+  const deadline = deletionDeadlineUtc(delete_after)
+  const overdue = Date.now() >= Date.parse(delete_after)
+  const timing = overdue
+    ? `Deletion was scheduled for ${deadline} and can start at any time. Check Settings now to see if you can still keep the organization or export your data.`
+    : `Deletion is scheduled for ${deadline}. Act before the deadline.`
+  const recovery =
+    reason === 'requested'
+      ? 'An admin requested deletion. To stop it, choose Keep organization in Settings. If required, subscribe in Billing first. Subscribing alone does not stop deletion.'
+      : 'To keep the organization, subscribe in Billing. If an admin requested deletion, also choose Keep organization in Settings.'
+  return overdue
+    ? `${timing} ${recovery}`
+    : `${timing} ${recovery} Export your data in Settings if you want a copy.`
+}
 
 /** Billing reminders use the same transport, but never log recipients/URLs
  * when unconfigured. `attempt` is billingMail.ts's hourly attempt, which
@@ -432,7 +446,7 @@ export async function sendBillingReminder(input: {
   to: string
   url: string
   until: string
-  requested_delete_after?: string
+  deletion?: Deletion
   notice_key: string
   attempt: number
 }): Promise<boolean> {
@@ -443,12 +457,12 @@ export async function sendBillingReminder(input: {
   const access = expired
     ? `Your complimentary Qivo access ended on ${date}.`
     : `Your complimentary Qivo access ends on ${date}. No card is on file for this complimentary access, and you will not be charged automatically.`
-  const message = input.requested_delete_after
-    ? `${access} An admin requested deletion. Your organization is read-only. Deletion is scheduled for ${deletionDeadlineUtc(input.requested_delete_after)}. ${REQUESTED_DELETION_RECOVERY} Export your data in Settings before the deadline if you want a copy.`
+  const message = input.deletion
+    ? `${access} Your organization is read-only. ${deletionInstructions(input.deletion)}`
     : expired
-      ? `${access} Your organization is read-only for 30 days. An admin can subscribe in Billing during that time to prevent deletion.`
+      ? `${access} Your organization is read-only. An admin can subscribe in Billing or export your data in Settings. Qivo will show the deletion deadline in Settings once it is scheduled.`
       : `${access} You can subscribe in Billing when complimentary access ends. Without a subscription, the organization becomes read-only and Qivo schedules deletion for 30 days later.`
-  const label = input.requested_delete_after ? 'Open Settings' : 'Open Billing'
+  const label = input.deletion?.reason === 'requested' ? 'Open Settings' : 'Open Billing'
   const letter = {
     to: input.to,
     subject: expired
@@ -541,13 +555,10 @@ export async function sendDeletionNotice(input: {
   const configured = sender()
   if (configured === null) return false
   const org = input.org_name.replace(/\s+/g, ' ').trim()
-  const lead = (name: string) =>
-    `${name} is read-only. Deletion is scheduled for ${deletionDeadlineUtc(input.delete_after)}.`
+  const lead = (name: string) => `${name} is read-only.`
   const rest = [
-    input.reason === 'requested'
-      ? REQUESTED_DELETION_RECOVERY
-      : 'Subscribing in Billing before then keeps the organization.',
-    'Deletion includes all projects, tasks, comments and files. When deletion was scheduled, Qivo had no confirmed export from the previous 7 days. Export the data in Settings before the deadline if you want a copy.',
+    deletionInstructions(input),
+    'Deletion includes all projects, tasks, comments and files. When deletion was scheduled, Qivo had no confirmed export from the previous 7 days.',
   ].join(' ')
   const letter: Letter = {
     to: input.to,

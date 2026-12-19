@@ -4,6 +4,7 @@ import { api, internal } from '../_generated/api'
 import { BILLING_READ_ONLY, subscriptionFor } from '../lib/billingAccess'
 import { billingDetailsOf, enrollOrganization } from '../model/billing'
 import { deleteOrgDeep, removeProfile } from '../model/cascade'
+import { syncOrgRemoval } from '../model/orgRetention'
 import { as, expectRefusal, newT, plantIssue, uuid, withReadingAdmin } from './helpers.setup'
 
 const NOW = '2026-09-20T12:00:00.000Z'
@@ -76,6 +77,33 @@ async function fixture() {
     return { sub: (await enrollOrganization(ctx, f.org.id, planId))!, newerPlanId }
   })
   return { t, f, sub, newerPlanId, operator: t.withIdentity({ subject: operatorId }) }
+}
+
+async function expiredReminder(
+  { t, f, sub }: Awaited<ReturnType<typeof fixture>>,
+  deliverAt: string,
+  attempt: number,
+) {
+  await t.mutation(internal.billingSync.remindAdmins, {
+    subscription: sub._id,
+    until: UNTIL,
+    kind: 'expired',
+  })
+  vi.setSystemTime(deliverAt)
+  vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
+  vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io')
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message_id: 'm' }) })
+  vi.stubGlobal('fetch', fetch)
+  await t.action(internal.billingMail.send, {
+    to: f.admin.email!,
+    url: 'https://qivo.test/app/old-name/settings/org-billing',
+    until: UNTIL,
+    notice_key: `${sub.id}:${UNTIL}:${f.admin.id}:expired`,
+    attempt,
+  })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  const { text, html } = JSON.parse(fetch.mock.calls[0][1].body)
+  return [text, html]
 }
 
 describe('billing recovery', () => {
@@ -493,6 +521,41 @@ describe('billing recovery', () => {
         expect(body).toContain(`https://qivo.test/app/${f.org.slug}/settings/org-general`)
         expect(body).not.toContain('30 days')
       }
+    }
+  })
+
+  it('uses the scheduled deletion time when a reminder arrives a day after access ends', async () => {
+    const org = await fixture()
+    const { t, f, sub } = org
+    vi.setSystemTime('2026-09-25T12:15:00.000Z')
+    await t.run(async (ctx) => {
+      await ctx.db.patch(sub._id, { complimentary_until: UNTIL })
+      await syncOrgRemoval(ctx, f.org.id)
+    })
+    for (const body of await expiredReminder(org, '2026-09-26T12:15:00.000Z', 24)) {
+      expect(body).toContain('2026-10-25 at 12:15:00 UTC')
+      expect(body).toContain('subscribe in Billing')
+      expect(body).toContain(`https://qivo.test/app/${f.org.slug}/settings/org-billing`)
+      expect(body).not.toContain('30 days')
+    }
+  })
+
+  it('urges immediate action if a reminder falls after the deadline but before deletion starts', async () => {
+    vi.setSystemTime('2026-08-26T11:40:00.000Z')
+    const org = await fixture()
+    const { t, f, sub } = org
+    await t.run((ctx) => ctx.db.patch(sub._id, { complimentary_until: UNTIL }))
+    await t.mutation(internal.orgRemovals.recordRequest, {
+      org_id: f.org.id,
+      auth_user_id: f.admin.auth_user_id!,
+    })
+    vi.setSystemTime(UNTIL)
+    for (const body of await expiredReminder(org, UNTIL, 0)) {
+      expect(body).toContain('2026-09-25 at 11:40:00 UTC')
+      expect(body).toContain('can start at any time')
+      expect(body).toContain('Keep organization')
+      expect(body).toContain('export')
+      expect(body).not.toContain('before the deadline')
     }
   })
 

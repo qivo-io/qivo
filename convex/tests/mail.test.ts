@@ -348,6 +348,7 @@ describe('shared transactional transport', () => {
   })
 
   it('sends a deletion notice under one key per hourly attempt', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-01-03T00:00:00.000Z'))
     vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
     vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io')
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message_id: 'd' }) })
@@ -373,6 +374,22 @@ describe('shared transactional transport', () => {
     expect(JSON.parse(first.body).text).toContain(
       'When deletion was scheduled, Qivo had no confirmed export from the previous 7 days.',
     )
+  })
+
+  it('explains how to keep an organization even if an admin requests deletion while the notice is in flight', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-01-03T00:00:00.000Z'))
+    vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
+    vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io')
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message_id: 'd' }) })
+    vi.stubGlobal('fetch', fetch)
+    expect(await sendDeletionNotice({ ...deletion, reason: 'service_ended' })).toBe(true)
+    const { text, html } = JSON.parse(fetch.mock.calls[0][1].body)
+    for (const body of [text, html]) {
+      expect(body).toContain('subscribe in Billing')
+      expect(body).toContain('If an admin requested deletion')
+      expect(body).toContain('Keep organization')
+      expect(body).not.toContain('Subscribing in Billing before then keeps the organization')
+    }
   })
 
   it('counts a sandbox acceptance as not sent on every path', async () => {
