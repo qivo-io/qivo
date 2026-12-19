@@ -21,6 +21,7 @@ import {
   billingError,
   billingMoney,
   billingUserPrice,
+  deletionDeadline,
   FREE_PLAN_TERMS,
 } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
@@ -33,7 +34,7 @@ import { api } from '../../../convex/_generated/api'
 import { FREE_PLAN_ID } from '../../../convex/lib/billingAccess'
 import type { BillingPlan } from '../../../convex/lib/billingTypes'
 import { LIMITS } from '../../../convex/lib/limits'
-import { sendMutation } from '../convex'
+import { runAction, sendMutation } from '../convex'
 
 type Summary = FunctionReturnType<typeof api.adminBilling.orgBilling>
 
@@ -42,6 +43,7 @@ type Assignment = {
   orgName: string
   plan: Pick<BillingPlan, 'id' | 'name'>
   endFree: boolean
+  recovery: boolean
   replacesGrant: boolean
 }
 
@@ -169,7 +171,7 @@ export function OrgBilling({
   const hint = summary && !canGrant && grantHint(summary)
   const free = summary?.status === 'free'
   const assigningFree = planId === FREE_PLAN_ID
-  const recovery = summary && afterFree(summary)
+  const recovery = !!summary && afterFree(summary)
   const available = plans.filter((plan) =>
     free || recovery
       ? !plan.archived && !!plan.polar_product_id
@@ -186,17 +188,22 @@ export function OrgBilling({
     (!canSubmit ||
       assignment.orgId !== orgId ||
       assignment.plan.id !== planId ||
-      assignment.endFree !== free)
+      assignment.endFree !== free ||
+      assignment.recovery !== recovery)
 
   function assign() {
     if (!assignment || stale) return
     const { plan, endFree } = assignment
     void write(async () => {
-      await sendMutation(api.adminBilling.assignPlan, {
-        org_id: assignment.orgId,
-        plan_id: plan.id,
-        ...(endFree ? { confirm_end_free: true } : {}),
-      })
+      const args = { org_id: assignment.orgId, plan_id: plan.id }
+      if (plan.id !== FREE_PLAN_ID && (endFree || assignment.recovery)) {
+        await runAction(api.billingActions.assignRecoveryPlan, {
+          ...args,
+          confirm_end_free: endFree,
+        })
+      } else {
+        await sendMutation(api.adminBilling.assignPlan, args)
+      }
       onAssigned?.(plan.name)
       setMessage(
         endFree
@@ -265,8 +272,7 @@ export function OrgBilling({
             {recovery && summary.deletion && (
               <FieldHint>
                 Admins can subscribe to keep the organization or export its data before deletion on{' '}
-                {billingDate(summary.deletion.delete_after)} at{' '}
-                {fmtTime(new Date(summary.deletion.delete_after))} (local time).
+                {deletionDeadline(summary.deletion.delete_after)}.
               </FieldHint>
             )}
           </SettingsField>
@@ -343,6 +349,7 @@ export function OrgBilling({
                           orgName,
                           plan: selected,
                           endFree: free,
+                          recovery,
                           replacesGrant: !!summary.complimentary_until,
                         }
                       : null,

@@ -926,9 +926,10 @@ A tool's own refusal repeats a value such as a task ref in full.
 
 When enabled organization billing has expired or needs payment, writing tools
 return a readable billing refusal while reading keeps its normal access rules.
-The same happens while an organization is read-only before its deletion, and
-that refusal names the deletion date. Once deletion begins, every call into
-the organization is refused with `this organization is being deleted`. A
+The same rules apply during the 30 days before an organization's deletion.
+The refusal then includes the deletion date and time in UTC. Once deletion
+begins, every call into the organization is refused with
+`this organization is being deleted`. A
 request whose key, token or OAuth connection the deletion has already
 removed, or that belongs to a member deactivated in that organization, gets
 that refusal as an HTTP `403` with an `error` body when the credential would
@@ -2207,10 +2208,11 @@ at https://qivo.io/app.
   rule as the app's **New project** button. An organization agent with the
   Standard user role counts as a standard user. Viewer agents and personal
   agents always get `false`.
-- `billing.read_only` is `true` while organization billing pauses editing,
-  and while the organization is read-only before its deletion. `reason` is
-  then the sentence writing tools are refused with, which names the deletion
-  date in the second case. An organization admin can still remove access
+- `billing.read_only` is `true` while billing pauses editing or the organization
+  awaits deletion. In either case, `reason` gives the message returned for a
+  blocked write. For a scheduled deletion, it includes the deletion date
+  and time in UTC. When `read_only` is `false`, `reason` is `null`.
+  An organization admin can still remove access
   ([Request limits and billing](#request-limits-and-billing)). No plan, price
   or usage is included.
 - `credential.kind` is `personal_token`, `oauth` or `agent_key`. `access` is

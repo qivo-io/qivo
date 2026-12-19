@@ -140,7 +140,7 @@ async function loadMember(ctx: QueryCtx, orgId: string) {
   return { authUserId, myProfiles, me }
 }
 
-async function loadOperator(ctx: QueryCtx) {
+export async function loadOperator(ctx: QueryCtx) {
   refuseDemoFeature()
   const identity = await ctx.auth.getUserIdentity()
   if (identity === null) throw forbidden('not signed in')

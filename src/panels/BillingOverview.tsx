@@ -17,6 +17,7 @@ import {
   billingDate,
   billingMoney,
   billingUserPrice,
+  deletionDeadline,
   FREE_PLAN_TERMS,
 } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
@@ -31,7 +32,7 @@ import { type AccountListKind, BillingAccountNames } from './BillingAccountNames
  * what happens next. */
 function statusExplanation(billing: BillingDetails): string {
   if (billing.deletion)
-    return `Your organization is read-only and will be deleted on ${billingDate(billing.deletion.delete_after)}. ${
+    return `Your organization is read-only and will be deleted on ${deletionDeadline(billing.deletion.delete_after)}. ${
       billing.deletion.reason === 'requested'
         ? 'An organization admin can stop the deletion in Organization settings.'
         : 'Subscribe before then to keep it.'

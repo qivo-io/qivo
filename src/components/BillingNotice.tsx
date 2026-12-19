@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { afterFree, billingDate, PAYMENT_WAITING } from '@/lib/billingDisplay'
+import { afterFree, billingDate, deletionDeadline, PAYMENT_WAITING } from '@/lib/billingDisplay'
 import {
   endCheckoutReturn,
   returnedFromCheckout,
@@ -156,7 +156,7 @@ function DeletionNotice({
     >
       <p className="min-w-0 text-sm text-text-1">
         {waiting && `${PAYMENT_WAITING} `}
-        {`${orgName} is read-only and will be deleted on ${billingDate(deleteAfter)}.`}
+        {`${orgName} is read-only and will be deleted on ${deletionDeadline(deleteAfter)}.`}
         {onBilling
           ? ' Subscribe to keep it or export its data before then.'
           : admin

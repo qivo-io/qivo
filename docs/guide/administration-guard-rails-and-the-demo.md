@@ -345,10 +345,11 @@ Admins can view the plan, billable accounts, renewal date and usage in
 payment activates access automatically. After you pay, checkout returns to
 the organization, which says **Waiting for payment confirmation. Your
 subscription will activate automatically.** while Polar confirms the payment,
-for up to 30 minutes. Billing says the same, and an organization due for
-deletion shows its deletion date beside it. When the subscription becomes
-active while Qivo is open, also on a Settings page, it says **Your
-subscription is active.** Leaving checkout without paying returns to Billing.
+for up to 30 minutes. Billing shows the same message. During the 30 days
+before deletion, it also shows the deletion date and time in your local
+time zone. When the subscription becomes active while Qivo is open, also on
+a Settings page, it says **Your subscription is active.** Leaving checkout
+without paying returns to Billing.
 
 When billing is disabled, the page says so and the organization remains
 usable. When enabled, the page says whether the organization must subscribe

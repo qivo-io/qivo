@@ -15,7 +15,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { billingDate } from '@/lib/billingDisplay'
+import { billingDate, deletionDeadline } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
 import { convex } from '@/lib/convex'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -94,6 +94,7 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
   }
 
   const deletion = state.deletion
+  const deadline = deletion && deletionDeadline(deletion.delete_after)
   const matches = shown.confirm.trim().toLowerCase() === state.slug
   return (
     <SettingsSection
@@ -120,10 +121,10 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
           <>
             <p ref={scheduled} tabIndex={-1} data-org-deletion-date className="text-sm text-text-1">
               {deletion.reason !== 'requested'
-                ? `The organization will be deleted on ${billingDate(deletion.delete_after)} unless someone subscribes in Billing.`
+                ? `The organization will be deleted on ${deadline} unless someone subscribes in Billing.`
                 : deletion.keep_available
-                  ? `Deletion is scheduled for ${billingDate(deletion.delete_after)}.`
-                  : `Deletion is scheduled for ${billingDate(deletion.delete_after)}. To keep the organization, subscribe again in Billing first.`}
+                  ? `Deletion is scheduled for ${deadline}.`
+                  : `Deletion is scheduled for ${deadline}. To keep the organization, subscribe again in Billing first.`}
             </p>
             {deletion.keep_available && (
               <Button

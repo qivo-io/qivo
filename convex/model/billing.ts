@@ -147,10 +147,6 @@ async function endFreePlan(
   sub: Doc<'billing_subscriptions'>,
   plan: Doc<'billing_plans'>,
 ) {
-  require(billingEnabled() && polarConfigured(), rule('Set up billing before ending Free.'))
-  require(!(await orgRemovalFor(ctx, sub.org_id)), rule(
-    'Free cannot end while the organization is scheduled for deletion.',
-  ))
   const seats = Math.max(plan.minimum_seats, (await rosterCounts(ctx, sub.org_id)).billable)
   require(seats <= LIMITS.billingSeats.max, rule(LIMITS.billingSeats.refusal))
   const now = isoNow()
@@ -167,37 +163,88 @@ async function endFreePlan(
   await syncOrgRemoval(ctx, sub.org_id)
 }
 
-export async function assignOrganizationPlan(
-  ctx: MutationCtx,
-  orgId: string,
-  planId: string,
-  confirmEndFree = false,
-) {
+async function assignableSubscription(ctx: QueryCtx, orgId: string) {
+  require(await byId(ctx, 'organizations', orgId), notFound('organization not found'))
   const sub = await subscriptionFor(ctx, orgId)
   require(!sub?.polar_subscription_id && !hasPendingCheckout(sub), rule(
     'An existing checkout or subscription keeps its assigned plan.',
   ))
-  const endingFree = sub?.plan_id === FREE_PLAN_ID && planId !== FREE_PLAN_ID
+  return sub
+}
+
+async function assignablePaidPlan(ctx: QueryCtx, planId: string) {
+  const plan = await paidPlanById(ctx, planId)
+  require(plan && !plan.archived, notFound('plan not found'))
+  return plan
+}
+
+export async function recoveryPlan(
+  ctx: QueryCtx,
+  orgId: string,
+  planId: string,
+  confirmEndFree: boolean,
+) {
+  const sub = await assignableSubscription(ctx, orgId)
+  const endingFree = sub?.plan_id === FREE_PLAN_ID
   if (endingFree && !confirmEndFree) throw rule('Confirm that you want to end Free.')
-  if (confirmEndFree && !endingFree) throw rule('Review the current plan and try again.')
+  require(sub && (confirmEndFree ? endingFree : sub.ended_at), rule(
+    'Review the current plan and try again.',
+  ))
+  const plan = await assignablePaidPlan(ctx, planId)
+  require(plan.polar_product_id, rule('Choose a plan connected to Polar.'))
+  require(billingEnabled() && polarConfigured(), rule('Set up billing before ending Free.'))
+  const removal = await orgRemovalFor(ctx, orgId)
+  if (endingFree)
+    require(!removal, rule('Free cannot end while the organization is scheduled for deletion.'))
+  else
+    require(removal?.reason === 'service_ended' && removal.phase === undefined, rule(
+      'Review the current plan and try again.',
+    ))
+  const version = JSON.stringify([
+    sub._id,
+    sub.plan_id,
+    sub.ended_at,
+    sub.updated_at,
+    removal?._id,
+    removal?.delete_after,
+    plan,
+  ])
+  return { sub, plan, version }
+}
+
+async function changePaidPlan(ctx: MutationCtx, sub: Doc<'billing_subscriptions'>, planId: string) {
+  await ctx.db.patch(sub._id, {
+    plan_id: planId,
+    updated_at: isoNow(),
+    checkout_id: undefined,
+    checkout_url: undefined,
+    checkout_expires_at: undefined,
+    checkout_lock: undefined,
+    checkout_lock_until: undefined,
+  })
+}
+
+export async function assignOrganizationPlan(
+  ctx: MutationCtx,
+  orgId: string,
+  planId: string,
+  checked?: { confirm_end_free: boolean; version: string },
+) {
+  if (checked) {
+    const { sub, plan, version } = await recoveryPlan(ctx, orgId, planId, checked.confirm_end_free)
+    require(version === checked.version, rule('Review the current plan and try again.'))
+    if (checked.confirm_end_free) await endFreePlan(ctx, sub, plan)
+    else await changePaidPlan(ctx, sub, plan.id)
+    return sub.plan_id
+  }
+  const sub = await assignableSubscription(ctx, orgId)
   if (planId === FREE_PLAN_ID) {
     await assignFreePlan(ctx, orgId, sub)
   } else {
-    const plan = await paidPlanById(ctx, planId)
-    require(plan && !plan.archived, notFound('plan not found'))
-    if (endingFree || sub?.ended_at)
-      require(plan.polar_product_id, rule('Choose a plan connected to Polar.'))
-    if (endingFree) await endFreePlan(ctx, sub, plan)
-    else if (sub)
-      await ctx.db.patch(sub._id, {
-        plan_id: planId,
-        updated_at: isoNow(),
-        checkout_id: undefined,
-        checkout_url: undefined,
-        checkout_expires_at: undefined,
-        checkout_lock: undefined,
-        checkout_lock_until: undefined,
-      })
+    if (sub?.plan_id === FREE_PLAN_ID) throw rule('Confirm that you want to end Free.')
+    if (sub?.ended_at) throw rule('Check the plan with Polar before changing it.')
+    await assignablePaidPlan(ctx, planId)
+    if (sub) await changePaidPlan(ctx, sub, planId)
     else await enrollOrganization(ctx, orgId, planId)
   }
   return sub?.plan_id ?? null
@@ -346,7 +393,7 @@ export async function billingDetailsWithBlock(ctx: QueryCtx, orgId: string) {
 
 export async function billingDetailsOf(ctx: QueryCtx, orgId: string): Promise<BillingDetails> {
   const { details } = await billingDetailsWithBlock(ctx, orgId)
-  return details
+  return details.status === 'free' ? { ...details, enabled: false } : details
 }
 
 /** The plan usage allowances follow (the subscription's priced plan, else

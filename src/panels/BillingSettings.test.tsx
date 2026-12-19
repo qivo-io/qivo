@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { billingDate } from '@/lib/billingDisplay'
 import type {
   ApiAccounts,
   BillingDetails,
@@ -164,6 +165,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   vi.useRealTimers()
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   Reflect.deleteProperty(document, 'visibilityState')
 })
@@ -352,6 +354,25 @@ describe("Billing's live details while the page is hidden", () => {
     expect(details.size).toBe(1)
     expect(named('billing:usageFigures')).toHaveLength(2)
   })
+})
+
+it('shows the local deadline to subscribe after Free ends, even when UTC is a day behind', async () => {
+  vi.stubEnv('TZ', 'Europe/Oslo')
+  shown = {
+    ...DETAILS,
+    status: 'pending',
+    writable: false,
+    billed_seats: 0,
+    current_period_start: null,
+    current_period_end: null,
+    checkout_available: true,
+    deletion: { reason: 'service_ended', delete_after: '2026-12-31T23:59:59.999Z' },
+  }
+  await open()
+  const day = billingDate(new Date(2027, 0, 1).getTime())
+  expect(container.textContent).toContain(
+    `deleted on ${day} at 00:59:59 GMT+1. Subscribe before then to keep it.`,
+  )
 })
 
 describe("the demo's Billing page", () => {

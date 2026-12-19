@@ -56,6 +56,7 @@ import {
   type withOrg,
   withReadingAdmin,
 } from './helpers.setup'
+import { polarCatalog } from './polarCatalog.setup'
 import { deleteTask } from './trash.setup'
 import { plantTicket } from './uploadTickets.setup'
 
@@ -722,7 +723,7 @@ async function polarForCheckout(
         .withIndex('by_uuid', (q) => q.eq('id', planId))
         .unique())!,
   )
-  const polarOrg = uuid()
+  const catalog = polarCatalog(plan)
   const polarCustomer = { id: customerId, external_id: f.org.id, type: 'team' }
   const sessions = new Map<string, unknown>(saved ? [[saved.id, saved]] : [])
   let customerExists = customer === 'exists'
@@ -734,33 +735,15 @@ async function polarForCheckout(
     role: 'owner',
     email: ownerEmail,
   })
-  const metered = (meterId: string | undefined) => ({
-    id: uuid(),
-    product_id: productId,
-    amount_type: 'metered_unit',
-    price_currency: 'usd',
-    is_archived: false,
-    tax_behavior: 'exclusive',
-    unit_amount: '100',
-    meter_id: meterId,
-    meter: {},
-  })
-  const meter = (id: string | undefined, eventName: string) => ({
-    id,
-    filter: {
-      conjunction: 'and',
-      clauses: [{ property: 'name', operator: 'eq', value: eventName }],
-    },
-    aggregation: { func: 'sum', property: 'units' },
-  })
   const asked: { method: string; path: string; body?: Record<string, unknown> }[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: { method: string; body?: string }) => {
       const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : undefined
+      const path = url.replace('https://sandbox-api.polar.sh/v1', '')
       asked.push({
         method: init.method,
-        path: url.replace('https://sandbox-api.polar.sh/v1', ''),
+        path,
         ...(body ? { body } : {}),
       })
       const reply = (answer: unknown, status = 200) =>
@@ -793,49 +776,7 @@ async function polarForCheckout(
         return reply(sessions.get(session[1]))
       if (url.includes('/subscriptions/'))
         return reply({ items: subscriptions, pagination: { max_page: 1 } })
-      if (url.includes('/products/'))
-        return reply({
-          id: productId,
-          organization_id: polarOrg,
-          name: 'Qivo Founding',
-          is_archived: false,
-          is_recurring: true,
-          recurring_interval: 'month',
-          recurring_interval_count: 1,
-          prices: [
-            {
-              id: uuid(),
-              product_id: productId,
-              amount_type: 'seat_based',
-              price_currency: 'usd',
-              is_archived: false,
-              tax_behavior: 'exclusive',
-              seat_tiers: {
-                minimum_seats: 5,
-                maximum_seats: null,
-                tiers: [{ min_seats: 5, max_seats: null, price_per_seat: 100 }],
-              },
-            },
-            metered(plan.api_meter_id),
-            metered(plan.storage_meter_id),
-          ],
-        })
-      if (url.includes('/organizations/'))
-        return reply({
-          id: polarOrg,
-          subscription_settings: {
-            allow_multiple_subscriptions: false,
-            allow_customer_updates: false,
-            proration_behavior: 'next_period',
-          },
-          customer_portal_settings: {
-            subscription: { update_seats: false, update_plan: false },
-          },
-        })
-      if (url.endsWith(`/meters/${plan.api_meter_id}`))
-        return reply(meter(plan.api_meter_id, 'qivo_api_overage'))
-      if (url.endsWith(`/meters/${plan.storage_meter_id}`))
-        return reply(meter(plan.storage_meter_id, 'qivo_storage_overage'))
+      if (catalog.has(path)) return reply(catalog.get(path))
       if (init.method === 'POST' && url.endsWith('/checkouts/')) {
         const seats = Number(body?.seats)
         const created = {

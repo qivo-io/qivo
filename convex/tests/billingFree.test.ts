@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
+import type { BillingPlan } from '../lib/billingTypes'
 import { enrollOrganization } from '../model/billing'
 import { recordApiCall } from '../model/billingUsage'
 import {
@@ -13,6 +14,7 @@ import {
   uuid,
   withOrg,
 } from './helpers.setup'
+import { polarCatalog } from './polarCatalog.setup'
 import { assertNoDanglingRefs } from './refs.setup'
 
 const terms = {
@@ -67,29 +69,33 @@ async function withOperator(t: T) {
   return t.withIdentity({ subject })
 }
 
+async function connectedPlan(t: T, name = terms.name) {
+  const plan = {
+    ...terms,
+    name,
+    id: uuid(),
+    polar_product_id: uuid(),
+    api_meter_id: uuid(),
+    storage_meter_id: uuid(),
+    created_at: NOW,
+    archived: false,
+  }
+  await t.run((ctx) => ctx.db.insert('billing_plans', plan))
+  return plan
+}
+
 async function pending() {
   const t = newT()
   const operator = await withOperator(t)
   const f = await withOrg(t)
   const org_id = f.org.id
-  const plan_id = uuid()
-  await t.run((ctx) =>
-    ctx.db.insert('billing_plans', {
-      ...terms,
-      id: plan_id,
-      polar_product_id: uuid(),
-      api_meter_id: uuid(),
-      storage_meter_id: uuid(),
-      created_at: NOW,
-      archived: false,
-    }),
-  )
-  await operator.mutation(api.adminBilling.setDefaultPlan, { plan_id })
+  const plan = await connectedPlan(t)
+  await operator.mutation(api.adminBilling.setDefaultPlan, { plan_id: plan.id })
   const sub = await t.run((ctx) => enrollOrganization(ctx, org_id))
   if (!sub) throw new Error('The organization was not enrolled on Standard.')
   const assignFree = () =>
     operator.mutation(api.adminBilling.assignPlan, { org_id, plan_id: 'free' })
-  return { t, operator, f, org_id, sub, assignFree, admin: as(t, f.admin) }
+  return { t, operator, f, org_id, sub, plan, assignFree, admin: as(t, f.admin) }
 }
 
 it('lets Qivo Admin create a Free organization without a paid plan or Polar', async () => {
@@ -176,7 +182,10 @@ it('only lets Qivo Admin unlock editing on Free and keeps project permissions in
   await assignFree()
   vi.setSystemTime('2031-02-01T00:00:00.000Z')
   await t.mutation(internal.orgRemovals.startNoCheckout, { org_id })
-  expect(await admin.query(api.billing.details, { org_id })).toMatchObject(free)
+  expect(await admin.query(api.billing.details, { org_id })).toMatchObject({
+    ...free,
+    enabled: false,
+  })
   expect(await user.mutation(api.issues.create, task)).toMatchObject({ id: task.id })
   await expectRefusal(
     as(t, f.viewer).mutation(api.issues.create, { ...task, id: uuid() }),
@@ -274,20 +283,40 @@ it.each([
   })
 })
 
+function servePolarPlan(plan: BillingPlan) {
+  const catalog = polarCatalog(plan)
+  const calls: string[] = []
+  vi.stubGlobal('fetch', async (url: string, { method }: { method: string }) => {
+    const path = url.replace('https://sandbox-api.polar.sh/v1', '')
+    calls.push(`${method} ${path}`)
+    if (!catalog.has(path)) throw new Error(`unexpected Polar call ${method} ${path}`)
+    return new Response(JSON.stringify(catalog.get(path)))
+  })
+  return () => {
+    expect(calls).toContain(`GET /products/${plan.polar_product_id}`)
+    expect(calls.filter((call) => !call.startsWith('GET '))).toEqual([])
+  }
+}
+
 async function onFree() {
   const fixture = await pending()
   await fixture.assignFree()
-  const { operator, org_id, sub } = fixture
-  const paid = { org_id, plan_id: sub.plan_id, confirm_end_free: true }
-  const endFree = () => operator.mutation(api.adminBilling.assignPlan, paid)
-  return { ...fixture, paid, endFree }
+  const { operator, org_id, plan } = fixture
+  const checkReadsOnly = servePolarPlan(plan)
+  const paid = { org_id, plan_id: plan.id, confirm_end_free: true }
+  const endFree = () => operator.action(api.billingActions.assignRecoveryPlan, paid)
+  return { ...fixture, paid, endFree, checkReadsOnly }
 }
 
 it('requires Qivo Admin confirmation and available checkout before ending Free', async () => {
   const { t, f, operator, org_id, admin, paid, endFree } = await onFree()
   const details = () => operator.query(api.adminBilling.orgBilling, { org_id })
-  expect(await details()).toMatchObject({ ...free, can_assign_plan: true })
-  await expectRefusal(admin.mutation(api.adminBilling.assignPlan, paid), 'forbidden')
+  expect(await details()).toMatchObject({ ...free, enabled: true, can_assign_plan: true })
+  await expectRefusal(admin.action(api.billingActions.assignRecoveryPlan, paid), 'forbidden')
+  await expectRefusal(
+    operator.action(api.billingActions.assignRecoveryPlan, { ...paid, confirm_end_free: false }),
+    'rule',
+  )
   await expectRefusal(
     operator.mutation(api.adminBilling.assignPlan, { org_id, plan_id: paid.plan_id }),
     'rule',
@@ -296,7 +325,7 @@ it('requires Qivo Admin confirmation and available checkout before ending Free',
     plan: { ...terms, name: 'Standard 2027' },
   })
   await expectRefusal(
-    operator.mutation(api.adminBilling.assignPlan, { ...paid, plan_id: disconnected }),
+    operator.action(api.billingActions.assignRecoveryPlan, { ...paid, plan_id: disconnected }),
     'rule',
   )
   vi.stubEnv('BILLING_ENABLED', 'false')
@@ -312,6 +341,48 @@ it('requires Qivo Admin confirmation and available checkout before ending Free',
     status: 'free',
     can_assign_plan: false,
     deletion: { reason: 'requested' },
+  })
+})
+
+it('keeps Free writable with no deletion when Polar has archived the connected product', async () => {
+  const { plan, admin, org_id, endFree } = await onFree()
+  const checkReadsOnly = servePolarPlan({ ...plan, archived: true })
+  await expectRefusal(endFree(), 'rule', /Polar product does not match/)
+  checkReadsOnly()
+  expect(await admin.query(api.billing.details, { org_id })).toMatchObject(free)
+})
+
+it('checks replacement terms without charging or restarting the 30 days after Free', async () => {
+  const { t, operator, org_id, plan, admin, endFree, checkReadsOnly } = await onFree()
+  expect(await endFree()).toBeNull()
+  checkReadsOnly()
+  vi.setSystemTime('2026-01-20T00:00:00.000Z')
+  const replacement = await connectedPlan(t, 'Standard 2027')
+  const change = { org_id, plan_id: replacement.id }
+  const replace = () =>
+    operator.action(api.billingActions.assignRecoveryPlan, { ...change, confirm_end_free: false })
+  const recovery = {
+    status: 'pending',
+    writable: false,
+    billed_seats: 0,
+    checkout_available: true,
+    checkout_due_at: null,
+    deletion: { reason: 'service_ended', delete_after: '2026-01-31T00:00:00.000Z' },
+  }
+  await expectRefusal(operator.mutation(api.adminBilling.assignPlan, change), 'rule')
+  const checkMismatch = servePolarPlan({ ...replacement, seat_price_cents: 300 })
+  await expectRefusal(replace(), 'rule', /Polar product does not match/)
+  checkMismatch()
+  expect(await admin.query(api.billing.details, { org_id })).toMatchObject({
+    ...recovery,
+    plan: { id: plan.id },
+  })
+  const checkReplacement = servePolarPlan(replacement)
+  expect(await replace()).toBeNull()
+  checkReplacement()
+  expect(await admin.query(api.billing.details, { org_id })).toMatchObject({
+    ...recovery,
+    plan: { id: replacement.id },
   })
 })
 
@@ -338,6 +409,7 @@ it('gives 30 days to export after Free ends and stops deletion when Free returns
   const task = { org_id, id: uuid(), project_id: f.sub.id, title: 'Review the test results' }
   const refusal = await expectRefusal(user.mutation(api.issues.create, task), 'forbidden')
   expect(refusal.data.reason).toBe('deletion_scheduled')
+  expect(refusal.data.message).toContain('deleted on 2026-03-15 at 10:30:00 UTC')
   expect(await admin.mutation(api.orgExport.request, { org_id })).toMatchObject({ joined: false })
   await assignFree()
   vi.setSystemTime(deletion.delete_after)

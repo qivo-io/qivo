@@ -54,9 +54,13 @@ export function accessAt(sub: WithoutSystemFields<Doc<'billing_subscriptions'>>,
 export const BILLING_READ_ONLY =
   'This organization is read-only. An organization admin can subscribe or update payment details in Billing.'
 
-/** The refusal while an organization waits for deletion, with its date. */
+export function deletionDeadlineUtc(deleteAfter: string): string {
+  const iso = new Date(deleteAfter).toISOString()
+  return `${iso.slice(0, 10)} at ${iso.slice(11, 19)} UTC`
+}
+
 export function deletionReadOnly(deleteAfter: string): string {
-  return `This organization is read-only and will be deleted on ${deleteAfter.slice(0, 10)}. An organization admin can export its data in Settings.`
+  return `This organization is read-only and will be deleted on ${deletionDeadlineUtc(deleteAfter)}. An organization admin can export its data in Settings.`
 }
 
 /** The organization's pending or running deletion (orgRemovals.ts), or null. */

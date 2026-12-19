@@ -1,5 +1,6 @@
 import { makeFunctionReference } from 'convex/server'
 import { v } from 'convex/values'
+import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { internalMutation, internalQuery } from './_generated/server'
 import { PAYMENT_POLL_MS, subscriptionPayload } from './billingSync'
@@ -110,6 +111,20 @@ export const connectPlan = platformAction({
       actor: ctx.operator.auth_user_id,
       email: ctx.operator.email,
     })
+  },
+})
+
+export const assignRecoveryPlan = platformAction({
+  args: { org_id: v.string(), plan_id: v.string(), confirm_end_free: v.boolean() },
+  handler: async (ctx, args): Promise<null> => {
+    const { plan, version } = await ctx.runQuery(internal.adminBilling.readRecoveryPlan, args)
+    try {
+      await validateProduct(plan)
+    } catch (error) {
+      if (error instanceof PolarError) throw rule(error.message)
+      throw error
+    }
+    return await ctx.runMutation(internal.adminBilling.applyRecoveryPlan, { ...args, version })
   },
 })
 

@@ -10,6 +10,7 @@
  * requires an explicit loopback development opt-in. */
 
 import type { AuthMailOutcome } from './lib/authMail'
+import { deletionDeadlineUtc } from './lib/billingAccess'
 import { LEGAL_PAGES, productionWebsiteUrl } from './lib/legalPages'
 import { address, localAuthEmailLogging, mailFrom, mailSendUrl } from './lib/mailConfig'
 
@@ -531,7 +532,7 @@ export async function sendDeletionNotice(input: {
   if (configured === null) return false
   const org = input.org_name.replace(/\s+/g, ' ').trim()
   const lead = (name: string) =>
-    `${name} is read-only and will be deleted on ${input.delete_after.slice(0, 10)}, with all of its projects, tasks, comments and files.`
+    `${name} is read-only and will be deleted on ${deletionDeadlineUtc(input.delete_after)}, with all of its projects, tasks, comments and files.`
   const rest = [
     'Nobody has exported its data in the last 7 days. Export it in Settings if you want a copy.',
     input.reason === 'requested'

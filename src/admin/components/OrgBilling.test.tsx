@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { type FunctionReturnType, getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,9 +19,10 @@ type Summary = FunctionReturnType<typeof api.adminBilling.orgBilling>
 const server = vi.hoisted(() => ({
   assigned: null as string | null,
   assign: vi.fn(),
+  recover: vi.fn(),
   until: null as string | null,
   overrides: {} as Partial<Summary>,
-  writes: [] as (() => void)[],
+  writes: [] as ((error?: Error) => void)[],
 }))
 const plan = (id: string, name: string): BillingPlan => ({
   id,
@@ -39,6 +41,7 @@ const plan = (id: string, name: string): BillingPlan => ({
 })
 const PLANS = [
   { ...plan('team-2025', 'Team 2025'), polar_product_id: 'team-product' },
+  { ...plan('team-2024', 'Team 2024'), polar_product_id: 'previous-team-product' },
   plan('team-2026', 'Team 2026'),
 ]
 /** The organization's billing as the server reads it now, on the default
@@ -79,23 +82,30 @@ vi.mock('@/lib/convex', () => ({
       getFunctionName(ref) === 'adminBilling:listPlans'
         ? { plans: PLANS, default_plan_id: 'team-2025' }
         : summary(),
-  },
-}))
-vi.mock('../convex', () => ({
-  sendMutation: (ref: Parameters<typeof getFunctionName>[0], args: { plan_id?: string }) =>
-    new Promise((resolve) =>
-      server.writes.push(() => {
-        if (getFunctionName(ref) === 'adminBilling:assignPlan') {
-          server.assign(args)
-          server.assigned = args.plan_id ?? null
-        } else {
-          // a grant enrolls the organization on the default plan
-          server.assigned ??= 'team-2025'
-          server.until = '2027-04-26T00:00:00.000Z'
-        }
-        resolve(null)
+    connectionState: () => ({ isWebSocketConnected: true }),
+    action: (ref: Parameters<typeof getFunctionName>[0], args: { plan_id: string }) =>
+      new Promise((resolve, reject) => {
+        server.recover(getFunctionName(ref), args)
+        server.writes.push((error) => {
+          if (error) return reject(error)
+          server.assigned = args.plan_id
+          resolve(null)
+        })
       }),
-    ),
+    mutation: (ref: Parameters<typeof getFunctionName>[0], args: { plan_id?: string }) =>
+      new Promise((resolve) =>
+        server.writes.push(() => {
+          if (getFunctionName(ref) === 'adminBilling:assignPlan') {
+            server.assign(args)
+            server.assigned = args.plan_id ?? null
+          } else {
+            server.assigned ??= 'team-2025'
+            server.until = '2027-04-26T00:00:00.000Z'
+          }
+          resolve(null)
+        }),
+      ),
+  },
 }))
 
 let container: HTMLDivElement
@@ -106,6 +116,7 @@ beforeEach(() => {
   playClosingAnimations()
   server.assigned = null
   server.assign.mockClear()
+  server.recover.mockClear()
   server.until = null
   server.writes.length = 0
   container = document.createElement('div')
@@ -149,8 +160,14 @@ async function confirm(trigger: HTMLButtonElement, action: string) {
   await act(async () => button(action, question).click())
   expect(dialog()?.getAttribute('data-state')).toBe('closed')
 }
-/** Lands the oldest write, which the summary's reload then shows. */
-const land = () => act(async () => server.writes.shift()?.())
+const land = (error?: Error) => act(async () => server.writes.shift()?.(error))
+
+async function choosePlan(select: HTMLSelectElement, id: string) {
+  await act(async () => {
+    select.value = id
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
 
 describe('complimentary access', () => {
   it('shows the local checkout expiry and the need for Polar confirmation before a grant', async () => {
@@ -246,10 +263,7 @@ describe('ending Free', () => {
     if (!select) throw new Error('missing plan selector')
     expect(select.value).toBe('free')
     expect(select.textContent).not.toContain('Team 2026')
-    await act(async () => {
-      select.value = 'team-2025'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    await choosePlan(select, 'team-2025')
     const assign = button('Assign plan')
     await confirm(assign, 'Keep Free')
     await endClosing()
@@ -263,20 +277,67 @@ describe('ending Free', () => {
     expect(question.textContent).toContain('deleted unless an admin subscribes')
     expect(question.textContent).toContain('no automatic charge')
     await act(async () => button('End Free', question).click())
-    const deadline = new Date(2027, 1, 1, 13, 30)
+    const deadline = new Date(2027, 1, 1, 13, 30, 45)
     server.overrides = {
       writable: false,
       deletion: { reason: 'service_ended', delete_after: deadline.toISOString() },
     }
     await land()
     await endClosing()
-    expect(server.assign).toHaveBeenCalledExactlyOnceWith({
+    expect(server.recover).toHaveBeenCalledExactlyOnceWith('billingActions:assignRecoveryPlan', {
       org_id: 'org-1',
       plan_id: 'team-2025',
       confirm_end_free: true,
     })
-    expect(container.textContent).toContain(`${billingDate(deadline.getTime())} at 13:30`)
+    expect(container.textContent).toContain(`${billingDate(deadline.getTime())} at 13:30:45 GMT`)
     expect(select.textContent).not.toContain('Team 2026')
+  })
+
+  const recovery: Partial<Summary> = {
+    writable: false,
+    deletion: { reason: 'service_ended', delete_after: '2027-02-01T13:30:00.000Z' },
+  }
+
+  it('checks a replacement plan with Polar and lets the operator restore Free after a refusal', async () => {
+    server.assigned = 'team-2024'
+    await renderBilling(recovery)
+    const select = container.querySelector('select')
+    if (!select) throw new Error('missing plan selector')
+    await choosePlan(select, 'team-2025')
+    const assign = button('Assign plan')
+    await confirm(assign, 'Assign plan')
+    await endClosing()
+    expect(assign.disabled).toBe(true)
+    expect(select.disabled).toBe(true)
+    const message = 'The Polar product does not match this billing plan.'
+    await land(new ConvexError({ code: 'rule', message }))
+    expect(server.recover).toHaveBeenCalledExactlyOnceWith('billingActions:assignRecoveryPlan', {
+      org_id: 'org-1',
+      plan_id: 'team-2025',
+      confirm_end_free: false,
+    })
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(message)
+    expect(container.querySelector('p[tabindex="-1"]')?.textContent).toBe('Team 2024')
+    expect(select.value).toBe('team-2025')
+    expect(document.activeElement).toBe(assign)
+    await choosePlan(select, 'free')
+    await confirm(assign, 'Assign plan')
+    server.overrides = free
+    await land()
+    await endClosing()
+    expect(server.assign).toHaveBeenCalledExactlyOnceWith({ org_id: 'org-1', plan_id: 'free' })
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Free assigned.')
+  })
+
+  it('requires a new plan confirmation if the organization enters recovery on refresh', async () => {
+    await renderBilling()
+    await act(async () => button('Assign plan').click())
+    const question = dialog()
+    if (!question) throw new Error('missing question')
+    server.assigned = 'team-2024'
+    await renderBilling(recovery, 1)
+    expect(question.textContent).toContain('Billing details changed')
+    expect(button('Assign plan', question).disabled).toBe(true)
   })
 
   it('never turns an open plan assignment into permission to end Free on refresh', async () => {

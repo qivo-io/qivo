@@ -1,11 +1,11 @@
 import { v } from 'convex/values'
-import { internalMutation } from './_generated/server'
+import { internalMutation, internalQuery, type MutationCtx } from './_generated/server'
 import { FREE_PLAN_ID } from './lib/billingAccess'
 import { billingPlanFields } from './lib/billingTypes'
-import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
 import {
   badRequest,
+  loadOperator,
   notFound,
   platformMutation,
   platformQuery,
@@ -21,6 +21,7 @@ import {
   isoNow,
   paidPlanById,
   planRow,
+  recoveryPlan,
   validatePlan,
 } from './model/billing'
 import { newUuid } from './model/orgs'
@@ -44,7 +45,7 @@ export const orgBilling = platformQuery({
 })
 
 // Called only after the platform action validates the provider's actual terms.
-// Billing is refused on a demo deployment, and so are both plan writers,
+// Billing is refused on a demo deployment, and so are the plan writers,
 // because the dashboard and deploy keys can run them without the action.
 export const insertPlan = internalMutation({
   args: { plan: v.object(billingPlanFields), actor: v.string(), email: v.string() },
@@ -118,19 +119,45 @@ export const setDefaultPlan = platformMutation({
   },
 })
 
+async function assignAndAudit(
+  ctx: MutationCtx,
+  actor: string,
+  org_id: string,
+  plan_id: string,
+  checked?: { confirm_end_free: boolean; version: string },
+) {
+  const previous_plan_id = await assignOrganizationPlan(ctx, org_id, plan_id, checked)
+  await audit(ctx, {
+    actor_auth_id: actor,
+    actor_email: 'operator',
+    action: 'billing.assign_plan',
+    target_org_id: org_id,
+    detail: { plan_id, previous_plan_id },
+  })
+  return null
+}
+
 export const assignPlan = platformMutation({
-  args: { org_id: v.string(), plan_id: v.string(), confirm_end_free: v.optional(v.boolean()) },
+  args: { org_id: v.string(), plan_id: v.string() },
+  handler: async (ctx, { org_id, plan_id }) =>
+    await assignAndAudit(ctx, ctx.authUserId, org_id, plan_id),
+})
+
+const recoveryArgs = { org_id: v.string(), plan_id: v.string(), confirm_end_free: v.boolean() }
+
+export const readRecoveryPlan = internalQuery({
+  args: recoveryArgs,
   handler: async (ctx, { org_id, plan_id, confirm_end_free }) => {
-    require(await byId(ctx, 'organizations', org_id), notFound('organization not found'))
-    const previous_plan_id = await assignOrganizationPlan(ctx, org_id, plan_id, confirm_end_free)
-    await audit(ctx, {
-      actor_auth_id: ctx.authUserId,
-      actor_email: 'operator',
-      action: 'billing.assign_plan',
-      target_org_id: org_id,
-      detail: { plan_id, previous_plan_id },
-    })
-    return null
+    const { plan, version } = await recoveryPlan(ctx, org_id, plan_id, confirm_end_free)
+    return { plan, version }
+  },
+})
+
+export const applyRecoveryPlan = internalMutation({
+  args: { ...recoveryArgs, version: v.string() },
+  handler: async (ctx, { org_id, plan_id, ...checked }): Promise<null> => {
+    const { authUserId } = await loadOperator(ctx)
+    return await assignAndAudit(ctx, authUserId, org_id, plan_id, checked)
   },
 })
 

@@ -318,7 +318,7 @@ describe('shared transactional transport', () => {
   const deletion = {
     to: letter.to,
     org_name: 'Brightwater\nStudio',
-    delete_after: '2099-02-01T00:00:00.000Z',
+    delete_after: '2099-02-01T23:59:59.999Z',
     reason: 'requested',
     url: 'https://app.example.test/app/brightwater/settings/org-general',
     notice_key: 'test-only-deletion-notice',
@@ -361,8 +361,9 @@ describe('shared transactional transport', () => {
       reply_to: ['support@qivo.io'],
       subject: 'Export your Qivo data before it is deleted',
       text: expect.stringContaining(
-        'Brightwater Studio is read-only and will be deleted on 2099-02-01',
+        'Brightwater Studio is read-only and will be deleted on 2099-02-01 at 23:59:59 UTC',
       ),
+      html: expect.stringContaining('deleted on 2099-02-01 at 23:59:59 UTC'),
     })
     expect(JSON.parse(first.body).text).toContain(deletion.url)
   })

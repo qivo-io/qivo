@@ -338,8 +338,10 @@ query parameters, and a body that was not UTF-8 was stored with U+FFFD in
 place of each bad byte sequence.
 
 When organization billing is enabled, unpaid or expired access pauses writes
-with a readable HTTP `403` billing refusal. Reading remains subject to the
-existing access rules. An organization admin can subscribe or update payment
+with a readable HTTP `403` billing refusal. When the 30-day read-only period
+before an organization's deletion blocks a write, the `403` response includes
+the deletion date and time in UTC. Reading remains subject to the existing
+access rules. An organization admin can subscribe or update payment
 details under **Settings → Organization → Billing**; machine credentials
 cannot manage subscriptions. Billing also shows usage by account, each with
 **View credentials**, which opens **API access** on that account, and **API
@@ -525,11 +527,12 @@ refused. Your own tasks and workload need no call first, because
   rule as the app's **New project** button. An organization agent with the
   Standard user role counts as a standard user. Viewer agents and personal
   agents always get `false`.
-- `billing.read_only` is `true` while organization billing pauses editing,
-  and while the organization is read-only before its deletion. `reason` is
-  then the sentence writes are refused with, which names the deletion date
-  in the second case, otherwise `null`. An organization admin can still
-  remove access ([Request limits and billing](#request-limits-and-billing)).
+- `billing.read_only` is `true` while billing pauses editing or the organization
+  awaits deletion. In either case, `reason` gives the message returned for a
+  blocked write. For a scheduled deletion, it includes the deletion date
+  and time in UTC. When `read_only` is `false`, `reason` is `null`.
+  An organization admin can still remove access
+  ([Request limits and billing](#request-limits-and-billing)).
   No plan, price or usage is included. Once deletion begins, every request
   is refused with `403` and `this organization is being deleted`, also one
   with a key or token the deletion has already removed.

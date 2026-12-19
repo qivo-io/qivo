@@ -111,12 +111,14 @@ adminAuth:removeAuthUser mutation internal {"type":"object","value":{"auth_user_
 adminAuth:seatById query internal {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false}}}
 adminAuth:seatsOfLogin query internal {"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false}}}
 adminAuth:unbanUser action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":true},"profile_id":{"fieldType":{"type":"string"},"optional":true}}}
-adminBilling:assignPlan mutation public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"plan_id":{"fieldType":{"type":"string"},"optional":false},"confirm_end_free":{"fieldType":{"type":"boolean"},"optional":true}}}
+adminBilling:applyRecoveryPlan mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"plan_id":{"fieldType":{"type":"string"},"optional":false},"confirm_end_free":{"fieldType":{"type":"boolean"},"optional":false},"version":{"fieldType":{"type":"string"},"optional":false}}}
+adminBilling:assignPlan mutation public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"plan_id":{"fieldType":{"type":"string"},"optional":false}}}
 adminBilling:connectPlan mutation internal {"type":"object","value":{"plan_id":{"fieldType":{"type":"string"},"optional":false},"polar_product_id":{"fieldType":{"type":"string"},"optional":false},"api_meter_id":{"fieldType":{"type":"string"},"optional":false},"storage_meter_id":{"fieldType":{"type":"string"},"optional":false},"actor":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false}}}
 adminBilling:grantComplimentary mutation public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"months":{"fieldType":{"type":"number"},"optional":false}}}
 adminBilling:insertPlan mutation internal {"type":"object","value":{"plan":{"fieldType":{"type":"object","value":{"name":{"fieldType":{"type":"string"},"optional":false},"currency":{"fieldType":{"type":"string"},"optional":false},"seat_price_cents":{"fieldType":{"type":"number"},"optional":false},"minimum_seats":{"fieldType":{"type":"number"},"optional":false},"storage_gb_per_seat":{"fieldType":{"type":"number"},"optional":false},"minimum_storage_gb":{"fieldType":{"type":"number"},"optional":false},"api_calls_per_seat":{"fieldType":{"type":"number"},"optional":false},"storage_block_price_cents":{"fieldType":{"type":"number"},"optional":false},"api_block_price_cents":{"fieldType":{"type":"number"},"optional":false},"api_block_size":{"fieldType":{"type":"number"},"optional":false},"polar_product_id":{"fieldType":{"type":"string"},"optional":true},"api_meter_id":{"fieldType":{"type":"string"},"optional":true},"storage_meter_id":{"fieldType":{"type":"string"},"optional":true}}},"optional":false},"actor":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false}}}
 adminBilling:listPlans query public {"type":"object","value":{}}
 adminBilling:orgBilling query public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
+adminBilling:readRecoveryPlan query internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"plan_id":{"fieldType":{"type":"string"},"optional":false},"confirm_end_free":{"fieldType":{"type":"boolean"},"optional":false}}}
 adminBilling:setDefaultPlan mutation public {"type":"object","value":{"plan_id":{"fieldType":{"type":"string"},"optional":false}}}
 adminDemo:metrics query public {"type":"object","value":{}}
 adminOrgs:cancelInvite mutation public {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false}}}
@@ -195,6 +197,7 @@ billing:newOrganizationPrice query public {"type":"object","value":{}}
 billing:status query public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 billing:storageProjects query public {"type":"object","value":{"search":{"fieldType":{"type":"string"},"optional":true},"cursor":{"fieldType":{"type":"string"},"optional":true},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 billing:usageFigures query public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
+billingActions:assignRecoveryPlan action public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"plan_id":{"fieldType":{"type":"string"},"optional":false},"confirm_end_free":{"fieldType":{"type":"boolean"},"optional":false}}}
 billingActions:cancelSubscription action public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 billingActions:checkout action public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 billingActions:clearEndedCheckout mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"checkout_id":{"fieldType":{"type":"string"},"optional":false}}}
@@ -826,6 +829,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
     cancelSubscription: 'orgAction',
     createPlan: 'platformAction',
     connectPlan: 'platformAction',
+    assignRecoveryPlan: 'platformAction',
   },
   // Operators manage immutable plan versions, default future assignments and
   // complimentary grants. No normal customer can change commercial terms.
@@ -1310,7 +1314,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
 }
 
 /* Public entries are counted from the pinned manifest below. */
-const PUBLIC_COUNT = 263
+const PUBLIC_COUNT = 264
 
 describe('the public surface', () => {
   const publicRows = rows.filter((r) => r.vis === 'public')

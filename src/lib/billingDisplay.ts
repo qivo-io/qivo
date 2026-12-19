@@ -84,6 +84,11 @@ export function billingDate(value: string | number | null | undefined, timeZone?
       })
 }
 
+export function deletionDeadline(deleteAfter: string): string {
+  const time = new Date(deleteAfter).toLocaleTimeString('en-GB', { timeZoneName: 'shortOffset' })
+  return `${billingDate(deleteAfter)} at ${time}`
+}
+
 export function billingBytes(bytes: number): string {
   if (bytes < 1_000) return `${bytes} B`
   if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(1)} KB`
