@@ -784,7 +784,7 @@ async function polarForCheckout(
         const created = {
           id: uuid(),
           url: 'https://sandbox.polar.sh/checkout/session',
-          expires_at: iso(60),
+          expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
           status: 'open',
           product_id: productId,
           external_customer_id: f.org.id,
@@ -961,9 +961,10 @@ describe('the Polar customer of a checkout', () => {
     })
 
     const retry = await polarForCheckout(t, f, planId, customer)
-    expect(await admin.action(checkout, org)).toMatchObject({
-      url: 'https://sandbox.polar.sh/checkout/session',
-    })
+    const opened = await admin.action(checkout, org)
+    expect(opened).toMatchObject({ url: 'https://sandbox.polar.sh/checkout/session' })
+    vi.setSystemTime(Date.now() + 30 * 60_000)
+    expect(await admin.action(checkout, org)).toEqual(opened)
     expect(customerCalls(retry)).toEqual([
       ['GET', `/customers/external/${f.org.id}`, undefined],
       ['POST', '/checkouts/', expect.objectContaining({ products: [productId], seats: 5 })],
