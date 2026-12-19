@@ -37,6 +37,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
 })
 
 async function fixture() {
@@ -447,6 +448,71 @@ describe('billing recovery', () => {
     await t.run((ctx) =>
       ctx.db.patch(sub._id, { complimentary_until: UNTIL, polar_subscription_id: uuid() }),
     )
+    expect(await t.query(ready, { key })).toBeNull()
+  })
+
+  it('keeps the requested deletion deadline in reminders before and after complimentary access ends', async () => {
+    vi.setSystemTime('2026-08-31T12:00:00.000Z')
+    const { t, f, sub } = await fixture()
+    await t.run((ctx) => ctx.db.patch(sub._id, { complimentary_until: UNTIL }))
+    await t.mutation(internal.orgRemovals.recordRequest, {
+      org_id: f.org.id,
+      auth_user_id: f.admin.auth_user_id!,
+    })
+    vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
+    vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io')
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message_id: 'm' }) })
+    vi.stubGlobal('fetch', fetch)
+    for (const [kind, at] of [
+      ['seven_days', NOW],
+      ['expired', UNTIL],
+    ] as const) {
+      vi.setSystemTime(at)
+      await t.mutation(internal.billingSync.remindAdmins, {
+        subscription: sub._id,
+        until: UNTIL,
+        kind,
+      })
+      await t.action(internal.billingMail.send, {
+        to: f.admin.email!,
+        url: 'https://qivo.test/app/old-name/settings/org-billing',
+        until: UNTIL,
+        notice_key: `${sub.id}:${UNTIL}:${f.admin.id}:${kind}`,
+        attempt: 1,
+      })
+    }
+    expect(fetch).toHaveBeenCalledTimes(2)
+    for (const [, init] of fetch.mock.calls) {
+      const { text, html } = JSON.parse(init.body)
+      for (const body of [text, html]) {
+        expect(body).toContain('2026-09-30 at 12:00:00 UTC')
+        expect(body).toContain('Keep organization')
+        expect(body).toContain('subscribe in Billing first')
+        expect(body).toContain('Subscribing alone does not stop deletion')
+        expect(body).toContain('Export')
+        expect(body).toContain(`https://qivo.test/app/${f.org.slug}/settings/org-general`)
+        expect(body).not.toContain('30 days')
+      }
+    }
+  })
+
+  it('stops offering recovery in a reminder once deletion begins', async () => {
+    const { t, f, sub } = await fixture()
+    await t.run((ctx) => ctx.db.patch(sub._id, { complimentary_until: UNTIL }))
+    const { delete_after } = await t.mutation(internal.orgRemovals.recordRequest, {
+      org_id: f.org.id,
+      auth_user_id: f.admin.auth_user_id!,
+    })
+    vi.setSystemTime(UNTIL)
+    await t.mutation(internal.billingSync.remindAdmins, {
+      subscription: sub._id,
+      until: UNTIL,
+      kind: 'expired',
+    })
+    const key = `${sub.id}:${UNTIL}:${f.admin.id}:expired`
+    expect(await t.query(ready, { key })).toMatchObject({ to: f.admin.email })
+    vi.setSystemTime(delete_after)
+    await t.mutation(internal.orgRemovals.markDeleting, { org_id: f.org.id })
     expect(await t.query(ready, { key })).toBeNull()
   })
 

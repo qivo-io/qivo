@@ -326,6 +326,7 @@ describe('shared transactional transport', () => {
   }
 
   it('uses the same sender and support reply address for billing', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2098-12-31T12:00:00.000Z'))
     vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
     // a pasted trailing newline is not part of the address
     vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io\n')
@@ -341,6 +342,9 @@ describe('shared transactional transport', () => {
       reply_to: ['support@qivo.io'],
       text: expect.stringContaining(billing.url),
     })
+    const { text } = JSON.parse(fetch.mock.calls[0][1].body)
+    expect(text).toContain('30 days later')
+    expect(text).not.toContain('Keep organization')
   })
 
   it('sends a deletion notice under one key per hourly attempt', async () => {
@@ -366,6 +370,9 @@ describe('shared transactional transport', () => {
       html: expect.stringContaining('Deletion is scheduled for 2099-02-01 at 23:59:59 UTC'),
     })
     expect(JSON.parse(first.body).text).toContain(deletion.url)
+    expect(JSON.parse(first.body).text).toContain(
+      'When deletion was scheduled, Qivo had no confirmed export from the previous 7 days.',
+    )
   })
 
   it('counts a sandbox acceptance as not sent on every path', async () => {

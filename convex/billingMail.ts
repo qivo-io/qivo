@@ -1,7 +1,7 @@
 import { makeFunctionReference } from 'convex/server'
 import { v } from 'convex/values'
 import { internalAction, internalMutation, internalQuery } from './_generated/server'
-import { billingEnabled, subscriptionFor } from './lib/billingAccess'
+import { billingEnabled, orgRemovalFor, subscriptionFor } from './lib/billingAccess'
 import { byId } from './lib/db'
 import { sendBillingReminder } from './mail'
 import { audit } from './model/admin'
@@ -15,7 +15,7 @@ const input = {
   attempt: v.optional(v.number()),
 }
 type Input = { to: string; url: string; until: string; notice_key: string; attempt?: number }
-type Delivery = { to: string; url: string; until: string }
+type Delivery = Omit<Parameters<typeof sendBillingReminder>[0], 'notice_key' | 'attempt'>
 const sendRef = makeFunctionReference<'action', Input, null>('billingMail:send')
 const readyRef = makeFunctionReference<'query', { key: string }, Delivery | null>(
   'billingMail:ready',
@@ -62,10 +62,15 @@ export const ready = internalQuery({
     const org = await byId(ctx, 'organizations', notice.org_id)
     const base = process.env.SITE_URL
     if (!org || !base) return null
+    const removal = await orgRemovalFor(ctx, notice.org_id)
+    if (removal?.phase !== undefined) return null
+    const requested = removal?.reason === 'requested'
+    const settings = `${base.replace(/\/$/, '')}/app/${encodeURIComponent(org.slug)}/settings`
     return {
       to: profile.email,
       until: sub.complimentary_until,
-      url: `${base.replace(/\/$/, '')}/app/${encodeURIComponent(org.slug)}/settings/org-billing`,
+      requested_delete_after: requested ? removal.delete_after : undefined,
+      url: `${settings}/${requested ? 'org-general' : 'org-billing'}`,
     }
   },
 })
