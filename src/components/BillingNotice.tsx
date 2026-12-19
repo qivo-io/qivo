@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { billingDate, PAYMENT_WAITING } from '@/lib/billingDisplay'
+import { afterFree, billingDate, PAYMENT_WAITING } from '@/lib/billingDisplay'
 import {
   endCheckoutReturn,
   returnedFromCheckout,
@@ -9,16 +9,12 @@ import {
 import { DEMO_MODE } from '@/lib/demoMode'
 import { watchLive } from '@/lib/liveView'
 import { api } from '../../convex/_generated/api'
+import type { BillingDetails } from '../../convex/lib/billingTypes'
 
-type BillingStatus = {
-  enabled: boolean
-  writable: boolean
-  status: string
-  complimentary_until: string | null
-  current_period_end: string | null
-  checkout_due_at: string | null
-  deletion: { reason: string; delete_after: string } | null
-}
+type BillingStatus = Pick<
+  BillingDetails,
+  'enabled' | 'writable' | 'status' | 'complimentary_until' | 'checkout_due_at' | 'deletion'
+>
 
 /** The banner that explains why an organization is read-only and, when it
  * will be deleted, the date. After a finished checkout of the organization
@@ -92,6 +88,7 @@ export function BillingNotice({
         orgName={orgName}
         admin={admin}
         waiting={waiting}
+        onBilling={admin && status.enabled && !waiting && afterFree(status) ? onBilling : undefined}
         onExport={onExport}
         deleteAfter={status.deletion.delete_after}
       />
@@ -140,12 +137,14 @@ function DeletionNotice({
   orgName,
   admin,
   waiting,
+  onBilling,
   deleteAfter,
   onExport,
 }: {
   orgName: string
   admin: boolean
   waiting: boolean
+  onBilling?: () => void
   deleteAfter: string
   onExport: () => void
 }) {
@@ -158,12 +157,23 @@ function DeletionNotice({
       <p className="min-w-0 text-sm text-text-1">
         {waiting && `${PAYMENT_WAITING} `}
         {`${orgName} is read-only and will be deleted on ${billingDate(deleteAfter)}.`}
-        {admin ? ' Export its data before then.' : ' Contact an organization admin for a copy.'}
+        {onBilling
+          ? ' Subscribe to keep it or export its data before then.'
+          : admin
+            ? ' Export its data before then.'
+            : ' Contact an organization admin for a copy.'}
       </p>
       {admin && (
-        <Button type="button" size="sm" onClick={onExport}>
-          Export data
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {onBilling && (
+            <Button type="button" size="sm" onClick={onBilling}>
+              Open billing
+            </Button>
+          )}
+          <Button type="button" size="sm" onClick={onExport}>
+            Export data
+          </Button>
+        </div>
       )}
     </div>
   )

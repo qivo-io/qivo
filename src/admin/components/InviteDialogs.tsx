@@ -33,7 +33,7 @@ import { overLimit } from '@/lib/fieldLimits'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { cn } from '@/lib/utils'
-import { FREE_PLAN_ID } from '../../../convex/lib/billingTypes'
+import { FREE_PLAN_ID } from '../../../convex/lib/billingAccess'
 import { LIMITS } from '../../../convex/lib/limits'
 import {
   type BillingPlans,

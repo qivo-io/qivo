@@ -4,8 +4,8 @@
  * When an organization's service ends, it stays read-only for RETENTION_DAYS
  * so its admins can export it, then everything it owns is deleted. The
  * service ends when an admin asks for deletion, when Polar ends a
- * subscription, including a cancelled one at the end of its paid period, or
- * when complimentary access ends without a paid subscription. Overdue
+ * subscription, including a cancelled one at the end of its paid period,
+ * or when Free or complimentary access ends without a paid subscription. Overdue
  * payments only pause editing. An organization
  * that has not completed checkout CHECKOUT_DAYS after enrollment is deleted
  * without that period: every write waits for checkout, so it holds nothing
@@ -25,13 +25,13 @@ import type { MutationCtx } from '../_generated/server'
 import {
   accessAt,
   billingEnabled,
+  FREE_PLAN_ID,
   orgRemovalFor,
   PAST_DUE_GRACE_MS,
   RENEWAL_GRACE_MS,
   subscriptionFor,
   subscriptionWritable,
 } from '../lib/billingAccess'
-import { FREE_PLAN_ID } from '../lib/billingTypes'
 import { byId } from '../lib/db'
 import type { OrgRemovalReason } from '../lib/enums'
 

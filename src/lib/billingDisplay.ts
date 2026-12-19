@@ -23,6 +23,16 @@ export const BILLING_STATUS_LABELS: Record<BillingDetails['status'], string> = {
 export const FREE_PLAN_TERMS =
   'All current and future members, API calls and storage are free. No card or expiry date.'
 
+export function afterFree(
+  billing: Pick<BillingDetails, 'status' | 'deletion' | 'complimentary_until'>,
+) {
+  return (
+    billing.status === 'pending' &&
+    billing.deletion?.reason === 'service_ended' &&
+    !billing.complimentary_until
+  )
+}
+
 /** What Billing and the workspace's banner say after a finished checkout,
     until the subscription is active. */
 export const PAYMENT_WAITING =

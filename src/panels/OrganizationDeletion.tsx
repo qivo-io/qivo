@@ -120,7 +120,7 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
           <>
             <p ref={scheduled} tabIndex={-1} data-org-deletion-date className="text-sm text-text-1">
               {deletion.reason !== 'requested'
-                ? `The subscription has ended. The organization will be deleted on ${billingDate(deletion.delete_after)} unless someone subscribes in Billing.`
+                ? `The organization will be deleted on ${billingDate(deletion.delete_after)} unless someone subscribes in Billing.`
                 : deletion.keep_available
                   ? `Deletion is scheduled for ${billingDate(deletion.delete_after)}.`
                   : `Deletion is scheduled for ${billingDate(deletion.delete_after)}. To keep the organization, subscribe again in Billing first.`}

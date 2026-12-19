@@ -273,3 +273,115 @@ it.each([
     plan_id: sub.plan_id,
   })
 })
+
+async function onFree() {
+  const fixture = await pending()
+  await fixture.assignFree()
+  const { operator, org_id, sub } = fixture
+  const paid = { org_id, plan_id: sub.plan_id, confirm_end_free: true }
+  const endFree = () => operator.mutation(api.adminBilling.assignPlan, paid)
+  return { ...fixture, paid, endFree }
+}
+
+it('requires Qivo Admin confirmation and available checkout before ending Free', async () => {
+  const { t, f, operator, org_id, admin, paid, endFree } = await onFree()
+  const details = () => operator.query(api.adminBilling.orgBilling, { org_id })
+  expect(await details()).toMatchObject({ ...free, can_assign_plan: true })
+  await expectRefusal(admin.mutation(api.adminBilling.assignPlan, paid), 'forbidden')
+  await expectRefusal(
+    operator.mutation(api.adminBilling.assignPlan, { org_id, plan_id: paid.plan_id }),
+    'rule',
+  )
+  const disconnected = await operator.action(api.billingActions.createPlan, {
+    plan: { ...terms, name: 'Standard 2027' },
+  })
+  await expectRefusal(
+    operator.mutation(api.adminBilling.assignPlan, { ...paid, plan_id: disconnected }),
+    'rule',
+  )
+  vi.stubEnv('BILLING_ENABLED', 'false')
+  await expectRefusal(endFree(), 'rule')
+  expect(await details()).toMatchObject({ ...free, can_assign_plan: false })
+  vi.stubEnv('BILLING_ENABLED', 'true')
+  await t.mutation(internal.orgRemovals.recordRequest, {
+    org_id,
+    auth_user_id: f.admin.auth_user_id!,
+  })
+  await expectRefusal(endFree(), 'rule')
+  expect(await details()).toMatchObject({
+    status: 'free',
+    can_assign_plan: false,
+    deletion: { reason: 'requested' },
+  })
+})
+
+it('gives 30 days to export after Free ends and stops deletion when Free returns', async () => {
+  const { t, f, org_id, admin, endFree, assignFree } = await onFree()
+  vi.setSystemTime('2026-02-13T10:30:00.000Z')
+  await endFree()
+  const deletion = { reason: 'service_ended', delete_after: '2026-03-15T10:30:00.000Z' }
+  expect(await admin.query(api.billing.details, { org_id })).toMatchObject({
+    plan: { name: 'Standard' },
+    status: 'pending',
+    writable: false,
+    billed_seats: 0,
+    checkout_available: true,
+    checkout_due_at: null,
+    deletion,
+  })
+  vi.setSystemTime('2026-03-15T10:29:59.999Z')
+  await expectRefusal(endFree(), 'rule')
+  await t.mutation(internal.orgRemovals.startNoCheckout, { org_id })
+  expect(await t.query(internal.orgRemovals.beginDue, { org_id })).toBeNull()
+  const user = as(t, f.user)
+  expect(await user.query(api.billing.status, { org_id })).toMatchObject({ deletion })
+  const task = { org_id, id: uuid(), project_id: f.sub.id, title: 'Review the test results' }
+  const refusal = await expectRefusal(user.mutation(api.issues.create, task), 'forbidden')
+  expect(refusal.data.reason).toBe('deletion_scheduled')
+  expect(await admin.mutation(api.orgExport.request, { org_id })).toMatchObject({ joined: false })
+  await assignFree()
+  vi.setSystemTime(deletion.delete_after)
+  await t.mutation(internal.orgRemovals.markDeleting, { org_id })
+  expect(await admin.query(api.billing.details, { org_id })).toMatchObject(free)
+  expect(await user.mutation(api.issues.create, task)).toMatchObject({ id: task.id })
+})
+
+it('restores editing and stops deletion when a former Free organization subscribes', async () => {
+  const { t, org_id, admin, endFree, sub } = await onFree()
+  await endFree()
+  expect(await admin.query(api.billing.details, { org_id })).toMatchObject({
+    deletion: { delete_after: '2026-01-31T00:00:00.000Z' },
+  })
+  vi.setSystemTime('2026-01-30T00:00:00.000Z')
+  const checkout = await t.mutation(internal.billingActions.reserveCheckout, { org_id })
+  expect(checkout).toMatchObject({ plan: { id: sub.plan_id }, seats: 5 })
+  await t.mutation(internal.billingActions.finishCheckout, {
+    org_id,
+    token: checkout.token,
+    checkout_id: uuid(),
+    url: 'https://sandbox.polar.sh/checkout/example',
+    expires_at: '2026-01-30T01:00:00.000Z',
+  })
+  const customer_id = uuid()
+  await t.mutation(internal.billingSync.apply, {
+    payload: JSON.stringify({
+      id: uuid(),
+      customer_id,
+      customer: { id: customer_id, external_id: org_id },
+      product_id: checkout.plan.polar_product_id,
+      seats: 5,
+      status: 'active',
+      current_period_start: '2026-01-30T00:00:00.000Z',
+      current_period_end: '2026-02-28T00:00:00.000Z',
+      cancel_at_period_end: false,
+    }),
+  })
+  vi.setSystemTime('2026-01-31T00:00:00.000Z')
+  await t.mutation(internal.orgRemovals.markDeleting, { org_id })
+  expect(await admin.query(api.billing.details, { org_id })).toMatchObject({
+    status: 'active',
+    writable: true,
+    billed_seats: 5,
+    deletion: null,
+  })
+})

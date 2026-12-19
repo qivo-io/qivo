@@ -1,6 +1,7 @@
 import { v } from 'convex/values'
 import { internalMutation } from './_generated/server'
-import { billingPlanFields, FREE_PLAN_ID } from './lib/billingTypes'
+import { FREE_PLAN_ID } from './lib/billingAccess'
+import { billingPlanFields } from './lib/billingTypes'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
 import {
@@ -118,10 +119,10 @@ export const setDefaultPlan = platformMutation({
 })
 
 export const assignPlan = platformMutation({
-  args: { org_id: v.string(), plan_id: v.string() },
-  handler: async (ctx, { org_id, plan_id }) => {
+  args: { org_id: v.string(), plan_id: v.string(), confirm_end_free: v.optional(v.boolean()) },
+  handler: async (ctx, { org_id, plan_id, confirm_end_free }) => {
     require(await byId(ctx, 'organizations', org_id), notFound('organization not found'))
-    const previous_plan_id = await assignOrganizationPlan(ctx, org_id, plan_id)
+    const previous_plan_id = await assignOrganizationPlan(ctx, org_id, plan_id, confirm_end_free)
     await audit(ctx, {
       actor_auth_id: ctx.authUserId,
       actor_email: 'operator',

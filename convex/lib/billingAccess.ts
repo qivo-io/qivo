@@ -2,8 +2,9 @@ import type { WithoutSystemFields } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
-import { FREE_PLAN_ID } from './billingTypes'
 import type { RemovedAccessKind } from './enums'
+
+export const FREE_PLAN_ID = 'free'
 
 export const billingEnabled = () =>
   process.env.BILLING_ENABLED === 'true' && process.env.APP_MODE !== 'demo'

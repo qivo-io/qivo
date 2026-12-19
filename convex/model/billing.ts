@@ -5,16 +5,16 @@ import {
   addCalendarMonths,
   assertOrgAvailable,
   billingEnabled,
+  FREE_PLAN_ID,
   orgRemovalFor,
   subscriptionFor,
   subscriptionWritable,
 } from '../lib/billingAccess'
-import {
-  type BillingDetails,
-  type BillingPeriodHead,
-  type BillingPlan,
-  type BillingUsageFigures,
-  FREE_PLAN_ID,
+import type {
+  BillingDetails,
+  BillingPeriodHead,
+  BillingPlan,
+  BillingUsageFigures,
 } from '../lib/billingTypes'
 import { byId } from '../lib/db'
 import { badRequest, notFound, require, rule } from '../lib/functions'
@@ -142,18 +142,53 @@ async function assignFreePlan(
   await syncOrgRemoval(ctx, orgId)
 }
 
-export async function assignOrganizationPlan(ctx: MutationCtx, orgId: string, planId: string) {
+async function endFreePlan(
+  ctx: MutationCtx,
+  sub: Doc<'billing_subscriptions'>,
+  plan: Doc<'billing_plans'>,
+) {
+  require(billingEnabled() && polarConfigured(), rule('Set up billing before ending Free.'))
+  require(!(await orgRemovalFor(ctx, sub.org_id)), rule(
+    'Free cannot end while the organization is scheduled for deletion.',
+  ))
+  const seats = Math.max(plan.minimum_seats, (await rosterCounts(ctx, sub.org_id)).billable)
+  require(seats <= LIMITS.billingSeats.max, rule(LIMITS.billingSeats.refusal))
+  const now = isoNow()
+  await ctx.db.patch(sub._id, {
+    plan_id: plan.id,
+    next_seats: seats,
+    ended_at: now,
+    retention_at: now,
+    checkout_due_at: undefined,
+    sync_due_at: now,
+    sync_safety: undefined,
+    updated_at: now,
+  })
+  await syncOrgRemoval(ctx, sub.org_id)
+}
+
+export async function assignOrganizationPlan(
+  ctx: MutationCtx,
+  orgId: string,
+  planId: string,
+  confirmEndFree = false,
+) {
   const sub = await subscriptionFor(ctx, orgId)
   require(!sub?.polar_subscription_id && !hasPendingCheckout(sub), rule(
     'An existing checkout or subscription keeps its assigned plan.',
   ))
+  const endingFree = sub?.plan_id === FREE_PLAN_ID && planId !== FREE_PLAN_ID
+  if (endingFree && !confirmEndFree) throw rule('Confirm that you want to end Free.')
+  if (confirmEndFree && !endingFree) throw rule('Review the current plan and try again.')
   if (planId === FREE_PLAN_ID) {
     await assignFreePlan(ctx, orgId, sub)
   } else {
     const plan = await paidPlanById(ctx, planId)
     require(plan && !plan.archived, notFound('plan not found'))
-    require(sub?.plan_id !== FREE_PLAN_ID, rule('This organization is on Free.'))
-    if (sub)
+    if (endingFree || sub?.ended_at)
+      require(plan.polar_product_id, rule('Choose a plan connected to Polar.'))
+    if (endingFree) await endFreePlan(ctx, sub, plan)
+    else if (sub)
       await ctx.db.patch(sub._id, {
         plan_id: planId,
         updated_at: isoNow(),
@@ -211,7 +246,8 @@ export async function grantComplimentaryMonths(
   await ctx.db.patch(sub._id, {
     complimentary_start: sub.complimentary_start ?? now,
     complimentary_until: until,
-    retention_at: retentionDue({ ...sub, complimentary_until: until }),
+    ended_at: undefined,
+    retention_at: retentionDue({ ...sub, ended_at: undefined, complimentary_until: until }),
     remind_at: nextReminder(until, Date.parse(now)),
     updated_at: now,
     checkout_id: undefined,
@@ -247,8 +283,11 @@ export async function billingDetailsWithBlock(ctx: QueryCtx, orgId: string) {
   const next = free ? 0 : Math.max(plan?.minimum_seats ?? 5, roster.billable)
   const complimentary =
     !!sub?.complimentary_until && Date.parse(sub.complimentary_until) > Date.now()
-  const configured = polarConfigured() && !!plan?.polar_product_id
+  const providerConfigured = polarConfigured()
+  const configured = providerConfigured && !!plan?.polar_product_id
   const enabled = billingEnabled()
+  const canEndFree =
+    enabled && providerConfigured && !removal && roster.billable <= LIMITS.billingSeats.max
   // Internal identifiers and provider IDs are omitted from customer-facing terms.
   const safePlan = plan ? planRow(plan) : null
   if (safePlan) {
@@ -262,7 +301,7 @@ export async function billingDetailsWithBlock(ctx: QueryCtx, orgId: string) {
     configured,
     plan: safePlan,
     plan_assigned: !!sub,
-    can_assign_plan: !free && !block,
+    can_assign_plan: !block && (!free || canEndFree),
     can_grant_complimentary: !free && !!plan && !block,
     status: free
       ? 'free'
@@ -291,7 +330,7 @@ export async function billingDetailsWithBlock(ctx: QueryCtx, orgId: string) {
     // while the organization is paid up and its subscription still renews.
     cancel_available:
       enabled &&
-      polarConfigured() &&
+      providerConfigured &&
       !!sub?.polar_subscription_id &&
       ['active', 'trialing'].includes(sub.status) &&
       !sub.cancel_at_period_end &&

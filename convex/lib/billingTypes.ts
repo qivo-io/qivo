@@ -1,8 +1,6 @@
 import { v } from 'convex/values'
 import type { OrgRemovalReason } from './enums'
 
-export const FREE_PLAN_ID = 'free'
-
 // Commercial terms are immutable. Changing the default chooses a version for
 // future assignments; it never rewrites a customer's existing agreement.
 export const billingPlanFields = {

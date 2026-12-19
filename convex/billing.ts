@@ -3,17 +3,17 @@ import { internalQuery } from './_generated/server'
 import {
   assertOrgAvailable,
   billingEnabled,
+  FREE_PLAN_ID,
   orgRemovalFor,
   subscriptionFor,
   subscriptionWritable,
 } from './lib/billingAccess'
-import {
-  type AccountNames,
-  type ApiAccounts,
-  type BillingDetails,
-  type BillingUsageFigures,
-  FREE_PLAN_ID,
-  type StorageProjects,
+import type {
+  AccountNames,
+  ApiAccounts,
+  BillingDetails,
+  BillingUsageFigures,
+  StorageProjects,
 } from './lib/billingTypes'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'

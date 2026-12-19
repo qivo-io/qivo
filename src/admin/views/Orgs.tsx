@@ -382,7 +382,12 @@ function OrgDetailView({
         )
       ) : (
         <>
-          <OrgBilling orgId={org.id} seatsVersion={loads} onAssigned={onAssigned} />
+          <OrgBilling
+            orgId={org.id}
+            orgName={detail.org.name}
+            seatsVersion={loads}
+            onAssigned={onAssigned}
+          />
           <OrgPeople
             orgId={org.id}
             orgName={detail.org.name}
