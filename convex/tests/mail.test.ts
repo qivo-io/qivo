@@ -348,7 +348,6 @@ describe('shared transactional transport', () => {
   })
 
   it('sends a deletion notice under one key per hourly attempt', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-01-03T00:00:00.000Z'))
     vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
     vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io')
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message_id: 'd' }) })
@@ -377,7 +376,6 @@ describe('shared transactional transport', () => {
   })
 
   it('explains how to keep an organization even if an admin requests deletion while the notice is in flight', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-01-03T00:00:00.000Z'))
     vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
     vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io')
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message_id: 'd' }) })

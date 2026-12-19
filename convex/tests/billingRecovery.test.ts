@@ -514,6 +514,8 @@ describe('billing recovery', () => {
       const { text, html } = JSON.parse(init.body)
       for (const body of [text, html]) {
         expect(body).toContain('2026-09-30 at 12:00:00 UTC')
+        expect(body).toContain('If the deadline has passed, check Settings now')
+        expect(body).toContain('deletion can start at any time')
         expect(body).toContain('Keep organization')
         expect(body).toContain('subscribe in Billing first')
         expect(body).toContain('Subscribing alone does not stop deletion')

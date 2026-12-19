@@ -426,17 +426,16 @@ type Deletion = { reason: string; delete_after: string }
 
 function deletionInstructions({ reason, delete_after }: Deletion) {
   const deadline = deletionDeadlineUtc(delete_after)
-  const overdue = Date.now() >= Date.parse(delete_after)
-  const timing = overdue
-    ? `Deletion was scheduled for ${deadline} and can start at any time. Check Settings now to see if you can still keep the organization or export your data.`
-    : `Deletion is scheduled for ${deadline}. Act before the deadline.`
   const recovery =
     reason === 'requested'
       ? 'An admin requested deletion. To stop it, choose Keep organization in Settings. If required, subscribe in Billing first. Subscribing alone does not stop deletion.'
       : 'To keep the organization, subscribe in Billing. If an admin requested deletion, also choose Keep organization in Settings.'
-  return overdue
-    ? `${timing} ${recovery}`
-    : `${timing} ${recovery} Export your data in Settings if you want a copy.`
+  return [
+    `Deletion is scheduled for ${deadline}.`,
+    recovery,
+    'Export your data in Settings if you want a copy.',
+    'If the deadline has passed, check Settings now. You may still be able to keep the organization or export your data, but deletion can start at any time.',
+  ].join(' ')
 }
 
 /** Billing reminders use the same transport, but never log recipients/URLs
