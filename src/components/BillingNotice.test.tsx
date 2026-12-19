@@ -62,6 +62,7 @@ afterEach(async () => {
   container.remove()
   window.showToast = null
   vi.useRealTimers()
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
 
@@ -139,17 +140,18 @@ describe('the billing banner', () => {
     expect(toast.mock.calls).toEqual([['Your subscription is active.']])
   })
 
-  it('waits for the payment confirmation beside the deletion date after a checkout of an organization due for deletion', async () => {
+  it('shows the local deletion deadline while waiting for payment confirmation after checkout', async () => {
+    vi.stubEnv('TZ', 'America/New_York')
     noteCheckoutReturn('acme')
     await mount()
     await hear({
       ...PENDING,
       status: 'canceled',
       checkout_due_at: null,
-      deletion: { reason: 'service_ended', delete_after: '2026-12-31T10:00:00.000Z' },
+      deletion: { reason: 'service_ended', delete_after: '2026-11-01T05:30:45.000Z' },
     })
     expect(container.querySelector('[data-deletion-notice]')?.textContent).toMatch(
-      /^Waiting for payment confirmation\. Your subscription will activate automatically\. Acme is read-only and will be deleted on .+\. Export its data before then\.Export data$/,
+      /^Waiting for payment confirmation\. Your subscription will activate automatically\. Acme is read-only\. Deletion is scheduled for .+ at 01:30:45 GMT-4\. Export its data before then\.Export data$/,
     )
   })
 

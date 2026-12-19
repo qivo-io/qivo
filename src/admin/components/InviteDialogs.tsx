@@ -27,12 +27,13 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { billingDate, billingUserPrice } from '@/lib/billingDisplay'
+import { billingDate, billingUserPrice, FREE_PLAN_TERMS } from '@/lib/billingDisplay'
 import { pasteIntoEmail, pasteIntoName } from '@/lib/contactPaste'
 import { overLimit } from '@/lib/fieldLimits'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { cn } from '@/lib/utils'
+import { FREE_PLAN_ID } from '../../../convex/lib/billingAccess'
 import { LIMITS } from '../../../convex/lib/limits'
 import {
   type BillingPlans,
@@ -536,15 +537,15 @@ export function NewOrganizationDialog({
   const ids = useId()
   const [name, setName] = useState('')
   const address = useAddress(name)
-  const [plans, setPlans] = useState<Plan[]>([])
+  const [plans, setPlans] = useState<Plan[] | null>(null)
   const [planId, setPlanId] = useState('')
   const [defaultPlanId, setDefaultPlanId] = useState('')
-  const [free, setFree] = useState(false)
+  const [grant, setGrant] = useState(false)
   const people = usePeopleRows({ adminFirst: true })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const dirty =
-    name.trim() !== '' || address.edited || planId !== defaultPlanId || free || people.dirty
+    name.trim() !== '' || address.edited || planId !== defaultPlanId || grant || people.dirty
   useUpdateBlocker(dirty || busy)
 
   useEffect(() => {
@@ -568,7 +569,7 @@ export function NewOrganizationDialog({
   }, [])
   useEffect(() => setError(''), [name, address.value, people.rows])
 
-  const plan = plans.find((p) => p.id === planId)
+  const free = planId === FREE_PLAN_ID
   const count = people.review.people.length
   const canSubmit =
     !busy &&
@@ -601,8 +602,8 @@ export function NewOrganizationDialog({
       const created = await createOrganization({
         name: name.trim(),
         ...(slug !== '' ? { slug } : {}),
-        ...(plan ? { plan_id: plan.id } : {}),
-        ...(plan && free ? { complimentary_months: FREE_MONTHS } : {}),
+        ...(planId ? { plan_id: planId } : {}),
+        ...(planId && !free && grant ? { complimentary_months: FREE_MONTHS } : {}),
         people: review.people,
       })
       await onCreated({ org_id: created.org_id, name: name.trim() })
@@ -667,7 +668,7 @@ export function NewOrganizationDialog({
             <FieldNote id={`${ids}-address`} error={address.issue} className="mt-2" />
           </div>
         </div>
-        {plans.length > 0 && (
+        {plans && (
           <div className="space-y-3 border-t border-border pt-5">
             <div className="min-w-0">
               <label htmlFor={`${ids}-plan`} className={LABEL}>
@@ -676,37 +677,50 @@ export function NewOrganizationDialog({
               <NativeSelect
                 id={`${ids}-plan`}
                 value={planId}
-                onChange={(event) => setPlanId(event.target.value)}
+                onChange={(event) => {
+                  setPlanId(event.target.value)
+                  if (event.target.value === FREE_PLAN_ID) setGrant(false)
+                }}
+                aria-describedby={free ? `${ids}-plan-hint` : undefined}
                 disabled={busy}
                 className="w-full bg-surface-1"
               >
+                {plans.length === 0 && <option value="">No plan assigned</option>}
                 {plans.map((p) => (
                   <option key={p.id} value={p.id}>
                     {planLabel(p)}
                   </option>
                 ))}
+                <option value={FREE_PLAN_ID}>Free</option>
               </NativeSelect>
             </div>
-            <div className="min-w-0">
-              <div className="flex h-control items-center gap-2">
-                <Checkbox
-                  id={`${ids}-free`}
-                  checked={free}
-                  onCheckedChange={(checked) => setFree(checked === true)}
-                  aria-describedby={free && plan ? `${ids}-free-hint` : undefined}
-                  disabled={busy}
-                />
-                <label htmlFor={`${ids}-free`} className="text-base text-text-1">
-                  Grant six months of complimentary access
-                </label>
+            {free && (
+              <p id={`${ids}-plan-hint`} className={HINT}>
+                {FREE_PLAN_TERMS}
+              </p>
+            )}
+            {planId && !free && (
+              <div className="min-w-0">
+                <div className="flex h-control items-center gap-2">
+                  <Checkbox
+                    id={`${ids}-grant`}
+                    checked={grant}
+                    onCheckedChange={(checked) => setGrant(checked === true)}
+                    aria-describedby={grant ? `${ids}-grant-hint` : undefined}
+                    disabled={busy}
+                  />
+                  <label htmlFor={`${ids}-grant`} className="text-base text-text-1">
+                    Grant six months of complimentary access
+                  </label>
+                </div>
+                {grant && (
+                  <p id={`${ids}-grant-hint`} className={cn(HINT, 'pl-6')}>
+                    {/* oxlint-disable-next-line react/purity -- six months from today, the day the grant would start */}
+                    Complimentary access until {billingDate(freeUntil(new Date()))}.
+                  </p>
+                )}
               </div>
-              {free && plan && (
-                <p id={`${ids}-free-hint`} className={cn(HINT, 'pl-6')}>
-                  {/* oxlint-disable-next-line react/purity -- six months from today, the day the grant would start */}
-                  Complimentary access until {billingDate(freeUntil(new Date()))}.
-                </p>
-              )}
-            </div>
+            )}
           </div>
         )}
         <div className="border-t border-border pt-5">

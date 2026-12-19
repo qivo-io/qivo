@@ -185,7 +185,11 @@ function LiveBillingSettings({
   return (
     <>
       <PageTitle
-        sub="Your organization’s subscription and shared usage."
+        sub={
+          summary?.status === 'free'
+            ? undefined
+            : 'Your organization’s subscription and shared usage.'
+        }
         action={
           <Button
             type="button"
@@ -207,7 +211,7 @@ function LiveBillingSettings({
           {summaryError}
         </p>
       )}
-      {openFailure && (
+      {openFailure && summary?.status !== 'free' && (
         <p role="alert" data-billing-open-failure className="mb-4 text-sm text-danger">
           {`Payment could not be opened. ${openFailure}`}
         </p>

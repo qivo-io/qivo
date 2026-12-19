@@ -101,6 +101,11 @@ export function Orgs() {
     return (
       <OrgDetailView
         org={openOrg}
+        onAssigned={(name) =>
+          setOrgs((rows) =>
+            rows ? rows.map((row) => (row.id === openOrg.id ? { ...row, plan: name } : row)) : null,
+          )
+        }
         onBack={() => {
           focusAfterRender(
             () => document.getElementById(`admin-org-${openOrg.id}`) ?? searchInput.current,
@@ -164,6 +169,7 @@ export function Orgs() {
           onChange={(event) => setPlan(event.target.value)}
         >
           <option value="all">All plans</option>
+          {plan !== 'all' && !plans.includes(plan) && <option value={plan}>{plan}</option>}
           {plans.map((value) => (
             <option key={value} value={value}>
               {value}
@@ -273,7 +279,15 @@ export function Orgs() {
   )
 }
 
-function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
+function OrgDetailView({
+  org,
+  onBack,
+  onAssigned,
+}: {
+  org: OpenOrg
+  onBack: () => void
+  onAssigned: (name: string) => void
+}) {
   const [detail, setDetail] = useState<OrgDetail | null>(null)
   const [error, setError] = useState('')
   const bgInput = useRef<HTMLInputElement>(null)
@@ -368,7 +382,12 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
         )
       ) : (
         <>
-          <OrgBilling orgId={org.id} seatsVersion={loads} />
+          <OrgBilling
+            orgId={org.id}
+            orgName={detail.org.name}
+            seatsVersion={loads}
+            onAssigned={onAssigned}
+          />
           <OrgPeople
             orgId={org.id}
             orgName={detail.org.name}

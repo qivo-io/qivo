@@ -1654,7 +1654,8 @@ export function OrgUsersPage({
                 )}
               </div>
               <FieldHint>
-                Active users, including pending invitations, count toward the next monthly renewal.
+                On paid plans, active users and pending invitations count toward the next monthly
+                renewal.
               </FieldHint>
               {agentMode && <FieldHint>Setting an agent to Inactive stops all its keys.</FieldHint>}
             </SettingsGroup>

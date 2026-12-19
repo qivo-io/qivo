@@ -65,6 +65,7 @@ export type BillingDetails = {
   status:
     | 'unconfigured'
     | 'pending'
+    | 'free'
     | 'complimentary'
     | 'active'
     | 'trialing'
@@ -107,8 +108,8 @@ export type BillingDetails = {
  * whenever there is no live paid period. Month dates are UTC days; the end
  * is the month's last day. `period_key` is the bucket's stored key
  * (model/billingUsage.ts usagePeriod), which API calls by account reads
- * and View credentials hands to API access. Allowances are null when no
- * plan exists. */
+ * and View credentials hands to API access. Allowances are null without
+ * a priced plan. */
 export type BillingPeriodHead = {
   period_kind: 'paid' | 'pending' | 'month'
   period_key: string

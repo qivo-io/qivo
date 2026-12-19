@@ -318,7 +318,7 @@ describe('shared transactional transport', () => {
   const deletion = {
     to: letter.to,
     org_name: 'Brightwater\nStudio',
-    delete_after: '2099-02-01T00:00:00.000Z',
+    delete_after: '2099-02-01T23:59:59.999Z',
     reason: 'requested',
     url: 'https://app.example.test/app/brightwater/settings/org-general',
     notice_key: 'test-only-deletion-notice',
@@ -326,6 +326,7 @@ describe('shared transactional transport', () => {
   }
 
   it('uses the same sender and support reply address for billing', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2098-12-31T12:00:00.000Z'))
     vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
     // a pasted trailing newline is not part of the address
     vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io\n')
@@ -341,6 +342,9 @@ describe('shared transactional transport', () => {
       reply_to: ['support@qivo.io'],
       text: expect.stringContaining(billing.url),
     })
+    const { text } = JSON.parse(fetch.mock.calls[0][1].body)
+    expect(text).toContain('30 days later')
+    expect(text).not.toContain('Keep organization')
   })
 
   it('sends a deletion notice under one key per hourly attempt', async () => {
@@ -361,10 +365,29 @@ describe('shared transactional transport', () => {
       reply_to: ['support@qivo.io'],
       subject: 'Export your Qivo data before it is deleted',
       text: expect.stringContaining(
-        'Brightwater Studio is read-only and will be deleted on 2099-02-01',
+        'Brightwater Studio is read-only. Deletion is scheduled for 2099-02-01 at 23:59:59 UTC',
       ),
+      html: expect.stringContaining('Deletion is scheduled for 2099-02-01 at 23:59:59 UTC'),
     })
     expect(JSON.parse(first.body).text).toContain(deletion.url)
+    expect(JSON.parse(first.body).text).toContain(
+      'When deletion was scheduled, Qivo had no confirmed export from the previous 7 days.',
+    )
+  })
+
+  it('explains how to keep an organization even if an admin requests deletion while the notice is in flight', async () => {
+    vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
+    vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io')
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message_id: 'd' }) })
+    vi.stubGlobal('fetch', fetch)
+    expect(await sendDeletionNotice({ ...deletion, reason: 'service_ended' })).toBe(true)
+    const { text, html } = JSON.parse(fetch.mock.calls[0][1].body)
+    for (const body of [text, html]) {
+      expect(body).toContain('subscribe in Billing')
+      expect(body).toContain('If an admin requested deletion')
+      expect(body).toContain('Keep organization')
+      expect(body).not.toContain('Subscribing in Billing before then keeps the organization')
+    }
   })
 
   it('counts a sandbox acceptance as not sent on every path', async () => {

@@ -164,9 +164,10 @@ export type ApiCredential = {
 
 /** The selected period's totals. `calls` is null while the period's total
  * is not complete (model/billingUsage.ts periodCalls), never 0 in its place.
- * The current period's allowance comes from the subscription's plan, else
- * the default plan, else none (`plan: null`); a past paid period's from the
- * plan and seats it was billed with, and other past periods have none.
+ * The current period's allowance comes from the subscription's priced
+ * plan or the default before enrollment. Otherwise there is no allowance
+ * (`plan: null`). A past paid period uses the plan and seats it was billed
+ * with, and other past periods have no allowance.
  * `waived` says the period's calls are not charged. */
 type ApiUsageSummary = {
   calls: number | null
@@ -335,8 +336,8 @@ async function pastAllowance(
  * and a key the period list does not hold answers `period_unavailable`,
  * never another period. The total comes from the bucket's aggregates
  * (model/billingUsage.ts periodCalls), never from summing usage rows. The
- * current period's allowance follows the subscription's billed seats, or
- * counts billable users without them (model/billing.ts usageAllowance),
+ * current period's allowance on a priced plan follows the subscription's
+ * billed seats or counts billable users without them (model/billing.ts usageAllowance),
  * which reads the public roster, at most 1,000 at the design size. */
 export const summary = orgQuery({
   args: { period: v.optional(v.string()) },

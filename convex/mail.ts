@@ -10,6 +10,7 @@
  * requires an explicit loopback development opt-in. */
 
 import type { AuthMailOutcome } from './lib/authMail'
+import { deletionDeadlineUtc } from './lib/billingAccess'
 import { LEGAL_PAGES, productionWebsiteUrl } from './lib/legalPages'
 import { address, localAuthEmailLogging, mailFrom, mailSendUrl } from './lib/mailConfig'
 
@@ -421,6 +422,22 @@ export async function sendNotificationEmail(
   return sent ? 'sent' : (retry ?? 'unsent')
 }
 
+type Deletion = { reason: string; delete_after: string }
+
+function deletionInstructions({ reason, delete_after }: Deletion) {
+  const deadline = deletionDeadlineUtc(delete_after)
+  const recovery =
+    reason === 'requested'
+      ? 'An admin requested deletion. To stop it, choose Keep organization in Settings. If required, subscribe in Billing first. Subscribing alone does not stop deletion.'
+      : 'To keep the organization, subscribe in Billing. If an admin requested deletion, also choose Keep organization in Settings.'
+  return [
+    `Deletion is scheduled for ${deadline}.`,
+    recovery,
+    'Export your data in Settings if you want a copy.',
+    'If the deadline has passed, check Settings now. You may still be able to keep the organization or export your data, but deletion can start at any time.',
+  ].join(' ')
+}
+
 /** Billing reminders use the same transport, but never log recipients/URLs
  * when unconfigured. `attempt` is billingMail.ts's hourly attempt, which
  * picks the idempotency key (noticeKey). */
@@ -428,6 +445,7 @@ export async function sendBillingReminder(input: {
   to: string
   url: string
   until: string
+  deletion?: Deletion
   notice_key: string
   attempt: number
 }): Promise<boolean> {
@@ -435,16 +453,22 @@ export async function sendBillingReminder(input: {
   if (configured === null) return false
   const expired = Date.parse(input.until) <= Date.now()
   const date = input.until.slice(0, 10)
-  const message = expired
-    ? `Your complimentary Qivo access ended on ${date}. Your organization is read-only, and it will be deleted 30 days later unless an administrator subscribes.`
-    : `Your complimentary Qivo access ends on ${date}. No card is on file for this complimentary access, and you will not be charged automatically. You can subscribe in Billing when complimentary access ends. Without a subscription, the organization becomes read-only and is deleted 30 days later.`
+  const access = expired
+    ? `Your complimentary Qivo access ended on ${date}.`
+    : `Your complimentary Qivo access ends on ${date}. No card is on file for this complimentary access, and you will not be charged automatically.`
+  const message = input.deletion
+    ? `${access} Your organization is read-only. ${deletionInstructions(input.deletion)}`
+    : expired
+      ? `${access} Your organization is read-only. An admin can subscribe in Billing or export your data in Settings. Qivo will show the deletion deadline in Settings once it is scheduled.`
+      : `${access} You can subscribe in Billing when complimentary access ends. Without a subscription, the organization becomes read-only and Qivo schedules deletion for 30 days later.`
+  const label = input.deletion?.reason === 'requested' ? 'Open Settings' : 'Open Billing'
   const letter = {
     to: input.to,
     subject: expired
       ? 'Your complimentary Qivo access has ended'
       : 'Your complimentary Qivo access ends soon',
-    text: `${message}\n\nOpen Billing:\n${input.url}`,
-    html: shell([esc(message)], { href: input.url, label: 'Open Billing' }),
+    text: `${message}\n\n${label}:\n${input.url}`,
+    html: shell([esc(message)], { href: input.url, label }),
   }
   return await postLetter(letter, 'billing', {
     sender: configured,
@@ -513,9 +537,9 @@ ${privacyText}`,
   return ok ? 'sent' : ambiguous ? 'uncertain' : 'unsent'
 }
 
-/** Tells one admin that the organization is read-only and will be deleted.
- * orgRemovals.ts sends it when the read-only period starts and nobody has
- * exported in the week before. The organization name stays in the body,
+/** Tells one admin when the read-only organization is scheduled for deletion.
+ * orgRemovals.ts queues it when the read-only period starts without a
+ * recent confirmed export. The organization name stays in the body,
  * folded and capped as in an invitation. `attempt` is orgRemovals.ts's
  * hourly attempt, which picks the idempotency key (noticeKey). */
 export async function sendDeletionNotice(input: {
@@ -530,13 +554,10 @@ export async function sendDeletionNotice(input: {
   const configured = sender()
   if (configured === null) return false
   const org = input.org_name.replace(/\s+/g, ' ').trim()
-  const lead = (name: string) =>
-    `${name} is read-only and will be deleted on ${input.delete_after.slice(0, 10)}, with all of its projects, tasks, comments and files.`
+  const lead = (name: string) => `${name} is read-only.`
   const rest = [
-    'Nobody has exported its data in the last 7 days. Export it in Settings if you want a copy.',
-    input.reason === 'requested'
-      ? 'An organization admin can stop the deletion in Settings before then.'
-      : 'Subscribing in Billing before then keeps the organization.',
+    deletionInstructions(input),
+    'Deletion includes all projects, tasks, comments and files. When deletion was scheduled, Qivo had no confirmed export from the previous 7 days.',
   ].join(' ')
   const letter: Letter = {
     to: input.to,

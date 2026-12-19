@@ -56,6 +56,7 @@ import {
   type withOrg,
   withReadingAdmin,
 } from './helpers.setup'
+import { polarCatalog } from './polarCatalog.setup'
 import { deleteTask } from './trash.setup'
 import { plantTicket } from './uploadTickets.setup'
 
@@ -687,8 +688,8 @@ describe('the price on the organization form', () => {
 })
 
 /* Answers the Polar calls of a checkout of the fixture's organization as
- * Polar does: the product, its seller settings and its meters match the
- * plan, and Polar lists `subscriptions` (none by default). Polar holds the
+ * Polar does. The catalog matches the plan unless `productArchived` is
+ * set. Polar lists `subscriptions` (none by default) and holds the
  * organization's customer (customerId) once Qivo creates it, or from the
  * start when `customer` is 'exists', with `owner` as the address of its
  * owner member (ownerMemberId), the admin's by default. It refuses a second
@@ -705,12 +706,14 @@ async function polarForCheckout(
     customer,
     owner = 'admin@testbed.test',
     subscriptions = [],
+    productArchived,
     saved,
     ownerChange,
   }: {
     customer?: 'exists' | 'fails once'
     owner?: string
     subscriptions?: unknown[]
+    productArchived?: boolean
     saved?: { id: string } & Record<string, unknown>
     ownerChange?: 'fails'
   } = {},
@@ -722,7 +725,7 @@ async function polarForCheckout(
         .withIndex('by_uuid', (q) => q.eq('id', planId))
         .unique())!,
   )
-  const polarOrg = uuid()
+  const catalog = polarCatalog(productArchived ? { ...plan, archived: true } : plan)
   const polarCustomer = { id: customerId, external_id: f.org.id, type: 'team' }
   const sessions = new Map<string, unknown>(saved ? [[saved.id, saved]] : [])
   let customerExists = customer === 'exists'
@@ -734,33 +737,15 @@ async function polarForCheckout(
     role: 'owner',
     email: ownerEmail,
   })
-  const metered = (meterId: string | undefined) => ({
-    id: uuid(),
-    product_id: productId,
-    amount_type: 'metered_unit',
-    price_currency: 'usd',
-    is_archived: false,
-    tax_behavior: 'exclusive',
-    unit_amount: '100',
-    meter_id: meterId,
-    meter: {},
-  })
-  const meter = (id: string | undefined, eventName: string) => ({
-    id,
-    filter: {
-      conjunction: 'and',
-      clauses: [{ property: 'name', operator: 'eq', value: eventName }],
-    },
-    aggregation: { func: 'sum', property: 'units' },
-  })
   const asked: { method: string; path: string; body?: Record<string, unknown> }[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: { method: string; body?: string }) => {
       const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : undefined
+      const path = url.replace('https://sandbox-api.polar.sh/v1', '')
       asked.push({
         method: init.method,
-        path: url.replace('https://sandbox-api.polar.sh/v1', ''),
+        path,
         ...(body ? { body } : {}),
       })
       const reply = (answer: unknown, status = 200) =>
@@ -793,55 +778,13 @@ async function polarForCheckout(
         return reply(sessions.get(session[1]))
       if (url.includes('/subscriptions/'))
         return reply({ items: subscriptions, pagination: { max_page: 1 } })
-      if (url.includes('/products/'))
-        return reply({
-          id: productId,
-          organization_id: polarOrg,
-          name: 'Qivo Founding',
-          is_archived: false,
-          is_recurring: true,
-          recurring_interval: 'month',
-          recurring_interval_count: 1,
-          prices: [
-            {
-              id: uuid(),
-              product_id: productId,
-              amount_type: 'seat_based',
-              price_currency: 'usd',
-              is_archived: false,
-              tax_behavior: 'exclusive',
-              seat_tiers: {
-                minimum_seats: 5,
-                maximum_seats: null,
-                tiers: [{ min_seats: 5, max_seats: null, price_per_seat: 100 }],
-              },
-            },
-            metered(plan.api_meter_id),
-            metered(plan.storage_meter_id),
-          ],
-        })
-      if (url.includes('/organizations/'))
-        return reply({
-          id: polarOrg,
-          subscription_settings: {
-            allow_multiple_subscriptions: false,
-            allow_customer_updates: false,
-            proration_behavior: 'next_period',
-          },
-          customer_portal_settings: {
-            subscription: { update_seats: false, update_plan: false },
-          },
-        })
-      if (url.endsWith(`/meters/${plan.api_meter_id}`))
-        return reply(meter(plan.api_meter_id, 'qivo_api_overage'))
-      if (url.endsWith(`/meters/${plan.storage_meter_id}`))
-        return reply(meter(plan.storage_meter_id, 'qivo_storage_overage'))
+      if (catalog.has(path)) return reply(catalog.get(path))
       if (init.method === 'POST' && url.endsWith('/checkouts/')) {
         const seats = Number(body?.seats)
         const created = {
           id: uuid(),
           url: 'https://sandbox.polar.sh/checkout/session',
-          expires_at: iso(60),
+          expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
           status: 'open',
           product_id: productId,
           external_customer_id: f.org.id,
@@ -991,6 +934,41 @@ describe('the Polar customer of a checkout', () => {
     expect(first).toMatchObject({ url: 'https://sandbox.polar.sh/checkout/session' })
     expect(await as(t, f.user).action(checkout, { org_id: f.org.id })).toEqual(first)
     expect(ownerCalls(asked)).toEqual([])
+  })
+
+  it('directs a returning admin to support and export until Polar restores the assigned product', async () => {
+    const { t, f, planId } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    const admin = as(t, f.admin)
+    const org = { org_id: f.org.id }
+    const ended = remote(f.org.id, { status: 'canceled', ended_at: NOW })
+    await t.mutation(apply, { payload: ended })
+    vi.setSystemTime('2026-09-25T12:00:00.000Z')
+    const customer = { customer: 'exists' as const, subscriptions: [JSON.parse(ended)] }
+    const asked = await polarForCheckout(t, f, planId, { ...customer, productArchived: true })
+    await expectRefusal(
+      admin.action(checkout, org),
+      'rule',
+      /support@qivo\.io now.*Export.*before.*deletion/,
+    )
+    expect(asked.filter((call) => call.method !== 'GET')).toEqual([])
+    expect(await admin.query(details, org)).toMatchObject({
+      status: 'canceled',
+      writable: false,
+      can_assign_plan: false,
+      can_grant_complimentary: false,
+      deletion: { reason: 'service_ended', delete_after: '2026-10-20T12:00:00.000Z' },
+    })
+
+    const retry = await polarForCheckout(t, f, planId, customer)
+    const opened = await admin.action(checkout, org)
+    expect(opened).toMatchObject({ url: 'https://sandbox.polar.sh/checkout/session' })
+    vi.setSystemTime(Date.now() + 30 * 60_000)
+    expect(await admin.action(checkout, org)).toEqual(opened)
+    expect(customerCalls(retry)).toEqual([
+      ['GET', `/customers/external/${f.org.id}`, undefined],
+      ['POST', '/checkouts/', expect.objectContaining({ products: [productId], seats: 5 })],
+    ])
   })
 
   it('hands out a saved open checkout that Polar has not linked to a customer, as before', async () => {

@@ -15,7 +15,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { billingDate } from '@/lib/billingDisplay'
+import { billingDate, deletionDeadline } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
 import { convex } from '@/lib/convex'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -94,11 +94,12 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
   }
 
   const deletion = state.deletion
+  const deadline = deletion && deletionDeadline(deletion.delete_after)
   const matches = shown.confirm.trim().toLowerCase() === state.slug
   return (
     <SettingsSection
       title="Delete organization"
-      description="The organization becomes read-only for 30 days so admins can export its data. Then everything in it is deleted."
+      description="The organization becomes read-only. Admins have 30 days to export its data before the scheduled deletion."
       data-org-deletion=""
       // the state held from before a pause, until its new answer arrives
       aria-busy={refreshing || undefined}
@@ -119,11 +120,11 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
         {deletion ? (
           <>
             <p ref={scheduled} tabIndex={-1} data-org-deletion-date className="text-sm text-text-1">
+              {`Deletion is scheduled for ${deadline}.`}
               {deletion.reason !== 'requested'
-                ? `The subscription has ended. The organization will be deleted on ${billingDate(deletion.delete_after)} unless someone subscribes in Billing.`
-                : deletion.keep_available
-                  ? `Deletion is scheduled for ${billingDate(deletion.delete_after)}.`
-                  : `Deletion is scheduled for ${billingDate(deletion.delete_after)}. To keep the organization, subscribe again in Billing first.`}
+                ? ' Subscribe in Billing before then to keep the organization.'
+                : !deletion.keep_available &&
+                  ' To keep the organization, subscribe again in Billing first.'}
             </p>
             {deletion.keep_available && (
               <Button
@@ -164,8 +165,8 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
             <AlertDialogTitle>Delete {orgName}?</AlertDialogTitle>
             <AlertDialogDescription>
               Any paid subscription ends now, and nothing is refunded. The organization becomes
-              read-only for 30 days so admins can export its data, and is then deleted with all of
-              its projects, tasks, comments and files.{' '}
+              read-only and Qivo schedules deletion for 30 days later. Admins can export its data
+              before then. Deletion includes all projects, tasks, comments and files.{' '}
               {state.last_export_confirmed_at
                 ? `The last saved export was confirmed on ${billingDate(state.last_export_confirmed_at)}.`
                 : 'No saved export has been confirmed yet.'}

@@ -140,7 +140,7 @@ async function loadMember(ctx: QueryCtx, orgId: string) {
   return { authUserId, myProfiles, me }
 }
 
-async function loadOperator(ctx: QueryCtx) {
+export async function loadOperator(ctx: QueryCtx) {
   refuseDemoFeature()
   const identity = await ctx.auth.getUserIdentity()
   if (identity === null) throw forbidden('not signed in')
@@ -366,6 +366,7 @@ const billingAdminRef = makeFunctionReference<
     email: string
     org_name: string
     org_slug: string
+    free_plan: boolean
   }
 >('billing:adminContext')
 export const orgAction = customAction(action, {

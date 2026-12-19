@@ -11,7 +11,7 @@
  * storeBlob helper patches contentType onto the _storage doc directly
  * (verified supported) to stand in for the real upload POST's header. */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
 import { UPLOAD_TICKET_PAGE } from '../files'
@@ -28,6 +28,7 @@ import {
   newT,
   type OrgFixture,
   plantIssue,
+  plantSeat,
   quietWatch,
   reap,
   type T,
@@ -1147,6 +1148,67 @@ describe('files.setAvatar / clearAvatar', () => {
 })
 
 describe('files.mintUrls', () => {
+  it('serves signed files during read-only access and revokes them as soon as deletion begins', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    vi.setSystemTime(NOW)
+    const { t, fx, issue } = await setup()
+    const otherSeat = await plantSeat(t, {
+      org_id: fx.otherOrg.id,
+      auth_user_id: fx.guest.auth_user_id,
+      accepted_at: NOW,
+    })
+    const file = await attachAs(t, fx, fx.user, issue, await storeBlob(t, 16))
+    if ('refused' in file) throw new Error('setup attach refused')
+    const id = file.attachment.id
+    for (const profile of [fx.guest, fx.admin, otherSeat]) await giveAvatar(t, profile)
+    const { delete_after } = await as(t, fx.admin).action(api.orgRemovals.request, {
+      org_id: fx.org.id,
+      confirm: fx.org.slug,
+    })
+    vi.setSystemTime(Date.parse(delete_after) - 60_000)
+    const guest = as(t, fx.guest)
+    const { attachments } = await guest.query(api.files.mintUrls, {
+      org_id: fx.org.id,
+      attachment_ids: [id],
+    })
+    const pictures = () =>
+      guest.query(api.files.mintUrls, {
+        org_id: fx.otherOrg.id,
+        profile_ids: [fx.guest.id, fx.admin.id, otherSeat.id],
+      })
+    const { avatars } = await pictures()
+    const download = async (url: string) => {
+      const { pathname, search } = new URL(url)
+      const response = await t.fetch(pathname + search)
+      return [response.status, (await response.arrayBuffer()).byteLength]
+    }
+    const downloads = async () => ({
+      attachment: await download(attachments[id].url),
+      own: await download(avatars[fx.guest.id].url),
+      admin: await download(avatars[fx.admin.id].url),
+      other: await download(avatars[otherSeat.id].url),
+    })
+    expect(await downloads()).toEqual({
+      attachment: [200, 16],
+      own: [200, 64],
+      admin: [200, 64],
+      other: [200, 64],
+    })
+
+    vi.setSystemTime(delete_after)
+    await t.action(internal.orgRemovals.begin, { org_id: fx.org.id })
+    expect.soft(await downloads()).toEqual({
+      attachment: [404, 0],
+      own: [404, 0],
+      admin: [404, 0],
+      other: [200, 64],
+    })
+    expect(Object.keys((await pictures()).avatars)).toEqual([otherSeat.id])
+  })
+
   it('mints attachment urls for visible rows and OMITS invisible/missing ids — no existence oracle', async () => {
     const { t, fx, issue } = await setup()
     const sid = await storeBlob(t, 16, 'image/png')

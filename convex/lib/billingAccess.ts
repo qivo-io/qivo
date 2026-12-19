@@ -4,6 +4,8 @@ import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import type { RemovedAccessKind } from './enums'
 
+export const FREE_PLAN_ID = 'free'
+
 export const billingEnabled = () =>
   process.env.BILLING_ENABLED === 'true' && process.env.APP_MODE !== 'demo'
 
@@ -26,10 +28,11 @@ export const RENEWAL_GRACE_MS = 24 * 60 * 60_000
 /** How long a subscription stays writable after Polar reports it past due. */
 export const PAST_DUE_GRACE_MS = 7 * 24 * 60 * 60_000
 
-/** Whether the subscription gives paid or complimentary access at `now`, as
+/** Whether the subscription gives access at `now`, as
  * if billing were on. Access only ends as time passes; only a write can
  * return it. */
 export function accessAt(sub: WithoutSystemFields<Doc<'billing_subscriptions'>>, now: number) {
+  if (sub.plan_id === FREE_PLAN_ID) return true
   if (sub.complimentary_until && Date.parse(sub.complimentary_until) > now) return true
   if (sub.ended_at && Date.parse(sub.ended_at) <= now) return false
   if (sub.cancel_at_period_end)
@@ -51,9 +54,13 @@ export function accessAt(sub: WithoutSystemFields<Doc<'billing_subscriptions'>>,
 export const BILLING_READ_ONLY =
   'This organization is read-only. An organization admin can subscribe or update payment details in Billing.'
 
-/** The refusal while an organization waits for deletion, with its date. */
+export function deletionDeadlineUtc(deleteAfter: string): string {
+  const iso = new Date(deleteAfter).toISOString()
+  return `${iso.slice(0, 10)} at ${iso.slice(11, 19)} UTC`
+}
+
 export function deletionReadOnly(deleteAfter: string): string {
-  return `This organization is read-only and will be deleted on ${deleteAfter.slice(0, 10)}. An organization admin can export its data in Settings.`
+  return `This organization is read-only. Deletion is scheduled for ${deletionDeadlineUtc(deleteAfter)}. An organization admin can export its data in Settings before then.`
 }
 
 /** The organization's pending or running deletion (orgRemovals.ts), or null. */

@@ -3,6 +3,7 @@ import { internalQuery } from './_generated/server'
 import {
   assertOrgAvailable,
   billingEnabled,
+  FREE_PLAN_ID,
   orgRemovalFor,
   subscriptionFor,
   subscriptionWritable,
@@ -241,7 +242,7 @@ export const status = orgQuery({
     return {
       enabled: billingEnabled(),
       writable: subscriptionWritable(sub) && !removal,
-      status: sub?.status ?? 'pending',
+      status: sub?.plan_id === FREE_PLAN_ID ? 'free' : (sub?.status ?? 'pending'),
       complimentary_until: sub?.complimentary_until ?? null,
       current_period_end: sub?.current_period_end ?? null,
       checkout_due_at: checkoutDeadline(sub),
@@ -271,6 +272,7 @@ export const adminContext = internalQuery({
       email: me.email ?? '',
       org_name: org.name,
       org_slug: org.slug,
+      free_plan: (await subscriptionFor(ctx, org_id))?.plan_id === FREE_PLAN_ID,
     }
   },
 })

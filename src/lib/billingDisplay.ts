@@ -10,6 +10,7 @@ import type {
 export const BILLING_STATUS_LABELS: Record<BillingDetails['status'], string> = {
   unconfigured: 'Not configured',
   pending: 'Subscription required',
+  free: 'Free',
   complimentary: 'Complimentary access',
   active: 'Active',
   trialing: 'Trial',
@@ -17,6 +18,19 @@ export const BILLING_STATUS_LABELS: Record<BillingDetails['status'], string> = {
   canceled: 'Canceled',
   unpaid: 'Payment required',
   paused: 'Paused',
+}
+
+export const FREE_PLAN_TERMS =
+  'All current and future members, API calls and storage are free. No card or expiry date.'
+
+export function afterFree(
+  billing: Pick<BillingDetails, 'status' | 'deletion' | 'complimentary_until'>,
+) {
+  return (
+    billing.status === 'pending' &&
+    billing.deletion?.reason === 'service_ended' &&
+    !billing.complimentary_until
+  )
 }
 
 /** What Billing and the workspace's banner say after a finished checkout,
@@ -68,6 +82,11 @@ export function billingDate(value: string | number | null | undefined, timeZone?
         year: 'numeric',
         timeZone,
       })
+}
+
+export function deletionDeadline(deleteAfter: string): string {
+  const time = new Date(deleteAfter).toLocaleTimeString('en-GB', { timeZoneName: 'shortOffset' })
+  return `${billingDate(deleteAfter)} at ${time}`
 }
 
 export function billingBytes(bytes: number): string {

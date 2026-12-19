@@ -1,12 +1,12 @@
 import { makeFunctionReference } from 'convex/server'
 import { v } from 'convex/values'
+import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { internalMutation, internalQuery } from './_generated/server'
 import { PAYMENT_POLL_MS, subscriptionPayload } from './billingSync'
 import { getBillableUsers } from './lib/billableUsers'
 import { billingEnabled, subscriptionFor } from './lib/billingAccess'
 import { billingPlanFields } from './lib/billingTypes'
-import { byId } from './lib/db'
 import { badRequest, notFound, orgAction, platformAction, require, rule } from './lib/functions'
 import { LIMITS } from './lib/limits'
 import {
@@ -23,7 +23,7 @@ import {
   polarConfigured,
   validatePolarProduct,
 } from './lib/polar'
-import { enrollOrganization, isoNow, validatePlan } from './model/billing'
+import { enrollOrganization, isoNow, paidPlanById, validatePlan } from './model/billing'
 import { newUuid } from './model/orgs'
 
 type PlanInput = Omit<
@@ -54,7 +54,7 @@ const connectRef = makeFunctionReference<
 export const planForOperator = internalQuery({
   args: { plan_id: v.string() },
   handler: async (ctx, { plan_id }) => {
-    const plan = await byId(ctx, 'billing_plans', plan_id)
+    const plan = await paidPlanById(ctx, plan_id)
     require(plan, notFound('plan not found'))
     return plan
   },
@@ -114,6 +114,20 @@ export const connectPlan = platformAction({
   },
 })
 
+export const assignRecoveryPlan = platformAction({
+  args: { org_id: v.string(), plan_id: v.string(), confirm_end_free: v.boolean() },
+  handler: async (ctx, args): Promise<null> => {
+    const { plan, version } = await ctx.runQuery(internal.adminBilling.readRecoveryPlan, args)
+    try {
+      await validateProduct(plan)
+    } catch (error) {
+      if (error instanceof PolarError) throw rule(error.message)
+      throw error
+    }
+    return await ctx.runMutation(internal.adminBilling.applyRecoveryPlan, { ...args, version })
+  },
+})
+
 type Reservation = {
   token: string
   plan: Doc<'billing_plans'>
@@ -145,7 +159,7 @@ export const reserveCheckout = internalMutation({
     require(billingEnabled() && polarConfigured(), rule('Billing is not available yet.'))
     const sub = await enrollOrganization(ctx, org_id)
     require(sub, rule('No billing plan has been configured.'))
-    const plan = await byId(ctx, 'billing_plans', sub.plan_id)
+    const plan = await paidPlanById(ctx, sub.plan_id)
     require(plan?.polar_product_id, rule('This plan is not connected to checkout yet.'))
     const now = isoNow()
     require(!sub.complimentary_until || sub.complimentary_until <= now, rule(
@@ -329,6 +343,10 @@ export const checkout = orgAction({
         await ctx
           .runMutation(finishRef, { org_id: ctx.orgId, token: reservation.token })
           .catch(() => {})
+      if (error instanceof PolarError && error.code === 'invalid_product')
+        throw rule(
+          'Checkout is unavailable for this plan. Email support@qivo.io now. Export your data before any scheduled deletion date.',
+        )
       throw error
     }
   },
@@ -337,6 +355,7 @@ export const checkout = orgAction({
 export const portal = orgAction({
   args: {},
   handler: async (ctx): Promise<{ url: string }> => {
+    require(!ctx.free_plan, rule('There is no payment to manage on Free.'))
     require(billingEnabled() && polarConfigured(), rule('Billing is not available yet.'))
     try {
       return await createPolarPortal({
@@ -379,6 +398,7 @@ const applyRef = makeFunctionReference<'mutation', { payload: string }, null>('b
 export const cancelSubscription = orgAction({
   args: {},
   handler: async (ctx): Promise<{ ends_at: string }> => {
+    require(!ctx.free_plan, rule('This organization has no subscription to cancel.'))
     require(billingEnabled() && polarConfigured(), rule('Billing is not available yet.'))
     let endsAt = 0
     try {

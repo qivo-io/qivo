@@ -4,8 +4,8 @@
  * When an organization's service ends, it stays read-only for RETENTION_DAYS
  * so its admins can export it, then everything it owns is deleted. The
  * service ends when an admin asks for deletion, when Polar ends a
- * subscription, including a cancelled one at the end of its paid period, or
- * when complimentary access ends without a paid subscription. Overdue
+ * subscription, including a cancelled one at the end of its paid period,
+ * or when Free or complimentary access ends without a paid subscription. Overdue
  * payments only pause editing. An organization
  * that has not completed checkout CHECKOUT_DAYS after enrollment is deleted
  * without that period: every write waits for checkout, so it holds nothing
@@ -25,6 +25,7 @@ import type { MutationCtx } from '../_generated/server'
 import {
   accessAt,
   billingEnabled,
+  FREE_PLAN_ID,
   orgRemovalFor,
   PAST_DUE_GRACE_MS,
   RENEWAL_GRACE_MS,
@@ -67,8 +68,7 @@ function endedAt(sub: Subscription, now: number): string | null {
 }
 
 /** The checkout deadline that applies to an organization, or null. Only an
- * organization enrolled while billing runs has one, and complimentary access
- * or a provider subscription ends it for good. */
+ * organization enrolled while billing runs has one. Access ends it for good. */
 export function checkoutDeadline(sub: Subscription | null): string | null {
   if (!billingEnabled() || !sub) return null
   return deadlineOf(sub)
@@ -76,6 +76,7 @@ export function checkoutDeadline(sub: Subscription | null): string | null {
 
 /* checkoutDeadline as if billing were on. */
 function deadlineOf(sub: Subscription): string | null {
+  if (sub.plan_id === FREE_PLAN_ID) return null
   if (sub.status !== 'pending' || sub.complimentary_until || sub.polar_subscription_id) return null
   return sub.checkout_due_at ?? null
 }
@@ -155,7 +156,7 @@ export async function scheduleRemoval(
 }
 
 /** Whether a billing-driven removal that has not begun should stop, because
- * paid or complimentary access returned or billing was switched off.
+ * access returned or billing was switched off.
  * Requested and no-checkout removals never stop this way. */
 export function accessReturned(
   removal: Doc<'org_removals'>,

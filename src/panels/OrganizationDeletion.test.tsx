@@ -61,7 +61,7 @@ const scheduleDeletion = (scheduled = true) =>
       deletion: scheduled
         ? {
             reason: 'requested',
-            delete_after: '2026-11-25T00:00:00.000Z',
+            delete_after: new Date(2026, 10, 25, 16, 20, 5).toISOString(),
             keep_available: true,
           }
         : null,
@@ -227,6 +227,7 @@ describe('the Delete organization question', () => {
     expect(document.activeElement).toBe(document.querySelector('[data-org-delete]'))
     await scheduleDeletion()
     expect(document.activeElement).toBe(document.querySelector('[data-org-deletion-date]'))
+    expect(document.activeElement?.textContent).toContain(' at 16:20:05 GMT')
   })
 
   it('drops a refusal that a lost answer left when the deletion arrives after all', async () => {

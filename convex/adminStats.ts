@@ -37,7 +37,7 @@ import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import type { ActionCtx, QueryCtx } from './_generated/server'
 import { internalQuery } from './_generated/server'
-import { subscriptionFor } from './lib/billingAccess'
+import { FREE_PLAN_ID, subscriptionFor } from './lib/billingAccess'
 import { byId } from './lib/db'
 import type { StoredTable } from './lib/enums'
 import { badRequest, platformAction, require } from './lib/functions'
@@ -182,7 +182,9 @@ export const orgHead = internalQuery({
       plan: plan?.name ?? org.billing?.plan ?? null,
       seats: subscription?.billed_seats ?? org.billing?.seats ?? null,
       renewal_date:
-        subscription?.current_period_end?.slice(0, 10) ?? org.billing?.renewal_date ?? null,
+        subscription?.plan_id === FREE_PLAN_ID
+          ? null
+          : (subscription?.current_period_end?.slice(0, 10) ?? org.billing?.renewal_date ?? null),
       last_activity: newest?.ts ?? null,
       bytes: sizeOf(org) + (counters === null ? 0 : sizeOf(counters)),
     }
