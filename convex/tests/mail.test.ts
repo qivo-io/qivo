@@ -361,9 +361,9 @@ describe('shared transactional transport', () => {
       reply_to: ['support@qivo.io'],
       subject: 'Export your Qivo data before it is deleted',
       text: expect.stringContaining(
-        'Brightwater Studio is read-only and will be deleted on 2099-02-01 at 23:59:59 UTC',
+        'Brightwater Studio is read-only. Deletion is scheduled for 2099-02-01 at 23:59:59 UTC',
       ),
-      html: expect.stringContaining('deleted on 2099-02-01 at 23:59:59 UTC'),
+      html: expect.stringContaining('Deletion is scheduled for 2099-02-01 at 23:59:59 UTC'),
     })
     expect(JSON.parse(first.body).text).toContain(deletion.url)
   })

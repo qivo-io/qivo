@@ -338,9 +338,9 @@ query parameters, and a body that was not UTF-8 was stored with U+FFFD in
 place of each bad byte sequence.
 
 When organization billing is enabled, unpaid or expired access pauses writes
-with a readable HTTP `403` billing refusal. When the 30-day read-only period
-before an organization's deletion blocks a write, the `403` response includes
-the deletion date and time in UTC. Reading remains subject to the existing
+with a readable HTTP `403` billing refusal. During the organization's 30-day
+read-only period, the `403` response for a blocked write includes the scheduled
+deletion date and time in UTC. Reading remains subject to the existing
 access rules. An organization admin can subscribe or update payment
 details under **Settings → Organization → Billing**; machine credentials
 cannot manage subscriptions. Billing also shows usage by account, each with
@@ -529,8 +529,9 @@ refused. Your own tasks and workload need no call first, because
   agents always get `false`.
 - `billing.read_only` is `true` while billing pauses editing or the organization
   awaits deletion. In either case, `reason` gives the message returned for a
-  blocked write. For a scheduled deletion, it includes the deletion date
-  and time in UTC. When `read_only` is `false`, `reason` is `null`.
+  blocked write. If the organization awaits deletion, `reason` includes the
+  scheduled deletion date and time in UTC. When `read_only` is `false`,
+  `reason` is `null`.
   An organization admin can still remove access
   ([Request limits and billing](#request-limits-and-billing)).
   No plan, price or usage is included. Once deletion begins, every request
@@ -2920,14 +2921,17 @@ array now finds an object, so read its `attachments` and follow
 
 `size_bytes` is measured from the stored file. `inline` is `true` for an
 image inside the task description, which the description names as
-`![alt](att:<id>)`. `url` is a download link minted for the caller that
-works for 10 minutes (`url_expires_at`), only for the files of the page
-that answers it; read the task or the list again for a fresh one. Each download checks again that the caller's user is active and
-can see the task's project, so a link stops working when that access ends.
-It does not check the credential, so a link fetched before a key or token
-was revoked keeps working until it expires. Images (PNG, JPEG, WebP, GIF,
-AVIF) open in the browser; append `&download=1` to download one. Every other
-type always downloads.
+`![alt](att:<id>)`. `url` is a signed download link that expires after
+10 minutes (`url_expires_at`). Only files on the current page get links.
+Read the task or the list again for a fresh link. Each download checks
+that the caller's user is still active and can see the task's project.
+Revoking the key or token alone does not invalidate an existing link.
+Images (PNG, JPEG, WebP, GIF, AVIF) open in the browser. Append `&download=1`
+to download one. Every other type always downloads.
+
+Once deletion of the organization starts, even an unexpired download link
+returns HTTP `404`. While deletion is in progress, authenticated REST requests
+to the organization return HTTP `403` with `this organization is being deleted`.
 
 Uploading takes three requests:
 

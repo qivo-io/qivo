@@ -151,7 +151,7 @@ describe('the billing banner', () => {
       deletion: { reason: 'service_ended', delete_after: '2026-11-01T05:30:45.000Z' },
     })
     expect(container.querySelector('[data-deletion-notice]')?.textContent).toMatch(
-      /^Waiting for payment confirmation\. Your subscription will activate automatically\. Acme is read-only and will be deleted on .+ at 01:30:45 GMT-4\. Export its data before then\.Export data$/,
+      /^Waiting for payment confirmation\. Your subscription will activate automatically\. Acme is read-only\. Deletion is scheduled for .+ at 01:30:45 GMT-4\. Export its data before then\.Export data$/,
     )
   })
 

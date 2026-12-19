@@ -274,7 +274,9 @@ describe('ending Free', () => {
     expect(question.textContent).toContain('Northstar')
     expect(question.textContent).toContain('Team 2025')
     expect(question.textContent).toContain('read-only for 30 days')
-    expect(question.textContent).toContain('deleted unless an admin subscribes')
+    expect(question.textContent).toContain(
+      'Deletion is scheduled for the end of that period unless an admin subscribes',
+    )
     expect(question.textContent).toContain('no automatic charge')
     await act(async () => button('End Free', question).click())
     const deadline = new Date(2027, 1, 1, 13, 30, 45)
@@ -289,7 +291,9 @@ describe('ending Free', () => {
       plan_id: 'team-2025',
       confirm_end_free: true,
     })
-    expect(container.textContent).toContain(`${billingDate(deadline.getTime())} at 13:30:45 GMT`)
+    expect(container.textContent).toContain(
+      `Deletion is scheduled for ${billingDate(deadline.getTime())} at 13:30:45 GMT`,
+    )
     expect(select.textContent).not.toContain('Team 2026')
   })
 

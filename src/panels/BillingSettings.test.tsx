@@ -371,7 +371,7 @@ it('shows the local deadline to subscribe after Free ends, even when UTC is a da
   await open()
   const day = billingDate(new Date(2027, 0, 1).getTime())
   expect(container.textContent).toContain(
-    `deleted on ${day} at 00:59:59 GMT+1. Subscribe before then to keep it.`,
+    `Deletion is scheduled for ${day} at 00:59:59 GMT+1. Subscribe before then to keep it.`,
   )
 })
 

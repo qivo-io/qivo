@@ -172,19 +172,24 @@ An organization's service ends in one of these ways:
 - **Access ending.** Polar ends a subscription, for example after failed
   payments. Overdue payments alone only pause editing.
 
-Once the service has ended, the organization stays read-only for 30 days.
+When the service ends, the organization becomes read-only and Qivo
+schedules deletion for 30 days later.
 Members can still read their work, and admins can export it. Admins can also
 still take access away, as while billing pauses editing
 ([Billing](./administration-guard-rails-and-the-demo.md#billing)).
-The app shows the deletion date and time in your local time zone. Qivo
+The app shows the scheduled deletion date and time in your local time zone. Qivo
 emails the admins unless it confirmed that one of them saved an
 export in the 7 days before the service ended
 ([Export data](#export-data)). The email and error messages for blocked
 changes show the same deadline in UTC (Coordinated Universal Time).
 
-Once the deadline passes, Qivo deletes everything the organization owns,
-including uploaded files. Nobody can open the files from then on, and Qivo
-erases their contents within 7 days
+Finish your export before the deadline. Deletion can start later. Qivo
+checks hourly for organizations due for deletion. When billing is enabled,
+Qivo waits for Polar to confirm there is no live subscription or open checkout.
+
+Qivo deletes everything the organization owns, including uploaded files.
+When deletion starts, Qivo stops serving the organization's files, even
+through existing links. Qivo erases their contents within 7 days
 ([Deleted items](./how-work-is-organized.md#deleted-items)). Each person's
 sign-in and their other organizations remain. While Qivo deletes it, the
 app, the REST API and MCP refuse every call into the organization and say
@@ -198,9 +203,7 @@ If Qivo scheduled deletion because the subscription ended, subscribing
 again before the deadline keeps the organization. If an admin requested
 deletion, any admin can stop it with **Keep organization** before the deadline.
 The button works once the organization could edit again without the deletion,
-so if the deletion ended a subscription, subscribe again first. Qivo does
-not start a deletion while the organization has a live subscription or a
-checkout that is still open.
+so if the deletion ended a subscription, subscribe again first.
 
 When **Billing** gives an organization a date to complete checkout by, Qivo
 deletes the organization if checkout is not completed by then.

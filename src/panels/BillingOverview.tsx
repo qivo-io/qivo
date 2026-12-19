@@ -32,7 +32,7 @@ import { type AccountListKind, BillingAccountNames } from './BillingAccountNames
  * what happens next. */
 function statusExplanation(billing: BillingDetails): string {
   if (billing.deletion)
-    return `Your organization is read-only and will be deleted on ${deletionDeadline(billing.deletion.delete_after)}. ${
+    return `Your organization is read-only. Deletion is scheduled for ${deletionDeadline(billing.deletion.delete_after)}. ${
       billing.deletion.reason === 'requested'
         ? 'An organization admin can stop the deletion in Organization settings.'
         : 'Subscribe before then to keep it.'
@@ -42,10 +42,10 @@ function statusExplanation(billing: BillingDetails): string {
   if (billing.status === 'complimentary')
     return 'Your organization has complimentary access without a payment card.'
   if (billing.cancel_at_period_end && billing.writable)
-    return `Your subscription is cancelled and ends on ${billingDate(billing.current_period_end)}. The organization then stays read-only for 30 days and is deleted unless someone subscribes again. To keep the subscription, choose Uncancel in Manage billing before then.`
+    return `Your subscription is cancelled and ends on ${billingDate(billing.current_period_end)}. To keep the subscription, choose Uncancel in Manage billing before then. After it ends, the organization becomes read-only and Qivo schedules deletion for 30 days later. Subscribe again to stop deletion.`
   // Between the period end and Polar's confirmation that the subscription ended
   if (billing.cancel_at_period_end && billing.status !== 'past_due')
-    return 'Your cancelled subscription has ended, and Qivo is waiting for Polar to confirm it. The organization then stays read-only for 30 days and is deleted unless someone subscribes again.'
+    return 'Your cancelled subscription has ended. The organization is read-only. Once Polar confirms the cancellation, Qivo schedules deletion for 30 days later. Subscribe again to stop deletion.'
   if (billing.status === 'past_due')
     return 'Update your payment method in the customer portal. Polar retries failed payments automatically.'
   if (!billing.writable && billing.checkout_due_at)
@@ -372,8 +372,8 @@ function CancelSubscription({
             {endsAt && Date.parse(endsAt) > Date.now()
               ? `The subscription stays active until ${billingDate(endsAt)} and does not renew.`
               : 'The subscription stays active until the paid period ends and does not renew.'}{' '}
-            Nothing is refunded. The organization then becomes read-only for 30 days so admins can
-            export its data, and is then deleted.{' '}
+            Nothing is refunded. The organization then becomes read-only and Qivo schedules deletion
+            for 30 days later. Admins can export its data during that time.{' '}
             {lastExportAt
               ? `The last saved export was confirmed on ${billingDate(lastExportAt)}.`
               : 'No saved export has been confirmed yet.'}

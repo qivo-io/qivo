@@ -16,8 +16,8 @@ type BillingStatus = Pick<
   'enabled' | 'writable' | 'status' | 'complimentary_until' | 'checkout_due_at' | 'deletion'
 >
 
-/** The banner that explains why an organization is read-only and, when it
- * will be deleted, the date. After a finished checkout of the organization
+/** The banner that explains why an organization is read-only and shows
+ * any scheduled deletion deadline. After a finished checkout of the organization
  * with address `orgSlug` it says that the payment awaits confirmation. A
  * toast says when the subscription turns active while the banner is
  * mounted, also while `hidden` keeps it off the screen, and once after a
@@ -156,7 +156,7 @@ function DeletionNotice({
     >
       <p className="min-w-0 text-sm text-text-1">
         {waiting && `${PAYMENT_WAITING} `}
-        {`${orgName} is read-only and will be deleted on ${deletionDeadline(deleteAfter)}.`}
+        {`${orgName} is read-only. Deletion is scheduled for ${deletionDeadline(deleteAfter)}.`}
         {onBilling
           ? ' Subscribe to keep it or export its data before then.'
           : admin

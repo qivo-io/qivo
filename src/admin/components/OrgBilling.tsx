@@ -271,8 +271,8 @@ export function OrgBilling({
             </FieldHint>
             {recovery && summary.deletion && (
               <FieldHint>
-                Admins can subscribe to keep the organization or export its data before deletion on{' '}
-                {deletionDeadline(summary.deletion.delete_after)}.
+                Deletion is scheduled for {deletionDeadline(summary.deletion.delete_after)}. Admins
+                can subscribe to keep the organization or export its data before then.
               </FieldHint>
             )}
           </SettingsField>
@@ -377,7 +377,7 @@ export function OrgBilling({
                       </AlertDialogTitle>
                       <AlertDialogDescription>
                         {question.endFree
-                          ? `Assigning ${question.plan.name} stops editing immediately. The organization will be read-only for 30 days, then deleted unless an admin subscribes. Admins can export its data before deletion. There is no automatic charge.`
+                          ? `Assigning ${question.plan.name} makes the organization read-only for 30 days, starting now. Deletion is scheduled for the end of that period unless an admin subscribes. Admins can export its data before then. There is no automatic charge.`
                           : question.plan.id === FREE_PLAN_ID
                             ? FREE_PLAN_TERMS
                             : 'This sets the terms used when the organization subscribes. Existing subscriptions keep their current terms.'}

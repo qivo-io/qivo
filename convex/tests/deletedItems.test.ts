@@ -2399,12 +2399,12 @@ describe("an organization's deletion", () => {
     await expectRefusal(
       as(t, f.user).mutation(api.deletedItems.restore, { org_id: f.org.id, ids: [item.id] }),
       'forbidden',
-      /will be deleted/,
+      /Deletion is scheduled for/,
     )
     await expectRefusal(
       as(t, f.admin).mutation(api.deletedItems.purge, { org_id: f.org.id, ids: [item.id] }),
       'forbidden',
-      /will be deleted/,
+      /Deletion is scheduled for/,
     )
 
     // recovery restarts the stalled move, which finishes

@@ -437,8 +437,8 @@ export async function sendBillingReminder(input: {
   const expired = Date.parse(input.until) <= Date.now()
   const date = input.until.slice(0, 10)
   const message = expired
-    ? `Your complimentary Qivo access ended on ${date}. Your organization is read-only, and it will be deleted 30 days later unless an administrator subscribes.`
-    : `Your complimentary Qivo access ends on ${date}. No card is on file for this complimentary access, and you will not be charged automatically. You can subscribe in Billing when complimentary access ends. Without a subscription, the organization becomes read-only and is deleted 30 days later.`
+    ? `Your complimentary Qivo access ended on ${date}. Your organization is read-only for 30 days. An admin can subscribe in Billing during that time to prevent deletion.`
+    : `Your complimentary Qivo access ends on ${date}. No card is on file for this complimentary access, and you will not be charged automatically. You can subscribe in Billing when complimentary access ends. Without a subscription, the organization becomes read-only and Qivo schedules deletion for 30 days later.`
   const letter = {
     to: input.to,
     subject: expired
@@ -514,9 +514,9 @@ ${privacyText}`,
   return ok ? 'sent' : ambiguous ? 'uncertain' : 'unsent'
 }
 
-/** Tells one admin that the organization is read-only and will be deleted.
- * orgRemovals.ts sends it when the read-only period starts and nobody has
- * exported in the week before. The organization name stays in the body,
+/** Tells one admin when the read-only organization is scheduled for deletion.
+ * orgRemovals.ts queues it when the read-only period starts without a
+ * recent confirmed export. The organization name stays in the body,
  * folded and capped as in an invitation. `attempt` is orgRemovals.ts's
  * hourly attempt, which picks the idempotency key (noticeKey). */
 export async function sendDeletionNotice(input: {
@@ -532,12 +532,12 @@ export async function sendDeletionNotice(input: {
   if (configured === null) return false
   const org = input.org_name.replace(/\s+/g, ' ').trim()
   const lead = (name: string) =>
-    `${name} is read-only and will be deleted on ${deletionDeadlineUtc(input.delete_after)}, with all of its projects, tasks, comments and files.`
+    `${name} is read-only. Deletion is scheduled for ${deletionDeadlineUtc(input.delete_after)}.`
   const rest = [
-    'Nobody has exported its data in the last 7 days. Export it in Settings if you want a copy.',
     input.reason === 'requested'
       ? 'An organization admin can stop the deletion in Settings before then.'
       : 'Subscribing in Billing before then keeps the organization.',
+    'Deletion includes all projects, tasks, comments and files. Qivo had no confirmed export from the 7 days before service ended. Export the data in Settings before the deadline if you want a copy.',
   ].join(' ')
   const letter: Letter = {
     to: input.to,

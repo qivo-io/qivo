@@ -60,7 +60,7 @@ export function deletionDeadlineUtc(deleteAfter: string): string {
 }
 
 export function deletionReadOnly(deleteAfter: string): string {
-  return `This organization is read-only and will be deleted on ${deletionDeadlineUtc(deleteAfter)}. An organization admin can export its data in Settings.`
+  return `This organization is read-only. Deletion is scheduled for ${deletionDeadlineUtc(deleteAfter)}. An organization admin can export its data in Settings before then.`
 }
 
 /** The organization's pending or running deletion (orgRemovals.ts), or null. */

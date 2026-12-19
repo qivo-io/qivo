@@ -905,7 +905,11 @@ describe('admin actions that take access away during read-only access', () => {
       [f.user.id, ''],
       [f.admin.id, '{"on_held_tasks":"keep_as_viewer"}'],
     ]) {
-      const e = await expectRefusal(remove(callerId, body), 'forbidden', /deleted on 2026-09-25/)
+      const e = await expectRefusal(
+        remove(callerId, body),
+        'forbidden',
+        /Deletion is scheduled for 2026-09-25/,
+      )
       expect(e.data).toMatchObject({ reason: 'deletion_scheduled' })
     }
     expect(await remove(f.admin.id, '')).toMatchObject({ removed: true, stranded: [] })

@@ -409,7 +409,7 @@ it('gives 30 days to export after Free ends and stops deletion when Free returns
   const task = { org_id, id: uuid(), project_id: f.sub.id, title: 'Review the test results' }
   const refusal = await expectRefusal(user.mutation(api.issues.create, task), 'forbidden')
   expect(refusal.data.reason).toBe('deletion_scheduled')
-  expect(refusal.data.message).toContain('deleted on 2026-03-15 at 10:30:00 UTC')
+  expect(refusal.data.message).toContain('Deletion is scheduled for 2026-03-15 at 10:30:00 UTC')
   expect(await admin.mutation(api.orgExport.request, { org_id })).toMatchObject({ joined: false })
   await assignFree()
   vi.setSystemTime(deletion.delete_after)
