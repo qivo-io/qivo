@@ -59,7 +59,7 @@ import {
   isAgentPortrait,
   vAgentPicture,
 } from './lib/agentPicture'
-import { assertOrgWritable } from './lib/billingAccess'
+import { assertOrgWritable, deletionBegun } from './lib/billingAccess'
 import { seesProject } from './lib/core'
 import { byId } from './lib/db'
 import { isDemoDeployment, refuseDemoFeature } from './lib/demo'
@@ -541,13 +541,7 @@ export async function mintFileUrls(
   }
   for (const id of new Set(profile_ids ?? [])) {
     const target = await byId(ctx, 'profiles', id)
-    if (target === null) continue
-    // profiles_select disjunction (0099:246-248): active profile in the
-    // target's org (guests and viewers qualify — 0097:20-26), or own active row
-    const visible =
-      myProfiles.has(target.org_id) ||
-      (target.auth_user_id !== undefined && target.auth_user_id === authUserId && target.active)
-    if (!visible) continue
+    if (target === null || !myProfiles.has(target.org_id)) continue
     const sid = target.avatar_storage_id
     if (sid === undefined) continue
     const minter = authUserId
@@ -587,7 +581,7 @@ export const gatewayAttachment = internalQuery({
   args: { id: v.string(), minter: v.string() },
   handler: async (ctx, { id, minter }): Promise<GatewayFile | null> => {
     const att = await byId(ctx, 'issue_attachments', id)
-    if (att === null) return null
+    if (att === null || (await deletionBegun(ctx, att.org_id))) return null
     const issue = await byId(ctx, 'issues', att.issue_id)
     if (issue === null) return null
     const project = await byId(ctx, 'projects', issue.project_id)
@@ -607,7 +601,7 @@ export const gatewayAvatar = internalQuery({
   args: { id: v.string(), minter: v.string() },
   handler: async (ctx, { id, minter }): Promise<GatewayFile | null> => {
     const target = await byId(ctx, 'profiles', id)
-    if (target === null) return null
+    if (target === null || (await deletionBegun(ctx, target.org_id))) return null
     if (!(await demoCanRead(ctx, minter, target.org_id))) return null
     const sid = target.avatar_storage_id
     if (sid === undefined) return null
