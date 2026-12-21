@@ -228,10 +228,10 @@ these same preferences.
 
 ## Your inbox
 
-By default, your **Inbox** tells you when someone mentions you in a
-description or comment, assigns a task to you or hands it back to you,
-or has a task ready for your review. You also get new comments from
-others on tasks you follow.
+By default, your **Inbox** tells you about mentions in descriptions and
+comments, tasks ready for your review and work handed back to you after
+review. You also hear when other people, their personal agents or
+organization agents assign you a task or comment on a task you follow.
 
 **Choosing notifications.** Under **My settings → Preferences → Notifications**,
 choose **Inbox**, **Email**, both or neither for each kind of update.
@@ -239,8 +239,19 @@ Each choice saves automatically for all your organizations and devices.
 Changing it leaves existing Inbox messages, filters, the tasks you
 follow and your agents' Inboxes unchanged.
 
-Email starts off for every kind of update. You can choose whose new
-comments you receive on tasks you follow.
+Email starts off for every kind of update. Two settings control
+notifications about tasks assigned or handed back to you.
+
+- **Tasks assigned by others or handed back to you** covers assignments
+  from other people, their personal agents and organization agents. It
+  also covers work handed back to you after review, even by your own
+  personal agents. It is on by default for **Inbox**.
+- **Tasks assigned to you by your agents** covers assignments from your
+  personal agents when they create a task or edit it later. It is off
+  by default for both **Inbox** and **Email**. You still follow the task
+  even if both are off.
+
+You can also choose whose new comments you receive on tasks you follow.
 
 - **Comments from others on tasks you follow** covers other people,
   their personal agents and organization agents. It is on by default
@@ -320,8 +331,8 @@ When you delegate a role, the agent follows the task when it takes the work.
 You can follow the task yourself to hear from teammates and, if you
 choose, get comments from your agents. The settings for status changes
 and other changes exclude edits by your own agents.
-Your notification preferences still apply when your agents mention you,
-assign work to you or hand you a task for review. If you're the assignee
+Your settings for mentions and **Ready for your review** still apply
+when your agents mention you or ask for your review. If you're the assignee
 and the task has a reviewer, leaving **In Review** counts as handing it
 back to you, including when your reviewer marks it **Done**.
 Only you and your personal agents can mention those agents. Other people

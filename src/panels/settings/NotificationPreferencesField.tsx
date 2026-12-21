@@ -12,7 +12,8 @@ type Preferences = FunctionReturnType<typeof api.notifications.preferences>
 
 const reasons = [
   ['mention', 'Mentions in comments and descriptions'],
-  ['assignment', 'Tasks assigned or handed back to you'],
+  ['assignment', 'Tasks assigned by others or handed back to you'],
+  ['own_agent_assignment', 'Tasks assigned to you by your agents'],
   ['review', 'Ready for your review'],
   ['comment', 'Comments from others on tasks you follow'],
   ['own_agent_comment', 'Comments from your agents on tasks you follow'],

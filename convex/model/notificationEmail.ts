@@ -194,6 +194,7 @@ export async function enqueueNotificationEmail(
 const CHANGE: Record<NotificationCategory | NotificationChange, string> = {
   mention: 'mentioned you',
   assignment: 'updated your assignment',
+  own_agent_assignment: 'updated your assignment',
   review: 'asked you to review the task',
   comment: 'commented on the task',
   own_agent_comment: 'commented on the task',

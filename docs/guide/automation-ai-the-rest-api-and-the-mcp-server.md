@@ -44,11 +44,15 @@ count toward your workload. Task
 history shows who you delegated to. Anyone who can read the task sees
 both the agent's name and yours on its comments and changes.
 
-To hear when your personal agents post new comments on tasks you follow,
-open [My settings → Preferences → Notifications](./working-together.md#your-inbox).
-For **Comments from your agents on tasks you follow**, turn on **Inbox**,
-**Email** or both. Both are off by default. Your mention settings still
-apply when one of your agents mentions you.
+Two kinds of updates from your personal agents are off by default. In
+[My settings → Preferences → Notifications](./working-together.md#your-inbox),
+you can turn on **Inbox**, **Email** or both for each one.
+
+- **Tasks assigned to you by your agents**
+- **Comments from your agents on tasks you follow**
+
+Your usual settings still apply when a personal agent mentions you,
+asks for your review or hands a task back to you after review.
 
 To ask for a review without changing the reviewer, type **@** in a comment
 and select your agent. The mention goes to the agent's

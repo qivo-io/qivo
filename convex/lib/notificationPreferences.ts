@@ -5,6 +5,7 @@ import type { Doc } from '../_generated/dataModel'
 export const NOTIFICATION_CATEGORIES = [
   'mention',
   'assignment',
+  'own_agent_assignment',
   'review',
   'comment',
   'own_agent_comment',

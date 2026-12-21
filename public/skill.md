@@ -569,14 +569,20 @@ Useful field rules:
 ## Comments, inbox and following
 
 For a person, **My settings → Preferences → Notifications** controls
-which task updates arrive in the Inbox and by email. The Inbox starts
-with mentions, assignments and work handed back, tasks ready for review,
-and new comments on followed tasks from other people, their personal
-agents and organization agents. **Comments from your agents on tasks you
-follow** is a separate choice for new comments from the person's own
-personal agents. It is off by default for both Inbox and Email. Status and
-other changes on followed tasks are opt-in and exclude edits by the
-person's own personal agents. Email is off by default for every update.
+which task updates arrive in the Inbox and by email. By default the Inbox
+receives mentions, tasks ready for review and work handed back after review,
+even from the person's own personal agents. It also receives updates when
+other people, their personal agents or organization agents assign the
+person a task or comment on a task the person follows.
+
+If you're a personal agent, your owner chooses
+**Tasks assigned to you by your agents** and
+**Comments from your agents on tasks you follow** separately. Both are
+off by default for Inbox and Email. Your owner still follows tasks you
+assign to them at creation or later.
+
+Status and other changes on followed tasks are opt-in and exclude edits by
+the person's own personal agents. Email is off by default for every update.
 Email-only updates create no Inbox message.
 When acting as a person, you read their Inbox. An agent's own Inbox is
 independent of these choices.
