@@ -13,15 +13,16 @@ with your draft. **Discard** drops the draft and opens the Board. If you
 choose **Save** when offered, Qivo opens the Board only after the save
 succeeds. If it fails, the task stays open with your draft.
 
-Click the task's own title to edit it. The header also contains the
-**Followers** eye button ([Following tasks](./working-together.md#your-inbox)), the task ID and an
+Click the task's own title to edit it. Click the task ID at the top right,
+such as `QN-24`, to copy it. The header also contains the
+**Followers** eye button ([Following tasks](./working-together.md#your-inbox)) and an
 **…** menu with **Copy task ID**, **Copy link**, **Move to sub-project…** and
 **Archive or delete…**. With edit access, **Archive or delete…** opens one
 window for [archiving](#archiving) and [deleting](#deleting) the task.
 
 While a new task is saving, the address bar and **Copy link** use a longer
-link that opens the same task once saved. **Copy task ID** becomes
-available when Qivo confirms the task number.
+link that opens the same task once saved. You can copy the ID from the
+header or the **…** menu once Qivo confirms the task number.
 
 In the desktop layout, the full task window leaves the same gap on
 all four sides. The discussion on the left expands to fill the available

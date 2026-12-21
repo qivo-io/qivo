@@ -1554,6 +1554,9 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     await nextFrame()
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const taskId = () => document.querySelector('[data-issue-key]')
+    await click(taskId())
+    expect(writeText).not.toHaveBeenCalled()
     const menu = await taskActions()
     expect.soft(menu('Copy task ID')?.disabled).toBe(true)
     await click(menu('Copy link'))
@@ -1563,6 +1566,9 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     const saved = await taskActions()
     await click(saved('Copy task ID'))
     expect(writeText).toHaveBeenLastCalledWith('QN-62')
+    writeText.mockClear()
+    await click(taskId())
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('QN-62')
   })
 
   it("opens a subtask's parent from its title after the project and sub-project in Task location", async () => {

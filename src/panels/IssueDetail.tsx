@@ -331,6 +331,38 @@ function SectionHead({
   )
 }
 
+function TaskIdButton({ id, onCopy }: { id: string; onCopy: () => void }) {
+  const hintKey = useIdID()
+  const [showHint, setShowHint] = useStateID(false)
+  useEffectID(() => {
+    if (!showHint) return
+    window.showToast?.('Click to copy', 'info', { key: hintKey })
+    return () => window.dismissToast?.(hintKey)
+  }, [showHint, hintKey])
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      noTooltip
+      data-issue-key
+      aria-label={`Copy task ID ${id}`}
+      className="-mx-1 border-0 px-1 select-none"
+      onPointerEnter={(event) => {
+        if (event.pointerType !== 'touch') setShowHint(true)
+      }}
+      onPointerLeave={() => setShowHint(false)}
+      onClick={() => {
+        setShowHint(false)
+        onCopy()
+      }}
+    >
+      <IssueKey id={id} />
+    </Button>
+  )
+}
+
 function keepTabInWindow(event: KeyboardEvent) {
   const frame = event.currentTarget
   if (!(frame instanceof HTMLElement) || event.key !== 'Tab' || event.defaultPrevented) return
@@ -2825,16 +2857,20 @@ function IssueDetail({
         : FAMILY_UNKNOWN
   const fateWaits = fateTip !== undefined
 
-  const copyFailed = () =>
-    window.showToast?.("Couldn't copy. Copy the address bar instead.", 'error')
   const copyLink = () => {
     const url = location.origin + issueLink(it.id)
     const message = numberPending ? 'Copied task link' : `Copied a link to ${it.key}`
-    void copyText(url).then((ok) => (ok ? window.showToast?.(message) : copyFailed()))
+    void copyText(url).then((ok) =>
+      ok
+        ? window.showToast?.(message)
+        : window.showToast?.("Couldn't copy. Copy the address bar instead.", 'error'),
+    )
   }
   const copyId = () => {
     void copyText(it.key).then((ok) =>
-      ok ? window.showToast?.(`Copied ${it.key} to clipboard`) : copyFailed(),
+      ok
+        ? window.showToast?.(`Copied ${it.key} to clipboard`)
+        : window.showToast?.("Couldn't copy the task ID.", 'error'),
     )
   }
 
@@ -3844,17 +3880,23 @@ function IssueDetail({
     </>
   )
 
-  /* A focus window acts on nothing — archiving or deleting from inside a view
-     of one half would leave the view standing on a task that had gone. Its
-     corner is the key it is about and its own way out. */
+  const headerId =
+    it && !numberPending ? (
+      <TaskIdButton key={it.uuid} id={it.key} onCopy={copyId} />
+    ) : (
+      <span data-issue-key className="inline-flex items-center">
+        <IssueKey id={it?.key ?? ''} />
+      </span>
+    )
+
+  /* Archiving or deleting from a focus window would leave it open on a
+     task that had gone. */
   const focusChrome = (
     <div
       data-focus-chrome
       className="[display:flex] [align-items:center] [gap:9px] [flex-shrink:0]"
     >
-      <span data-issue-key className="[display:inline-flex] [align-items:center]">
-        <IssueKey id={it ? it.key : ''} />
-      </span>
+      {headerId}
       <Button
         ref={focusClose}
         type="button"
@@ -4029,9 +4071,7 @@ function IssueDetail({
                         rosterWaits={saving ? WAITS_FOR_SAVE : undefined}
                       />
                     )}
-                    <span data-issue-key className="[display:inline-flex] [align-items:center]">
-                      <IssueKey id={it.key} />
-                    </span>
+                    {headerId}
                     <Popover
                       align="right"
                       width={210}
