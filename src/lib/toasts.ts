@@ -1,8 +1,8 @@
 import type { Politeness } from './announce'
 
-/* How a toast reads at a glance. 'success' confirms an action the user asked
-   for, 'error' reports something that failed, was refused, reverted or
-   discarded, and 'info' is a neutral notice about an automatic adjustment. */
+export const TOAST_CLASS =
+  'animate-in fade-in slide-in-from-bottom-2 [display:flex] [align-items:center] [gap:8px] [padding:8px] [background:var(--surface-2)] [border:1px_solid_var(--border)] [border-radius:var(--r-lg)] [box-shadow:var(--qivo-shadow-pop)] [font-size:var(--fs-base)] [color:var(--text-1)]'
+
 export type ToastTone = 'success' | 'error' | 'info'
 
 /* The Icon name, its colour and how a screen reader hears each tone (see
