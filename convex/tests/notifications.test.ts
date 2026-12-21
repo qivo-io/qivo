@@ -2045,11 +2045,10 @@ describe('task notification preferences', () => {
     }
   }
 
-  async function setupAgentComments() {
+  async function setupAgentNotifications() {
     const { t, f, issue, actor, finish, sent } = await setup()
     const owner = (await signIn(t, f.admin.auth_user_id as string)).as
     const task = { org_id: f.org.id, issue_id: issue.id }
-    await owner.mutation(api.issues.subscribe, task)
     const set = (channel: 'email' | 'inbox', category: NotificationCategory, enabled: boolean) =>
       owner.mutation(api.notifications.setPreference, { channel, category, enabled })
     const inbox = async () => {
@@ -2061,21 +2060,28 @@ describe('task notification preferences', () => {
       })
       return rows
     }
-    const agent = async (person: Caller, name: string) => {
-      const callerId = await person.mutation(api.personalAgents.create, { org_id: f.org.id, name })
-      return (body: string) =>
-        t.mutation(internal.machine.rest.addComment, {
-          callerId,
-          access: 'write',
-          ref: issue.id,
-          body: JSON.stringify({ body }),
-        })
-    }
-    const builder = await agent(owner, 'Builder')
-    const checker = await agent(actor, 'Checker')
-    const mention = () => builder(`Please review @[admin](user:${f.admin.id})`)
+    const agent = (person: Caller, name: string) =>
+      person.mutation(api.personalAgents.create, { org_id: f.org.id, name })
+    const builderId = await agent(owner, 'Builder')
+    const checkerId = await agent(actor, 'Checker')
     const read = () => owner.mutation(api.messages.readItem, task)
-    return { owner, builder, checker, mention, set, inbox, read, finish, sent }
+    return { t, f, owner, task, builderId, checkerId, set, inbox, read, finish, sent }
+  }
+
+  async function setupAgentComments() {
+    const { t, f, owner, task, builderId, checkerId, ...rest } = await setupAgentNotifications()
+    await owner.mutation(api.issues.subscribe, task)
+    const comment = (callerId: string) => (body: string) =>
+      t.mutation(internal.machine.rest.addComment, {
+        callerId,
+        access: 'write',
+        ref: task.issue_id,
+        body: JSON.stringify({ body }),
+      })
+    const builder = comment(builderId)
+    const checker = comment(checkerId)
+    const mention = () => builder(`Please review @[admin](user:${f.admin.id})`)
+    return { owner, builder, checker, mention, ...rest }
   }
 
   it('uses quiet defaults and keeps each login’s choices across sessions and desktop delivery changes', async () => {
@@ -2110,6 +2116,74 @@ describe('task notification preferences', () => {
     await finish()
     expect(sent).toHaveBeenCalledTimes(1)
     expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('changed the title')
+  })
+
+  it('cancels email only if the owner read their agent’s assignment', async () => {
+    const { t, f, owner, builderId, set, finish, sent } = await setupAgentNotifications()
+    await set('email', 'own_agent_assignment', true)
+    const assignAndRead = async (title: string, description?: string) => {
+      const { id } = await t.mutation(internal.machine.rest.createIssue, {
+        callerId: builderId,
+        access: 'write',
+        keyName: 'Builder',
+        body: JSON.stringify({
+          project: f.sub.id,
+          title,
+          description,
+          status: 'review',
+          assignee_id: f.admin.id,
+          reviewer_id: f.admin.id,
+        }),
+      })
+      await owner.mutation(api.messages.readItem, { org_id: f.org.id, issue_id: id })
+      return messagesFor(t, f.admin.id, id)
+    }
+    const draft = await assignAndRead('Check the draft', `For @[admin](user:${f.admin.id})`)
+    expect(draft).toMatchObject([
+      { kind: 'mention', detail: 'Mentioned you in the description. Ready for your review' },
+    ])
+    await set('inbox', 'assignment', false)
+    await set('inbox', 'own_agent_assignment', true)
+    expect(await assignAndRead('Check the revision')).toMatchObject([
+      { detail: 'Assigned to you. Ready for your review' },
+    ])
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('Check the draft')
+    expect(text).toContain('Builder (admin’s agent) updated your assignment')
+    expect(text).not.toContain('asked you to review')
+  })
+
+  it('routes later assignments from different owners’ agents independently', async () => {
+    const { t, f, task, builderId, checkerId, set, inbox, finish, sent } =
+      await setupAgentNotifications()
+    await set('inbox', 'assignment', false)
+    await set('inbox', 'own_agent_assignment', true)
+    await set('email', 'assignment', true)
+    const assign = (callerId: string, assignee_id: string | null) =>
+      t.mutation(internal.machine.mcp.updateIssue, {
+        callerId,
+        access: 'write',
+        ref: task.issue_id,
+        assignee_id,
+      })
+    await assign(builderId, f.admin.id)
+    await finish()
+    expect(sent).not.toHaveBeenCalled()
+    await assign(builderId, null)
+    await assign(checkerId, f.admin.id)
+    expect(await inbox()).toMatchObject([
+      {
+        unread_count: 1,
+        latest: { detail: 'Assigned to you', actor_name: 'Builder (admin’s agent)' },
+      },
+    ])
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('Checker (user’s agent) updated your assignment')
+    expect(text).not.toContain('Builder')
   })
 
   it('keeps an owner’s agent quiet until the owner opts in to its comments in the Inbox', async () => {

@@ -632,6 +632,10 @@ type MessageAddress = {
   items?: ItemEdits
 }
 
+function isHandoff(category: NotificationCategory): boolean {
+  return category === 'assignment' || category === 'own_agent_assignment' || category === 'review'
+}
+
 async function selectNotices(
   ctx: MutationCtx,
   recipient: Doc<'profiles'>,
@@ -657,11 +661,13 @@ async function selectNotices(
         if (!canAddress(actor, recipient)) continue
       } else if (actor?.personal_owner_id === recipient.id) {
         if (reason === 'comment') reason = 'own_agent_comment'
-        else if (reason !== 'assignment' && reason !== 'review') continue
+        else if (reason === 'assignment' && part.change === 'assignee')
+          reason = 'own_agent_assignment'
+        else if (!isHandoff(reason)) continue
       }
       if (preferences === undefined || preferences.inbox.includes(reason)) {
         include = true
-        if (reason === 'assignment' || reason === 'review') inboxHandoff = true
+        if (isHandoff(reason)) inboxHandoff = true
       }
       if (preferences?.canEmail(reason, occurred_at)) email.push({ part, category: reason })
     }
@@ -670,13 +676,13 @@ async function selectNotices(
   }
   if (notice.newFollower) {
     if (!inboxHandoff) inbox = inbox.filter((part) => part.category === 'mention')
-    if (!email.some(({ category }) => category === 'assignment' || category === 'review'))
+    if (!email.some(({ category }) => isHandoff(category)))
       email = email.filter(({ category }) => category === 'mention')
   }
   // Keep the mention first, then the recipient's handoffs before changes
   // to other people. The Inbox preview only has room for two lines.
   const order = ({ category }: NoticePart) =>
-    category === 'mention' ? 0 : category === 'assignment' || category === 'review' ? 1 : 2
+    category === 'mention' ? 0 : isHandoff(category) ? 1 : 2
   inbox.sort((a, b) => order(a) - order(b))
   const first = inbox[0]
   const message: MessageText | undefined = first && {
@@ -703,8 +709,8 @@ function isArchived(issue: Doc<'issues'>, project: Doc<'projects'> | null) {
 /* ------------------------------------------------------------- postMessage
  * THE single insert path (0109:95-114) — no other code may insert messages.
  * Silent drops, never errors: the actor's own copy, an agent's owner unless
- * mentioned, handed work or opted in to comments from their own agents
- * on tasks they follow, an inaccessible personal agent, a recipient outside
+ * their preferences allow the mention, assignment, review handoff or comment
+ * on a task they follow, an inaccessible personal agent, a recipient outside
  * the issue's org, a recipient without an inbox (a Viewer or Inactive agent,
  * lib/access.ts keepsInbox, which could never read or remove the row) and a
  * recipient who cannot see the project are all skipped without a trace — a
@@ -1866,6 +1872,12 @@ const followersFrom = (ctx: QueryCtx, issueId: string, after: string | undefined
     )
     .take(n)
 
+const directAssignment: NoticePart = {
+  category: 'assignment',
+  change: 'assignee',
+  line: ASSIGNED_TO_YOU,
+}
+
 function followerParts(
   note: FollowerNotice['note'] | Infer<typeof vCreatedNote>,
   projectId: string,
@@ -1881,7 +1893,7 @@ function followerParts(
   const assignee = note.assignee_id === profileId
   const reviewer = note.reviewer_id === profileId
   if (note.kind === 'created') {
-    if (assignee) mine.push({ category: 'assignment', line: ASSIGNED_TO_YOU })
+    if (assignee) mine.push(directAssignment)
     if (reviewer) mine.push({ category: 'review', line: REVIEW_READY })
     return mine
   }
@@ -1889,7 +1901,7 @@ function followerParts(
   const assigned =
     note.personal_assigned?.owner_id === owner ? note.personal_assigned.line : note.assigned
   if (assigned !== undefined) {
-    if (assignee) mine.push({ category: 'assignment', line: ASSIGNED_TO_YOU })
+    if (assignee) mine.push(directAssignment)
     else mine.push({ category: 'other', line: assigned, change: 'assignee' })
   }
   const returned = assignee && assigned === undefined

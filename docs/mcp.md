@@ -3563,8 +3563,16 @@ call whose text mentions more is refused with `a text can mention at most
 
 `list_inbox` reads only the caller's Inbox. A person's **My settings →
 Preferences → Notifications** choices apply to updates made through REST
-and MCP too. By default the Inbox receives mentions, assignments and work
-handed back, and `Ready for your review` messages.
+and MCP too. By default the Inbox receives mentions and
+`Ready for your review` messages, even from the recipient's personal agents.
+
+**Tasks assigned by others or handed back to you** is on by default for
+Inbox. It covers assignments from other people, their personal agents and
+organization agents, plus work handed back after review, even by the
+recipient's own personal agents. **Tasks assigned to you by your agents**
+covers assignments by the recipient's own personal agents at task creation
+or later. It is off by default for both Inbox and Email. The assignee
+still follows the task.
 
 **Comments from others on tasks you follow** covers new comments from
 other people, their personal agents and organization agents. It is on

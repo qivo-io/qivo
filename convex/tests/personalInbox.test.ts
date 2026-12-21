@@ -85,37 +85,46 @@ describe('personal agent Inboxes', () => {
     ])
   })
 
-  it('tells the owner once when their agent creates a task for them to do or review', async () => {
+  it('follows tasks assigned by the owner’s agents and still sends reviews and mentions', async () => {
     const { t, owner, builder, checker, project } = await setup()
-    const create = (agent: Participant, assignee_id?: string, description?: string) =>
+    const create = (
+      agent: Participant,
+      fields: { assignee_id?: string; reviewer_id?: string; description?: string },
+    ) =>
       t.mutation(internal.machine.rest.createIssue, {
         ...caller(agent),
         keyName: agent.name,
         body: JSON.stringify({
           project: project.project_id,
           title: 'Review the revised plan',
-          status: 'review',
-          reviewer_id: owner.id,
-          assignee_id,
-          description,
+          status: fields.reviewer_id ? 'review' : 'todo',
+          ...fields,
         }),
       })
-    const assigned = await create(builder, owner.id)
-    const review = await create(checker)
-    const mentioned = await create(builder, owner.id, `Please confirm, ${mention(owner)}.`)
+    const assigned = await create(builder, { assignee_id: owner.id })
+    const target = { org_id: owner.org_id, issue_id: assigned.id }
+    expect((await as(t, owner).query(api.issues.subscribers, target)).subscribers).toMatchObject([
+      { id: owner.id },
+    ])
+    const review = await create(checker, { reviewer_id: owner.id })
+    const mentioned = await create(builder, {
+      assignee_id: owner.id,
+      reviewer_id: owner.id,
+      description: `Please confirm, ${mention(owner)}.`,
+    })
     expect(await messagesFor(t, owner.id)).toMatchObject([
-      {
-        issue_id: assigned.id,
-        actor_id: builder.id,
-        detail: 'Assigned to you. Ready for your review',
-      },
       { issue_id: review.id, actor_id: checker.id, detail: 'Ready for your review' },
-      { issue_id: mentioned.id, kind: 'mention' },
+      {
+        issue_id: mentioned.id,
+        actor_id: builder.id,
+        kind: 'mention',
+        detail: 'Mentioned you in the description. Ready for your review',
+      },
     ])
   })
 
-  it('tells the human assignee when their agents assign and return work from review', async () => {
-    const { t, owner, builder, checker, task, notices } = await setup()
+  it('follows a later assignment silently but still tells the owner about review returns', async () => {
+    const { t, owner, builder, checker, task, target, notices } = await setup()
     await as(t, owner).mutation(api.issues.update, {
       org_id: owner.org_id,
       id: task.id,
@@ -125,6 +134,9 @@ describe('personal agent Inboxes', () => {
     const byBuilder = { ...caller(builder), ref: task.id }
     const byChecker = { ...caller(checker), ref: task.id }
     await t.mutation(edit, { ...byBuilder, assignee_id: owner.id })
+    expect((await as(t, owner).query(api.issues.subscribers, target)).subscribers).toMatchObject([
+      { id: owner.id },
+    ])
     await t.mutation(edit, { ...byBuilder, status: 'review' })
     await t.mutation(edit, { ...byChecker, status: 'progress' })
     await t.mutation(edit, { ...byBuilder, status: 'review' })
@@ -133,7 +145,6 @@ describe('personal agent Inboxes', () => {
     await t.mutation(edit, { ...byChecker, priority: 'high' })
     await t.finishAllScheduledFunctions(vi.runAllTimers)
     expect(await notices(owner)).toMatchObject([
-      { actor_id: builder.id, detail: 'Assigned to you' },
       { actor_id: checker.id, detail: 'Status: In Review → In Progress' },
       { actor_id: checker.id, detail: 'Reviewer removed (was Checker)' },
     ])
