@@ -58,6 +58,7 @@ import { DELAY_MARK, DELAY_UNKNOWN } from '../lib/delay'
 import { dayInSentence, deletedAtFull } from '../lib/deletedTime'
 import { closeOrAsk, questionOpen } from '../lib/discardQuestion'
 import { limitSentence, overLimit } from '../lib/fieldLimits'
+import { floatSlot } from '../lib/floatStack'
 import { lastInputWasPointer, restoreFocus } from '../lib/focusVisibility'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
 import { lazyFromModule } from '../lib/lazyModule'
@@ -92,11 +93,12 @@ import { attachmentBlock, linkBlock } from '../lib/taskCaps'
 import { markTaskFocus, restoreTaskFocus } from '../lib/taskFocus'
 import { type RefParts, refParts } from '../lib/taskReference'
 import { groupTotals } from '../lib/taskSections'
+import { TOAST_CLASS, toastLook } from '../lib/toasts'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { useBottomSnap } from '../lib/useBottomSnap'
 import { useConfirmArm } from '../lib/useConfirmArm'
 import { useMobile } from '../lib/useMobile'
-import { OUT_OF_USE } from '../lib/viewHidden'
+import { OUT_OF_USE, useViewHidden } from '../lib/viewHidden'
 import { loadDescEditor } from '../lib/workspaceChunks'
 import '../styles/mobile-issue.css'
 import { OwnerField } from '../components/AssigneeAvatar'
@@ -331,35 +333,50 @@ function SectionHead({
   )
 }
 
-function TaskIdButton({ id, onCopy }: { id: string; onCopy: () => void }) {
-  const hintKey = useIdID()
-  const [showHint, setShowHint] = useStateID(false)
+function TaskIdHint() {
+  const [visible, setVisible] = useStateID(false)
+  const hidden = useViewHidden()
   useEffectID(() => {
-    if (!showHint) return
-    window.showToast?.('Click to copy', 'info', { key: hintKey })
-    return () => window.dismissToast?.(hintKey)
-  }, [showHint, hintKey])
+    const timer = setTimeout(() => setVisible(true), 350)
+    return () => clearTimeout(timer)
+  }, [])
+  if (!visible || hidden) return null
+  const look = toastLook('info')
+  return createPortal(
+    <div className="planner-toast-host" aria-hidden="true">
+      <div data-floating-surface data-toast-tone="info" className={TOAST_CLASS}>
+        <Icon name={look.icon} size={16} color={look.color} />
+        <span>Click to copy</span>
+      </div>
+    </div>,
+    floatSlot('toasts'),
+  )
+}
 
+function TaskIdButton({ id, onCopy }: { id: string; onCopy: () => void }) {
+  const [hovering, setHovering] = useStateID(false)
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      noTooltip
-      data-issue-key
-      aria-label={`Copy task ID ${id}`}
-      className="-mx-1 border-0 px-1 select-none"
-      onPointerEnter={(event) => {
-        if (event.pointerType !== 'touch') setShowHint(true)
-      }}
-      onPointerLeave={() => setShowHint(false)}
-      onClick={() => {
-        setShowHint(false)
-        onCopy()
-      }}
-    >
-      <IssueKey id={id} />
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        noTooltip
+        data-issue-key
+        aria-label={`Copy task ID ${id}`}
+        className="-mx-1 border-0 px-1 select-text"
+        onPointerEnter={(event) => setHovering(event.pointerType !== 'touch' && !event.buttons)}
+        onPointerLeave={() => setHovering(false)}
+        onPointerDown={() => setHovering(false)}
+        onClick={() => {
+          setHovering(false)
+          onCopy()
+        }}
+      >
+        <IssueKey id={id} />
+      </Button>
+      {hovering && <TaskIdHint />}
+    </>
   )
 }
 
@@ -2870,7 +2887,10 @@ function IssueDetail({
     void copyText(it.key).then((ok) =>
       ok
         ? window.showToast?.(`Copied ${it.key} to clipboard`)
-        : window.showToast?.("Couldn't copy the task ID.", 'error'),
+        : window.showToast?.(
+            "Couldn't copy the task ID. Select the ID and copy it manually.",
+            'error',
+          ),
     )
   }
 
@@ -3882,7 +3902,7 @@ function IssueDetail({
 
   const headerId =
     it && !numberPending ? (
-      <TaskIdButton key={it.uuid} id={it.key} onCopy={copyId} />
+      <TaskIdButton key={`task-id:${it.uuid}`} id={it.key} onCopy={copyId} />
     ) : (
       <span data-issue-key className="inline-flex items-center">
         <IssueKey id={it?.key ?? ''} />
