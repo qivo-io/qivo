@@ -1,12 +1,14 @@
-/* Shareable app routes under /app/<org>/, where <org> is a slug or `~` for
-   cross-organization/account pages. Slug validation excludes `~`.
+/* My view uses /app/my/<view> when no task is open. Other routes use
+   /app/<org>/, where <org> is a slug or `~` for cross-organization and
+   account pages. Neither `my` nor `~` can be an organization slug.
 
    Routes (view = board|roadmap|overview; an address without one keeps the
    view on screen, at a boot the saved one, else the Board):
      <view>/tasks/<ref>        task over that view
      tasks/<ref>               task using saved view/scope
      [<view>/]p/<n>            project/sub-project scope
-     <view>/mine               My view, optionally /tasks/<ref>
+     <view>/mine/tasks/<ref>   task over My view
+     <view>/mine               old My view address
      settings/<page>           preferences, account, org-*, projects-* or team:<uuid>
      settings/project/<n>      project settings, by number or uuid; a number
                                the workspace does not hold is a numbered
@@ -50,6 +52,7 @@
    Legacy #/ links share parseSegments and are replaced by path routes;
    unrelated hashes, including auth fragments, are ignored. */
 
+import { LIMITS, SLUG_SHAPE } from '../../convex/lib/limits'
 import { parseIssueRef, UUID } from '../../convex/lib/taskRefs'
 import type { AddressedTask } from '../store/liveParts'
 import { ISSUE_PREFIX, MINE_SCOPE, P, type ProjectAsk } from '../store/planner'
@@ -91,16 +94,14 @@ const APP_PREFIX = '/app'
 
 /** The org segment for an address that is about no single organization. */
 export const ORG_NONE = '~'
+const MY_VIEW_SEGMENT = 'my'
 
 /** The Settings page that lists archived tasks, Settings › Projects ›
     Archived tasks. */
 export const ARCHIVED_TASKS_PAGE = 'projects-archived-tasks'
 
-/* The scope token that names no project row, My view's. It sits where a
-   project number would and shares the whole URL grammar, so the parser and
-   the builder ask this. The answer is the token itself, so callers compare
-   identity: moving in or out of it changes the pane, and that earns a
-   history entry. */
+/* Entering or leaving My view changes the pane behind an open task,
+   so it earns a history entry even when the task stays the same. */
 const sentinelOf = (s?: string | null): string | null => (s === MINE_SCOPE ? s : null)
 
 // "split" and "resources" were folded into the roadmap — old links still parse
@@ -116,6 +117,39 @@ const VIEW_TO_URL: Record<string, string> = {
   overview: 'overview',
   kanban: 'board',
   roadmap: 'roadmap',
+}
+
+const viewOf = (segment: string) =>
+  Object.hasOwn(URL_TO_VIEW, segment) ? URL_TO_VIEW[segment] : undefined
+
+function myViewRoute(seg: string[]) {
+  if (seg.length !== 2 || seg[0] !== MY_VIEW_SEGMENT) return undefined
+  const view = viewOf(seg[1])
+  return view && VIEW_TO_URL[view] === seg[1] ? { scope: MINE_SCOPE, view } : undefined
+}
+
+export function myViewBookmark(pathname: string, hash = ''): string | undefined {
+  if (pathname !== APP_PREFIX && !pathname.startsWith(`${APP_PREFIX}/`)) return undefined
+  const address = addressSegments(pathname, hash)
+  const [org, ...seg] = address
+  const slug = org?.toLowerCase()
+  if (slug === MY_VIEW_SEGMENT) {
+    const route = myViewRoute(address)
+    return route && buildPath(route)
+  }
+  if (!slug || (slug !== ORG_NONE && (slug.length > LIMITS.slug.max || !SLUG_SHAPE.test(slug))))
+    return undefined
+  const view = viewOf(seg[0])
+  const i = view ? 1 : 0
+  if (seg[i] !== MINE_SCOPE) return undefined
+  if (seg.length === i + 1)
+    return view ? buildPath({ scope: MINE_SCOPE, view }) : `${APP_PREFIX}/${ORG_NONE}/${MINE_SCOPE}`
+  if (seg.length !== i + 3 || seg[i + 1] !== 'tasks') return undefined
+  const task = parseIssueRef(seg[i + 2])
+  if (!task) return undefined
+  const ref = 'num' in task ? `${ISSUE_PREFIX}-${task.num}`.toLowerCase() : task.uuid
+  const prefix = view ? `/${VIEW_TO_URL[view]}` : ''
+  return `${APP_PREFIX}/${slug}${prefix}/${MINE_SCOPE}/tasks/${ref}`
 }
 
 /* The organization a project number of an address reads in: the one the
@@ -404,11 +438,9 @@ function parseSegments(seg: string[], org: string | undefined, orgUnknown: boole
     if (seg[i] === 'tasks') r.issue = issue(seg[i + 1])
     return r
   }
-  let i = 0
-  if (URL_TO_VIEW[seg[0]]) {
-    r.view = URL_TO_VIEW[seg[0]]
-    i = 1
-  }
+  const view = viewOf(seg[0])
+  const i = view ? 1 : 0
+  if (view) r.view = view
   /* "mine" sits where a project number would: the token IS the scope. It
      spans every organization, so the org segment in front of this form pins
      only how the issue reference behind it is read, never which projects
@@ -445,8 +477,8 @@ function resolveOrg(segment: string): { org?: string; orgUnknown: boolean } {
   return o ? { org: o.id, orgUnknown: false } : { orgUnknown: true }
 }
 
-/** The raw org segment of an app path — a slug, `~`, or '' when the path is
-    not an app address at all. Exported because the address book has to ask
+/** The raw first segment after /app, a slug, `~`, `my` or '' when absent.
+    Exported because the address book has to ask
     "which organization does this URL claim to be about?" before the route it
     describes has been resolved, and that question belongs to the grammar. */
 export function orgSegmentOf(pathname: string): string {
@@ -471,6 +503,8 @@ export function parsePath(pathname: string): Route | null {
   if (path !== APP_PREFIX && path.indexOf(`${APP_PREFIX}/`) !== 0) return null
   const seg = path.slice(APP_PREFIX.length).split('/').filter(Boolean).map(decodeURIComponent)
   if (!seg.length) return null // bare /app — the app's front door
+  const mine = myViewRoute(seg)
+  if (mine) return mine
   const { org, orgUnknown } = resolveOrg(seg[0])
   return parseSegments(seg.slice(1), org, orgUnknown)
 }
@@ -483,16 +517,15 @@ export function parsePath(pathname: string): Route | null {
     without a slug, which reads a number in the home organization only once
     the boot knows which that is, or names it by a ref no task can have. */
 export function addressedTask(pathname: string, hash: string): AddressedTask | undefined {
-  const { slug, task } = addressSegments(pathname, hash)
-  const named = task ? parseIssueRef(task) : null
-  if (!slug || slug === ORG_NONE || !named) return undefined
+  const [slug, ...seg] = addressSegments(pathname, hash)
+  if (!slug || slug === ORG_NONE || slug === MY_VIEW_SEGMENT) return undefined
+  const at = seg.indexOf('tasks')
+  const named = at === -1 ? null : parseIssueRef(seg[at + 1] ?? '')
+  if (!named) return undefined
   return { slug, ref: 'num' in named ? `${ISSUE_PREFIX}-${named.num}` : named.uuid }
 }
 
-/* The org segment and the task segment of an address, decoded as the
-   parsers read them: the path's, else the legacy hash's, whose org
-   segment is `#/o/<slug>/` (parseHash). */
-function addressSegments(pathname: string, hash: string): { slug?: string; task?: string } {
+function addressSegments(pathname: string, hash: string): string[] {
   const decoded = (s: string) =>
     s
       .split('/')
@@ -509,21 +542,12 @@ function addressSegments(pathname: string, hash: string): { slug?: string; task?
     path === APP_PREFIX || path.startsWith(`${APP_PREFIX}/`)
       ? decoded(path.slice(APP_PREFIX.length))
       : []
-  // past the org segment, as parsePath reads it; a path that names
-  // nothing past it leaves the hash's
-  let slug: string | undefined = app[0]
-  let seg = app.slice(1)
-  if (!seg.length) {
-    const h = (hash || '').replace(/^#/, '')
-    seg = h[0] === '/' ? decoded(h.slice(1)) : []
-    slug = undefined
-    if (seg[0] === 'o') {
-      slug = seg[1]
-      seg = seg.slice(2)
-    }
-  }
-  const at = seg.indexOf('tasks')
-  return { slug, task: at === -1 ? undefined : seg[at + 1] }
+  if (app.length > 1) return app
+  const h = (hash || '').replace(/^#/, '')
+  if (h[0] !== '/') return []
+  const seg = decoded(h.slice(1))
+  if (seg[0] !== 'o') return [ORG_NONE, ...seg]
+  return seg[1] === MY_VIEW_SEGMENT ? [] : seg.slice(1)
 }
 
 /* How many project pages the router remembers the address of
@@ -781,8 +805,7 @@ export function namesScopeById(path: string, scope: string | undefined): boolean
   return !!scope && isScopeAddress(path) && parsePath(path)?.scope === scope
 }
 
-/** The path this state is addressed by. Always `/app/<org>/…`. A
-    reference no address can name leaves the task out (unnamedRef). */
+/** A reference no address can name leaves the task out (unnamedRef). */
 export function buildPath(state: UiState): string {
   const s = unnamedRef(state.openIssue) ? { ...state, openIssue: null } : state
   const at = (orgId: string | null | undefined, rest: string) =>
@@ -847,7 +870,7 @@ export function buildPath(state: UiState): string {
      restore it from on the way back (scopeForIssue would land the reload on
      the issue's own sub-project and silently leave the mode). */
   if (sentinelOf(s.scope)) {
-    if (!s.openIssue) return at(null, `/${viewUrl}/${s.scope}`)
+    if (!s.openIssue) return `${APP_PREFIX}/${MY_VIEW_SEGMENT}/${viewUrl}`
     const it = taskNamed(String(s.openIssue))
     const ref = it ? it.ref : String(s.openIssue)
     return at(it?.org, `/${viewUrl}/${s.scope}/tasks/${encodeURIComponent(ref.toLowerCase())}`)

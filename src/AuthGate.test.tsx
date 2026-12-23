@@ -100,6 +100,7 @@ vi.mock('./store/planner', () => ({
   initStore: planner.initStore,
   // the task key's prefix, which the router reads an address's task by
   ISSUE_PREFIX: 'QN',
+  MINE_SCOPE: 'mine',
   P: {
     seatless: planner.seatless,
     getOAuthConnectionContext: planner.getOAuthConnectionContext,
@@ -989,6 +990,7 @@ describe('the boot on a task address', () => {
    browser that started it redeems (lib/providerSignIn.ts). */
 describe('a provider sign-in', () => {
   const task = '/app/north-star/tasks/qn-7'
+  const myViewTask = '/app/north-star/board/mine/tasks/qn-7'
   const preferences = '/app/~/settings/account-notifications'
   it.each([
     { where: 'a browser', from: '/app', back: '/app' },
@@ -1003,6 +1005,66 @@ describe('a provider sign-in', () => {
       back: preferences,
       provider: 'azure',
     },
+    {
+      where: 'a browser on My view in Board',
+      from: '/app/my/board?next=https://example.com#private',
+      back: '/app/my/board',
+    },
+    {
+      where: 'a browser on My view in Overview',
+      from: '/app/my/overview',
+      back: '/app/my/overview',
+      provider: 'azure',
+    },
+    {
+      where: 'a browser on My view in Roadmap',
+      from: '/app/my/roadmap',
+      back: '/app/my/roadmap',
+    },
+    {
+      where: 'a browser on an old My view bookmark',
+      from: '/app/~/board/mine',
+      back: '/app/my/board',
+    },
+    {
+      where: 'a browser on an old My view bookmark under an organization',
+      from: '/app/North-Star/split/mine?next=https://example.com#private',
+      back: '/app/my/roadmap',
+    },
+    {
+      where: 'a browser on a task over My view',
+      from: '/app/North-Star/board/mine/tasks/qn-7?next=https://example.com#private',
+      back: myViewTask,
+      provider: 'azure',
+    },
+    {
+      where: 'a browser on a My view bookmark without a view name',
+      from: '/app/~/mine',
+      back: '/app/~/mine',
+    },
+    {
+      where: 'a browser on an old My view hash link',
+      from: '/app#/board/mine',
+      back: '/app/my/board',
+    },
+    {
+      where: 'a browser on an old hash link to a task over My view',
+      from: '/app#/o/north-star/roadmap/mine/tasks/qn-7',
+      back: '/app/north-star/roadmap/mine/tasks/qn-7',
+    },
+    {
+      where: 'My view with an invalid organization',
+      from: '/app/north--star/board/mine/tasks/qn-7',
+      back: '/app',
+    },
+    {
+      where: 'My view with an invalid task',
+      from: '/app/north-star/board/mine/tasks/qn-0',
+      back: '/app',
+    },
+    { where: 'a longer path after a task over My view', from: `${myViewTask}/more`, back: '/app' },
+    { where: 'a task outside My view', from: '/app/north-star/board/tasks/qn-7', back: '/app' },
+    { where: 'a project hash link', from: '/app#/board/p/7', back: '/app' },
     { where: 'an invalid organization', from: '/app/north--star/tasks/qn-7', back: '/app' },
     { where: 'an invalid task', from: '/app/north-star/tasks/qn-0', back: '/app' },
     { where: 'a different route', from: `${task}/more`, back: '/app' },

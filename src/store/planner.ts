@@ -3119,8 +3119,8 @@ export const ISSUE_PREFIX = 'QN'
    views over the projects this login reaches, narrowed to the tasks owned by
    me (the assignee, or the reviewer while the task waits In Review; #314),
    on ANY seat I hold (0081), not just the home profile. It rides in the
-   app's `scope` state as this sentinel, routes as <view>/mine and switches
-   views like any project scope. It names no project, so it has no lead, no
+   app's `scope` state as this sentinel and switches views like any
+   project scope. It names no project, so it has no lead, no
    settings page, no archive and nowhere to create, which is what
    `P.isMineScope` asks; `P.project('mine')` stays undefined, and every
    consumer goes through `P.scopeInfo`. It is the only such sentinel: the

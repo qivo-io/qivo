@@ -571,9 +571,11 @@ describe('opening the remembered project or the first in the sidebar', { timeout
       expect(location.pathname).toBe('/app/testbed/board/p/10')
       await leave()
     }
+    const entries = history.length
     await app(structuredClone(snap), '/app/testbed/board/mine', remembering(LUMA))
     await until(() => shown() === 'kanban', 'My view’s Board')
-    expect(location.pathname).toBe('/app/~/board/mine')
+    expect(location.pathname).toBe('/app/my/board')
+    expect(history.length).toBe(entries)
     await leave()
     // an address that once named all projects names no scope, so the
     // startup rule opens the remembered project in place, which the
@@ -781,7 +783,7 @@ describe('what is remembered', { timeout: 60_000 }, () => {
     // which opens the remembered project by the startup rule, and Team sync
     // leave it
     await click(q('aside [data-mine-nav]'))
-    await until(() => location.pathname === '/app/~/overview/mine', 'My view')
+    await until(() => location.pathname === '/app/my/overview', 'My view')
     await click(q('aside [data-all-nav]'))
     await until(() => location.pathname === '/app/~/projects', 'the directory')
     await go('/app/~/board/all')
@@ -1052,7 +1054,7 @@ describe('the access guard and Settings', { timeout: 60_000 }, () => {
     await until(() => picks().includes(LUMA), 'the parent')
     await leave()
     // My view stays as it is
-    for (const address of ['/app/~/board/mine']) {
+    for (const address of ['/app/my/board']) {
       await app(structuredClone(snap), address)
       await until(() => shown() === 'kanban', 'the Board')
       publish({ ...server, access: [], delivered_at: '2026-09-15T09:00:00.000Z' })

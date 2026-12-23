@@ -151,8 +151,11 @@ describe('generateSlug — private.org_slug (0107)', () => {
     expect(await t.run((ctx) => generateSlug(ctx, '  Nimbus  Labs!  '))).toBe('nimbus-labs')
   })
 
-  it("a reserved word is skipped like a taken one — 'Admin' ⇒ admin-2, never a refusal", async () => {
-    expect(await t.run((ctx) => generateSlug(ctx, 'Admin'))).toBe('admin-2')
+  it.each([
+    ['Admin', 'admin-2'],
+    ['My', 'my-2'],
+  ])('skips the reserved address for %s and assigns %s', async (name, slug) => {
+    expect(await t.run((ctx) => generateSlug(ctx, name))).toBe(slug)
   })
 
   it('probes past taken slugs: acme, acme-2 held ⇒ acme-3', async () => {
@@ -178,9 +181,9 @@ describe('generateSlug — private.org_slug (0107)', () => {
 })
 
 describe('assertSlugAvailable — the setSlug refusal taxonomy', () => {
-  it('a reserved word refuses under slug_reserved with the server sentence', async () => {
+  it.each(['admin', 'my'])('refuses the reserved address %s with slug_reserved', async (slug) => {
     const err = await expectRefusal(
-      t.run((ctx) => assertSlugAvailable(ctx, 'admin')),
+      t.run((ctx) => assertSlugAvailable(ctx, slug)),
       'conflict',
     )
     expect(err.data.reason).toBe('slug_reserved')

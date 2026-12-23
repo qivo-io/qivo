@@ -77,7 +77,7 @@ vi.mock('./lib/auth', () => ({
 
 const AT = '2026-09-14T08:00:00.000Z'
 // My view's Board, which names no organization
-const MINE_BOARD = '/app/~/board/mine'
+const MINE_BOARD = '/app/my/board'
 // a task whose id sorts from here on is one still to arrive: its window's
 // read waits until arrive()
 const LAST_WINDOW = 'fc000000'

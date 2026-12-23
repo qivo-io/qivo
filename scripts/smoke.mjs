@@ -1297,7 +1297,7 @@ try {
   const myTasks = phoneNavigation.getByRole('button', { name: 'My tasks', exact: true })
   await myTasks.focus()
   await pageA.keyboard.press('Enter')
-  const myTasksURL = `${BASE}/app/~/board/mine`
+  const myTasksURL = `${BASE}/app/my/board`
   await pageA.waitForURL(myTasksURL)
   await pageA.locator(PHONE_LIST).waitFor({ state: 'visible' })
   if ((await myTasks.getAttribute('aria-current')) !== 'page')
@@ -1546,7 +1546,7 @@ try {
   }
   const roadmapPreferencesBefore = await pageA.evaluate(roadmapPreferences)
   await pageA.locator('.mobile-view-switch').getByRole('radio', { name: 'Roadmap' }).click()
-  const roadmapURL = `${BASE}/app/~/roadmap/mine`
+  const roadmapURL = `${BASE}/app/my/roadmap`
   await pageA.waitForURL(roadmapURL)
   const agenda = pageA.locator('.mobile-roadmap-agenda')
   await agenda.waitFor({ state: 'visible' })
