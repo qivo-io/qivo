@@ -119,22 +119,36 @@ const VIEW_TO_URL: Record<string, string> = {
   roadmap: 'roadmap',
 }
 
+const viewOf = (segment: string) =>
+  Object.hasOwn(URL_TO_VIEW, segment) ? URL_TO_VIEW[segment] : undefined
+
 function myViewRoute(seg: string[]) {
-  const [slug, view, scope] = seg
-  if (!Object.hasOwn(URL_TO_VIEW, view)) return undefined
-  const name = URL_TO_VIEW[view]
-  const current = seg.length === 2 && slug === MY_VIEW_SEGMENT && VIEW_TO_URL[name] === view
-  const legacy =
-    seg.length === 3 &&
-    scope === MINE_SCOPE &&
-    (slug === ORG_NONE || (slug.length <= LIMITS.slug.max && SLUG_SHAPE.test(slug)))
-  return current || legacy ? { scope: MINE_SCOPE, view: name } : undefined
+  if (seg.length !== 2 || seg[0] !== MY_VIEW_SEGMENT) return undefined
+  const view = viewOf(seg[1])
+  return view && VIEW_TO_URL[view] === seg[1] ? { scope: MINE_SCOPE, view } : undefined
 }
 
-export function myViewBookmark(pathname: string): string | undefined {
-  if (!pathname.startsWith(`${APP_PREFIX}/`)) return undefined
-  const route = myViewRoute(pathname.slice(APP_PREFIX.length).split('/').filter(Boolean))
-  return route && buildPath(route)
+export function myViewBookmark(pathname: string, hash = ''): string | undefined {
+  if (pathname !== APP_PREFIX && !pathname.startsWith(`${APP_PREFIX}/`)) return undefined
+  const address = addressSegments(pathname, hash)
+  const [slug, ...seg] = address
+  if (slug === MY_VIEW_SEGMENT) {
+    const route = myViewRoute(address)
+    return route && buildPath(route)
+  }
+  if (!slug || (slug !== ORG_NONE && (slug.length > LIMITS.slug.max || !SLUG_SHAPE.test(slug))))
+    return undefined
+  const view = viewOf(seg[0])
+  const i = view ? 1 : 0
+  if (seg[i] !== MINE_SCOPE) return undefined
+  if (seg.length === i + 1)
+    return view ? buildPath({ scope: MINE_SCOPE, view }) : `${APP_PREFIX}/${ORG_NONE}/${MINE_SCOPE}`
+  if (seg.length !== i + 3 || seg[i + 1] !== 'tasks') return undefined
+  const task = parseIssueRef(seg[i + 2])
+  if (!task) return undefined
+  const ref = 'num' in task ? `${ISSUE_PREFIX}-${task.num}`.toLowerCase() : task.uuid
+  const prefix = view ? `/${VIEW_TO_URL[view]}` : ''
+  return `${APP_PREFIX}/${slug}${prefix}/${MINE_SCOPE}/tasks/${ref}`
 }
 
 /* The organization a project number of an address reads in: the one the
@@ -423,11 +437,9 @@ function parseSegments(seg: string[], org: string | undefined, orgUnknown: boole
     if (seg[i] === 'tasks') r.issue = issue(seg[i + 1])
     return r
   }
-  let i = 0
-  if (URL_TO_VIEW[seg[0]]) {
-    r.view = URL_TO_VIEW[seg[0]]
-    i = 1
-  }
+  const view = viewOf(seg[0])
+  const i = view ? 1 : 0
+  if (view) r.view = view
   /* "mine" sits where a project number would: the token IS the scope. It
      spans every organization, so the org segment in front of this form pins
      only how the issue reference behind it is read, never which projects
@@ -504,16 +516,15 @@ export function parsePath(pathname: string): Route | null {
     without a slug, which reads a number in the home organization only once
     the boot knows which that is, or names it by a ref no task can have. */
 export function addressedTask(pathname: string, hash: string): AddressedTask | undefined {
-  const { slug, task } = addressSegments(pathname, hash)
-  const named = task ? parseIssueRef(task) : null
-  if (!slug || slug === ORG_NONE || slug === MY_VIEW_SEGMENT || !named) return undefined
+  const [slug, ...seg] = addressSegments(pathname, hash)
+  if (!slug || slug === ORG_NONE || slug === MY_VIEW_SEGMENT) return undefined
+  const at = seg.indexOf('tasks')
+  const named = at === -1 ? null : parseIssueRef(seg[at + 1] ?? '')
+  if (!named) return undefined
   return { slug, ref: 'num' in named ? `${ISSUE_PREFIX}-${named.num}` : named.uuid }
 }
 
-/* The org segment and the task segment of an address, decoded as the
-   parsers read them: the path's, else the legacy hash's, whose org
-   segment is `#/o/<slug>/` (parseHash). */
-function addressSegments(pathname: string, hash: string): { slug?: string; task?: string } {
+function addressSegments(pathname: string, hash: string): string[] {
   const decoded = (s: string) =>
     s
       .split('/')
@@ -530,21 +541,12 @@ function addressSegments(pathname: string, hash: string): { slug?: string; task?
     path === APP_PREFIX || path.startsWith(`${APP_PREFIX}/`)
       ? decoded(path.slice(APP_PREFIX.length))
       : []
-  // past the org segment, as parsePath reads it; a path that names
-  // nothing past it leaves the hash's
-  let slug: string | undefined = app[0]
-  let seg = app.slice(1)
-  if (!seg.length) {
-    const h = (hash || '').replace(/^#/, '')
-    seg = h[0] === '/' ? decoded(h.slice(1)) : []
-    slug = undefined
-    if (seg[0] === 'o') {
-      slug = seg[1]
-      seg = seg.slice(2)
-    }
-  }
-  const at = seg.indexOf('tasks')
-  return { slug, task: at === -1 ? undefined : seg[at + 1] }
+  if (app.length > 1) return app
+  const h = (hash || '').replace(/^#/, '')
+  if (h[0] !== '/') return []
+  const seg = decoded(h.slice(1))
+  if (seg[0] !== 'o') return [ORG_NONE, ...seg]
+  return seg[1] === MY_VIEW_SEGMENT ? [] : seg.slice(1)
 }
 
 /* How many project pages the router remembers the address of

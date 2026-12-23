@@ -62,7 +62,7 @@ import { ISSUE_PREFIX, initStore, P } from './store/planner'
 
 const App = lazyFromModule(loadWorkspace, (module) => module.default)
 
-function signInPath(path: string): string {
+function signInPath(path: string, hash: string): string {
   if (path === '/app/~/settings/account-notifications') return path
   const task = addressedTask(path, '')
   if (
@@ -73,7 +73,7 @@ function signInPath(path: string): string {
     path === `/app/${task.slug}/tasks/${task.ref.toLowerCase()}`
   )
     return path
-  return myViewBookmark(path) ?? '/app'
+  return myViewBookmark(path, hash) ?? '/app'
 }
 
 function handoffDesktopOAuth(url: URL): boolean {
@@ -888,7 +888,7 @@ export function AuthGate() {
       const returnURL = desktop
         ? (await desktop.auth.beginOAuth()).callbackURL
         : !connection && mode === 'in'
-          ? `${location.origin}${signInPath(location.pathname)}`
+          ? `${location.origin}${signInPath(location.pathname, location.hash)}`
           : authReturnURL
       const callbackURL = startProviderSignIn(returnURL, provider)
       const { data, error } = await withinRequestBudget((signal) =>

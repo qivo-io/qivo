@@ -469,8 +469,7 @@ Qivo reserves `my` for **My view**, which shows each person their own work
 across organizations. You can bookmark `qivo.io/app/my/board`,
 `qivo.io/app/my/overview` or `qivo.io/app/my/roadmap`. Older bookmarks
 such as `qivo.io/app/~/board/mine` and `qivo.io/app/acme/board/mine` still
-work. Qivo updates the address in your browser when you open one. If you
-sign in with Google or Microsoft, Qivo opens the view you bookmarked.
+work. Qivo updates the address in your browser when you open one.
 
 Inbox, All projects and your account use `~` in place of an organization
 name, as in `qivo.io/app/~/inbox` and `qivo.io/app/~/projects`. The former
@@ -485,15 +484,18 @@ project list and says that the project is not available to you.
 Opening a task adds a path such as `/tasks/qn-482` to the address so a
 reload preserves both the task and the view. In My view, the address also
 names the task's organization, as in `qivo.io/app/acme/board/mine/tasks/qn-482`.
+If you open a My view bookmark and sign in with Google or Microsoft in
+your browser, Qivo returns you to the same Board, Overview or Roadmap.
+Any task you had open when you saved the bookmark reopens over My view.
 
 **Copy link** uses a saved task's short permanent address. While a new
 task is saving, it uses a longer link that works once the task is saved.
 Opening a saved task from a link, a bookmark, a reload or Back or Forward
 shows it as soon as the server responds, even while other tasks load.
 A link opens the task in the organization its address names, never
-another organization's task with the same number. Opening it keeps the
-project you opened last if that project holds the task; otherwise, once the
-task has loaded, it opens the task's project. Back or Forward to such an
+another organization's task with the same number. A short task link keeps
+the project you opened last if that project holds the task. Otherwise,
+Qivo opens the task's project once the task loads. Back or Forward to such an
 address, on the view you are on, keeps the project instead while its page
 holds something Qivo asks about before you leave it, such as a planning
 session's changed dates. The task's window then opens over that page.
