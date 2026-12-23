@@ -1,12 +1,14 @@
-/* Shareable app routes under /app/<org>/, where <org> is a slug or `~` for
-   cross-organization/account pages. Slug validation excludes `~`.
+/* My view uses /app/my/<view> when no task is open. Other routes use
+   /app/<org>/, where <org> is a slug or `~` for cross-organization and
+   account pages. Neither `my` nor `~` can be an organization slug.
 
    Routes (view = board|roadmap|overview; an address without one keeps the
    view on screen, at a boot the saved one, else the Board):
      <view>/tasks/<ref>        task over that view
      tasks/<ref>               task using saved view/scope
      [<view>/]p/<n>            project/sub-project scope
-     <view>/mine               My view, optionally /tasks/<ref>
+     <view>/mine/tasks/<ref>   task over My view
+     <view>/mine               old My view address
      settings/<page>           preferences, account, org-*, projects-* or team:<uuid>
      settings/project/<n>      project settings, by number or uuid; a number
                                the workspace does not hold is a numbered
@@ -50,6 +52,7 @@
    Legacy #/ links share parseSegments and are replaced by path routes;
    unrelated hashes, including auth fragments, are ignored. */
 
+import { LIMITS, SLUG_SHAPE } from '../../convex/lib/limits'
 import { parseIssueRef, UUID } from '../../convex/lib/taskRefs'
 import type { AddressedTask } from '../store/liveParts'
 import { ISSUE_PREFIX, MINE_SCOPE, P, type ProjectAsk } from '../store/planner'
@@ -91,16 +94,14 @@ const APP_PREFIX = '/app'
 
 /** The org segment for an address that is about no single organization. */
 export const ORG_NONE = '~'
+const MY_VIEW_SEGMENT = 'my'
 
 /** The Settings page that lists archived tasks, Settings › Projects ›
     Archived tasks. */
 export const ARCHIVED_TASKS_PAGE = 'projects-archived-tasks'
 
-/* The scope token that names no project row, My view's. It sits where a
-   project number would and shares the whole URL grammar, so the parser and
-   the builder ask this. The answer is the token itself, so callers compare
-   identity: moving in or out of it changes the pane, and that earns a
-   history entry. */
+/* Entering or leaving My view changes the pane behind an open task,
+   so it earns a history entry even when the task stays the same. */
 const sentinelOf = (s?: string | null): string | null => (s === MINE_SCOPE ? s : null)
 
 // "split" and "resources" were folded into the roadmap — old links still parse
@@ -116,6 +117,24 @@ const VIEW_TO_URL: Record<string, string> = {
   overview: 'overview',
   kanban: 'board',
   roadmap: 'roadmap',
+}
+
+function myViewRoute(seg: string[]) {
+  const [slug, view, scope] = seg
+  if (!Object.hasOwn(URL_TO_VIEW, view)) return undefined
+  const name = URL_TO_VIEW[view]
+  const current = seg.length === 2 && slug === MY_VIEW_SEGMENT && VIEW_TO_URL[name] === view
+  const legacy =
+    seg.length === 3 &&
+    scope === MINE_SCOPE &&
+    (slug === ORG_NONE || (slug.length <= LIMITS.slug.max && SLUG_SHAPE.test(slug)))
+  return current || legacy ? { scope: MINE_SCOPE, view: name } : undefined
+}
+
+export function myViewBookmark(pathname: string): string | undefined {
+  if (!pathname.startsWith(`${APP_PREFIX}/`)) return undefined
+  const route = myViewRoute(pathname.slice(APP_PREFIX.length).split('/').filter(Boolean))
+  return route && buildPath(route)
 }
 
 /* The organization a project number of an address reads in: the one the
@@ -445,8 +464,8 @@ function resolveOrg(segment: string): { org?: string; orgUnknown: boolean } {
   return o ? { org: o.id, orgUnknown: false } : { orgUnknown: true }
 }
 
-/** The raw org segment of an app path — a slug, `~`, or '' when the path is
-    not an app address at all. Exported because the address book has to ask
+/** The raw first segment after /app, a slug, `~`, `my` or '' when absent.
+    Exported because the address book has to ask
     "which organization does this URL claim to be about?" before the route it
     describes has been resolved, and that question belongs to the grammar. */
 export function orgSegmentOf(pathname: string): string {
@@ -471,6 +490,8 @@ export function parsePath(pathname: string): Route | null {
   if (path !== APP_PREFIX && path.indexOf(`${APP_PREFIX}/`) !== 0) return null
   const seg = path.slice(APP_PREFIX.length).split('/').filter(Boolean).map(decodeURIComponent)
   if (!seg.length) return null // bare /app — the app's front door
+  const mine = myViewRoute(seg)
+  if (mine) return mine
   const { org, orgUnknown } = resolveOrg(seg[0])
   return parseSegments(seg.slice(1), org, orgUnknown)
 }
@@ -485,7 +506,7 @@ export function parsePath(pathname: string): Route | null {
 export function addressedTask(pathname: string, hash: string): AddressedTask | undefined {
   const { slug, task } = addressSegments(pathname, hash)
   const named = task ? parseIssueRef(task) : null
-  if (!slug || slug === ORG_NONE || !named) return undefined
+  if (!slug || slug === ORG_NONE || slug === MY_VIEW_SEGMENT || !named) return undefined
   return { slug, ref: 'num' in named ? `${ISSUE_PREFIX}-${named.num}` : named.uuid }
 }
 
@@ -781,8 +802,7 @@ export function namesScopeById(path: string, scope: string | undefined): boolean
   return !!scope && isScopeAddress(path) && parsePath(path)?.scope === scope
 }
 
-/** The path this state is addressed by. Always `/app/<org>/…`. A
-    reference no address can name leaves the task out (unnamedRef). */
+/** A reference no address can name leaves the task out (unnamedRef). */
 export function buildPath(state: UiState): string {
   const s = unnamedRef(state.openIssue) ? { ...state, openIssue: null } : state
   const at = (orgId: string | null | undefined, rest: string) =>
@@ -847,7 +867,7 @@ export function buildPath(state: UiState): string {
      restore it from on the way back (scopeForIssue would land the reload on
      the issue's own sub-project and silently leave the mode). */
   if (sentinelOf(s.scope)) {
-    if (!s.openIssue) return at(null, `/${viewUrl}/${s.scope}`)
+    if (!s.openIssue) return `${APP_PREFIX}/${MY_VIEW_SEGMENT}/${viewUrl}`
     const it = taskNamed(String(s.openIssue))
     const ref = it ? it.ref : String(s.openIssue)
     return at(it?.org, `/${viewUrl}/${s.scope}/tasks/${encodeURIComponent(ref.toLowerCase())}`)

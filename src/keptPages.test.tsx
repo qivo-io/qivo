@@ -336,24 +336,24 @@ const hiddenPages = () =>
 
 describe('the main pages kept while the person uses the app', { timeout: 30_000 }, () => {
   it('keeps each page opened, unloads Settings, and releases the hidden pages after 30 idle minutes', async () => {
-    history.replaceState(null, '', '/app/~/board/mine')
-    const org = await boot()
+    history.replaceState(null, '', '/app/my/board')
+    await boot()
     const board = await shownPage('kanban')
-    await go(`/app/${org}/overview/mine`)
+    await go('/app/my/overview')
     const overview = await shownPage('overview')
-    await go(`/app/${org}/roadmap/mine`)
+    await go('/app/my/roadmap')
     await shownPage('roadmap')
-    await go(`/app/${org}/inbox`)
+    await go('/app/~/inbox')
     const inbox = await shownPage('inbox')
     expect(hiddenPages().sort()).toEqual(['kanban', 'overview', 'roadmap'])
 
     // back to a kept page: the same elements show again
-    await go(`/app/${org}/board/mine`)
+    await go('/app/my/board')
     expect(await shownPage('kanban')).toBe(board)
     expect(board.isConnected && overview.isConnected && inbox.isConnected).toBe(true)
 
     // Settings shows over the kept pages, and goes when the person leaves
-    await go(`/app/${org}/settings/account`)
+    await go('/app/~/settings/account')
     await waitFor(() => document.querySelector('[data-settings-page]'), 'Settings')
     expect(hiddenPages().sort()).toEqual(['inbox', 'kanban', 'overview', 'roadmap'])
     const back = await waitFor(
@@ -382,7 +382,7 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(board.isConnected).toBe(true)
 
     // a released page opens anew, as on a first visit
-    await go(`/app/${org}/overview/mine`)
+    await go('/app/my/overview')
     const again = await shownPage('overview')
     expect(again).not.toBe(overview)
     expect(hiddenPages()).toEqual(['kanban'])

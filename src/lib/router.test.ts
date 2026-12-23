@@ -248,6 +248,16 @@ describe('parsePath — the org segment', () => {
     expect(parsePath('/app/~/tasks/qn-5')!.issue).toBe(byNumber(HOME, 5))
   })
 
+  it('does not resolve project or task numbers under /app/my', () => {
+    expect(parsePath('/app/my/board/p/1')).toEqual({ view: 'kanban', unheld: null })
+    expect(parsePath('/app/my/board/tasks/qn-5')).toEqual({ view: 'kanban' })
+    expect(addressedTask('/app/my/board/tasks/qn-5', '')).toBeUndefined()
+    expect(addressedTask('/app/acme/board/mine/tasks/qn-5', '')).toEqual({
+      slug: 'acme',
+      ref: 'QN-5',
+    })
+  })
+
   it('a slug this login cannot resolve resolves NOTHING, rather than falling home', () => {
     // the same number exists at home, so a home-first fallback would silently
     // open MY project 1 when handed a link to someone else's
@@ -270,6 +280,9 @@ describe('parsePath — the org segment', () => {
 
 describe('parsePath — scopes and pages', () => {
   it('reads My view with and without a view', () => {
+    expect(parsePath('/app/my/board')).toEqual({ view: 'kanban', scope: 'mine' })
+    expect(parsePath('/app/my/overview')).toEqual({ view: 'overview', scope: 'mine' })
+    expect(parsePath('/app/my/roadmap')).toEqual({ view: 'roadmap', scope: 'mine' })
     expect(parsePath('/app/~/mine')).toEqual({ scope: 'mine' })
     expect(parsePath('/app/~/roadmap/mine')).toEqual({ view: 'roadmap', scope: 'mine' })
     expect(parseHash('#/board/mine')).toEqual({ view: 'kanban', scope: 'mine' })
@@ -510,10 +523,9 @@ describe('buildPath', () => {
   })
 
   it('names NO organization for the addresses that are about none', () => {
-    // both sentinels span every org; the inbox does too; an account page is
-    // about a person
-    expect(buildPath({ scope: 'mine', view: 'kanban' })).toBe('/app/~/board/mine')
-    expect(buildPath({ scope: 'mine', view: 'overview' })).toBe('/app/~/overview/mine')
+    expect(buildPath({ scope: 'mine', view: 'kanban' })).toBe('/app/my/board')
+    expect(buildPath({ scope: 'mine', view: 'overview' })).toBe('/app/my/overview')
+    expect(buildPath({ scope: 'mine', view: 'roadmap' })).toBe('/app/my/roadmap')
     expect(buildPath({ inboxOpen: true })).toBe('/app/~/inbox')
     expect(buildPath({ settingsPage: 'preferences' })).toBe('/app/~/settings/preferences')
     expect(buildPath({ settingsPage: 'account' })).toBe('/app/~/settings/account')
@@ -812,7 +824,7 @@ describe('buildPath', () => {
     ]
     expect(paths).toEqual([
       '/app/~/inbox',
-      '/app/~/board/mine',
+      '/app/my/board',
       '/app/home/board/p/7',
       '/app/home/sync/all',
       '/app/~',
@@ -1027,7 +1039,7 @@ describe('pathMatchesState — replace in place vs. a new history entry', () => 
   })
 
   it('the canonical path for a state matches it', () => {
-    expect(pathMatchesState('/app/~/board/mine', { scope: 'mine', view: 'kanban' })).toBe(true)
+    expect(pathMatchesState('/app/my/board', { scope: 'mine', view: 'kanban' })).toBe(true)
     expect(
       pathMatchesState('/app/home/board/mine/tasks/qn-9', {
         scope: 'mine',
@@ -1042,7 +1054,7 @@ describe('pathMatchesState — replace in place vs. a new history entry', () => 
 
   it('changing scope is a navigation, not a normalization', () => {
     expect(pathMatchesState('/app/home/board/p/7', { scope: 'mine', view: 'kanban' })).toBe(false)
-    expect(pathMatchesState('/app/~/board/mine', { scope: 'p-home-7', view: 'kanban' })).toBe(false)
+    expect(pathMatchesState('/app/my/board', { scope: 'p-home-7', view: 'kanban' })).toBe(false)
   })
 
   it('entering or leaving a sentinel scope with a task open earns an entry', () => {

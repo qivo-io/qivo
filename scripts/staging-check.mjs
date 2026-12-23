@@ -10003,7 +10003,7 @@ async function overviewMilestonesCheck() {
       await toggle.click()
       await pastRow.waitFor({ timeout: 60_000 })
       // My view's Overview: `mine` with no projects, M's milestone with its name
-      await fresh(`${cfg.appOrigin}/app/~/overview/mine`)
+      await fresh(`${cfg.appOrigin}/app/my/overview`)
       const args = asked()
       expect(
         args.some((a) => a.mine === true && Array.isArray(a.projects) && a.projects.length === 0),
@@ -13322,7 +13322,7 @@ async function startupSelectionCheck() {
     )
     // 2. My view and All projects leave it as it is
     await app.locator('aside [data-mine-nav]').click()
-    expect(await until(async () => path().endsWith('/mine'), 30_000), 'My view did not open')
+    expect(await until(async () => path() === '/app/my/board', 30_000), 'My view did not open')
     await app.locator('aside [data-all-nav]').click()
     expect(await until(async () => path().endsWith('/projects'), 30_000), 'the directory')
     eq(await remembered(), S1.id, 'the remembered project after My view and All projects')

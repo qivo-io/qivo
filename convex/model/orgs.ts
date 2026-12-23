@@ -4,7 +4,7 @@
  *   nameInitials     fold, THEN cut to two
  *   cleanOrgName     the organization name's length cap
  *   slug machinery   the generator, the shape check and the reserved-word
- *                    list (the reserved word is `qivo`)
+ *                    list
  *   counters         the per-org issue and project numbers (org_counters),
  *                    and the helpers that insert an organization with its
  *                    org_counters and org_ready rows and delete them
@@ -141,11 +141,9 @@ export async function assertOrgExpected(
 }
 
 /* ---------------------------------------------------------------------- slug
- * One constant serves the validator AND the generator — the SQL carried two
- * copies (a privilege constraint on CHECK expressions) and proved them equal;
- * here the duplication simply does not exist. List verbatim from 0107. */
+ * An organization cannot use the address of My view, /app/my/<view>. */
 const RESERVED_WORDS =
-  'about|accept|account|accounts|admin|administrator|api|app|apps|archive|assets|auth|billing|blog|board|callback|cdn|changelog|checkout|confirm|contact|cookies|dashboard|demo|doc|docs|download|downloads|email|enterprise|faq|favicon|features|feed|ftp|graphql|help|home|images|img|inbox|integrations|internal|invite|invites|join|legal|login|logout|mail|mcp|me|media|new|news|notifications|oauth|onboarding|org|organization|organizations|orgs|overview|partners|payment|payments|plans|press|pricing|privacy|project|projects|public|qivo|register|rest|reset|roadmap|robots|root|search|security|settings|setup|share|shared|signin|signout|signup|sitemap|sso|static|status|subscribe|subscription|support|system|task|tasks|team|teams|terms|test|token|trial|upgrade|user|users|verify|webhook|webhooks|welcome|www'
+  'about|accept|account|accounts|admin|administrator|api|app|apps|archive|assets|auth|billing|blog|board|callback|cdn|changelog|checkout|confirm|contact|cookies|dashboard|demo|doc|docs|download|downloads|email|enterprise|faq|favicon|features|feed|ftp|graphql|help|home|images|img|inbox|integrations|internal|invite|invites|join|legal|login|logout|mail|mcp|me|media|my|new|news|notifications|oauth|onboarding|org|organization|organizations|orgs|overview|partners|payment|payments|plans|press|pricing|privacy|project|projects|public|qivo|register|rest|reset|roadmap|robots|root|search|security|settings|setup|share|shared|signin|signout|signup|sitemap|sso|static|status|subscribe|subscription|support|system|task|tasks|team|teams|terms|test|token|trial|upgrade|user|users|verify|webhook|webhooks|welcome|www'
 
 const RESERVED_SLUGS: ReadonlySet<string> = new Set(RESERVED_WORDS.split('|'))
 

@@ -376,7 +376,7 @@ describe('a person with a project', () => {
     await shows(MEMBER)
     await publish({ ...snap, delivered_at: '2026-09-15T10:00:00.000Z' })
     await vi.waitFor(() => expect(document.body.textContent).not.toContain(MEMBER))
-    expect(location.pathname).toBe('/app/~/overview/mine')
+    expect(location.pathname).toBe('/app/my/overview')
     // My view is never remembered
     expect(remembered(snap)).toBeUndefined()
   })

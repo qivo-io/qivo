@@ -54,7 +54,7 @@ import { LOAD_FAULT_TEXT, loadFailureText } from './lib/loadFailure'
 import { oauthConnectRequest, oauthNeedsLogin } from './lib/oauthConnection'
 import { reloadPage } from './lib/pageHistory'
 import { endProviderSignIn, PROVIDER_SIGN_IN_MS, startProviderSignIn } from './lib/providerSignIn'
-import { addressedTask } from './lib/router'
+import { addressedTask, myViewBookmark } from './lib/router'
 import { unconfirmedNote } from './lib/unconfirmedNote'
 import { beginUpdateBlock, isUpdateBlocked, useUpdateBlocker } from './lib/updateSafety'
 import { loadWorkspace, preloadWorkspacePage } from './lib/workspacePreload'
@@ -62,16 +62,18 @@ import { ISSUE_PREFIX, initStore, P } from './store/planner'
 
 const App = lazyFromModule(loadWorkspace, (module) => module.default)
 
-function isNotificationPath(path: string): boolean {
-  if (path === '/app/~/settings/account-notifications') return true
+function signInPath(path: string): string {
+  if (path === '/app/~/settings/account-notifications') return path
   const task = addressedTask(path, '')
-  return (
-    !!task &&
+  if (
+    task &&
     task.slug.length <= LIMITS.slug.max &&
     SLUG_SHAPE.test(task.slug) &&
     task.ref.startsWith(`${ISSUE_PREFIX}-`) &&
     path === `/app/${task.slug}/tasks/${task.ref.toLowerCase()}`
   )
+    return path
+  return myViewBookmark(path) ?? '/app'
 }
 
 function handoffDesktopOAuth(url: URL): boolean {
@@ -885,8 +887,8 @@ export function AuthGate() {
       const desktop = window.qivoDesktop
       const returnURL = desktop
         ? (await desktop.auth.beginOAuth()).callbackURL
-        : !connection && mode === 'in' && isNotificationPath(location.pathname)
-          ? `${location.origin}${location.pathname}`
+        : !connection && mode === 'in'
+          ? `${location.origin}${signInPath(location.pathname)}`
           : authReturnURL
       const callbackURL = startProviderSignIn(returnURL, provider)
       const { data, error } = await withinRequestBudget((signal) =>

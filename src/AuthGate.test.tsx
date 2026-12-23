@@ -100,6 +100,7 @@ vi.mock('./store/planner', () => ({
   initStore: planner.initStore,
   // the task key's prefix, which the router reads an address's task by
   ISSUE_PREFIX: 'QN',
+  MINE_SCOPE: 'mine',
   P: {
     seatless: planner.seatless,
     getOAuthConnectionContext: planner.getOAuthConnectionContext,
@@ -1002,6 +1003,37 @@ describe('a provider sign-in', () => {
       from: preferences,
       back: preferences,
       provider: 'azure',
+    },
+    {
+      where: 'a browser on My view in Board',
+      from: '/app/my/board?next=https://example.com#private',
+      back: '/app/my/board',
+    },
+    {
+      where: 'a browser on My view in Overview',
+      from: '/app/my/overview',
+      back: '/app/my/overview',
+      provider: 'azure',
+    },
+    {
+      where: 'a browser on My view in Roadmap',
+      from: '/app/my/roadmap',
+      back: '/app/my/roadmap',
+    },
+    {
+      where: 'a browser on an old My view bookmark',
+      from: '/app/~/board/mine',
+      back: '/app/my/board',
+    },
+    {
+      where: 'a browser on an old My view bookmark under an organization',
+      from: '/app/north-star/split/mine?next=https://example.com#private',
+      back: '/app/my/roadmap',
+    },
+    {
+      where: 'a browser on a task over My view',
+      from: '/app/north-star/board/mine/tasks/qn-7',
+      back: '/app',
     },
     { where: 'an invalid organization', from: '/app/north--star/tasks/qn-7', back: '/app' },
     { where: 'an invalid task', from: '/app/north-star/tasks/qn-0', back: '/app' },
