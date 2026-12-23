@@ -327,14 +327,22 @@ describe('pushThenProbe', () => {
     const probe = vi.fn(async (site, options) => {
       steps.push(`probe ${site} demo ${options.demo}`)
     })
-    await pushThenProbe({ CONVEX_DEPLOY_KEY: 'k' }, { run, command: 'node scripts/x.mjs', probe })
+    const env = {
+      CONVEX_DEPLOY_KEY: 'prod:fixture-otter-12|test-only',
+      CONVEX_DEPLOY_CONFIG: '{"format":"vercelOidc","tokenAlias":"other-project"}',
+      VERCEL_OIDC_TOKEN: 'test-only',
+    }
+    await pushThenProbe(env, { run, command: 'node scripts/x.mjs', probe })
     expect(steps).toEqual(['convex deploy', `probe ${SITE} demo false`])
     expect(run.mock.calls[0].slice(0, 2)).toEqual([
       'npx',
       ['convex', 'deploy', '--cmd', 'node scripts/x.mjs'],
     ])
-    const file = run.mock.calls[0][2].env.QIVO_SITE_URL_FILE
-    expect(run.mock.calls[0][2].env.CONVEX_DEPLOY_KEY).toBe('k')
+    const child = run.mock.calls[0][2].env
+    expect(child.CONVEX_DEPLOY_KEY).toBe('prod:fixture-otter-12|test-only')
+    expect(child.CONVEX_DEPLOY_CONFIG).toBe('')
+    expect(child.VERCEL_OIDC_TOKEN).toBe('test-only')
+    const file = child.QIVO_SITE_URL_FILE
     expect(file.startsWith(tmpdir())).toBe(true)
     expect(existsSync(dirname(file))).toBe(false)
   })

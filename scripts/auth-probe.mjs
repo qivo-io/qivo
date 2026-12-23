@@ -235,7 +235,9 @@ export async function pushThenProbe(
   try {
     run('npx', ['convex', 'deploy', '--cmd', command], {
       stdio: 'inherit',
-      env: { ...env, QIVO_SITE_URL_FILE: file },
+      // Convex can replace the checked key with one from Vercel. An empty
+      // config also prevents the CLI from loading one from an env file.
+      env: { ...env, CONVEX_DEPLOY_CONFIG: '', QIVO_SITE_URL_FILE: file },
     })
     let site
     try {
