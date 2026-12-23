@@ -131,7 +131,8 @@ function myViewRoute(seg: string[]) {
 export function myViewBookmark(pathname: string, hash = ''): string | undefined {
   if (pathname !== APP_PREFIX && !pathname.startsWith(`${APP_PREFIX}/`)) return undefined
   const address = addressSegments(pathname, hash)
-  const [slug, ...seg] = address
+  const [org, ...seg] = address
+  const slug = org?.toLowerCase()
   if (slug === MY_VIEW_SEGMENT) {
     const route = myViewRoute(address)
     return route && buildPath(route)

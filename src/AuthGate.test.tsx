@@ -1028,12 +1028,12 @@ describe('a provider sign-in', () => {
     },
     {
       where: 'a browser on an old My view bookmark under an organization',
-      from: '/app/north-star/split/mine?next=https://example.com#private',
+      from: '/app/North-Star/split/mine?next=https://example.com#private',
       back: '/app/my/roadmap',
     },
     {
       where: 'a browser on a task over My view',
-      from: `${myViewTask}?next=https://example.com#private`,
+      from: '/app/North-Star/board/mine/tasks/qn-7?next=https://example.com#private',
       back: myViewTask,
       provider: 'azure',
     },
