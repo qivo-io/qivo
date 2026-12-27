@@ -29,7 +29,7 @@ const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate:
 // the live double of the store that loaded last, whose project cache reads
 // a case can hold
 const double = vi.hoisted(() => ({
-  live: null as null | { forceProjectNav(force: { byIdsLoading?: boolean } | null): void },
+  live: null as null | { forceProjectNav(force: ForcedProjectNav | null): void },
 }))
 vi.mock('../lib/convex', async () => {
   const live = (await import('../store/guard/liveDouble.setup')).liveOver(network)
@@ -984,6 +984,47 @@ describe('the states', { timeout: 60_000 }, () => {
 })
 
 describe('rows', { timeout: 60_000 }, () => {
+  it('keeps Project settings and Archived tasks in place while checking access for New sub-project…', async () => {
+    const next = base(true, 'admin')
+    const managed = top(next, 'Home project')
+    const led = top(next, 'Partner launch', { org: PARTNER, lead: true })
+    const used = top(next, 'Partner support', { org: PARTNER })
+    await load(next)
+    await render('mine')
+    double.live?.forceProjectNav({ byIdsLoading: true })
+    const buttons = () => [...find('[data-slot="popover-content"]').querySelectorAll('button')]
+    const labels = () => buttons().map((button) => button.textContent?.trim())
+    const shared = ['Project settings', 'Archived tasks']
+
+    await click(find('[aria-label="Project actions"]', row(used)))
+    expect(labels()).toEqual(shared)
+    await click(buttons()[0])
+    expect(actions.openSettings).toHaveBeenCalledWith(`project:${used}`)
+
+    await click(find('[aria-label="Project actions"]', row(managed)))
+    expect(labels()).toEqual(['Checking access…', ...shared])
+    await act(async () => double.live?.forceProjectNav({ unchecked: NAV_UNCHECKED }))
+    await vi.waitFor(() => expect(store.P.projectState(managed)).toBe('unchecked'))
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+    expect(labels()).toEqual(["Couldn't check access", ...shared])
+    expect(buttons()[0].disabled).toBe(true)
+    await click(buttons()[2])
+    expect(actions.openArchivedTasks).toHaveBeenCalledWith(managed)
+
+    double.live?.forceProjectNav({ byIdsLoading: true })
+    await click(find('[aria-label="Project actions"]', row(led)))
+    expect(labels()).toEqual(['Checking access…', ...shared])
+    await click(buttons()[0])
+    expect(actions.openProject.mock.calls).toEqual([[used], [managed]])
+    expect(actions.newProject).not.toHaveBeenCalled()
+    await act(async () => double.live?.forceProjectNav(null))
+    await vi.waitFor(() => expect(store.P.projectState(led)).toBe('ok'))
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+    expect(labels()).toEqual(['New sub-project…', ...shared])
+    await click(buttons()[0])
+    expect(actions.newProject).toHaveBeenCalledWith({ parent: led }, expect.any(Function))
+  })
+
   it('offers New sub-project… where the person leads, and opens every row at once with its facts seeded', async () => {
     const next0 = base()
     const led = top(next0, 'Led by me', { lead: true })

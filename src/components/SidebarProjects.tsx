@@ -131,11 +131,39 @@ import { useProjects } from './useProjects'
 
 type Actions = Record<string, (...args: unknown[]) => void>
 
-/** Names project `id` with the project cache while a row's open menu
-    shows, so its New sub-project offer reads the person's level. */
-function RowNamed({ id }: { id: string }) {
-  useProjects([id])
-  return null
+function NewSubprojectItem({
+  row,
+  close,
+  actions,
+}: {
+  row: NavPageRow
+  close: () => void
+  actions: Actions
+}) {
+  useProjects([row.id])
+  if (!P.canManageOwnProjectAccess(row.id)) {
+    const state = P.projectState(row.id)
+    if (state !== 'loading' && state !== 'failed' && state !== 'unchecked') return null
+    const seat = P.seatIn(row.org_id)
+    if (!seat || (seat !== row.lead_id && !P.isAdmin(seat))) return null
+    return (
+      <MenuItem disabled>
+        {state === 'loading' ? 'Checking access…' : "Couldn't check access"}
+      </MenuItem>
+    )
+  }
+  return (
+    <MenuItem
+      onClick={(e) => {
+        const trigger = menuTrigger(e.currentTarget)
+        close()
+        actions.newProject({ parent: row.id }, () => trigger)
+      }}
+    >
+      <Icon name="plus" size={16} />
+      New sub-project…
+    </MenuItem>
+  )
 }
 
 /** App's request to focus row `id` once the tree shows it; `n` tells two
@@ -425,19 +453,7 @@ export function SidebarProjects({
           >
             {(close) => (
               <>
-                <RowNamed id={row.id} />
-                {P.canManageOwnProjectAccess(row.id) && (
-                  <MenuItem
-                    onClick={(e) => {
-                      const trigger = menuTrigger(e.currentTarget)
-                      close()
-                      actions.newProject({ parent: row.id }, () => trigger)
-                    }}
-                  >
-                    <Icon name="plus" size={16} />
-                    New sub-project…
-                  </MenuItem>
-                )}
+                <NewSubprojectItem row={row} close={close} actions={actions} />
                 <MenuItem
                   onClick={() => {
                     close()
