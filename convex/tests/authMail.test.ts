@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { components, internal } from '../_generated/api'
 import authSchema from '../betterAuth/schema'
 import { asciiEmail, cleanEmail } from '../lib/email'
-import { newT, plantSeat, withOrg } from './helpers.setup'
+import { newT, plantSeat, runInAuth, withOrg } from './helpers.setup'
 
 const APP = 'http://localhost:5199'
 const SITE = 'https://some.convex.site'
@@ -65,9 +65,18 @@ function backend(mail = true) {
   /** Signs up and follows the verification link. */
   const confirmed = async (email: string) => {
     provider.mockClear()
-    expect((await signUp(email)).status).toBe(200)
+    const signup = await post('sign-up/email', {
+      email,
+      password: PASSWORD,
+      name: 'Mail test',
+      callbackURL: `${APP}/app#verify`,
+    })
+    expect(signup.status).toBe(200)
     const url = link(letters()[0])
-    expect((await t.fetch(`${url.pathname}${url.search}`)).status).toBe(302)
+    const verified = await t.fetch(`/api/auth/verify-email?${url.hash.slice('#verify?'.length)}`, {
+      headers: { Origin: APP, 'better-auth-cookie': cookies(signup) },
+    })
+    expect(await json(verified)).toEqual({ status: true, user: { email } })
     provider.mockClear()
   }
   return { t, provider, post, signUp, letters, link, confirmed }
@@ -85,7 +94,7 @@ const cookies = (response: Response) =>
   getCookie(getSetCookie(response.headers.get('set-better-auth-cookie') ?? ''))
 
 function appSignup() {
-  const { t, post, letters, link, confirmed } = backend()
+  const { t, post, letters, link, confirmed, provider } = backend()
   const email = 'newcomer@example.test'
   const register = async ({
     callbackURL = `${APP}/app#verify`,
@@ -106,10 +115,10 @@ function appSignup() {
   }
   const get = (path: string, cookie: string) =>
     t.fetch(`/api/auth/${path}`, { headers: { Origin: APP, 'better-auth-cookie': cookie } })
-  const verifyResponse = (cookie: string, token?: string) => {
-    const params = new URLSearchParams(link(letters()[0]).hash.slice('#verify?'.length))
-    return get(`verify-email?token=${token ?? params.get('token')}`, cookie)
-  }
+  const firstToken = () =>
+    new URLSearchParams(link(letters()[0]).hash.slice('#verify?'.length)).get('token')!
+  const verifyResponse = (cookie: string, token?: string) =>
+    get(`verify-email?token=${token ?? firstToken()}`, cookie)
   const verify = async (cookie: string, token?: string) => {
     const response = await verifyResponse(cookie, token)
     expect(response.status, await response.text()).toBe(200)
@@ -134,6 +143,8 @@ function appSignup() {
     confirmed,
     email,
     register,
+    provider,
+    firstToken,
     verify,
     verifyResponse,
     session,
@@ -157,15 +168,108 @@ describe('the first password sign-in', () => {
     expect(await verify(signup)).not.toContain('.session_token=')
   })
 
-  it('verifies in a different browser and requires the password even if the original browser follows later', async () => {
-    const { email, register, post, verify, session, letters, link } = appSignup()
+  it('leaves the login inactive in every browser until the link and password are used together', async () => {
+    const { email, register, post, verifyResponse, session, letters, link, firstToken } =
+      appSignup()
     const callback = `${APP}/app/~/connect?client_id=client&sig=abc%2Bdef`
     const signup = await register({ callbackURL: `${callback}#verify` })
     expect(link(letters()[0]).href.split('#')[0]).toBe(callback)
-    expect(await verify('')).not.toContain('.session_token=')
-    expect(await verify(signup)).not.toContain('.session_token=')
-    const signedIn = await post('sign-in/email', { email, password: PASSWORD })
+    const challenge = await verifyResponse('')
+    expect(challenge.status).toBe(200)
+    expect(challenge.headers.get('cache-control')).toBe('no-store')
+    expect(cookies(challenge)).not.toContain('.session_token=')
+    expect(await json(challenge)).toEqual({
+      status: false,
+      passwordRequired: true,
+      user: { email },
+    })
+    const body = { email, verificationToken: firstToken(), callbackURL: `${APP}/app#verify` }
+    const wrong = await post('sign-in/email', { ...body, password: 'wrong' })
+    expect((await json(wrong)).code).toBe('INVALID_EMAIL_OR_PASSWORD')
+    expect(cookies(wrong)).not.toContain('.session_token=')
+    expect(letters()).toHaveLength(1)
+    const other = await post('sign-in/email', { email, password: PASSWORD }, signup)
+    expect((await json(other)).code).toBe('EMAIL_NOT_VERIFIED')
+    expect(cookies(other)).not.toContain('.session_token=')
+    const signedIn = await post('sign-in/email', { ...body, password: PASSWORD })
+    expect(signedIn.status).toBe(200)
+    expect(signedIn.headers.get('cache-control')).toBe('no-store')
+    expect(await json(signedIn)).toMatchObject({
+      redirect: false,
+      user: { email, emailVerified: true },
+    })
     expect(await session(cookies(signedIn))).toMatchObject({ user: { email, emailVerified: true } })
+    expect(letters()).toHaveLength(2)
+    const replay = await verifyResponse(signup)
+    expect(await json(replay)).toEqual({ status: true, user: { email } })
+    expect(cookies(replay)).not.toContain('.session_token=')
+  })
+
+  it('refuses invalid, mismatched and expired proof at password entry without sending a replacement', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { register, firstToken, email, post, letters, verifyResponse } = appSignup()
+    await register()
+    const verificationToken = firstToken()
+    const other = 'another@example.test'
+    await register({ address: other })
+    const complete = (address: string, token: string) =>
+      post('sign-in/email', { email: address, password: PASSWORD, verificationToken: token })
+    expect((await json(await complete(other, verificationToken))).code).toBe('INVALID_TOKEN')
+    expect((await json(await complete(email, 'broken'))).code).toBe('INVALID_TOKEN')
+    expect((await json(await verifyResponse(''))).passwordRequired).toBe(true)
+    vi.setSystemTime(Date.now() + 3_601_000)
+    const expired = await complete(email, verificationToken)
+    expect(expired.status).toBe(401)
+    expect((await json(expired)).code).toBe('INVALID_TOKEN')
+    expect(cookies(expired)).not.toContain('.session_token=')
+    expect(letters()).toHaveLength(2)
+    expect((await json(await post('sign-in/email', { email, password: PASSWORD }))).code).toBe(
+      'EMAIL_NOT_VERIFIED',
+    )
+  })
+
+  it('does not activate a signup through a callback or without its browser binding', async () => {
+    const { t, email, register, firstToken, post, verifyResponse } = appSignup()
+    const signup = await register()
+    const response = await t.fetch(`/api/auth/verify-email?token=${firstToken()}&callbackURL=%2F`)
+    expect(response.headers.get('location')).toBe(`${APP}/app#verify?token=${firstToken()}`)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    await runInAuth(t, async (ctx) => {
+      for (const row of await ctx.db.query('verification').collect()) await ctx.db.delete(row._id)
+    })
+    const challenge = await verifyResponse(signup)
+    expect(await json(challenge)).toEqual({
+      status: false,
+      passwordRequired: true,
+      user: { email },
+    })
+    expect((await json(await post('sign-in/email', { email, password: PASSWORD }))).code).toBe(
+      'EMAIL_NOT_VERIFIED',
+    )
+  })
+
+  it('keeps a different session when the link and password are supplied in that browser', async () => {
+    const { register, firstToken, post, confirmed, email, session, verifyResponse } = appSignup()
+    const other = 'other@example.test'
+    await confirmed(other)
+    const cookie = cookies(await post('sign-in/email', { email: other, password: PASSWORD }))
+    await register()
+    const body = { email, password: PASSWORD, verificationToken: firstToken() }
+    const refused = await post('sign-in/email', body, cookie)
+    expect(refused.status).toBe(403)
+    expect((await json(refused)).code).toBe('ACCOUNT_MISMATCH')
+    expect(cookies(refused)).not.toContain('.session_token=')
+    expect(await session(cookie)).toMatchObject({ user: { email: other } })
+    expect((await json(await verifyResponse(''))).passwordRequired).toBe(true)
+  })
+
+  it('does not activate the account on a rejected sign-in request', async () => {
+    const { email, register, firstToken, post, verifyResponse } = appSignup()
+    await register()
+    const body = { email, password: PASSWORD, verificationToken: firstToken(), rememberMe: 'yes' }
+    const refused = await post('sign-in/email', body)
+    expect(refused.status).toBe(400)
+    expect((await json(await verifyResponse(''))).passwordRequired).toBe(true)
   })
 
   it('gives a duplicate signup the same cookie format but no right to sign in', async () => {
@@ -286,7 +390,8 @@ describe('the first password sign-in', () => {
   })
 
   it('keeps the session when a signed-in user verifies a replacement link', async () => {
-    const { t, email, confirmed, post, replace, verifyResponse, session } = appSignup()
+    const { t, email, confirmed, post, replace, verifyResponse, session, letters, link } =
+      appSignup()
     await confirmed(email)
     const signedIn = cookies(await post('sign-in/email', { email, password: PASSWORD }))
     await t.mutation(components.betterAuth.adapter.updateOne, {
@@ -296,6 +401,10 @@ describe('the first password sign-in', () => {
         update: { emailVerified: false },
       },
     })
+    expect(await session(signedIn)).toMatchObject({ user: { email, emailVerified: false } })
+    expect((await post('send-verification-email', { email }, signedIn)).status).toBe(200)
+    const unbound = await verifyResponse('', link(letters()[0]).searchParams.get('token')!)
+    expect((await json(unbound)).passwordRequired).toBe(true)
     expect(await session(signedIn)).toMatchObject({ user: { email, emailVerified: false } })
     const { cookie, token } = await replace(`${APP}/app#verify`, signedIn)
     const response = await verifyResponse(`${signedIn}; ${cookie}`, token)
@@ -342,23 +451,27 @@ describe('the first password sign-in', () => {
     expect(await verify(earlier.cookie, earlier.token)).not.toContain('.session_token=')
   })
 
-  it('verifies without signing in when the signup browser opens another browser’s replacement', async () => {
-    const { register, replace, verify, session } = appSignup()
+  it('keeps automatic sign-in for the requesting browser when another opens its replacement', async () => {
+    const { register, replace, verify, verifyResponse, session, email } = appSignup()
     const signup = await register()
     const { cookie, token } = await replace()
-    expect(await verify(signup, token)).not.toContain('.session_token=')
-    expect(await verify(cookie, token)).not.toContain('.session_token=')
+    expect((await json(await verifyResponse(signup, token))).passwordRequired).toBe(true)
+    expect(await session(await verify(cookie, token))).toMatchObject({
+      user: { email, emailVerified: true },
+    })
     expect(await verify(signup)).not.toContain('.session_token=')
     expect(await session(cookie)).toBeNull()
   })
 
   it('does not let a new browser sign in with a previous replacement for the same address', async () => {
-    const { register, replace, verify } = appSignup()
+    const { register, replace, verify, verifyResponse } = appSignup()
     await register()
     const first = await replace()
     const second = await replace()
-    expect(await verify(second.cookie, first.token)).not.toContain('.session_token=')
-    expect(await verify(second.cookie, second.token)).not.toContain('.session_token=')
+    expect((await json(await verifyResponse(second.cookie, first.token))).passwordRequired).toBe(
+      true,
+    )
+    expect(await verify(second.cookie, second.token)).toContain('.session_token=')
   })
 
   it('keeps verified sign-in in place and still checks the password', async () => {
@@ -376,14 +489,14 @@ describe('the first password sign-in', () => {
 
   it('never signs in with an unmarked replacement even if it is sent in the same second', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    const { email, register, post, verify, letters, link } = appSignup()
+    const { email, register, post, verifyResponse, letters, link } = appSignup()
     const signup = await register()
     expect((await post('sign-in/email', { email, password: PASSWORD })).status).toBe(403)
     const replacement = link(letters()[1])
     expect(replacement.origin).toBe(SITE)
-    expect(await verify(signup, replacement.searchParams.get('token')!)).not.toContain(
-      '.session_token=',
-    )
+    const result = await verifyResponse(signup, replacement.searchParams.get('token')!)
+    expect(cookies(result)).not.toContain('.session_token=')
+    expect(await json(result)).toEqual({ status: false, passwordRequired: true, user: { email } })
   })
 })
 
@@ -406,7 +519,11 @@ it('delivers verification and reset links through the mail provider and consumes
   const verified = await t.fetch(`${verifyUrl.pathname}${verifyUrl.search}`)
   expect(verified.status).toBe(302)
   expect(verified.headers.get('cache-control')).toBe('no-store')
-  expect((await post('sign-in/email', { email, password: PASSWORD })).status).toBe(200)
+  const verificationToken = verifyUrl.searchParams.get('token')!
+  expect(verified.headers.get('location')).toBe(`${APP}/app#verify?token=${verificationToken}`)
+  const completed = await post('sign-in/email', { email, password: PASSWORD, verificationToken })
+  expect(completed.status).toBe(200)
+  expect((await json(completed)).user).toMatchObject({ email, emailVerified: true })
 
   provider.mockClear()
   const reset = await post('request-password-reset', { email, redirectTo: `${APP}/app?reset=1` })
@@ -658,8 +775,8 @@ describe('a person is told when their email could not be sent', () => {
     expect(provider).not.toHaveBeenCalled()
   })
 
-  it('tells a signed-in unconfirmed login that its resend could not be sent', async () => {
-    const { t, post, provider, confirmed } = backend()
+  it('lets a provider-only login verify without a password after a failed resend', async () => {
+    const { t, post, provider, confirmed, letters, link, session } = appSignup()
     await confirmed('provider-login@example.test')
     const signin = await post('sign-in/email', {
       email: 'provider-login@example.test',
@@ -669,13 +786,15 @@ describe('a person is told when their email could not be sent', () => {
       .get('set-better-auth-cookie')
       ?.match(/(?:^|,\s*)([^=;,]*session_token=[^;]+)/)?.[1]
     expect(cookie).toBeTruthy()
-    // a provider login arrives unconfirmed with a session, as Entra's do
-    await t.mutation(components.betterAuth.adapter.updateOne, {
-      input: {
-        model: 'user',
-        where: [{ field: 'email', value: 'provider-login@example.test' }],
-        update: { emailVerified: false },
-      },
+    await runInAuth(t, async (ctx) => {
+      const user = await ctx.db.query('user').unique()
+      const account = await ctx.db.query('account').unique()
+      await ctx.db.patch(user!._id, { emailVerified: false })
+      await ctx.db.patch(account!._id, {
+        providerId: 'microsoft',
+        accountId: 'test-provider-id',
+        password: undefined,
+      })
     })
     provider.mockImplementation(async () => refused())
     const input = { email: 'provider-login@example.test', callbackURL: `${APP}/app` }
@@ -690,5 +809,11 @@ describe('a person is told when their email could not be sent', () => {
     const again = await post('send-verification-email', input, cookie)
     expect(again.status, await again.text()).toBe(200)
     expect(provider).toHaveBeenCalledOnce()
+    const url = link(letters()[0])
+    const verified = await t.fetch(`${url.pathname}${url.search}`)
+    expect(verified.headers.get('location')).toBe(input.callbackURL)
+    expect(await session(cookie!)).toMatchObject({
+      user: { email: input.email, emailVerified: true },
+    })
   })
 })

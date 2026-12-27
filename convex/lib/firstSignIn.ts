@@ -1,6 +1,16 @@
-import type { AuthEndpointContext } from '@better-auth/core/context'
-import type { BetterAuthPlugin, User } from 'better-auth'
-import { createAuthMiddleware, createEmailVerificationToken, isAPIError } from 'better-auth/api'
+import { type AuthEndpointContext, getCurrentAuthEndpointContext } from '@better-auth/core/context'
+import { BASE_ERROR_CODES } from '@better-auth/core/error'
+import type { BetterAuthPlugin, GenericEndpointContext, User } from 'better-auth'
+import {
+  APIError,
+  createAuthMiddleware,
+  createEmailVerificationToken,
+  formCsrfMiddleware,
+  getSession,
+  isAPIError,
+  NO_STORE_HEADERS,
+  signInEmail,
+} from 'better-auth/api'
 import { setSessionCookie } from 'better-auth/cookies'
 import { verifyJWT } from 'better-auth/crypto'
 import { sha256hex } from '../machine/auth'
@@ -10,6 +20,68 @@ const LIFETIME = 3600
 const COOKIE = 'signup'
 const identifier = (user: User) => `qivo-signup:${user.id}`
 const binding = (proof: string, token: string) => sha256hex(`${proof}:${token}`)
+
+type SignInBody = {
+  callbackURL?: unknown
+  oauth_query?: unknown
+  verificationToken?: unknown
+}
+
+const invalidLink = () =>
+  new APIError(
+    'UNAUTHORIZED',
+    {
+      code: 'INVALID_TOKEN',
+      message: 'This link is invalid or expired. Sign in to get a new link.',
+    },
+    NO_STORE_HEADERS,
+  )
+
+async function completeVerification(ctx: GenericEndpointContext, verificationToken: unknown) {
+  // Before hooks run ahead of Better Auth's sign-in validation and form origin check.
+  const parsed = signInEmail().options.body.safeParse(ctx.body)
+  if (!parsed.success || !ctx.context.options.emailAndPassword?.enabled) return
+  await formCsrfMiddleware(ctx)
+  const { email, password } = parsed.data
+  if (typeof verificationToken !== 'string') throw invalidLink()
+  const claims = await verifyJWT<{ email?: unknown; userId?: unknown; updateTo?: unknown }>(
+    verificationToken,
+    ctx.context.secret,
+  )
+  if (
+    claims?.email !== email.toLowerCase() ||
+    typeof claims.userId !== 'string' ||
+    claims.updateTo !== undefined
+  )
+    throw invalidLink()
+  const headers = new Headers(ctx.headers)
+  const cookie = headers.get('better-auth-cookie')
+  if (cookie) headers.append('cookie', cookie)
+  const session = await getSession()({
+    context: ctx.context,
+    headers,
+    query: { disableRefresh: true },
+  })
+  if (session && session.user.id !== claims.userId)
+    throw new APIError(
+      'FORBIDDEN',
+      { code: 'ACCOUNT_MISMATCH', message: 'Sign out of the other account first.' },
+      NO_STORE_HEADERS,
+    )
+  const adapter = ctx.context.internalAdapter
+  const record = await adapter.findUserByEmail(claims.email)
+  if (record?.user.id !== claims.userId) throw invalidLink()
+  if (record.user.emailVerified) return
+  const credential = await adapter.findCredentialAccount(record.user.id)
+  if (
+    !credential?.password ||
+    password.length > ctx.context.password.config.maxPasswordLength ||
+    !(await ctx.context.password.verify({ hash: credential.password, password }))
+  )
+    throw new APIError('UNAUTHORIZED', BASE_ERROR_CODES.INVALID_EMAIL_OR_PASSWORD, NO_STORE_HEADERS)
+  await adapter.consumeVerificationValue(identifier(record.user))
+  await adapter.updateUser(record.user.id, { emailVerified: true })
+}
 
 function verificationReturn(callback: unknown, origins: string[]) {
   if (typeof callback !== 'string') return null
@@ -38,6 +110,41 @@ export function firstSignIn(origins: string[], mail: AuthMailState) {
   let landing: ReturnType<typeof verificationReturn> = null
   let pending: { user: User; token: string } | undefined
   let verified: User | undefined
+  let needsPassword: string | undefined
+  let bound = false
+
+  const beforeEmailVerification = async (user: User) => {
+    const ctx = getCurrentAuthEndpointContext()
+    const adapter = ctx.context.internalAdapter
+    const accounts = await adapter.findAccounts(user.id)
+    if (
+      accounts.length &&
+      accounts.every(({ providerId }) => providerId === 'google' || providerId === 'microsoft')
+    )
+      return
+    const query = ctx.query as { token?: unknown; callbackURL?: unknown }
+    if (typeof query.token !== 'string') throw invalidLink()
+    if (query.callbackURL === undefined) {
+      const cookie = ctx.context.createAuthCookie(COOKIE, { maxAge: LIFETIME })
+      const presented = await ctx.getSignedCookie?.(
+        cookie.name,
+        `qivo-signup:${ctx.context.secret}`,
+      )
+      if (presented) {
+        const id = identifier(user)
+        const expected = await binding(presented, query.token)
+        if (
+          (await adapter.findVerificationValue(id))?.value === expected &&
+          (await adapter.consumeVerificationValue(id))?.value === expected
+        ) {
+          bound = true
+          return
+        }
+      }
+    }
+    needsPassword = user.email
+    throw new APIError('FORBIDDEN', { code: 'PASSWORD_REQUIRED' })
+  }
 
   const verificationLink = async (endpoint: AuthEndpointContext, user: User, original: string) => {
     if (!landing) return null
@@ -66,8 +173,12 @@ export function firstSignIn(origins: string[], mail: AuthMailState) {
         {
           matcher: (ctx) => ctx.path === '/sign-up/email' || ctx.path === '/sign-in/email',
           handler: createAuthMiddleware(async (ctx) => {
-            const body = ctx.body as { callbackURL?: unknown; oauth_query?: unknown } | undefined
+            const body = ctx.body as SignInBody | undefined
             if (!body) return
+            if (ctx.path === '/sign-in/email' && body.verificationToken !== undefined) {
+              ctx.setHeader('Cache-Control', 'no-store')
+              await completeVerification(ctx, body.verificationToken)
+            }
             landing = verificationReturn(body.callbackURL, origins)
             if (ctx.path !== '/sign-in/email' || !landing) return
             if (
@@ -128,8 +239,23 @@ export function firstSignIn(origins: string[], mail: AuthMailState) {
           handler: createAuthMiddleware(async (ctx) => {
             ctx.setHeader('Cache-Control', 'no-store')
             const result = ctx.context.returned
-            if (isAPIError(result)) return
             const query = ctx.query as { token?: unknown; callbackURL?: unknown } | undefined
+            if (isAPIError(result)) {
+              if (!needsPassword || result.body?.code !== 'PASSWORD_REQUIRED') return
+              if (query?.callbackURL !== undefined && typeof query.token === 'string')
+                return new Response(null, {
+                  status: 302,
+                  headers: { Location: `${origins[0]}/app#verify?token=${query.token}` },
+                })
+              return new Response(
+                JSON.stringify({
+                  status: false,
+                  passwordRequired: true,
+                  user: { email: needsPassword },
+                }),
+                { headers: { 'Content-Type': 'application/json' } },
+              )
+            }
             if (query?.callbackURL !== undefined) return
             if (!verified) {
               const replay = result as { status?: unknown; user?: unknown } | undefined
@@ -142,21 +268,8 @@ export function firstSignIn(origins: string[], mail: AuthMailState) {
               if (typeof claims?.email !== 'string' || claims.updateTo !== undefined) return
               return ctx.json({ status: true, user: { email: claims.email } })
             }
-            const adapter = ctx.context.internalAdapter
-            const record = await adapter.consumeVerificationValue(identifier(verified))
-            const cookie = ctx.context.createAuthCookie(COOKIE, { maxAge: LIFETIME })
-            const presented = await ctx.getSignedCookie(
-              cookie.name,
-              `qivo-signup:${ctx.context.secret}`,
-            )
-            if (
-              record &&
-              presented &&
-              typeof query?.token === 'string' &&
-              !ctx.getCookie(ctx.context.authCookies.sessionToken.name) &&
-              record.value === (await binding(presented, query.token))
-            ) {
-              const session = await adapter.createSession(verified.id)
+            if (bound && !ctx.getCookie(ctx.context.authCookies.sessionToken.name)) {
+              const session = await ctx.context.internalAdapter.createSession(verified.id)
               if (session) await setSessionCookie(ctx, { session, user: verified })
             }
             return ctx.json({ status: true, user: { email: verified.email } })
@@ -169,5 +282,11 @@ export function firstSignIn(origins: string[], mail: AuthMailState) {
     verified = user
   }
   const invitationToken = () => landing?.invite
-  return { plugin, verificationLink, afterEmailVerification, invitationToken }
+  return {
+    plugin,
+    verificationLink,
+    beforeEmailVerification,
+    afterEmailVerification,
+    invitationToken,
+  }
 }

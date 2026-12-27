@@ -279,6 +279,7 @@ export const createAuthOptions = (
        * on its own. */
       sendOnSignUp: !demo,
       sendOnSignIn: !demo,
+      beforeEmailVerification: firstLogin.beforeEmailVerification,
       afterEmailVerification: firstLogin.afterEmailVerification,
       sendVerificationEmail: async ({ user, url, token }) => {
         const endpoint = await currentEndpoint()

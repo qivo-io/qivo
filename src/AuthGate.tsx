@@ -150,7 +150,15 @@ const SEATS_DELETING_TEXT: Record<Seatless['create'], string> = {
 
 type SessionResult = Awaited<ReturnType<typeof authClient.getSession>>
 type Invitation = NonNullable<FunctionReturnType<typeof api.invites.landing>> & { token: string }
-type Verification = { email: string | null; error?: string; expired?: boolean }
+type Verification = {
+  email: string | null
+  verificationToken?: string
+  error?: string
+  expired?: boolean
+}
+type PasswordVerification = { email: string; verificationToken: string }
+const EXPIRED_VERIFICATION =
+  'That verification link is invalid or expired. Sign in to get a new link.'
 const INVITE_TOKEN = /^[a-f0-9]{1,2048}$/
 
 function rememberInvite(token: string | null, signup = false) {
@@ -169,7 +177,7 @@ function emailLink({ hash, pathname, search }: Location) {
   if (pathname === '/app' && !hash && !search) {
     const saved = history.state?.qivoInvite
     if (typeof saved?.token === 'string' && INVITE_TOKEN.test(saved.token)) {
-      return { signup: saved.signup === true, invite: saved.token, verification: null }
+      return { signup: saved.signup === true, invite: saved.token, takeVerificationToken: null }
     }
   }
   const match = /^#(signup|signin|verify)\?(.*)$/.exec(hash)
@@ -182,7 +190,13 @@ function emailLink({ hash, pathname, search }: Location) {
   return {
     signup: match[1] === 'signup',
     invite,
-    verification: verify ? (params.get('token') ?? '') : null,
+    takeVerificationToken: verify
+      ? () => {
+          const token = params.get('token') ?? ''
+          params.delete('token')
+          return token
+        }
+      : null,
   }
 }
 
@@ -374,7 +388,7 @@ export function AuthGate() {
     email: string
     verification: Verification | null
   } | null>(null)
-  const [mode, setMode] = useState<'in' | 'up' | 'forgot' | 'reset'>(() =>
+  const [mode, setMode] = useState<'in' | 'up' | 'forgot' | 'reset' | PasswordVerification>(() =>
     location.hash === '#signup' || link?.signup ? 'up' : 'in',
   )
   /* Counts the person's moves between the gate's forms, so that a request
@@ -386,7 +400,8 @@ export function AuthGate() {
     shownMode.current = mode
   }, [mode])
   const [enteredEmail, setEmail] = useState('')
-  const email = invitation?.email ?? enteredEmail
+  const challenge = typeof mode === 'object' ? mode : null
+  const email = challenge?.email ?? invitation?.email ?? enteredEmail
   const [password, setPassword] = useState('')
   /* the reset-password token, lifted off ?reset=1&token=… at mount. Only the
      mount effect sets it; a successful reset clears it. */
@@ -467,6 +482,10 @@ export function AuthGate() {
   // they leave.
   function moveToForm(next: typeof mode) {
     formVisit.current++
+    if (challenge) {
+      setPassword('')
+      setShowPw(false)
+    }
     setBusy(false)
     setMode(next)
     clearMessages()
@@ -510,7 +529,7 @@ export function AuthGate() {
       showUnreachable(true)
       return
     }
-    const session = error ? null : data?.session
+    let session = error ? null : data?.session
     if (session && invitation && asciiEmail(data.user.email) !== invitation.email) {
       pendingInvite.current ??= invitation.token
     }
@@ -535,14 +554,14 @@ export function AuthGate() {
           setPhase('invitationFailed')
           return
         }
-        const verified = verification?.email
+        const linkEmail = verification?.email
         const invite =
-          details && token && (!verified || verified === details.email)
+          details && token && (!linkEmail || linkEmail === details.email)
             ? { ...details, token }
             : null
         setInvitation(invite)
-        const target = verified ?? invite?.email
-        const unresolved = verification && !verified
+        const target = linkEmail ?? invite?.email
+        const unresolved = verification && !linkEmail
         if (current && (unresolved || (target && asciiEmail(current.email) !== target))) {
           if (same && cookie && sessionCookie() === cookie) {
             if (!invite) pendingInvite.current = null
@@ -553,7 +572,7 @@ export function AuthGate() {
           }
           if (
             verification?.expired &&
-            link?.verification == null &&
+            !link?.takeVerificationToken &&
             token === null &&
             data?.user.emailVerified === false
           ) {
@@ -568,9 +587,12 @@ export function AuthGate() {
           setPhase('invitationInactive')
           return
         }
-        if (!current && verification) {
-          if (verified) setEmail(verified)
-          if (verification.error) showError(verification.error, 'form')
+        if (verification?.verificationToken && data?.user.emailVerified === false) session = null
+        if (!session && verification) {
+          if (linkEmail) setEmail(linkEmail)
+          if (linkEmail && verification.verificationToken)
+            setMode({ email: linkEmail, verificationToken: verification.verificationToken })
+          else if (verification.error) showError(verification.error, 'form')
           else setNote('Email verified. Sign in to continue.')
           if (!invite) rememberInvite(null)
         }
@@ -822,22 +844,30 @@ export function AuthGate() {
       if (link) rememberInvite(link.invite, link.signup)
       const returned = await redemption
       if (!active) return
-      if (link?.verification != null && returned === 'none' && !errorReturned) {
-        const token = link.verification
+      const token = link?.takeVerificationToken?.()
+      if (token != null && returned === 'none' && !errorReturned) {
         const result = token
           ? await withinRequestBudget((signal) =>
               authClient.verifyEmail({ query: { token }, fetchOptions: { signal } }),
             ).catch(() => null)
           : null
         if (!active) return
-        if (result?.data?.status && !result.error) {
-          const user = 'user' in result.data ? result.data.user : null
-          pendingVerification.current = {
-            email:
-              user && typeof user === 'object' && 'email' in user && typeof user.email === 'string'
-                ? asciiEmail(user.email)
-                : null,
-          }
+        const data = result?.data
+        const user = data && 'user' in data ? data.user : null
+        const email =
+          user && typeof user === 'object' && 'email' in user && typeof user.email === 'string'
+            ? asciiEmail(user.email)
+            : null
+        if (data?.status === true && !result.error) {
+          pendingVerification.current = { email }
+        } else if (
+          data?.status === false &&
+          !result.error &&
+          'passwordRequired' in data &&
+          data.passwordRequired === true &&
+          email
+        ) {
+          pendingVerification.current = { email, verificationToken: token }
         } else {
           const code = result?.error?.code
           const expired = !token || code === 'TOKEN_EXPIRED' || code === 'INVALID_TOKEN'
@@ -845,7 +875,7 @@ export function AuthGate() {
             email: null,
             expired,
             error: expired
-              ? 'That verification link is invalid or expired. Sign in to get a new link.'
+              ? EXPIRED_VERIFICATION
               : code === 'BANNED_USER'
                 ? BANNED_TEXT
                 : result?.error
@@ -1043,18 +1073,41 @@ export function AuthGate() {
       rememberAccount((data as { user?: SessionUser }).user)
     } else {
       const answer = await withinRequestBudget((signal) =>
-        authClient.signIn.email({ email: addr, password, callbackURL, fetchOptions: { signal } }),
+        authClient.signIn.email({
+          email: addr,
+          password,
+          callbackURL,
+          ...(challenge && { verificationToken: challenge.verificationToken }),
+          fetchOptions: { signal },
+        }),
       ).catch(() => null)
       if (!shown()) return
       setShowPw(false)
       if (!answer) return failed(UNANSWERED_TEXT)
       const { data, error } = answer
+      if (challenge && error?.status === 403 && error.code === 'ACCOUNT_MISMATCH') {
+        pendingVerification.current = challenge
+        pendingInvite.current = invitation?.token ?? null
+        moveToForm('in')
+        recheckSession()
+        return
+      }
+      if (challenge && (error?.code === 'TOKEN_EXPIRED' || error?.code === 'INVALID_TOKEN')) {
+        moveToForm('in')
+        return failed(EXPIRED_VERIFICATION)
+      }
       if (error) return failed(authErrorText(error, 'Sign-in failed. Try again.'))
+      if (challenge) {
+        setPhase('loading')
+        setMode('in')
+        setPassword('')
+      }
       // The OAuth provider resumes authorization after password login. Its
       // client follows that validated redirect; do not mount the planner meanwhile.
       if (connection && data?.redirect && data.url) return
       const login = data as { token?: string | null; user?: SessionUser } | null
       if (login?.token === null && login.user?.emailVerified === false) return checkInbox()
+      if (challenge) pendingVerification.current = { email: addr }
       rememberAccount(login?.user)
     }
     // the session read gets the request deadline and ends on the card
@@ -1406,7 +1459,8 @@ export function AuthGate() {
         </p>
         <p className="mt-3">
           For your first sign-in, click <strong>Verify email</strong> in the message. Use this
-          browser to sign in automatically.
+          browser to sign in automatically. In another browser, enter your password to verify your
+          email and sign in.
         </p>
         {mode === 'up' && (
           <p className="mt-4 text-sm text-text-2">
@@ -1440,7 +1494,9 @@ export function AuthGate() {
       <div>
         {invitationHeading ?? (
           <h1 className="mb-2 text-pretty text-lg font-semibold leading-snug">
-            {verification?.error ? 'Email verification link' : 'Email verified'}
+            {verification?.error || verification?.verificationToken
+              ? 'Email verification link'
+              : 'Email verified'}
           </h1>
         )}
         {verification?.error && (
@@ -1457,7 +1513,8 @@ export function AuthGate() {
             </>
           ) : verification?.email ? (
             <>
-              You verified <strong className="text-text-1">{verification.email}</strong>.{' '}
+              {verification.verificationToken ? 'This link is for' : 'You verified'}{' '}
+              <strong className="text-text-1">{verification.email}</strong>.{' '}
             </>
           ) : null}
           You’re signed in as <strong className="text-text-1">{heldLogin.email}</strong>.
@@ -1912,17 +1969,6 @@ export function AuthGate() {
     )
   }
 
-  /* The card commits to ONE story: the providers lead. Adding them made it
-     tell three at once — position said providers, colour said the accent
-     `Sign in`, and `autoFocus` put the caret past both, so the first control
-     on the screen was reachable only by Shift+Tab. So all three signals agree
-     now: the providers come first, they are the tall control (--ctl-lg against
-     the form's --ctl-md), and `autoFocus` comes OFF the email input while they
-     are rendered. The accent-filled `Sign in` stays the form's own submit, and
-     the mode toggle leaves the button ladder for a text line — it switches
-     between two screens, it is not a fourth action of equal weight, and four
-     full-width buttons of which two differ only by a border is what the ladder
-     had become. */
   const verb = mode === 'up' ? 'Sign up with' : 'Sign in with'
   const providerButton = (
     provider: 'azure' | 'google',
@@ -1951,14 +1997,8 @@ export function AuthGate() {
     </Button>
   )
 
-  return shell(
-    <form onSubmit={submit}>
-      {invitationHeading}
-      {invitation && (
-        <p className="mb-5 text-base leading-normal text-text-2 [overflow-wrap:anywhere]">
-          Use the account for <strong className="font-medium text-text-1">{email}</strong>.
-        </p>
-      )}
+  const providers = (
+    <>
       {/* Microsoft first: Entra is the identity most of the people this is
           sold to already sign in with every morning.
           `type="button"` on both, and it is not decoration — a <button> with
@@ -1983,6 +2023,27 @@ export function AuthGate() {
         <span className="text-xs text-text-2">or</span>
         <span className="[flex:1] [height:1px] [background:var(--border)]" />
       </div>
+    </>
+  )
+
+  const fixedEmail = !!(invitation || challenge)
+  return shell(
+    <form onSubmit={submit}>
+      {invitationHeading}
+      {challenge ? (
+        <p className="mb-5 text-base leading-normal text-text-1">
+          Enter your password to verify your email and sign in.
+        </p>
+      ) : (
+        <>
+          {invitation && (
+            <p className="mb-5 text-base leading-normal text-text-2 [overflow-wrap:anywhere]">
+              Use the account for <strong className="font-medium text-text-1">{email}</strong>.
+            </p>
+          )}
+          {providers}
+        </>
+      )}
       <div className="[margin-bottom:24px]">
         <Label htmlFor="auth-email" className={labelClass}>
           Email
@@ -1992,8 +2053,8 @@ export function AuthGate() {
           className={fieldClass}
           type="email"
           value={email}
-          readOnly={!!invitation}
-          onChange={invitation ? undefined : (e) => setEmail(e.target.value)}
+          readOnly={fixedEmail}
+          onChange={fixedEmail ? undefined : (e) => setEmail(e.target.value)}
         />
       </div>
       <div className="[margin-bottom:24px]">
@@ -2001,7 +2062,7 @@ export function AuthGate() {
           <Label htmlFor="auth-password" className={labelClass}>
             Password
           </Label>
-          {mode === 'in' && (
+          {(mode === 'in' || challenge) && (
             <Button
               type="button"
               data-auth-forgot
@@ -2018,6 +2079,7 @@ export function AuthGate() {
         <div className="[position:relative]">
           <Input
             id="auth-password"
+            autoFocus={!!challenge}
             className={`${fieldClass} pr-10`}
             type={showPw ? 'text' : 'password'}
             value={password}
@@ -2053,7 +2115,9 @@ export function AuthGate() {
             : 'Signing in…'
           : mode === 'up'
             ? 'Create account'
-            : 'Sign in'}
+            : challenge
+              ? 'Verify email and sign in'
+              : 'Sign in'}
       </Button>
       <p
         data-auth-terms
@@ -2065,9 +2129,10 @@ export function AuthGate() {
       <div className="[margin-top:24px] [text-align:center]">
         <Button
           type="button"
-          data-auth-toggle
+          data-auth-toggle={challenge ? undefined : true}
           disabled={busy || !!oauth}
           onClick={() => {
+            if (challenge) return moveToForm('in')
             const nextMode = mode === 'up' ? 'in' : 'up'
             moveToForm(nextMode)
             if (invitation) return rememberInvite(invitation.token, nextMode === 'up')
@@ -2078,7 +2143,11 @@ export function AuthGate() {
           className={textLinkClass}
           variant="unstyled"
         >
-          {mode === 'up' ? 'I already have an account' : 'Create an account'}
+          {challenge
+            ? 'Back to sign in'
+            : mode === 'up'
+              ? 'I already have an account'
+              : 'Create an account'}
         </Button>
       </div>
     </form>,

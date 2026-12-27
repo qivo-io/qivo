@@ -238,10 +238,14 @@ sign-in page links to the [Terms of service](/terms/) and the
 After you create an account with a password, check your inbox and spam
 folder for an email from Qivo. Click **Verify email** in the browser you
 used to create the account to sign in automatically. If you open the link
-in a different browser or on another device, it verifies your address and
-you sign in with your password. If another account is signed in, choose
-**Switch accounts** to sign in with the address you just verified or
-**Stay signed in** to keep using the current account.
+in a different browser or on another device, enter your password there
+to verify your address and sign in. Opening the link there leaves the
+account inactive until you enter the correct password. If you close or
+reload the password page, reopen the link in the email.
+
+If another account is signed in, choose **Switch accounts** to continue
+with the address in the email or **Stay signed in** to keep using the
+current account. Ignore verification emails you didn't request.
 
 Verification links expire after one hour. If you need a new link, sign
 in with your email and password. Open the new link in the browser where

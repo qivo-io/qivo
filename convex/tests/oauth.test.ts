@@ -4380,7 +4380,7 @@ describe('a connection request that runs out', () => {
     expect(signedIn.status).toBe(200)
   })
 
-  it('keeps the signed connection request in a replacement verification email', async () => {
+  it('resumes the signed connection after verifying a replacement with the password', async () => {
     const f = await fixture()
     const { signIn } = await connectionPages(f)
     await f.t.mutation(components.betterAuth.adapter.updateOne, {
@@ -4406,6 +4406,17 @@ describe('a connection request that runs out', () => {
     const [url, fragment] = letter.text.match(/https?:\/\/\S+/)![0].split('#')
     expect(url).toBe(page)
     expect(fragment).toMatch(/^verify\?token=[\w.-]+$/)
+    const signedIn = await fromConnectPage(f, '/sign-in/email', {
+      email: f.profile.email,
+      password: PASSWORD,
+      callbackURL: `${page}#verify`,
+      oauth_query: signIn,
+      verificationToken: fragment.slice('verify?token='.length),
+    })
+    expect(signedIn.status).toBe(200)
+    expect(signedIn.headers.get('set-better-auth-cookie')).toContain('.session_token=')
+    expect(new URL((await json(signedIn)).url as string).pathname).toBe('/app/~/connect')
+    expect(mail).toHaveBeenCalledOnce()
   })
 
   it('sends a confirmation email asked for on a connection page whose request ran out', async () => {
