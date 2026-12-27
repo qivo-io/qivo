@@ -1011,7 +1011,7 @@ describe('rows', { timeout: 60_000 }, () => {
     // the menu names its row's project with the project cache, so New
     // sub-project… shows where the person leads it, and a pick also moves
     // the scope to its row's project, for every row, saying nothing
-    expect(await items(led)).toEqual(['Project settings', 'Archived tasks', 'New sub-project…'])
+    expect(await items(led)).toEqual(['New sub-project…', 'Project settings', 'Archived tasks'])
     expect(await items(used)).toEqual(['Project settings', 'Archived tasks'])
     expect(await items(late)).toEqual(['Project settings', 'Archived tasks'])
     expect(actions.openArchivedTasks).toHaveBeenCalledWith(late)

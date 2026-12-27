@@ -660,12 +660,8 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
   )
 }
 
-/* A top-level row's actions menu: with `settings` Project settings first,
-   as the sidebar's menu has it, then Archived tasks, and New sub-project…
-   once the project's settings answer that the person may create one there
-   (projectSettings.get can_create_sub_project), last, so the first items
-   and the keyboard's place do not move as it comes. It offers nothing more
-   while the read fails or the project is unavailable. */
+/* Keep New sub-project… last so the other items and keyboard focus stay
+   in place while the project's settings load. */
 function RowMenu({
   row,
   actions,
