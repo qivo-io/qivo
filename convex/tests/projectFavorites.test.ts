@@ -4,7 +4,7 @@
  * (model/projectNav.ts treeFavorites, settleFavorites), lost access, the
  * teardowns, Deleted items and id reuse. The public demo's cleanup, the
  * Northstar wipe and the demo's write counts are in demoCleanup.test.ts,
- * marketingDemo.test.ts and demo.test.ts, which hold those fixtures.
+ * marketingDemoRebuild.test.ts and demo.test.ts, which hold those fixtures.
  *
  * expectFavoritesExact checks every row against the projects and profiles
  * themselves, and `shows` (projectNav.setup.ts) applies the rule every

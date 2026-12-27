@@ -14,7 +14,7 @@ regexTarget = "match"
 regexes = ['''whsec_cWl2by1wb2xhci1oZXJtZXRpYy1zaWduaW5nLWtleS0zMg==''']
 [[rules.allowlists]]
 condition = "AND"
-paths = ['''^convex/tests/(marketingDemo|previewSeed)\.test\.ts$''']
+paths = ['''^convex/tests/(marketingDemo\.(test|setup)|previewSeed\.test)\.ts$''']
 regexes = ['''^[cd]1234567-89ab-4cde-8fab-0123456789ab$''']
 [[rules.allowlists]]
 condition = "AND"
