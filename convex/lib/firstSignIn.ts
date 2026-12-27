@@ -2,6 +2,7 @@ import type { AuthEndpointContext } from '@better-auth/core/context'
 import type { BetterAuthPlugin, User } from 'better-auth'
 import { createAuthMiddleware, createEmailVerificationToken, isAPIError } from 'better-auth/api'
 import { setSessionCookie } from 'better-auth/cookies'
+import { verifyJWT } from 'better-auth/crypto'
 import { sha256hex } from '../machine/auth'
 import type { AuthMailState } from './authMail'
 
@@ -126,9 +127,21 @@ export function firstSignIn(origins: string[], mail: AuthMailState) {
           matcher: (ctx) => ctx.path === '/verify-email',
           handler: createAuthMiddleware(async (ctx) => {
             ctx.setHeader('Cache-Control', 'no-store')
-            if (!verified || isAPIError(ctx.context.returned)) return
+            const result = ctx.context.returned
+            if (isAPIError(result)) return
             const query = ctx.query as { token?: unknown; callbackURL?: unknown } | undefined
             if (query?.callbackURL !== undefined) return
+            if (!verified) {
+              const replay = result as { status?: unknown; user?: unknown } | undefined
+              if (replay?.status !== true || replay.user !== null) return
+              if (typeof query?.token !== 'string') return
+              const claims = await verifyJWT<{ email?: unknown; updateTo?: unknown }>(
+                query.token,
+                ctx.context.secret,
+              )
+              if (typeof claims?.email !== 'string' || claims.updateTo !== undefined) return
+              return ctx.json({ status: true, user: { email: claims.email } })
+            }
             const adapter = ctx.context.internalAdapter
             const record = await adapter.consumeVerificationValue(identifier(verified))
             const cookie = ctx.context.createAuthCookie(COOKIE, { maxAge: LIFETIME })
@@ -155,5 +168,6 @@ export function firstSignIn(origins: string[], mail: AuthMailState) {
   const afterEmailVerification = async (user: User) => {
     verified = user
   }
-  return { plugin, verificationLink, afterEmailVerification }
+  const invitationToken = () => landing?.invite
+  return { plugin, verificationLink, afterEmailVerification, invitationToken }
 }

@@ -7,7 +7,7 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin } from 'better-auth/plugins'
 import { anonymous } from 'better-auth/plugins/anonymous'
 import { makeFunctionReference } from 'convex/server'
-import { components, internal } from './_generated/api'
+import { api, components, internal } from './_generated/api'
 import type { DataModel } from './_generated/dataModel'
 import authConfig from './auth.config'
 import { authTriggers } from './authTriggers'
@@ -256,11 +256,15 @@ export const createAuthOptions = (
         if (recovery) Object.assign(recovery, { url, user_id: user.id })
         else await deliver('reset', user.email, url)
       },
-      /* A sign-up for an address that already has an account mails that
-       * account a note instead of a link, so every sign-up sends one letter
-       * (lib/authMail.ts). */
+      /* Every sign-up sends one letter so mail failures cannot reveal
+       * whether the address already has an account (lib/authMail.ts). */
       onExistingUserSignUp: async ({ user }) => {
-        await deliver('existing', user.email, `${siteUrl}/app`)
+        const token = firstLogin.invitationToken()
+        const invitation = token
+          ? await ctx.runQuery(api.invites.landing, { token }).catch(() => null)
+          : null
+        const hash = invitation?.email === user.email ? `#signin?invite=${token}` : ''
+        await deliver('existing', user.email, `${siteUrl}/app${hash}`)
       },
     },
     emailVerification: {

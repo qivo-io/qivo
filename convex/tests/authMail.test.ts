@@ -3,10 +3,10 @@
 /// <reference types="vite/client" />
 import { getCookie, getSetCookie } from '@convex-dev/better-auth/client/plugins'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { components } from '../_generated/api'
+import { components, internal } from '../_generated/api'
 import authSchema from '../betterAuth/schema'
 import { asciiEmail, cleanEmail } from '../lib/email'
-import { newT } from './helpers.setup'
+import { newT, plantSeat, withOrg } from './helpers.setup'
 
 const APP = 'http://localhost:5199'
 const SITE = 'https://some.convex.site'
@@ -179,6 +179,32 @@ describe('the first password sign-in', () => {
     expect(await verify(duplicate)).not.toContain('.session_token=')
   })
 
+  it('keeps only a current invitation for the same address in a duplicate signup reminder', async () => {
+    const { t, email, register, letters, link } = appSignup()
+    const { org } = await withOrg(t)
+    const seat = await plantSeat(t, { org_id: org.id, email })
+    await t.action(internal.invites.sendFromApp, { invites: [{ profile_id: seat.id }] })
+    const invitation = link(letters()[0])
+    const token = new URLSearchParams(invitation.hash.slice('#signup?'.length)).get('invite')
+    expect(token).toMatch(/^[a-f0-9]+$/)
+    const callbackURL = `${APP}/app#verify?invite=${token}`
+    await register({ callbackURL })
+    await register({ callbackURL })
+    const reminder = letters().at(-1)
+    expect(reminder.subject).toBe('Your Qivo account')
+    expect(link(reminder).href).toBe(`${APP}/app#signin?invite=${token}`)
+
+    const other = 'other@example.test'
+    await register({ address: other })
+    await register({ address: other, callbackURL })
+    await register({ callbackURL: `${callbackURL}00` })
+    await t.run((ctx) => ctx.db.patch(seat._id, { active: false }))
+    await register({ callbackURL })
+    const generic = letters().slice(-3)
+    expect(generic.map((letter) => letter.to)).toEqual([[other], [email], [email]])
+    for (const letter of generic) expect(link(letter).href).toBe(`${APP}/app`)
+  })
+
   it('still signs in from the first letter after a retry and another signup in that browser', async () => {
     const { register, verify, session, email } = appSignup()
     const initial = await register()
@@ -294,9 +320,13 @@ describe('the first password sign-in', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(await json(response)).toEqual({ status: true, user: { email } })
     expect(await session(cookies(response))).toMatchObject({ user: { email, emailVerified: true } })
-    const replay = await verifyResponse(cookie, token)
-    expect(await json(replay)).toEqual({ status: true, user: null })
+    const replay = await verifyResponse(cookies(response), token)
+    expect(await json(replay)).toEqual({ status: true, user: { email } })
+    expect(replay.headers.get('cache-control')).toBe('no-store')
     expect(cookies(replay)).not.toContain('.session_token=')
+    const withoutSession = await verifyResponse(cookie, token)
+    expect(await json(withoutSession)).toEqual({ status: true, user: { email } })
+    expect(cookies(withoutSession)).not.toContain('.session_token=')
   })
 
   it('signs in with the latest replacement even when several links were sent together', async () => {
