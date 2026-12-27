@@ -1,7 +1,6 @@
 /* Refusal helpers and the customFunction wrappers every public function is
- * built from. The wrappers are the fail-closed layer:
- * every public query/mutation starts from an identity, and the org-scoped
- * ones resolve the caller's profile before the handler runs.
+ * built from. The org-scoped wrappers resolve the caller's profile before
+ * the handler runs.
  *
  * Error-helper style: each helper RETURNS a ConvexError (never throws), so
  * guards read `throw forbidden('…')`, and the same value can be handed to
@@ -14,6 +13,7 @@ import { components } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { action, mutation, query } from '../_generated/server'
+import { openInviteText } from './archiveCursorSeal'
 import { requireLiveAuthUser } from './authUser'
 import { assertOrgWritable, deletionBegun, ORG_DELETING, removedWithOrg } from './billingAccess'
 import {
@@ -287,6 +287,16 @@ export const accessRemovalMutation = withDemoPayloadLimit(
 export const demoConfigurationQuery = customQuery(query, {
   args: {},
   input: async () => ({ ctx: {}, args: {} }),
+})
+
+export const inviteLandingQuery = customQuery(query, {
+  args: { token: v.string() },
+  input: async (_ctx, { token }) => ({
+    ctx: {
+      invitation: isDemoDeployment() || token.length > 2048 ? null : await openInviteText(token),
+    },
+    args: {},
+  }),
 })
 
 async function loadDemoIdentity(ctx: QueryCtx) {

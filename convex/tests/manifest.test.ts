@@ -326,6 +326,7 @@ internal/overviewCountsBackfill:run action internal {"type":"object","value":{"d
 internal/overviewCountsBackfill:step mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"restart":{"fieldType":{"type":"boolean"},"optional":true},"after":{"fieldType":{"type":"number"},"optional":true},"generation":{"fieldType":{"type":"string"},"optional":true}}}
 internal/overviewCountsBackfill:storedPage query internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
 invites:deliveries query public {"type":"object","value":{"profile_ids":{"fieldType":{"type":"array","value":{"type":"string"}},"optional":true},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
+invites:landing query public {"type":"object","value":{"token":{"fieldType":{"type":"string"},"optional":false}}}
 invites:reserve mutation internal {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false},"resend":{"fieldType":{"type":"boolean"},"optional":false},"actor":{"fieldType":{"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":true},"email":{"fieldType":{"type":"string"},"optional":false}}},"optional":false},"app":{"fieldType":{"type":"boolean"},"optional":false},"by":{"fieldType":{"type":"string"},"optional":true}}}
 invites:sendAgain mutation public {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 invites:sendFromApp action internal {"type":"object","value":{"invites":{"fieldType":{"type":"array","value":{"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":true},"unless_sent":{"fieldType":{"type":"boolean"},"optional":true},"by":{"fieldType":{"type":"string"},"optional":true},"row":{"fieldType":{"type":"id","tableName":"platform_audit_log"},"optional":true}}}},"optional":false},"resend":{"fieldType":{"type":"boolean"},"optional":true}}}
@@ -789,6 +790,7 @@ type Wrapper =
   | 'platformAction'
   | 'query'
   | 'demoConfigurationQuery'
+  | 'inviteLandingQuery'
   | 'demoLifecycleQuery'
   | 'demoBootstrapMutation'
 
@@ -988,9 +990,13 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
     claimAlerts: 'sessionMutation',
     claimSummary: 'sessionMutation',
   },
-  // Whether the invitation emails behind pending seats went out: an org admin
-  // sees every pending seat, anyone else only the sends they caused.
-  invites: { deliveries: 'orgQuery', sendAgain: 'orgMutation' },
+  invites: {
+    // Before sign-in only the mailed token may identify a pending seat.
+    landing: 'inviteLandingQuery',
+    // An org admin sees every pending seat, anyone else only the sends they caused.
+    deliveries: 'orgQuery',
+    sendAgain: 'orgMutation',
+  },
   issues: {
     // the Archived tasks page: some projects of one organization or all of
     // them; ids the caller cannot see and an organization without their
@@ -1314,7 +1320,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
 }
 
 /* Public entries are counted from the pinned manifest below. */
-const PUBLIC_COUNT = 264
+const PUBLIC_COUNT = 265
 
 describe('the public surface', () => {
   const publicRows = rows.filter((r) => r.vis === 'public')
@@ -1358,7 +1364,7 @@ const sources = import.meta.glob(
 
 /* admin.ts's isOperator is a BARE public query ON PURPOSE (documented at its
  * definition): the AdminGate probe must answer false — never throw — for
- * anonymous and non-operator callers alike, and every wrapper in
+ * anonymous and non-operator callers alike, and the platform wrapper in
  * lib/functions.ts throws. The exception is name-tight: only `query`, only
  * in admin.ts; a bare mutation/action there still fails. */
 const BARE_IMPORT_EXCEPTIONS: Record<string, string[]> = { 'admin.ts': ['query'] }
@@ -1429,6 +1435,7 @@ describe('the wrapper rule', () => {
   const KIND_OF: Record<Wrapper, 'query' | 'mutation' | 'action'> = {
     orgAction: 'action',
     demoConfigurationQuery: 'query',
+    inviteLandingQuery: 'query',
     demoLifecycleQuery: 'query',
     demoBootstrapMutation: 'mutation',
     orgQuery: 'query',

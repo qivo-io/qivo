@@ -94,7 +94,7 @@ ${privacyText}`,
   html:
     shell(['Hi,', 'Confirm your email address to finish setting up your Qivo account.'], {
       href: url,
-      label: 'Confirm email address',
+      label: 'Verify email',
     }) +
     '\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#6a737d;max-width:36em">If you did not create a Qivo account, you can ignore this message.</p>' +
     privacyHtml,

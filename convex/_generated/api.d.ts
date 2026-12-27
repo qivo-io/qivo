@@ -97,6 +97,7 @@ import type * as lib_email from "../lib/email.js";
 import type * as lib_enums from "../lib/enums.js";
 import type * as lib_fieldPrints from "../lib/fieldPrints.js";
 import type * as lib_fileTokens from "../lib/fileTokens.js";
+import type * as lib_firstSignIn from "../lib/firstSignIn.js";
 import type * as lib_functions from "../lib/functions.js";
 import type * as lib_imageRefs from "../lib/imageRefs.js";
 import type * as lib_inbox from "../lib/inbox.js";
@@ -387,6 +388,7 @@ declare const fullApi: ApiFromModules<{
   "lib/enums": typeof lib_enums;
   "lib/fieldPrints": typeof lib_fieldPrints;
   "lib/fileTokens": typeof lib_fileTokens;
+  "lib/firstSignIn": typeof lib_firstSignIn;
   "lib/functions": typeof lib_functions;
   "lib/imageRefs": typeof lib_imageRefs;
   "lib/inbox": typeof lib_inbox;

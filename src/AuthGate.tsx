@@ -115,6 +115,10 @@ const COMPANY_GUIDANCE = {
 type Phase =
   | 'loading'
   | 'signedOut'
+  | 'inbox'
+  | 'differentAccount'
+  | 'invitationFailed'
+  | 'invitationInactive'
   | 'unverified'
   | { company: keyof typeof COMPANY_GUIDANCE }
   | 'noProfile'
@@ -122,6 +126,7 @@ type Phase =
   | 'ready'
 
 type CompanyChoice = 'checkInvitation' | 'createSeparate' | 'refresh'
+type AccountChoice = 'switch' | 'stay'
 
 /** What a screen says when an auth request got no answer. */
 const UNANSWERED_TEXT = 'Check your connection, then try again.'
@@ -143,6 +148,26 @@ const SEATS_DELETING_TEXT: Record<Seatless['create'], string> = {
 }
 
 type SessionResult = Awaited<ReturnType<typeof authClient.getSession>>
+type Invitation = NonNullable<FunctionReturnType<typeof api.invites.landing>> & { token: string }
+
+function sessionCookie() {
+  return /(?:^|; )[^=;]*\.session_token=([^;]+)/.exec(authClient.getCookie())?.[1]
+}
+
+function emailLink({ hash, pathname }: Location) {
+  const match = /^#(signup|signin|verify)\?(.*)$/.exec(hash)
+  if (!match) return null
+  const params = new URLSearchParams(match[2])
+  const verify = match[1] === 'verify'
+  const invite = pathname === '/app' ? params.get('invite') : null
+  if (!verify && invite === null) return null
+  if (pathname !== '/app' && pathname !== '/app/~/connect') return null
+  return {
+    signup: match[1] === 'signup',
+    invite,
+    verification: verify ? (params.get('token') ?? '') : null,
+  }
+}
 
 /** The price a new organization subscribes at, or null when creating one
     opens no checkout (convex/billing.ts newOrganizationPrice). */
@@ -323,18 +348,16 @@ export function AuthGate() {
      browser. */
   const pendingNotice = useRef<{
     message: string
-    at: 'form' | 'oauth'
+    at: 'form' | 'oauth' | 'note'
     signedOutOnly: boolean
   } | null>(null)
   const autoSent = useRef(false)
-  /* The marketing site now offers Sign in and Create account side by side, and
-     they land on the same screen — the fragment is the only thing that tells
-     them apart, so `/app#signup` opens on the create-account form. Read once,
-     at mount: after that the toggle below owns the mode, and a visitor who
-     changes their mind must not be put back by an address nobody rewrote.
-     The router ignores it for free (a route fragment starts with a slash). */
+  const [link, setLink] = useState(() => emailLink(location))
+  const pendingInvite = useRef<string | null>(null)
+  const [invitation, setInvitation] = useState<Invitation | null>(null)
+  const [heldLogin, setHeldLogin] = useState<{ id: string; email: string } | null>(null)
   const [mode, setMode] = useState<'in' | 'up' | 'forgot' | 'reset'>(() =>
-    location.hash === '#signup' ? 'up' : 'in',
+    location.hash === '#signup' || link?.signup ? 'up' : 'in',
   )
   /* Counts the person's moves between the gate's forms, so that a request
      answered after the person left its form leaves the screen alone. */
@@ -344,7 +367,8 @@ export function AuthGate() {
   useEffect(() => {
     shownMode.current = mode
   }, [mode])
-  const [email, setEmail] = useState('')
+  const [enteredEmail, setEmail] = useState('')
+  const email = invitation?.email ?? enteredEmail
   const [password, setPassword] = useState('')
   /* the reset-password token, lifted off ?reset=1&token=… at mount. Only the
      mount effect sets it; a successful reset clears it. */
@@ -381,6 +405,9 @@ export function AuthGate() {
       busy ||
       !!oauth ||
       !!waiting ||
+      phase === 'inbox' ||
+      phase === 'differentAccount' ||
+      phase === 'invitationFailed' ||
       (phase === 'signedOut' && !!(email || password || resetToken)) ||
       (phase === 'noProfile' && !!orgName),
   )
@@ -452,7 +479,12 @@ export function AuthGate() {
      signed out. Any other failure, such as a fault or a rate limit, says
      nothing about the session, so the card says Qivo could not be reached
      and offers no sign-in. */
-  async function openSession(isActive: () => boolean, choice?: CompanyChoice) {
+  async function openSession(
+    isActive: () => boolean,
+    choice?: CompanyChoice,
+    action?: AccountChoice,
+  ): Promise<void> {
+    const cookie = action === 'switch' ? sessionCookie() : null
     const sessionResult = await withinRequestBudget((signal) =>
       authClient.getSession({ ...NO_QUERY, fetchOptions: { signal } }),
     )
@@ -464,9 +496,51 @@ export function AuthGate() {
       return
     }
     const session = error ? null : data?.session
+    const token = pendingInvite.current
+    if (token !== null) {
+      const current = session ? { id: session.id, email: data.user.email } : null
+      const same =
+        current && heldLogin && current.id === heldLogin.id && current.email === heldLogin.email
+      if (!same || action !== 'stay') {
+        const details = /^[a-f0-9]{1,2048}$/.test(token)
+          ? await withinRequestBudget(() => convex.query(api.invites.landing, { token })).catch(
+              () => undefined,
+            )
+          : null
+        if (!isActive()) return
+        setHeldLogin(current)
+        if (details === undefined) {
+          setPhase('invitationFailed')
+          return
+        }
+        if (!details && !current) {
+          setInvitation(null)
+          setPhase('invitationInactive')
+          return
+        }
+        if (details && current && asciiEmail(current.email) !== details.email) {
+          if (same && cookie && sessionCookie() === cookie) {
+            await signOutIfHeld()
+            unconfirmedNote.forgetAll()
+            if (isActive()) await openSession(isActive)
+            return
+          }
+          setInvitation({ ...details, token })
+          setPhase('differentAccount')
+          return
+        }
+        if (details && !current) setInvitation({ ...details, token })
+      }
+      pendingInvite.current = null
+      setHeldLogin(null)
+      if (session) setInvitation(null)
+    }
     const notice = pendingNotice.current
     pendingNotice.current = null
-    if (notice && (!session || !notice.signedOutOnly)) showError(notice.message, notice.at)
+    if (notice && (!session || !notice.signedOutOnly)) {
+      if (notice.at === 'note') setNote(notice.message)
+      else showError(notice.message, notice.at)
+    }
     if (!session) {
       account.current = null
       setPhase('signedOut')
@@ -481,13 +555,15 @@ export function AuthGate() {
     await load({ knownSession: sessionResult, companyChoice: sameLogin ? choice : undefined })
   }
 
-  function recheckSession(choice?: CompanyChoice) {
+  function recheckSession(choice?: CompanyChoice, action?: AccountChoice) {
     clearMessages()
     setAppearanceAccount(null)
     setBootFailed(false)
     setPhase('loading')
-    void openSession(() => mounted.current, choice).catch((e) => {
-      if (mounted.current) sessionUnread(e)
+    const attempt = loadAttempt.current
+    const active = () => mounted.current && attempt === loadAttempt.current
+    void openSession(active, choice, action).catch((e) => {
+      if (active()) sessionUnread(e)
     })
   }
 
@@ -620,6 +696,11 @@ export function AuthGate() {
       // is a secret that must not sit in it, and a shared link must not carry
       // an error it did not earn
       const url = new URL(window.location.href)
+      pendingInvite.current = link?.invite ?? null
+      if (link) {
+        url.hash = ''
+        history.replaceState(history.state, '', url)
+      }
       if (handoffDesktopOAuth(url)) return
       const errorReturned = url.searchParams.has('error')
       const authError = safeCode(url.searchParams.get('error') || '')
@@ -669,6 +750,32 @@ export function AuthGate() {
       if (authError) console.warn('[auth] sign-in round-trip failed', { code: authError })
       const returned = await handleOAuthReturn(errorReturned)
       if (!active) return
+      if (link?.verification != null && returned === 'none' && !errorReturned) {
+        const token = link.verification
+        const result = token
+          ? await withinRequestBudget((signal) =>
+              authClient.verifyEmail({ query: { token }, fetchOptions: { signal } }),
+            ).catch(() => null)
+          : null
+        if (!active) return
+        if (result?.data?.status && !result.error) {
+          pendingNotice.current = {
+            message: 'Email verified. Sign in to continue.',
+            at: 'note',
+            signedOutOnly: true,
+          }
+        } else {
+          const code = result?.error?.code
+          const expired = !token || code === 'TOKEN_EXPIRED' || code === 'INVALID_TOKEN'
+          pendingNotice.current = {
+            message: expired
+              ? 'That verification link is invalid or expired. Sign in to get a new link.'
+              : 'Couldn’t verify your email. Check your connection and open the link again.',
+            at: 'form',
+            signedOutOnly: false,
+          }
+        }
+      }
       // The reason a return that another browser started carries is about
       // that browser's account, so it is not repeated here.
       const providerFailed =
@@ -721,17 +828,33 @@ export function AuthGate() {
       mounted.current = false
       loadAttempt.current++
     }
-  }, [])
+  }, [link])
 
   /* A hash-only navigation does not remount the gate. Follow signup links
      even when the visitor already has the sign-in screen open. */
   useEffect(() => {
     const onHash = () => {
-      if (location.hash === '#signup') moveToForm('up')
+      const next = emailLink(location)
+      if (next) {
+        history.replaceState(history.state, '', location.pathname + location.search)
+        moveToForm(next.signup ? 'up' : 'in')
+        setEmail('')
+        setPassword('')
+        setShowPw(false)
+        setResetToken('')
+        setInvitation(null)
+        setHeldLogin(null)
+        pendingNotice.current = null
+        setPhase('loading')
+        setLink(next)
+      } else if (location.hash === '#signup') {
+        moveToForm('up')
+        if (phase === 'inbox') setPhase('signedOut')
+      }
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [])
+  }, [phase])
 
   /* `oauth` disables BOTH provider buttons, and nothing else can clear it —
      the redirect is supposed to be the last thing that happens on this page.
@@ -807,9 +930,7 @@ export function AuthGate() {
           email: addr,
           password,
           name: addr.split('@')[0] || addr,
-          // the confirmation link's landing; unset, Better Auth encodes "/" and
-          // the confirmed visitor is dropped on the marketing home instead
-          callbackURL: authReturnURL,
+          callbackURL: `${authReturnURL}#verify${invitation ? `?invite=${invitation.token}` : ''}`,
           fetchOptions: { signal },
         }),
       ).catch(() => null)
@@ -818,11 +939,10 @@ export function AuthGate() {
       if (!answer) return failed(UNANSWERED_TEXT)
       const { data, error } = answer
       if (error) return failed(authErrorText(error, 'Sign-up failed. Try again.'))
-      // email verification is on, so there is no session yet — say so instead
-      // of dropping the user on a blank screen
+      setPassword('')
       if (!data?.token) {
-        setNote('Check your inbox to confirm the address, then sign in.')
-        setMode('in')
+        setEmail(addr)
+        setPhase('inbox')
         setBusy(false)
         return
       }
@@ -848,10 +968,10 @@ export function AuthGate() {
       rememberAccount((data as { user?: SessionUser } | null)?.user)
     }
     // the session read gets the request deadline and ends on the card
-    await openSession(() => mounted.current).catch((e) => {
-      if (mounted.current) sessionUnread(e)
+    await openSession(() => mounted.current && shown()).catch((e) => {
+      if (mounted.current && shown()) sessionUnread(e)
     })
-    setBusy(false)
+    if (shown()) setBusy(false)
   }
 
   /* Social sign-in. On success the client follows the provider redirect and
@@ -1176,6 +1296,90 @@ export function AuthGate() {
 
   if (phase === 'loading' || phase === 'ready') return <LoadingScreen />
 
+  if (phase === 'inbox') {
+    return shell(
+      <div role="status" className="text-base leading-normal text-text-1">
+        <h1 className="mb-3 text-lg font-semibold">Check your inbox</h1>
+        <p>
+          Look for an email from Qivo at{' '}
+          <strong className="[overflow-wrap:anywhere]">{email}</strong>. Check your spam folder too.
+        </p>
+        <p className="mt-3">
+          For your first sign-in, click <strong>Verify email</strong> in the message. Use this
+          browser to sign in automatically.
+        </p>
+        <p className="mt-4 text-sm text-text-2">
+          If you already have an account, you’ll get a reminder instead.
+        </p>
+      </div>,
+    )
+  }
+
+  const invitationHeading = invitation && (
+    <h1 className="mb-2 text-pretty text-lg font-semibold leading-snug [overflow-wrap:anywhere]">
+      You’re invited to join <bdi>{invitation.org_name}</bdi>
+    </h1>
+  )
+
+  const staySignedIn = heldLogin && (
+    <Button
+      variant="ghost"
+      className="mt-2 w-full justify-center"
+      onClick={() => recheckSession(undefined, 'stay')}
+    >
+      Stay signed in
+    </Button>
+  )
+
+  if (phase === 'differentAccount' && heldLogin && invitation) {
+    return shell(
+      <div>
+        {invitationHeading}
+        <p className="mb-5 text-base leading-normal text-text-2 [overflow-wrap:anywhere]">
+          This invitation is for <strong className="text-text-1">{invitation.email}</strong>. You’re
+          signed in as <strong className="text-text-1">{heldLogin.email}</strong>.
+        </p>
+        <Button
+          variant="primary"
+          className="w-full justify-center"
+          onClick={() => recheckSession(undefined, 'switch')}
+        >
+          Switch accounts
+        </Button>
+        {staySignedIn}
+      </div>,
+    )
+  }
+
+  if (phase === 'invitationFailed' || phase === 'invitationInactive') {
+    const retry = phase === 'invitationFailed'
+    return shell(
+      <div>
+        <h1 className="mb-2 text-pretty text-md font-semibold">
+          {retry ? "Couldn't load your invitation" : 'This invitation is no longer available'}
+        </h1>
+        <p className="mb-6 text-base leading-normal text-text-2">
+          {retry
+            ? UNANSWERED_TEXT
+            : 'If you’ve already joined, sign in. Otherwise, ask your admin for a new invitation.'}
+        </p>
+        <Button
+          variant="primary"
+          className="w-full justify-center"
+          onClick={() => {
+            if (retry) return recheckSession()
+            moveToForm('in')
+            setPhase('loading')
+            setLink(null)
+          }}
+        >
+          {retry ? 'Try again' : 'Go to sign in'}
+        </Button>
+        {staySignedIn}
+      </div>,
+    )
+  }
+
   // the snapshot failed to load — say THAT, and offer a retry. Never the
   // create-an-organization form: this login may well already have one.
   if (phase === 'loadFailed') {
@@ -1486,6 +1690,7 @@ export function AuthGate() {
   if (mode === 'forgot') {
     return shell(
       <form onSubmit={requestReset}>
+        {invitationHeading}
         <div className="[font-size:var(--fs-md)] [font-weight:600] [margin-bottom:8px]">
           Reset your password
         </div>
@@ -1500,7 +1705,8 @@ export function AuthGate() {
             value={email}
             autoFocus
             data-auth-reset-email
-            onChange={(e) => setEmail(e.target.value)}
+            readOnly={!!invitation}
+            onChange={invitation ? undefined : (e) => setEmail(e.target.value)}
           />
         </div>
         {error && errorLine()}
@@ -1628,6 +1834,12 @@ export function AuthGate() {
 
   return shell(
     <form onSubmit={submit}>
+      {invitationHeading}
+      {invitation && (
+        <p className="mb-5 text-base leading-normal text-text-2 [overflow-wrap:anywhere]">
+          Use the account for <strong className="font-medium text-text-1">{email}</strong>.
+        </p>
+      )}
       {/* Microsoft first: Entra is the identity most of the people this is
           sold to already sign in with every morning.
           `type="button"` on both, and it is not decoration — a <button> with
@@ -1661,7 +1873,8 @@ export function AuthGate() {
           className={fieldClass}
           type="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          readOnly={!!invitation}
+          onChange={invitation ? undefined : (e) => setEmail(e.target.value)}
         />
       </div>
       <div className="[margin-bottom:24px]">
@@ -1738,6 +1951,7 @@ export function AuthGate() {
           onClick={() => {
             const nextMode = mode === 'up' ? 'in' : 'up'
             moveToForm(nextMode)
+            if (invitation) return
             const url = new URL(location.href)
             url.hash = nextMode === 'up' ? 'signup' : ''
             history.replaceState(null, '', url)

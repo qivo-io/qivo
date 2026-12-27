@@ -6,6 +6,17 @@ which links to the [Privacy notice](/privacy/). Beside the name and address,
 the form sets the person's weekly hours (**h/wk**), which start at the
 organization's default, their role and, under **Select teams**, the teams they join.
 Qivo adds the person with all of these at once, or not at all.
+
+Choose **Accept invitation** in the email to see which organization invited
+you. Qivo fills in your email address on both the signup and sign-in forms.
+You can't change it there. If you use Google or Microsoft, choose the
+account with that address. If the address is wrong, ask the admin to
+correct it and use the new invitation.
+
+If you're signed in to a different account, Qivo shows both addresses.
+Choose **Switch accounts** to sign out and use the invitation, or
+**Stay signed in** to keep working in your current account.
+
 When you paste a name together with its address, as a mail program copies
 it, such as `Anna Berg <anna@example.com>`, into the name or the email field,
 Qivo puts the name in the name field and the address in the email field. It

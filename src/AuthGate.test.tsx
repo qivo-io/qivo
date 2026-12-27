@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { ConvexError } from 'convex/values'
-import { act } from 'react'
+import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -28,6 +28,7 @@ type SessionResult =
   | { data: null; error: { status: number; message: string } }
 const auth = vi.hoisted(() => ({
   session: { data: null, error: null } as SessionResult,
+  getCookie: vi.fn(() => 'better-auth.session_token=session'),
   // the session read, which answers `session` unless a test says otherwise
   getSession: vi.fn<() => Promise<SessionResult>>(),
   signIn: vi.fn<AuthCall>(async () => ({
@@ -36,6 +37,7 @@ const auth = vi.hoisted(() => ({
   })),
   // email confirmation is on, so a sign-up returns no token
   signUp: vi.fn<AuthCall>(async () => ({ data: {}, error: null })),
+  verifyEmail: vi.fn<AuthCall>(async () => ({ data: { status: true }, error: null })),
   requestPasswordReset: vi.fn<AuthCall>(async () => ({ error: null })),
   resetPassword: vi.fn<AuthCall>(async () => ({ error: null })),
   sendVerificationEmail: vi.fn<AuthCall>(async () => ({ error: null })),
@@ -51,9 +53,11 @@ const auth = vi.hoisted(() => ({
 }))
 vi.mock('./lib/auth', () => ({
   authClient: {
+    getCookie: auth.getCookie,
     getSession: () => auth.getSession(),
     signIn: { email: auth.signIn, social: auth.social },
     signUp: { email: auth.signUp },
+    verifyEmail: auth.verifyEmail,
     requestPasswordReset: auth.requestPasswordReset,
     resetPassword: auth.resetPassword,
     sendVerificationEmail: auth.sendVerificationEmail,
@@ -126,6 +130,7 @@ beforeEach(() => {
   history.replaceState(null, '', '/app')
   auth.session = { data: null, error: null }
   auth.getSession.mockReset()
+  auth.verifyEmail.mockClear()
   auth.getSession.mockImplementation(async () => auth.session)
   planner.seatless.mockReturnValue(null)
   backend.answers = { 'identity:companyOrganizationStatus': () => 'none' }
@@ -232,18 +237,237 @@ describe('the address the sign-in gate sends', () => {
       expect.objectContaining({ email: stored, password: 'correct horse' }),
     )
 
-    await press('[data-auth-toggle]')
-    await submit(field('auth-email'))
-    expect(auth.signUp).toHaveBeenLastCalledWith(
-      expect.objectContaining({ email: stored, name: 'anna' }),
-    )
-
-    // the sign-up said to check the inbox and went back to sign-in
     await press('[data-auth-forgot]')
     await submit(field('reset-email'))
     expect(auth.requestPasswordReset).toHaveBeenLastCalledWith(
       expect.objectContaining({ email: stored }),
     )
+
+    await press('[data-auth-toggle]')
+    await submit(field('auth-email'))
+    expect(auth.signUp).toHaveBeenLastCalledWith(
+      expect.objectContaining({ email: stored, name: 'anna' }),
+    )
+  })
+})
+
+const inviteToken = 'ab12'.repeat(48)
+const invitation = { org_name: 'Northstar Labs', email: 'ada@example.com' }
+
+async function followHash(hash: string) {
+  await act(async () => {
+    history.pushState(null, '', `#${hash}`)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+}
+
+describe('an invitation opened from email', () => {
+  const signedInAs = (email: string) => {
+    auth.session = {
+      data: { session: { id: email }, user: { id: email, email, emailVerified: true } },
+      error: null,
+    }
+  }
+
+  const openWithAnotherAccount = async () => {
+    history.replaceState(null, '', `/app#signup?invite=${inviteToken}`)
+    backend.answers['invites:landing'] = () => invitation
+    signedInAs('other@example.com')
+    auth.signOutIfHeld.mockClear()
+    await render()
+  }
+
+  it('lets the person stay with the signed-in account after showing both addresses', async () => {
+    await openWithAnotherAccount()
+    expect(container.querySelector('h1')?.textContent).toContain(invitation.org_name)
+    expect(container.textContent).toContain(invitation.email)
+    expect(container.textContent).toContain('other@example.com')
+    expect(planner.initStore).not.toHaveBeenCalled()
+    await act(async () => button('Stay signed in').click())
+    expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(
+      'other@example.com',
+    )
+    expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+  })
+
+  it('rechecks the signed-in account and switches to the invited form only on confirmation', async () => {
+    await openWithAnotherAccount()
+    signedInAs('changed@example.com')
+    await act(async () => button('Switch accounts').click())
+    expect(container.textContent).toContain('changed@example.com')
+    expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+    auth.getCookie
+      .mockReturnValueOnce('better-auth.session_token=session; better-auth.convex_jwt=first')
+      .mockReturnValueOnce('better-auth.session_token=session; better-auth.convex_jwt=refreshed')
+    auth.signOutIfHeld.mockImplementationOnce(async () => {
+      auth.session = { data: null, error: null }
+      return true
+    })
+    await act(async () => button('Switch accounts').click())
+    expect(auth.signOutIfHeld).toHaveBeenCalledOnce()
+    expect(button('Create account').disabled).toBe(true)
+    expect(field('auth-email')).toMatchObject({ value: invitation.email, readOnly: true })
+    expect(container.querySelector('h1')?.textContent).toContain(invitation.org_name)
+    expect(location.hash).toBe('')
+  })
+
+  it('keeps the session when an invitation lookup fails or the invitation no longer applies', async () => {
+    history.replaceState(null, '', `/app#signin?invite=${inviteToken}`)
+    signedInAs('other@example.com')
+    auth.signOutIfHeld.mockClear()
+    backend.answers['invites:landing'] = () => Promise.reject(new TypeError('Failed to fetch'))
+    await render()
+    expect(container.textContent).toContain("Couldn't load your invitation")
+    expect(button('Stay signed in').disabled).toBe(false)
+    backend.answers['invites:landing'] = () => null
+    await act(async () => button('Try again').click())
+    expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(
+      'other@example.com',
+    )
+    expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+  })
+
+  it('identifies the organization and keeps the address fixed across signup, sign-in and reset', async () => {
+    history.replaceState(null, '', `/app#signup?invite=${inviteToken}`)
+    backend.answers['invites:landing'] = () => {
+      expect(location.hash).toBe('')
+      return invitation
+    }
+    await render()
+    expect(container.querySelector('h1')?.textContent).toContain(invitation.org_name)
+    expect(field('auth-email')).toMatchObject({ value: invitation.email, readOnly: true })
+    expect(button('Sign up with Microsoft').disabled).toBe(false)
+    await press('[data-auth-toggle]')
+    expect(container.querySelector('h1')?.textContent).toContain(invitation.org_name)
+    expect(field('auth-email')).toMatchObject({ value: invitation.email, readOnly: true })
+    expect(button('Sign in with Google').disabled).toBe(false)
+    await type(field('auth-email'), 'other@example.com')
+    await type(field('auth-password'), 'a password')
+    await submit(field('auth-password'))
+    expect(auth.signIn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ email: invitation.email }),
+    )
+    await press('[data-auth-forgot]')
+    expect(field('reset-email')).toMatchObject({ value: invitation.email, readOnly: true })
+    await type(field('reset-email'), 'other@example.com')
+    await submit(field('reset-email'))
+    expect(auth.requestPasswordReset).toHaveBeenLastCalledWith(
+      expect.objectContaining({ email: invitation.email }),
+    )
+    await press('[data-auth-toggle]')
+    await submit(field('auth-password'))
+    expect(auth.signUp).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        email: invitation.email,
+        callbackURL: `${location.origin}/app#verify?invite=${inviteToken}`,
+      }),
+    )
+    expect(container.textContent).toContain(invitation.email)
+    expect(container.querySelector('form')).toBeNull()
+  })
+
+  it('drops the previous password and ignores an earlier lookup when a new invitation opens', async () => {
+    let answer!: (result: typeof invitation) => void
+    const first = new Promise<typeof invitation>((resolve) => {
+      answer = resolve
+    })
+    backend.answers['invites:landing'] = ({ token }) =>
+      token === inviteToken ? first : { email: 'sam@example.com', org_name: 'Acme' }
+    await render()
+    await type(field('auth-password'), 'previous password')
+    await followHash(`signup?invite=${inviteToken}`)
+    expect(container.querySelector('form')).toBeNull()
+    await followHash(`signin?invite=${'cd34'.repeat(48)}`)
+    await act(async () => answer(invitation))
+    expect(button('Sign in').disabled).toBe(true)
+    expect(field('auth-password')?.value).toBe('')
+    expect(field('auth-email')).toMatchObject({ value: 'sam@example.com', readOnly: true })
+    expect(container.querySelector('h1')?.textContent).toContain('Acme')
+  })
+
+  it('offers another lookup after a network failure and explains a no longer active link', async () => {
+    history.replaceState(null, '', `/app#signin?invite=${inviteToken}`)
+    backend.answers['invites:landing'] = () => Promise.reject(new TypeError('Failed to fetch'))
+    await render()
+    expect(container.textContent).toContain("Couldn't load your invitation")
+    expect(container.querySelector('form')).toBeNull()
+    backend.answers['invites:landing'] = () => null
+    await act(async () => button('Try again').click())
+    expect(container.textContent).toContain('This invitation is no longer available')
+    expect(container.querySelector('form')).toBeNull()
+    await act(async () => button('Go to sign in').click())
+    expect(field('auth-email')).toMatchObject({ value: '', readOnly: false })
+  })
+})
+
+describe('password signup and email verification', () => {
+  it.each(['/app', CONNECT_URL])('replaces signup with inbox instructions for %s', async (path) => {
+    history.replaceState(null, '', `${path}#signup`)
+    await render()
+    await type(field('auth-email'), 'ada@example.com')
+    await type(field('auth-password'), 'correct horse')
+    await submit(field('auth-email'))
+    expect(container.querySelector('h1')?.textContent).toBe('Check your inbox')
+    expect(container.textContent).toContain('ada@example.com')
+    expect(container.textContent).toContain('spam folder')
+    expect(container.textContent).toContain('Verify email')
+    expect(container.textContent).toContain('already have an account')
+    expect(container.querySelector('form, input, button')).toBeNull()
+    expect(auth.signUp).toHaveBeenLastCalledWith(
+      expect.objectContaining({ callbackURL: new URL(`${path}#verify`, location.origin).href }),
+    )
+  })
+
+  it('verifies once before reading the session and opens the account that the browser proved', async () => {
+    history.replaceState(null, '', `/app#verify?token=example%2Btoken&invite=${inviteToken}`)
+    backend.answers['invites:landing'] = () => invitation
+    backend.answers['identity:companyOrganizationStatus'] = () => 'match'
+    auth.verifyEmail.mockImplementationOnce(async () => {
+      expect(location.hash).toBe('')
+      signIn()
+      return { data: { status: true }, error: null }
+    })
+    const { AuthGate } = await import('./AuthGate')
+    await act(async () =>
+      root.render(
+        <StrictMode>
+          <TooltipProvider>
+            <AuthGate />
+          </TooltipProvider>
+        </StrictMode>,
+      ),
+    )
+    expect(auth.verifyEmail).toHaveBeenCalledExactlyOnceWith({
+      query: { token: 'example+token' },
+      fetchOptions: { signal: expect.any(AbortSignal) },
+    })
+    expect(container.textContent).toContain('Your company already uses Qivo')
+    expect(container.textContent).not.toContain('Sign in to continue')
+    expect(field('auth-password')).toBeNull()
+  })
+
+  it('opens the invited sign-in form after verification in a browser with no session', async () => {
+    backend.answers['invites:landing'] = () => Promise.reject(new TypeError('Failed to fetch'))
+    await render()
+    await followHash(`verify?token=verify-token&invite=${inviteToken}`)
+    expect(auth.verifyEmail).toHaveBeenCalledOnce()
+    expect(location.hash).toBe('')
+    backend.answers['invites:landing'] = () => invitation
+    await act(async () => button('Try again').click())
+    expect(auth.verifyEmail).toHaveBeenCalledOnce()
+    expect(container.textContent).toContain('Email verified')
+    expect(container.querySelector('h1')?.textContent).toContain(invitation.org_name)
+    expect(field('auth-email')).toMatchObject({ value: invitation.email, readOnly: true })
+    expect(button('Sign in').disabled).toBe(true)
+  })
+
+  it('keeps a signed connection request and offers recovery for an expired verification link', async () => {
+    history.replaceState(null, '', `${CONNECT_URL}#verify?token=expired`)
+    auth.verifyEmail.mockResolvedValueOnce({ data: null, error: { code: 'TOKEN_EXPIRED' } })
+    await render()
+    expect(location.href).toBe(CONNECT_URL)
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('new link')
+    expect(button('Sign in').disabled).toBe(true)
   })
 })
 

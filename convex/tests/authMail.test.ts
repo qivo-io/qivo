@@ -1,6 +1,7 @@
 /* Run the real auth HTTP handler through its mail and link consumption. Only
  * Lettermint's network boundary is mocked. No hosted data is touched. */
 /// <reference types="vite/client" />
+import { getCookie, getSetCookie } from '@convex-dev/better-auth/client/plugins'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { components } from '../_generated/api'
 import authSchema from '../betterAuth/schema'
@@ -12,6 +13,7 @@ const SITE = 'https://some.convex.site'
 const PASSWORD = 'Test-only original password 314159!'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -74,10 +76,153 @@ function backend(mail = true) {
 // convex's tsconfig declares a Response without json()
 const json = async (response: Response) => JSON.parse(await response.text())
 
-/** Status and body, the two things a caller can compare. */
 const answer = async (response: Response) => ({
   status: response.status,
   body: await response.text(),
+})
+
+const cookies = (response: Response) =>
+  getCookie(getSetCookie(response.headers.get('set-better-auth-cookie') ?? ''))
+
+function appSignup() {
+  const { t, post, letters, link, confirmed } = backend()
+  const email = 'newcomer@example.test'
+  const register = async ({
+    callbackURL = `${APP}/app#verify`,
+    cookie = '',
+    address = email,
+  } = {}) => {
+    const response = await post(
+      'sign-up/email',
+      { email: address, password: PASSWORD, name: 'Mail test', callbackURL },
+      cookie,
+    )
+    expect(response.status).toBe(200)
+    expect(await json(response)).toEqual({
+      token: null,
+      user: { email: address, emailVerified: false },
+    })
+    return cookies(response)
+  }
+  const get = (path: string, cookie: string) =>
+    t.fetch(`/api/auth/${path}`, { headers: { Origin: APP, 'better-auth-cookie': cookie } })
+  const verifyResponse = (cookie: string, token?: string) => {
+    const params = new URLSearchParams(link(letters()[0]).hash.slice('#verify?'.length))
+    return get(`verify-email?token=${token ?? params.get('token')}`, cookie)
+  }
+  const verify = async (cookie: string, token?: string) => {
+    const response = await verifyResponse(cookie, token)
+    expect(response.status, await response.text()).toBe(200)
+    return cookies(response)
+  }
+  const session = async (cookie: string) => json(await get('get-session', cookie))
+  return { t, post, letters, link, confirmed, email, register, verify, verifyResponse, session }
+}
+
+describe('the first password sign-in', () => {
+  it('signs the signup browser in once and returns to the invitation', async () => {
+    const { email, register, letters, link, verify, session } = appSignup()
+    const signup = await register({ callbackURL: `${APP}/app#verify?invite=facade12` })
+    const letter = letters()[0]
+    expect(letter.html).toContain('>Verify email</a>')
+    const url = link(letter)
+    expect(url.origin + url.pathname + url.search).toBe(`${APP}/app`)
+    expect(url.hash).toMatch(/^#verify\?token=[\w.-]+&invite=facade12$/)
+    expect(await session(signup)).toBeNull()
+    expect(await session(await verify(signup))).toMatchObject({
+      user: { email, emailVerified: true },
+    })
+    expect(await verify(signup)).not.toContain('.session_token=')
+  })
+
+  it('verifies in a different browser and requires the password even if the original browser follows later', async () => {
+    const { email, register, post, verify, session, letters, link } = appSignup()
+    const callback = `${APP}/app/~/connect?client_id=client&sig=abc%2Bdef`
+    const signup = await register({ callbackURL: `${callback}#verify` })
+    expect(link(letters()[0]).href.split('#')[0]).toBe(callback)
+    expect(await verify('')).not.toContain('.session_token=')
+    expect(await verify(signup)).not.toContain('.session_token=')
+    const signedIn = await post('sign-in/email', { email, password: PASSWORD })
+    expect(await session(cookies(signedIn))).toMatchObject({ user: { email, emailVerified: true } })
+  })
+
+  it('gives a duplicate signup the same cookie format but no right to sign in', async () => {
+    const { register, verify, letters } = appSignup()
+    const first = await register()
+    const duplicate = await register()
+    expect(letters()[1].subject).toBe('Your Qivo account')
+    expect(duplicate).not.toBe(first)
+    const format = (cookies: string) => cookies.replace(/=[^;]*/g, (value) => `=${value.length}`)
+    expect(format(duplicate)).toBe(format(first))
+    expect(await verify(duplicate)).not.toContain('.session_token=')
+  })
+
+  it('still signs in from the first letter after a retry and another signup in that browser', async () => {
+    const { register, verify, session, email } = appSignup()
+    const initial = await register()
+    const retry = await register({ cookie: initial })
+    const latest = await register({ cookie: retry, address: 'another@example.test' })
+    expect(await session(await verify(latest))).toMatchObject({
+      user: { email, emailVerified: true },
+    })
+  })
+
+  it('does not let two browsers choose a shared signup cookie', async () => {
+    const { register, verify, letters, link } = appSignup()
+    const sample = await register({ address: 'another@example.test' })
+    const cookie = sample.replace(/=[^;]+/g, '=untrusted')
+    await register({ cookie })
+    const duplicate = await register({ cookie })
+    const params = new URLSearchParams(link(letters()[1]).hash.slice('#verify?'.length))
+    expect(await verify(duplicate, params.get('token')!)).not.toContain('.session_token=')
+  })
+
+  it('keeps an existing session for a different account', async () => {
+    const { register, post, confirmed, verify, session } = appSignup()
+    const email = 'other@example.test'
+    await confirmed(email)
+    const signup = await register()
+    const signedIn = cookies(await post('sign-in/email', { email, password: PASSWORD }))
+    expect(await verify(`${signup}; ${signedIn}`)).not.toContain('.session_token=')
+    expect(await session(signedIn)).toMatchObject({ user: { email } })
+  })
+
+  it('refuses the first session for a login banned before verification', async () => {
+    const { t, register, verifyResponse, email } = appSignup()
+    const signup = await register()
+    await t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: 'user',
+        where: [{ field: 'email', value: email }],
+        update: { banned: true },
+      },
+    })
+    const response = await verifyResponse(signup)
+    expect(response.status).toBe(403)
+    expect((await json(response)).code).toBe('BANNED_USER')
+    expect(cookies(response)).not.toContain('.session_token=')
+  })
+
+  it('keeps a callback outside the app on the ordinary verification flow', async () => {
+    const { register, letters, link } = appSignup()
+    const callback = `${APP}/admin#verify`
+    await register({ callbackURL: callback })
+    const url = link(letters()[0])
+    expect(url.origin).toBe(SITE)
+    expect(url.searchParams.get('callbackURL')).toBe(callback)
+  })
+
+  it('never signs in with a replacement link even if it is sent in the same second', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { email, register, post, verify, letters, link } = appSignup()
+    const signup = await register()
+    expect((await post('sign-in/email', { email, password: PASSWORD })).status).toBe(403)
+    const replacement = link(letters()[1])
+    expect(replacement.origin).toBe(SITE)
+    expect(await verify(signup, replacement.searchParams.get('token')!)).not.toContain(
+      '.session_token=',
+    )
+  })
 })
 
 it('delivers verification and reset links through the mail provider and consumes both links', async () => {

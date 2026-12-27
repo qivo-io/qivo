@@ -30,6 +30,15 @@ type Letter = { to: string[]; subject: string; text: string; html: string }
 let fetch: ReturnType<typeof vi.fn>
 const letters = (): Letter[] => fetch.mock.calls.map(([, init]) => JSON.parse(init.body))
 
+function mailedToken(letter: Letter, page: 'signup' | 'signin'): string {
+  const prefix = `${process.env.SITE_URL}/app#${page}?invite=`
+  const url = letter.text.split('\n').find((line) => line.startsWith(prefix))
+  const token = url?.slice(prefix.length) ?? ''
+  expect(token).toMatch(/^[a-f0-9]+$/)
+  expect(letter.html).toContain(`href="${url}"`)
+  return token
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
@@ -75,7 +84,11 @@ describe('invitations from the app', () => {
     expect(letter.text).toContain(
       'Testbed Labs has invited you to join their organization. Sign in or create an account with anna.l@example.se to join:',
     )
-    expect(letter.text.split('\n')).toContain(`${process.env.SITE_URL}/app#signup`)
+    const token = mailedToken(letter, 'signup')
+    expect(await t.query(api.invites.landing, { token })).toEqual({
+      email: 'anna.l@example.se',
+      org_name: 'Testbed Labs',
+    })
     expect(
       (await inviteRows(t)).map((r) => [r.actor_email, r.target_profile_id, r.detail]),
     ).toEqual([
@@ -111,7 +124,74 @@ describe('invitations from the app', () => {
       'Testbed Labs has invited you to join their organization as a guest.',
     )
     expect(letter.html).toContain('their organization as a guest.')
-    expect(letter.text.split('\n')).toContain(`${process.env.SITE_URL}/app`)
+    const token = mailedToken(letter, 'signin')
+    expect(await t.query(api.invites.landing, { token })).toEqual({
+      email,
+      org_name: 'Testbed Labs',
+    })
+  })
+
+  it('reveals no invitation for a changed link, a guessed address, the demo or a deleting organization', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const email = 'invited@example.se'
+    await as(t, f.admin).mutation(api.profiles.create, person(f.org.id, email))
+    await flush(t)
+    const original = mailedToken(letters()[0], 'signup')
+    const read = (token: string) => t.query(api.invites.landing, { token })
+    expect(await read(original)).toEqual({ email, org_name: 'Testbed Labs' })
+    const changed = (original.startsWith('0') ? '1' : '0') + original.slice(1)
+    for (const token of [changed, email, '', 'a'.repeat(4096)]) {
+      expect(await read(token)).toBeNull()
+    }
+    vi.stubEnv('APP_MODE', 'demo')
+    expect(await read(original)).toBeNull()
+    vi.stubEnv('APP_MODE', '')
+    await t.run((ctx) =>
+      ctx.db.insert('org_removals', {
+        org_id: f.org.id,
+        reason: 'requested',
+        ended_at: NOW,
+        delete_after: NOW,
+        phase: 'profiles',
+        progress_at: NOW,
+        created_at: NOW,
+      }),
+    )
+    expect(await read(original)).toBeNull()
+  })
+
+  it('stops showing an invitation when the address changes or the seat is deactivated, removed or claimed', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const added = person(f.org.id, 'first@example.se')
+    const admin = as(t, f.admin)
+    const seat = { org_id: f.org.id, id: added.id }
+    await admin.mutation(api.profiles.create, added)
+    await flush(t)
+    const read = (index: number) =>
+      t.query(api.invites.landing, { token: mailedToken(letters()[index], 'signup') })
+    const email = 'corrected@example.se'
+    await admin.mutation(api.profiles.update, { ...seat, patch: { email } })
+    await flush(t)
+    expect(await read(0)).toBeNull()
+    expect(await read(1)).toEqual({ email, org_name: 'Testbed Labs' })
+    await admin.mutation(api.profiles.update, { ...seat, patch: { active: false } })
+    expect(await read(1)).toBeNull()
+    await admin.mutation(api.profiles.remove, seat)
+    await flush(t)
+    await admin.mutation(api.profiles.create, { ...added, email })
+    await flush(t)
+    expect(await read(1)).toBeNull()
+    expect(await read(2)).toEqual({ email, org_name: 'Testbed Labs' })
+    await t.run(async (ctx) => {
+      const current = await ctx.db
+        .query('profiles')
+        .withIndex('by_uuid', (q) => q.eq('id', added.id))
+        .unique()
+      if (current) await ctx.db.patch(current._id, { auth_user_id: 'claimed', accepted_at: NOW })
+    })
+    expect(await read(2)).toBeNull()
   })
 
   it('emails a new project guest once, with the guest ending', async () => {

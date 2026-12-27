@@ -520,10 +520,21 @@ describe('createOrganization', () => {
     expect(elin?.url).toBe('https://api.lettermint.co/v1/send')
     expect(sent.every((l) => l.from === 'Qivo <no-reply@qivo.io>')).toBe(true)
     expect(sent.every((l) => l.subject === 'You are invited to Qivo')).toBe(true)
-    expect(elin?.text).toContain(`${process.env.SITE_URL}/app#signup`)
-    expect(to('aisha@brightwater.studio')?.text.split('\n')).toContain(
-      `${process.env.SITE_URL}/app`,
-    )
+    for (const [email, page] of [
+      ['elin@brightwater.studio', 'signup'],
+      ['aisha@brightwater.studio', 'signin'],
+    ]) {
+      const prefix = `${process.env.SITE_URL}/app#${page}?invite=`
+      const link = to(email)
+        ?.text.split('\n')
+        .find((line) => line.startsWith(prefix))
+      const token = link?.slice(prefix.length) ?? ''
+      expect(token).toMatch(/^[a-f0-9]+$/)
+      expect(await t.query(api.invites.landing, { token })).toEqual({
+        email,
+        org_name: 'Bright <b>water</b>',
+      })
+    }
     expect(elin?.text).toContain(
       'Bright <b>water</b> has invited you to join their organization. Sign in',
     )

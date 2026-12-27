@@ -144,6 +144,19 @@ export function authMailPlugin(
             // is the unconfirmed-address refusal, which this replaces.
             const outcome = state.outcome
             if (outcome !== null && outcome !== 'sent') throw authMailRefusal(path, outcome)
+            // Better Auth's synthetic user has different fields and date types from a stored one.
+            if (
+              path === SIGN_UP &&
+              !refused &&
+              ctx.context.options.emailAndPassword?.requireEmailVerification
+            ) {
+              const { email } = ctx.body as { email: string }
+              return ctx.json({
+                token: null,
+                user: { email: email.toLowerCase(), emailVerified: false },
+              })
+            }
+            return undefined
           }),
         },
       ],

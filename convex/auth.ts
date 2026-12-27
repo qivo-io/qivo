@@ -29,6 +29,7 @@ import {
   requireSiteUrl,
   SCHEMA_ONLY_ORIGIN,
 } from './lib/deployment'
+import { firstSignIn } from './lib/firstSignIn'
 import { rekeyMicrosoftAccount } from './lib/microsoftAccounts'
 import { oauthAdapter } from './lib/oauthAdapter'
 import {
@@ -157,6 +158,8 @@ export const createAuthOptions = (
   if (environment === 'demo' && !demo)
     throw new Error('The demo environment requires APP_MODE=demo')
   if (demo) requireDemoDeployment()
+  const origins = appOrigins(opts)
+  const signup = firstSignIn(origins)
   const mail: AuthMailState = { outcome: null }
   const deliver = async (intent: AuthLetterIntent, to: string, url: string) => {
     const outcome = await sendAuthLetter({ intent, to, url })
@@ -179,7 +182,7 @@ export const createAuthOptions = (
     baseURL: process.env.CONVEX_SITE_URL,
     /* crossDomain does not feed ctx.trustedOrigins — must be explicit or
      * originCheck rejects OAuth/reset redirects back to the app. */
-    trustedOrigins: appOrigins(opts),
+    trustedOrigins: origins,
     database: oauthAdapter(authComponent.adapter(ctx)),
     hooks: demo ? {} : oauthHooks(ctx),
     session: demo ? { expiresIn: DEMO_TTL_MS / 1_000, disableSessionRefresh: true } : undefined,
@@ -272,12 +275,17 @@ export const createAuthOptions = (
        * on its own. */
       sendOnSignUp: !demo,
       sendOnSignIn: !demo,
-      sendVerificationEmail: async ({ user, url }) => {
+      afterEmailVerification: signup.afterEmailVerification,
+      sendVerificationEmail: async ({ user, url, token }) => {
         const endpoint = await currentEndpoint()
         if (registersThroughProvider(endpoint?.path)) return
         // a resend without a session is refused for every address (lib/authMail.ts)
         if (endpoint?.path === RESEND && !endpoint.context.session) return
-        await deliver('verify', user.email, url)
+        const link =
+          endpoint?.path === '/sign-up/email'
+            ? await signup.signupLink(endpoint, user, token)
+            : null
+        await deliver('verify', user.email, link ?? url)
       },
     },
     /* Each provider joins only once its OAuth app is registered and its env
@@ -336,6 +344,7 @@ export const createAuthOptions = (
         jwt: { definePayload: tokenPayload(ctx, demo) },
       }),
       ...(!demo ? [qivoOAuthProvider(ctx, siteUrl, opts?.schemaOnly)] : []),
+      signup.plugin,
       crossDomain({ siteUrl }),
       ...(recovery
         ? []

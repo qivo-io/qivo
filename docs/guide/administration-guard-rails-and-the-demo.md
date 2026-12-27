@@ -235,8 +235,13 @@ organization admins see everything deleted in the organization
 Choose **Create an account** on the pricing or sign-in page to sign up. The
 sign-in page links to the [Terms of service](/terms/) and the
 [Privacy notice](/privacy/), and the terms apply to everyone who uses Qivo.
-Email
-confirmation links expire after one hour; **Confirm your email address** can
+After you create an account with a password, check your inbox and spam
+folder for an email from Qivo. Click **Verify email** in the browser you
+used to create the account to sign in automatically. If you open the link
+in a different browser or on another device, it verifies your address and
+you sign in with your password.
+
+Confirmation links expire after one hour. **Confirm your email address** can
 send another, and so does signing in with an unconfirmed address. When Qivo
 cannot send a confirmation or reset email, the page says so and what to do
 instead of saying a link is on its way. Signing up with an address that
@@ -480,8 +485,10 @@ Add each person with a name, email address and role, either **Org admin**,
 **Standard user** or **Viewer**. The first
 person must be an org admin, and no
 other role can be invited until the organization has one. Each person
-receives an invitation email from no-reply@qivo.io and joins by signing in or
-creating an account with that address. People keep the role on their
+receives an invitation email from no-reply@qivo.io. **Accept invitation**
+opens sign-in for an existing account or signup for a new one. Both show
+the organization and fill in the invited address, which the recipient
+cannot edit. People keep the role on their
 invitation, even if they sign in before the org admin.
 
 When you paste a name together with its address, as a mail program copies
