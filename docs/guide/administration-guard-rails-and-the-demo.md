@@ -71,8 +71,9 @@ not appear in **Users**.
 
 An organization agent uses an **API key**. It needs no email address or password.
 To add an organization agent, open **Settings** as an organization admin.
-In **Organization → Users**, choose **Agent**, enter a name, optionally
-choose its **Teams**, press **Add agent** and copy the key.
+In **Organization → Users**, choose **Agent** and enter a name. To add the
+agent to teams, open **Select teams** and check the teams it should join.
+Press **Add agent** and copy the key.
 Qivo shows it once and stores only its hash and a display fingerprint, such as
 `qva_d9e...58b76`. To rotate a key, create another from the agent's row, update
 your client, then choose **Revoke** beside the old key. Check the key name

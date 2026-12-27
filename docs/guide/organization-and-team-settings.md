@@ -269,7 +269,7 @@ Viewers, invited people and anyone marked **Inactive**. Guests cannot join. Afte
 members, or 500 people in **Add member**, the list asks you to search for the
 rest.
 
-**Teams** in the form that adds a person or an agent in **Organization →
+**Select teams** in the form that adds a person or an agent in **Organization →
 Users** lists the organization's teams 25 at a time in name order, with a
 search and **Load more**, and you check the teams the new person or agent
 joins. They join as members, never as leaders. No team is chosen at first,
