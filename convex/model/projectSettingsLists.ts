@@ -148,7 +148,7 @@ import { idTieOf, type ListArgs, type ListAsk, orderedListAsk } from './projectS
  * most 6,000 and 4 MiB here and NAMED_READ's 8,000 and 4 MiB in the walk,
  * inside Convex's 32,000 documents and 16 MiB.
  *
- * convex/tests/projectSettingsLists.test.ts ("reads at the design size")
+ * "reads at the design size" in convex/tests/projectSettingsLists*.test.ts
  * logs what one call reads at the design size, one figure a case, under
  * Convex's transaction limits, in index ranges and documents as Convex
  * counts them, every call answered whole. An admin reads only the

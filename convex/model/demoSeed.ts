@@ -87,9 +87,9 @@ export type NorthstarStep =
  * writes its used_ids row (lib/db.ts insertUsed), and a Northstar step's
  * check of the ids it writes reads that row once more
  * (internal/marketingDemo.ts assertReserved), two ranges and a write a
- * task. convex/tests/marketingDemo.test.ts holds every call to 300 index
- * ranges, 350 documents read and 150 written, so a step is a small part of
- * Convex's 1 s mutation limit. */
+ * task. convex/tests/marketingDemoSeedSteps.test.ts limits each call to
+ * 340 index ranges, 350 documents read and 150 written, except that the
+ * counts step may write 196 documents. */
 export const NORTHSTAR_BATCH = { tasks: 12, comments: 13 }
 
 /* The ranges [from, to) that cover `count` items, `size` at a time. */

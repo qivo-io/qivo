@@ -12,7 +12,7 @@
  * which the last suite logs. */
 
 import { ConvexError, compareValues } from 'convex/values'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { api } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
@@ -26,7 +26,6 @@ import { insertTask } from '../model/descriptions'
 import { navChildrenOf, PROJECT_NAV } from '../model/projectNavReads'
 import type { ListArgs } from '../model/projectSettings'
 import {
-  type ArchivedProjectRow,
   NOT_SETTINGS_LIST_CURSOR,
   PROJECT_ADMIN,
   PROJECTS_LIST,
@@ -62,23 +61,18 @@ import {
   expectedProjects,
   expectedSubProjects,
 } from './projectSettingsLists.setup'
+import {
+  type Batch,
+  batchOf,
+  inside,
+  keptLive,
+  measuredWalk,
+  setupSettingsLists,
+  spread,
+  summary,
+} from './projectSettingsListsReads.setup'
 
-/* Cursors are sealed with a key derived from BETTER_AUTH_SECRET
- * (lib/archiveCursorSeal.ts). */
-const g = globalThis as unknown as { process: { env: Record<string, string | undefined> } }
-g.process.env.BETTER_AUTH_SECRET ??= 'project-settings-lists-test-secret-not-a-deployment-key'
-
-const DEFAULT_READ = { ...NAMED_READ }
-const DEFAULT_OWN_READS = structuredClone(OWN_READS)
-const DEFAULT_NAV = structuredClone(PROJECT_NAV)
-const DEFAULT_ADMIN = structuredClone(PROJECT_ADMIN)
-afterEach(() => {
-  Object.assign(NAMED_READ, DEFAULT_READ)
-  Object.assign(OWN_READS, structuredClone(DEFAULT_OWN_READS))
-  Object.assign(PROJECT_NAV, structuredClone(DEFAULT_NAV))
-  Object.assign(PROJECT_ADMIN, structuredClone(DEFAULT_ADMIN))
-  vi.useRealTimers()
-})
+const { DEFAULT_READ, DEFAULT_OWN_READS, DEFAULT_NAV, DEFAULT_ADMIN } = setupSettingsLists()
 
 /* --------------------------------------------------------------- fixtures */
 
@@ -92,15 +86,6 @@ const lists = {
     t.run((ctx) => settingsArchivedOf(ctx, seat, a)),
   chips: (t: T, seat: Doc<'profiles'>, project_id: string, a: ListArgs = {}) =>
     t.run((ctx) => settingsArchivedChildrenOf(ctx, seat, { project_id, ...a })),
-}
-
-/** One batch of a Settings list. */
-type Batch<R> = Extract<SettingsListAnswer<R>, { state: 'ready' }>
-
-/** The batch `answer` holds, failing unless it holds one. */
-function batchOf<R>(answer: SettingsListAnswer<R>): Batch<R> {
-  if (answer.state !== 'ready') throw new Error(`not a batch: ${JSON.stringify(answer)}`)
-  return answer
 }
 
 /** Every batch of a list from its start, following `next`. */
@@ -1472,84 +1457,6 @@ describe('tasks', () => {
 /* ------------------------------------------------- reads at the design size */
 
 describe('reads at the design size', () => {
-  /** What one measured call read, with its batch's size. */
-  type Call = Read & { rows: number; stopped: boolean }
-
-  /** Every batch of `read` from `from` or the start, each measured and
-   * answered whole, with the cursor each answered. `rounds` stops the walk
-   * after that many batches; `next` is the cursor the walk stopped at, or
-   * null once the list ended. */
-  async function measuredWalk<R>(
-    t: T,
-    read: (ctx: QueryCtx, after?: string) => Promise<SettingsListAnswer<R>>,
-    o: { from?: string; rounds?: number } = {},
-  ): Promise<{ calls: Call[]; rows: R[]; cursors: string[]; next: string | null }> {
-    const calls: Call[] = []
-    const rows: R[] = []
-    const cursors: string[] = []
-    let after = o.from
-    for (let round = 0; round < (o.rounds ?? 80); round++) {
-      const { out, read: r } = await measured(t, (ctx) => read(ctx, after))
-      const batch = batchOf(out)
-      calls.push({ ...r, rows: batch.rows.length, stopped: batch.stopped })
-      rows.push(...batch.rows)
-      expect(batch.stopped).toBe(false)
-      if (batch.next === null) return { calls, rows, cursors, next: null }
-      cursors.push(batch.next)
-      after = batch.next
-    }
-    if (o.rounds !== undefined && after !== undefined) return { calls, rows, cursors, next: after }
-    throw new Error('the list did not end')
-  }
-
-  /** How many batches and rows there were, the first call, the one that
-   * read the most ranges, and the most of any later call. */
-  const summary = (calls: readonly Call[]) => {
-    const most = (some: readonly Call[]) =>
-      some.length === 0 ? null : some.reduce((a, b) => (b.ranges > a.ranges ? b : a))
-    return {
-      batches: calls.length,
-      rows: calls.reduce((n, c) => n + c.rows, 0),
-      first: calls[0],
-      most: most(calls),
-      laterMost: most(calls.slice(1)),
-    }
-  }
-
-  /** A batch of `read` kept live to 100 rows from the start and one from
-   * the first batch's end, each measured and answered whole. */
-  async function keptLive<R>(
-    t: T,
-    read: (ctx: QueryCtx, a: { after?: string; through: string }) => Promise<SettingsListAnswer<R>>,
-    cursors: readonly string[],
-  ) {
-    const out: Record<string, Read> = {}
-    const [firstEnd, , , fourthEnd, fifthEnd] = cursors
-    if (fourthEnd !== undefined) {
-      const live = await measured(t, (ctx) => read(ctx, { through: fourthEnd }))
-      expect(batchOf(live.out).rows).toHaveLength(4 * LIST_BATCH)
-      expect(batchOf(live.out).stopped).toBe(false)
-      out.through100 = live.read
-    }
-    if (fifthEnd !== undefined) {
-      const later = await measured(t, (ctx) => read(ctx, { after: firstEnd, through: fifthEnd }))
-      expect(batchOf(later.out).rows).toHaveLength(4 * LIST_BATCH)
-      expect(batchOf(later.out).stopped).toBe(false)
-      out.laterThrough100 = later.read
-    }
-    return out
-  }
-
-  /** Every call inside Convex's limits and inside NAMED_READ with the
-   * archive collection's share. */
-  const inside = (calls: readonly Read[]) => {
-    for (const call of calls) {
-      expect(call.ranges).toBeLessThan(NAMED_READ.ranges + PROJECT_ADMIN.collect.ranges)
-      expect(call.ranges).toBeLessThan(4096)
-      expect(call.documents).toBeLessThan(32_000)
-    }
-  }
-
   /** The lists for `seat`, logged under `label`: every batch of the
    * projects list, kept live, a search for none and for `every`, every
    * batch of it, kept live; and every batch of the archive, kept live, and
@@ -1605,25 +1512,6 @@ describe('reads at the design size', () => {
       out.archivedSearchNone = none.calls[0]
     }
     console.log(`settings lists, ${label}`, JSON.stringify(out))
-    return out
-  }
-
-  /** `total` sub-projects planted under `parents`, `per` under each in
-   * turn, named after the parent with `word`. */
-  async function spread(
-    t: T,
-    parents: readonly Doc<'projects'>[],
-    total: number,
-    word: string,
-    extra: Partial<Doc<'projects'>> = {},
-    per = 3,
-  ) {
-    const out: Doc<'projects'>[] = []
-    for (const p of parents) {
-      const left = total - out.length
-      if (left <= 0) break
-      out.push(...(await plantSubs(t, p, names(`${p.name} ${word} `, Math.min(per, left)), extra)))
-    }
     return out
   }
 
@@ -1768,142 +1656,6 @@ describe('reads at the design size', () => {
     })
     expect(out.searchEvery).toMatchObject({ rows: 400 })
   })
-
-  /** The ordinary archive at its sum: Pia reaching 200 live top-level
-   * projects, 300 archived top-level projects and 500 archived
-   * sub-projects, 250 entries under live parents and 250 beneath archived
-   * ones. With `inherited` she holds grants on all 500 top-level projects,
-   * and reads the sub-projects through them; else grants on the
-   * sub-projects themselves, whose 84 live and 84 archived parents she sees
-   * only through them, and on the other top-level projects. */
-  async function archiveSum(inherited: boolean) {
-    const t = newT({ transactionLimits: true })
-    const f = await withOrg(t)
-    const pia = await person(t, f.org.id, 'Pia')
-    const live = await plantMetas(t, f.org.id, names('Live ', 198))
-    const old = await plantMetas(t, f.org.id, names('Old ', 300), { archived_at: NOW })
-    const gone = await spread(t, live, 250, 'gone', { archived_at: NOW })
-    const parts = await spread(t, old, 250, 'part', { archived_at: NOW })
-    if (inherited) await plantGrants(t, pia, [f.meta, f.hidden, ...live, ...old])
-    else
-      await plantGrants(t, pia, [
-        f.meta,
-        f.hidden,
-        ...live.slice(84),
-        ...old.slice(84),
-        ...gone,
-        ...parts,
-      ])
-    await ready(t, f)
-    return { t, f, pia, old }
-  }
-
-  /** `make`'s promise for `key`, made once and kept in `cache`. */
-  function memo<K, V>(cache: Map<K, Promise<V>>, key: K, make: () => Promise<V>): Promise<V> {
-    let p = cache.get(key)
-    if (p === undefined) {
-      p = make()
-      cache.set(key, p)
-    }
-    return p
-  }
-
-  /** The archive-sum fixture of each variant, seeded once and shared by the
-   * cases below, which only read it. Each of Pia's reads at the sum costs
-   * about half a second under convex-test, so one case walking every batch
-   * and searching the archive passed vitest's default timeout on CI's
-   * runner. The cases split the walk and the searches instead, and the
-   * walk's first half is memoized too, so the case that walks the rest
-   * continues from its cursor whether or not the first half's case ran. */
-  const sums = new Map<boolean, Promise<Awaited<ReturnType<typeof archiveSum>>>>()
-  const sumOf = (inherited: boolean) => memo(sums, inherited, () => archiveSum(inherited))
-  const HALF = 7
-  const archiveOf = (pia: Doc<'profiles'>) => (ctx: QueryCtx, after?: string) =>
-    settingsArchivedOf(ctx, pia, { after })
-  const firstHalves = new Map<
-    boolean,
-    Promise<{
-      sum: Awaited<ReturnType<typeof archiveSum>>
-      walk: Awaited<ReturnType<typeof measuredWalk<ArchivedProjectRow>>>
-    }>
-  >()
-  const firstHalfOf = (inherited: boolean) =>
-    memo(firstHalves, inherited, async () => {
-      const sum = await sumOf(inherited)
-      return { sum, walk: await measuredWalk(sum.t, archiveOf(sum.pia), { rounds: HALF }) }
-    })
-  const wholeWalks = new Map<
-    boolean,
-    Promise<{
-      sum: Awaited<ReturnType<typeof archiveSum>>
-      calls: Call[]
-      rows: ArchivedProjectRow[]
-      cursors: string[]
-    }>
-  >()
-  const wholeWalkOf = (inherited: boolean) =>
-    memo(wholeWalks, inherited, async () => {
-      const { sum, walk } = await firstHalfOf(inherited)
-      if (walk.next === null) throw new Error('the archive ended inside its first half')
-      const rest = await measuredWalk(sum.t, archiveOf(sum.pia), { from: walk.next })
-      return {
-        sum,
-        calls: [...walk.calls, ...rest.calls],
-        rows: [...walk.rows, ...rest.rows],
-        cursors: [...walk.cursors, ...rest.cursors],
-      }
-    })
-
-  for (const inherited of [true, false]) {
-    const label = `person, archive sum, ${inherited ? 'inherited' : 'by grants'}`
-    const sum = `a person’s archive at its sum, 200 live and 300 archived top-level projects and 500 archived sub-projects ${inherited ? 'inherited' : 'by grants on them'}`
-
-    it(`walks the first ${HALF} batches of ${sum}`, async () => {
-      const { walk } = await firstHalfOf(inherited)
-      inside(walk.calls)
-      expect(walk.rows).toHaveLength(HALF * LIST_BATCH)
-      expect(walk.next).not.toBeNull()
-    })
-
-    it(`walks the rest of ${sum} from the carried cursor and finds every row once`, async () => {
-      const whole = await wholeWalkOf(inherited)
-      inside(whole.calls)
-      expect(whole.rows).toHaveLength(550)
-      expect(new Set(whole.rows.map((r) => r.id)).size).toBe(550)
-      console.log(`settings lists, ${label}`, JSON.stringify({ archived: summary(whole.calls) }))
-    })
-
-    it(`keeps a batch of ${sum} live to 100 rows and searches it for none`, async () => {
-      const whole = await wholeWalkOf(inherited)
-      const { t, pia } = whole.sum
-      const kept = await keptLive(t, (ctx, a) => settingsArchivedOf(ctx, pia, a), whole.cursors)
-      const none = await measuredWalk(t, (ctx, after) =>
-        settingsArchivedOf(ctx, pia, { search: 'zzz', after }),
-      )
-      inside(none.calls)
-      console.log(
-        `settings lists, ${label}, kept live and search for none`,
-        JSON.stringify({ archivedKept: kept, archivedSearchNone: none.calls[0] }),
-      )
-    })
-
-    it(`searches ${sum} for every part through every batch and reads one archived project’s chips`, async () => {
-      const { t, pia, old } = await sumOf(inherited)
-      const search = await measuredWalk(t, (ctx, after) =>
-        settingsArchivedOf(ctx, pia, { search: 'part', after }),
-      )
-      inside(search.calls)
-      expect(search.rows).toHaveLength(250)
-      const chips = await measuredWalk(t, (ctx, after) =>
-        settingsArchivedChildrenOf(ctx, pia, { project_id: old[0].id, after }),
-      )
-      expect(chips.rows).toHaveLength(3)
-      console.log(
-        `settings lists, ${label}, search of every part and chips`,
-        JSON.stringify({ search: summary(search.calls), chips: chips.calls }),
-      )
-    })
-  }
 
   it('reads for one of the person’s teams sharing 50 live and 150 archived projects of 3 sub-projects each', async () => {
     const t = newT({ transactionLimits: true })
