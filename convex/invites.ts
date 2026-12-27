@@ -29,7 +29,7 @@ import type { Doc, Id } from './_generated/dataModel'
 import type { ActionCtx, MutationCtx, QueryCtx } from './_generated/server'
 import { internalAction, internalMutation, internalQuery } from './_generated/server'
 import { canManageProjectUsers } from './lib/access'
-import { sealInviteText } from './lib/archiveCursorSeal'
+import { openInviteText, sealInviteText } from './lib/archiveCursorSeal'
 import { deletionBegun } from './lib/billingAccess'
 import { byId } from './lib/db'
 import { isDemoDeployment, refuseDemoFeature } from './lib/demo'
@@ -292,8 +292,10 @@ export const landing = inviteLandingQuery({
   args: {},
   returns: v.union(v.null(), v.object({ email: v.string(), org_name: v.string() })),
   handler: async (ctx) => {
-    if (ctx.invitation === null) return null
-    const [id, orgId, email] = ctx.invitation.split('\n')
+    if (ctx.inviteToken === null) return null
+    const invitation = await openInviteText(ctx.inviteToken)
+    if (invitation === null) return null
+    const [id, orgId, email] = invitation.split('\n')
     const seatId = ctx.db.normalizeId('profiles', id)
     if (seatId === null) return null
     const seat = await ctx.db.get(seatId)

@@ -13,7 +13,6 @@ import { components } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { action, mutation, query } from '../_generated/server'
-import { openInviteText } from './archiveCursorSeal'
 import { requireLiveAuthUser } from './authUser'
 import { assertOrgWritable, deletionBegun, ORG_DELETING, removedWithOrg } from './billingAccess'
 import {
@@ -292,9 +291,7 @@ export const demoConfigurationQuery = customQuery(query, {
 export const inviteLandingQuery = customQuery(query, {
   args: { token: v.string() },
   input: async (_ctx, { token }) => ({
-    ctx: {
-      invitation: isDemoDeployment() || token.length > 2048 ? null : await openInviteText(token),
-    },
+    ctx: { inviteToken: isDemoDeployment() || token.length > 2048 ? null : token },
     args: {},
   }),
 })
