@@ -216,8 +216,8 @@ Mount” created. You don't have access to it.**
 
 **New sub-project** asks for a name, parent project and lead. Add optional
 shares in its settings. The sub-project starts empty. If you have edit
-access, choose **New task** on its Board to
-[add the first task](./how-work-is-organized.md#creating-a-task).
+access, you can [add the first task](./how-work-is-organized.md#creating-a-task)
+from its Board.
 
 Only the parent project's lead or an organization admin can create a
 sub-project. **Who can create new projects?** does not affect this.
