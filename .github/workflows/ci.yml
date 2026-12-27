@@ -91,6 +91,12 @@ jobs:
       - name: Typecheck frontend and build
         run: npm run build
 
+      - name: Check Vercel routing and inline scripts in the built pages
+        run: |
+          test -s dist/app.html
+          test -s dist/admin.html
+          npm test -- scripts/vercel-routing.test.mjs
+
   tests:
     name: tests (${{ matrix.shard }}/4)
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -122,11 +128,6 @@ jobs:
 
       - name: Install desktop runtime dependencies
         run: npm run desktop:install
-
-      # scripts/vercel-routing.test.mjs checks the built pages only when
-      # dist/ exists.
-      - name: Build
-        run: npm run build
 
       # Includes the Convex function-surface manifest and wrapper checks.
       - name: Test

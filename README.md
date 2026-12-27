@@ -103,8 +103,14 @@ formatting, lint, UI conventions, that every TypeScript file is in a
 typecheck, the types of the frontend, backend, desktop app, tests and tooling,
 production build and hermetic tests on four workers, as the pre-push hook
 runs them. CI runs the same checks, with the tests split over four jobs that
-run at the same time. The build
-typechecks the frontend before it bundles, and `biome ci` runs every Biome
+run at the same time.
+
+The `static` job builds once, requires nonempty `dist/app.html`
+and `dist/admin.html`, and runs `scripts/vercel-routing.test.mjs` to check the
+built pages' inline scripts against the content security policy. The routing
+test also runs in the regular suite.
+
+The build typechecks the frontend before it bundles, and `biome ci` runs every Biome
 lint rule, so the gate runs neither check a second time. `npm run typecheck`
 and `npm run lint` still run them alone.
 The backend check also fails when a `convex/` file that runs in
