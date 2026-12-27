@@ -98,13 +98,16 @@ jobs:
           npm test -- scripts/vercel-routing.test.mjs
 
   tests:
-    name: tests (${{ matrix.shard }}/4)
+    name: tests (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: >-
+          ${{ fromJSON((github.event.pull_request.head.repo.fork || !vars.CI_RUNNER)
+            && '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]'
+            || '[1, 2, 3, 4]') }}
 
     steps:
       - uses: actions/checkout@v7
@@ -131,7 +134,7 @@ jobs:
 
       # Includes the Convex function-surface manifest and wrapper checks.
       - name: Test
-        run: npm test -- --maxWorkers=4 --shard=${{ matrix.shard }}/4
+        run: npm test -- --maxWorkers=4 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Keep the published check name stable.
   quality:
