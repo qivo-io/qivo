@@ -3,14 +3,14 @@ import type { BetterAuthPlugin, User } from 'better-auth'
 import { createAuthMiddleware, createEmailVerificationToken, isAPIError } from 'better-auth/api'
 import { setSessionCookie } from 'better-auth/cookies'
 import { sha256hex } from '../machine/auth'
+import type { AuthMailState } from './authMail'
 
 const LIFETIME = 3600
 const COOKIE = 'signup'
 const identifier = (user: User) => `qivo-signup:${user.id}`
 const binding = (proof: string, token: string) => sha256hex(`${proof}:${token}`)
 
-function signupReturn(body: unknown, origins: string[]) {
-  const callback = (body as { callbackURL?: unknown } | undefined)?.callbackURL
+function verificationReturn(callback: unknown, origins: string[]) {
   if (typeof callback !== 'string') return null
   let url: URL
   try {
@@ -28,17 +28,17 @@ function signupReturn(body: unknown, origins: string[]) {
   const match = /^#verify(?:\?invite=([a-f0-9]{1,2048}))?$/.exec(url.hash)
   if (!match) return null
   const invite = match[1]
-  if (url.pathname === '/app' && !url.search) return { url, invite }
+  if (callback === `${url.origin}/app${url.hash}`) return { url, invite }
   if (url.pathname !== '/app/~/connect' || invite) return null
   return { url, invite }
 }
 
-export function firstSignIn(origins: string[]) {
-  let signup: { user: User; token: string } | undefined
+export function firstSignIn(origins: string[], mail: AuthMailState) {
+  let landing: ReturnType<typeof verificationReturn> = null
+  let pending: { user: User; token: string } | undefined
   let verified: User | undefined
 
-  const signupLink = async (endpoint: AuthEndpointContext, user: User, original: string) => {
-    const landing = signupReturn(endpoint.body, origins)
+  const verificationLink = async (endpoint: AuthEndpointContext, user: User, original: string) => {
     if (!landing) return null
     // A resend in the same second would otherwise have the very same token.
     const token = await createEmailVerificationToken(
@@ -48,10 +48,10 @@ export function firstSignIn(origins: string[]) {
       LIFETIME,
       { userId: user.id, jti: crypto.randomUUID() },
     ).catch(() => {
-      console.error('[auth] signup could not be bound to the browser')
+      console.error('[auth] first sign-in could not be bound to the browser')
       return original
     })
-    if (token !== original) signup = { user, token }
+    if (token !== original) pending = { user, token }
     const params = new URLSearchParams({ token })
     if (landing.invite) params.set('invite', landing.invite)
     landing.url.hash = `verify?${params}`
@@ -61,46 +61,92 @@ export function firstSignIn(origins: string[]) {
   const plugin = {
     id: 'qivo-first-sign-in',
     hooks: {
+      before: [
+        {
+          matcher: (ctx) => ctx.path === '/sign-up/email' || ctx.path === '/sign-in/email',
+          handler: createAuthMiddleware(async (ctx) => {
+            const body = ctx.body as { callbackURL?: unknown; oauth_query?: unknown } | undefined
+            if (!body) return
+            landing = verificationReturn(body.callbackURL, origins)
+            if (ctx.path !== '/sign-in/email' || !landing) return
+            if (
+              landing.url.pathname === '/app/~/connect' &&
+              (!body.oauth_query ||
+                body.oauth_query !== landing.url.search.slice(1) ||
+                body.callbackURL !== landing.url.href)
+            ) {
+              landing = null
+              return
+            }
+            delete body.callbackURL
+          }),
+        },
+      ],
       after: [
         {
-          matcher: (ctx) => ctx.path === '/sign-up/email' || ctx.path === '/verify-email',
+          matcher: (ctx) => ctx.path === '/sign-up/email' || ctx.path === '/sign-in/email',
           handler: createAuthMiddleware(async (ctx) => {
-            if (isAPIError(ctx.context.returned)) return
+            if (!landing || mail.outcome !== 'sent') return
+            const result = ctx.context.returned
+            const replacement = ctx.path === '/sign-in/email'
+            if (replacement) {
+              if (!isAPIError(result) || result.body?.code !== 'EMAIL_NOT_VERIFIED' || !pending)
+                return
+            } else if (isAPIError(result)) return
             const cookie = ctx.context.createAuthCookie(COOKIE, { maxAge: LIFETIME })
             const key = `qivo-signup:${ctx.context.secret}`
             const presented = await ctx.getSignedCookie(cookie.name, key)
+            const proof = presented || crypto.randomUUID()
+            await ctx.setSignedCookie(cookie.name, proof, key, cookie.attributes)
+            if (!pending) return
             const adapter = ctx.context.internalAdapter
-            if (ctx.path === '/sign-up/email') {
-              if (!signupReturn(ctx.body, origins)) return
-              const proof = presented || crypto.randomUUID()
-              await ctx.setSignedCookie(cookie.name, proof, key, cookie.attributes)
-              if (signup) {
-                try {
-                  await adapter.createVerificationValue({
-                    identifier: identifier(signup.user),
-                    value: await binding(proof, signup.token),
-                    expiresAt: new Date(Date.now() + LIFETIME * 1000),
-                  })
-                } catch {
-                  console.error('[auth] signup could not be bound to the browser')
-                }
+            try {
+              const id = identifier(pending.user)
+              const data = {
+                value: await binding(proof, pending.token),
+                expiresAt: new Date(Date.now() + LIFETIME * 1000),
               }
-              return
+              if (!replacement || !(await adapter.updateVerificationByIdentifier(id, data)))
+                await adapter.createVerificationValue({ identifier: id, ...data })
+            } catch {
+              console.error('[auth] first sign-in could not be bound to the browser')
             }
-            if (!verified) return
-            const pending = await adapter.consumeVerificationValue(identifier(verified))
-            const query = ctx.query as { token?: unknown; callbackURL?: unknown } | undefined
-            if (
-              !pending ||
-              !presented ||
-              typeof query?.token !== 'string' ||
-              query.callbackURL !== undefined ||
-              ctx.getCookie(ctx.context.authCookies.sessionToken.name) ||
-              pending.value !== (await binding(presented, query.token))
+            if (!replacement) return
+            // Better Auth keeps the endpoint's 403 when an after hook returns only JSON.
+            return new Response(
+              JSON.stringify({
+                token: null,
+                user: { email: pending.user.email, emailVerified: false },
+              }),
+              { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } },
             )
-              return
-            const session = await adapter.createSession(verified.id)
-            if (session) await setSessionCookie(ctx, { session, user: verified })
+          }),
+        },
+        {
+          matcher: (ctx) => ctx.path === '/verify-email',
+          handler: createAuthMiddleware(async (ctx) => {
+            ctx.setHeader('Cache-Control', 'no-store')
+            if (!verified || isAPIError(ctx.context.returned)) return
+            const query = ctx.query as { token?: unknown; callbackURL?: unknown } | undefined
+            if (query?.callbackURL !== undefined) return
+            const adapter = ctx.context.internalAdapter
+            const record = await adapter.consumeVerificationValue(identifier(verified))
+            const cookie = ctx.context.createAuthCookie(COOKIE, { maxAge: LIFETIME })
+            const presented = await ctx.getSignedCookie(
+              cookie.name,
+              `qivo-signup:${ctx.context.secret}`,
+            )
+            if (
+              record &&
+              presented &&
+              typeof query?.token === 'string' &&
+              !ctx.getCookie(ctx.context.authCookies.sessionToken.name) &&
+              record.value === (await binding(presented, query.token))
+            ) {
+              const session = await adapter.createSession(verified.id)
+              if (session) await setSessionCookie(ctx, { session, user: verified })
+            }
+            return ctx.json({ status: true, user: { email: verified.email } })
           }),
         },
       ],
@@ -109,5 +155,5 @@ export function firstSignIn(origins: string[]) {
   const afterEmailVerification = async (user: User) => {
     verified = user
   }
-  return { plugin, signupLink, afterEmailVerification }
+  return { plugin, verificationLink, afterEmailVerification }
 }

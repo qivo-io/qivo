@@ -1109,6 +1109,7 @@ describe('OAuth consent and resource binding', () => {
       ...body({
         email: f.profile.email,
         password: PASSWORD,
+        callbackURL: `${loginResult.url}#verify`,
         oauth_query: loginUrl.search.slice(1),
       }),
       headers: { 'Content-Type': 'application/json', Origin: APP, 'better-auth-cookie': '' },
@@ -4377,6 +4378,34 @@ describe('a connection request that runs out', () => {
       password: newPassword,
     })
     expect(signedIn.status).toBe(200)
+  })
+
+  it('keeps the signed connection request in a replacement verification email', async () => {
+    const f = await fixture()
+    const { signIn } = await connectionPages(f)
+    await f.t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: 'user',
+        where: [{ field: '_id', value: f.userId }],
+        update: { emailVerified: false },
+      },
+    })
+    const page = `${APP}/app/~/connect?${signIn}`
+    const response = await fromConnectPage(f, '/sign-in/email', {
+      email: f.profile.email,
+      password: PASSWORD,
+      callbackURL: `${page}#verify`,
+      oauth_query: signIn,
+    })
+    expect(response.status).toBe(200)
+    expect(await json(response)).toEqual({
+      token: null,
+      user: { email: f.profile.email, emailVerified: false },
+    })
+    const letter = JSON.parse(String(mail.mock.lastCall?.[1]?.body)) as { text: string }
+    const [url, fragment] = letter.text.match(/https?:\/\/\S+/)![0].split('#')
+    expect(url).toBe(page)
+    expect(fragment).toMatch(/^verify\?token=[\w.-]+$/)
   })
 
   it('sends a confirmation email asked for on a connection page whose request ran out', async () => {

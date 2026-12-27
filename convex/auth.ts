@@ -159,8 +159,8 @@ export const createAuthOptions = (
     throw new Error('The demo environment requires APP_MODE=demo')
   if (demo) requireDemoDeployment()
   const origins = appOrigins(opts)
-  const signup = firstSignIn(origins)
   const mail: AuthMailState = { outcome: null }
+  const firstLogin = firstSignIn(origins, mail)
   const deliver = async (intent: AuthLetterIntent, to: string, url: string) => {
     const outcome = await sendAuthLetter({ intent, to, url })
     recordAuthMail(mail, outcome)
@@ -275,16 +275,13 @@ export const createAuthOptions = (
        * on its own. */
       sendOnSignUp: !demo,
       sendOnSignIn: !demo,
-      afterEmailVerification: signup.afterEmailVerification,
+      afterEmailVerification: firstLogin.afterEmailVerification,
       sendVerificationEmail: async ({ user, url, token }) => {
         const endpoint = await currentEndpoint()
         if (registersThroughProvider(endpoint?.path)) return
         // a resend without a session is refused for every address (lib/authMail.ts)
         if (endpoint?.path === RESEND && !endpoint.context.session) return
-        const link =
-          endpoint?.path === '/sign-up/email'
-            ? await signup.signupLink(endpoint, user, token)
-            : null
+        const link = endpoint && (await firstLogin.verificationLink(endpoint, user, token))
         await deliver('verify', user.email, link ?? url)
       },
     },
@@ -344,7 +341,7 @@ export const createAuthOptions = (
         jwt: { definePayload: tokenPayload(ctx, demo) },
       }),
       ...(!demo ? [qivoOAuthProvider(ctx, siteUrl, opts?.schemaOnly)] : []),
-      signup.plugin,
+      firstLogin.plugin,
       crossDomain({ siteUrl }),
       ...(recovery
         ? []

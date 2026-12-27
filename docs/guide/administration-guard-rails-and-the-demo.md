@@ -239,18 +239,24 @@ After you create an account with a password, check your inbox and spam
 folder for an email from Qivo. Click **Verify email** in the browser you
 used to create the account to sign in automatically. If you open the link
 in a different browser or on another device, it verifies your address and
-you sign in with your password.
+you sign in with your password. If another account is signed in, choose
+**Switch accounts** to sign in with the address you just verified or
+**Stay signed in** to keep using the current account.
 
-Confirmation links expire after one hour. **Confirm your email address** can
-send another, and so does signing in with an unconfirmed address. When Qivo
-cannot send a confirmation or reset email, the page says so and what to do
-instead of saying a link is on its way. Signing up with an address that
+Verification links expire after one hour. If you need a new link, sign
+in with your email and password. Open the new link in the browser where
+you entered your password to finish signing in automatically. On the
+**Verify your email address** screen, choose **Resend verification email**
+to request another link.
+
+If Qivo cannot send a verification or password reset email, the page
+explains what to do next. Signing up with an address that
 already has an account emails that address a note to sign in, and a password
 reset for an address with no account emails a note saying so, so the answer
 looks the same for every address. Resetting your password keeps you signed
 in on your other devices and browsers, and your connected apps, personal
-tokens and agent keys keep working. Google sign-in supplies a verified email address; Microsoft
-sign-in still requires confirmation. Choosing Google or Microsoft on the
+tokens and agent keys keep working. Google sign-in supplies a verified email address.
+Microsoft sign-in still requires verification. Choosing Google or Microsoft on the
 sign-in page first signs the browser or desktop app out of any account it is
 still signed in to. A Google or Microsoft sign-in completes only in the
 browser or desktop app where you started it, within 10 minutes. When it fails,
@@ -270,8 +276,8 @@ signed in there stays signed in as before, and a signed-out browser shows
 the return of a sign-in started in the desktop app to the desktop app. When
 Qivo cannot check whether you are signed in, because the service cannot be
 reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
-of the sign-in page. **Confirm your email address** shows the address
-you signed in with. A confirmed address claims its pending invitations.
+of the sign-in page. **Verify your email address** shows the address
+you signed in with. A verified address claims its pending invitations.
 
 If you see **Your company already uses Qivo**, check the email address
 under the heading. It's the address you signed in with. This message

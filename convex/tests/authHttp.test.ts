@@ -418,7 +418,7 @@ const REGULAR_CASES: Case[] = [
       headers: headers(authCors(REGULAR_APP), ['content-type: application/json']),
       body: {
         message:
-          'Qivo cannot send email right now, so it cannot confirm a new account. Try again later.',
+          'Qivo cannot send email right now, so it cannot verify a new account. Try again later.',
         code: 'AUTH_MAIL_UNAVAILABLE',
       },
     },
@@ -853,7 +853,7 @@ const REGULAR_SWEEP: Record<(typeof AUTH_ROUTES)[number], Swept> = {
   'POST /cross-domain/one-time-token/verify': [400, prefixed('content-type'), JSON_TYPE],
   'GET /callback/google': [302, prefixed('content-type', 'location'), JSON_TYPE],
   'GET /callback/microsoft': [302, prefixed('content-type', 'location'), JSON_TYPE],
-  'GET /verify-email': [400, prefixed('content-type'), JSON_TYPE],
+  'GET /verify-email': [400, prefixed('cache-control', 'content-type'), JSON_TYPE],
   'GET /reset-password/:token': [400, prefixed('content-type'), JSON_TYPE],
   'GET /error': [200, prefixed('content-type'), 'text/html'],
   'GET /convex/jwks': [200, prefixed('content-type'), JSON_TYPE],

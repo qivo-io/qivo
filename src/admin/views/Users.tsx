@@ -71,8 +71,8 @@ export function Users() {
     )
     .filter((user) => {
       const hasLogin = 'profile_id' in user ? user.has_login : true
-      // Password sign-in refuses an unconfirmed address. A Google or
-      // Microsoft sign-in does not, and reaches "Confirm your email address".
+      // Password sign-in requires a verified address. Provider sign-in can
+      // start a session that reaches "Verify your email address".
       const getsSession =
         'profile_id' in user ||
         user.email_verified ||
@@ -239,7 +239,7 @@ export function Users() {
                               {seat?.active === false && <Badge kind="muted">Inactive</Badge>}
                               {seat && !seat.has_login && <Badge kind="muted">no login</Badge>}
                               {!('profile_id' in user) && !user.email_verified && (
-                                <Badge kind="muted">unconfirmed address</Badge>
+                                <Badge kind="muted">unverified address</Badge>
                               )}
                               {banned && <Badge kind="danger">banned</Badge>}
                             </div>

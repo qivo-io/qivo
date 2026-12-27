@@ -82,17 +82,17 @@ const privacyHtml = `\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helve
 
 const verifyLetter = (to: string, url: string): Letter => ({
   to,
-  subject: 'Confirm your email address on Qivo',
+  subject: 'Verify your email address on Qivo',
   text: `Hi,
 
-Confirm your email address to finish setting up your Qivo account:
+Verify your email address to finish setting up your Qivo account:
 ${url}
 
 If you did not create a Qivo account, you can ignore this message.
 
 ${privacyText}`,
   html:
-    shell(['Hi,', 'Confirm your email address to finish setting up your Qivo account.'], {
+    shell(['Hi,', 'Verify your email address to finish setting up your Qivo account.'], {
       href: url,
       label: 'Verify email',
     }) +
@@ -120,7 +120,7 @@ If it was not you, you can ignore this message. Your password is unchanged.`,
     '\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#6a737d;max-width:36em">If it was not you, you can ignore this message. Your password is unchanged.</p>',
 })
 
-/* Sent instead of a confirmation link when someone signs up with an address
+/* Sent instead of a verification link when someone signs up with an address
  * that already has an account. Every sign-up then sends one letter, so the
  * answer, and any failure to send, looks the same for every address. */
 const existingLetter = (to: string, url: string): Letter => ({

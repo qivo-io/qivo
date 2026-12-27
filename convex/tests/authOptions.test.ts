@@ -55,7 +55,7 @@ describe('email verification is mailed on every path that needs it', () => {
     expect(sent()).toHaveLength(1)
     expect(sent()[0]).toMatchObject({
       to: ['ana@example.com'],
-      subject: 'Confirm your email address on Qivo',
+      subject: 'Verify your email address on Qivo',
     })
     expect(sent()[0].text).toContain(url)
   })

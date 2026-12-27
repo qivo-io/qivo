@@ -663,7 +663,7 @@ describe('createOrganization guards (0118)', () => {
     await expectRefusal(
       login.as.mutation(api.identity.createOrganization, { name: 'Nimbus' }),
       'rule',
-      /confirm your email address/,
+      /verify your email address before creating an organization/,
     )
   })
 

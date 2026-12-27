@@ -62,7 +62,7 @@ function backend(mail = true) {
     post('sign-up/email', { email, password, name: 'Mail test' })
   const letters = () => provider.mock.calls.map(([, init]) => JSON.parse(init.body))
   const link = (letter: { text: string }) => new URL(letter.text.match(/https?:\/\/\S+/)![0])
-  /** Signs up and follows the confirmation link. */
+  /** Signs up and follows the verification link. */
   const confirmed = async (email: string) => {
     provider.mockClear()
     expect((await signUp(email)).status).toBe(200)
@@ -116,7 +116,29 @@ function appSignup() {
     return cookies(response)
   }
   const session = async (cookie: string) => json(await get('get-session', cookie))
-  return { t, post, letters, link, confirmed, email, register, verify, verifyResponse, session }
+  const replace = async (callbackURL = `${APP}/app#verify`, cookie = '') => {
+    const response = await post('sign-in/email', { email, password: PASSWORD, callbackURL }, cookie)
+    expect(response.status).toBe(200)
+    expect(await json(response)).toEqual({ token: null, user: { email, emailVerified: false } })
+    const url = link(letters().at(-1))
+    expect(url.href.split('#')[0]).toBe(`${APP}/app`)
+    expect(url.hash).toMatch(/^#verify\?token=[\w.-]+(&invite=[a-f0-9]+)?$/)
+    const params = new URLSearchParams(url.hash.slice('#verify?'.length))
+    return { cookie: cookies(response), token: params.get('token')!, invite: params.get('invite') }
+  }
+  return {
+    t,
+    post,
+    letters,
+    link,
+    confirmed,
+    email,
+    register,
+    verify,
+    verifyResponse,
+    session,
+    replace,
+  }
 }
 
 describe('the first password sign-in', () => {
@@ -177,13 +199,16 @@ describe('the first password sign-in', () => {
     expect(await verify(duplicate, params.get('token')!)).not.toContain('.session_token=')
   })
 
-  it('keeps an existing session for a different account', async () => {
-    const { register, post, confirmed, verify, session } = appSignup()
+  it('returns only the verified address and keeps an existing session for a different account', async () => {
+    const { register, post, confirmed, verifyResponse, session, email: verified } = appSignup()
     const email = 'other@example.test'
     await confirmed(email)
     const signup = await register()
     const signedIn = cookies(await post('sign-in/email', { email, password: PASSWORD }))
-    expect(await verify(`${signup}; ${signedIn}`)).not.toContain('.session_token=')
+    const response = await verifyResponse(`${signup}; ${signedIn}`)
+    expect(await json(response)).toEqual({ status: true, user: { email: verified } })
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(cookies(response)).not.toContain('.session_token=')
     expect(await session(signedIn)).toMatchObject({ user: { email } })
   })
 
@@ -199,20 +224,127 @@ describe('the first password sign-in', () => {
     })
     const response = await verifyResponse(signup)
     expect(response.status).toBe(403)
+    expect(response.headers.get('cache-control')).toBe('no-store')
     expect((await json(response)).code).toBe('BANNED_USER')
     expect(cookies(response)).not.toContain('.session_token=')
   })
 
   it('keeps a callback outside the app on the ordinary verification flow', async () => {
-    const { register, letters, link } = appSignup()
+    const { register, letters, link, email, post } = appSignup()
     const callback = `${APP}/admin#verify`
     await register({ callbackURL: callback })
     const url = link(letters()[0])
     expect(url.origin).toBe(SITE)
     expect(url.searchParams.get('callbackURL')).toBe(callback)
+    const foreign = await post('sign-in/email', {
+      email,
+      password: PASSWORD,
+      callbackURL: 'https://other.example.test/app#verify',
+    })
+    expect(foreign.status).toBe(403)
+    expect(cookies(foreign)).not.toContain('.signup=')
+    expect(
+      letters()
+        .slice(1)
+        .map((letter) => link(letter).origin),
+    ).not.toContain('https://other.example.test')
   })
 
-  it('never signs in with a replacement link even if it is sent in the same second', async () => {
+  it('lets an existing unverified account finish sign-in with its first app link', async () => {
+    const { register, replace, verify, session, email } = appSignup()
+    await register({ callbackURL: `${APP}/app` })
+    const { cookie, token } = await replace()
+    expect(await session(await verify(cookie, token))).toMatchObject({
+      user: { email, emailVerified: true },
+    })
+  })
+
+  it('keeps the session when a signed-in user verifies a replacement link', async () => {
+    const { t, email, confirmed, post, replace, verifyResponse, session } = appSignup()
+    await confirmed(email)
+    const signedIn = cookies(await post('sign-in/email', { email, password: PASSWORD }))
+    await t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: 'user',
+        where: [{ field: 'email', value: email }],
+        update: { emailVerified: false },
+      },
+    })
+    expect(await session(signedIn)).toMatchObject({ user: { email, emailVerified: false } })
+    const { cookie, token } = await replace(`${APP}/app#verify`, signedIn)
+    const response = await verifyResponse(`${signedIn}; ${cookie}`, token)
+    expect(await json(response)).toEqual({ status: true, user: { email } })
+    expect(cookies(response)).not.toContain('.session_token=')
+    expect(await session(signedIn)).toMatchObject({ user: { email, emailVerified: true } })
+  })
+
+  it('replaces an expired link for an invitation and signs in once in the requesting browser', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { register, verifyResponse, replace, session, email } = appSignup()
+    const original = await register()
+    vi.setSystemTime(Date.now() + 3_601_000)
+    const expired = await verifyResponse(original)
+    expect((await json(expired)).code).toBe('TOKEN_EXPIRED')
+    expect(expired.headers.get('cache-control')).toBe('no-store')
+    const { cookie, token, invite } = await replace(`${APP}/app#verify?invite=facade12`)
+    expect(invite).toBe('facade12')
+    expect(await session(cookie)).toBeNull()
+    const response = await verifyResponse(cookie, token)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await json(response)).toEqual({ status: true, user: { email } })
+    expect(await session(cookies(response))).toMatchObject({ user: { email, emailVerified: true } })
+    const replay = await verifyResponse(cookie, token)
+    expect(await json(replay)).toEqual({ status: true, user: null })
+    expect(cookies(replay)).not.toContain('.session_token=')
+  })
+
+  it('signs in with the latest replacement even when several links were sent together', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { register, replace, verify, session, email } = appSignup()
+    await register()
+    const earlier = await replace()
+    const latest = await replace(`${APP}/app#verify`, earlier.cookie)
+    expect(latest.token).not.toBe(earlier.token)
+    expect(await session(await verify(latest.cookie, latest.token))).toMatchObject({
+      user: { email, emailVerified: true },
+    })
+    expect(await verify(earlier.cookie, earlier.token)).not.toContain('.session_token=')
+  })
+
+  it('verifies without signing in when the signup browser opens another browser’s replacement', async () => {
+    const { register, replace, verify, session } = appSignup()
+    const signup = await register()
+    const { cookie, token } = await replace()
+    expect(await verify(signup, token)).not.toContain('.session_token=')
+    expect(await verify(cookie, token)).not.toContain('.session_token=')
+    expect(await verify(signup)).not.toContain('.session_token=')
+    expect(await session(cookie)).toBeNull()
+  })
+
+  it('does not let a new browser sign in with a previous replacement for the same address', async () => {
+    const { register, replace, verify } = appSignup()
+    await register()
+    const first = await replace()
+    const second = await replace()
+    expect(await verify(second.cookie, first.token)).not.toContain('.session_token=')
+    expect(await verify(second.cookie, second.token)).not.toContain('.session_token=')
+  })
+
+  it('keeps verified sign-in in place and still checks the password', async () => {
+    const { email, post, confirmed, session, letters } = appSignup()
+    await confirmed(email)
+    const callbackURL = `${APP}/app#verify?invite=facade12`
+    const wrong = await post('sign-in/email', { email, password: 'wrong', callbackURL })
+    expect(wrong.status).toBe(401)
+    const login = await post('sign-in/email', { email, password: PASSWORD, callbackURL })
+    expect((await json(login)).redirect).toBe(false)
+    expect(login.headers.get('location')).toBeNull()
+    expect(await session(cookies(login))).toMatchObject({ user: { email, emailVerified: true } })
+    expect(letters()).toHaveLength(0)
+  })
+
+  it('never signs in with an unmarked replacement even if it is sent in the same second', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const { email, register, post, verify, letters, link } = appSignup()
     const signup = await register()
@@ -241,7 +373,9 @@ it('delivers verification and reset links through the mail provider and consumes
   const verifyUrl = link(verification)
   expect(verifyUrl.origin).toBe(SITE)
   expect(verifyUrl.searchParams.get('callbackURL')).toBe(`${APP}/app`)
-  expect((await t.fetch(`${verifyUrl.pathname}${verifyUrl.search}`)).status).toBe(302)
+  const verified = await t.fetch(`${verifyUrl.pathname}${verifyUrl.search}`)
+  expect(verified.status).toBe(302)
+  expect(verified.headers.get('cache-control')).toBe('no-store')
   expect((await post('sign-in/email', { email, password: PASSWORD })).status).toBe(200)
 
   provider.mockClear()
@@ -364,7 +498,7 @@ describe('a person is told when their email could not be sent', () => {
     expect(await json(signup)).toEqual({
       code: 'AUTH_MAIL_UNAVAILABLE',
       message:
-        'Qivo cannot send email right now, so it cannot confirm a new account. Try again later.',
+        'Qivo cannot send email right now, so it cannot verify a new account. Try again later.',
     })
     for (const email of ['off@example.test', 'nobody@example.test']) {
       const reset = await post('request-password-reset', { email })
@@ -373,13 +507,13 @@ describe('a person is told when their email could not be sent', () => {
       expect((await post('send-verification-email', { email })).status).toBe(503)
     }
     // no account was left behind that could never be confirmed: once mail
-    // works, the same address signs up as new and gets a confirmation link
+    // works, the same address signs up as new and gets a verification link
     vi.stubEnv('LETTERMINT_API_KEY', 'test-only-project-token')
     vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io')
     expect((await signUp('off@example.test')).status).toBe(200)
     expect(provider).toHaveBeenCalledOnce()
     expect(JSON.parse(provider.mock.calls[0][1].body).subject).toBe(
-      'Confirm your email address on Qivo',
+      'Verify your email address on Qivo',
     )
   })
 
@@ -392,7 +526,7 @@ describe('a person is told when their email could not be sent', () => {
     expect(await json(signin)).toEqual({
       code: 'AUTH_MAIL_UNAVAILABLE',
       message:
-        'Confirm your email first. Qivo cannot send email right now, so no new link was sent. Try again later.',
+        'Verify your email first. Qivo cannot send email right now, so no new link was sent. Try again later.',
     })
     // a wrong password is still only a wrong password
     const wrong = await post('sign-in/email', {
@@ -413,7 +547,7 @@ describe('a person is told when their email could not be sent', () => {
     expect(JSON.parse(fresh.body)).toEqual({
       code: 'AUTH_MAIL_NOT_SENT',
       message:
-        'We could not send the confirmation email. Wait a few minutes, then sign in to get a new one.',
+        'We could not send the verification email. Wait a few minutes, then sign in to get a new one.',
     })
     expect(provider).toHaveBeenCalledTimes(2)
 
@@ -424,7 +558,7 @@ describe('a person is told when their email could not be sent', () => {
     expect(signin.status).toBe(403)
     expect((await json(signin)).code).toBe('EMAIL_NOT_VERIFIED')
     expect(JSON.parse(provider.mock.calls[0][1].body).subject).toBe(
-      'Confirm your email address on Qivo',
+      'Verify your email address on Qivo',
     )
   })
 
@@ -463,12 +597,18 @@ describe('a person is told when their email could not be sent', () => {
     const { post, signUp, provider } = backend()
     expect((await signUp('later@example.test')).status).toBe(200)
     provider.mockImplementation(async () => refused())
-    const signin = await post('sign-in/email', { email: 'later@example.test', password: PASSWORD })
+    const signin = await post('sign-in/email', {
+      email: 'later@example.test',
+      password: PASSWORD,
+      callbackURL: `${APP}/app#verify`,
+    })
     expect(signin.status).toBe(403)
+    expect(cookies(signin)).not.toContain('.signup=')
+    expect(cookies(signin)).not.toContain('.session_token=')
     expect(await json(signin)).toEqual({
       code: 'AUTH_MAIL_NOT_SENT',
       message:
-        'Confirm your email first. We could not send a new link, so try again in a few minutes.',
+        'Verify your email first. We could not send a new link, so try again in a few minutes.',
     })
   })
 
@@ -484,7 +624,7 @@ describe('a person is told when their email could not be sent', () => {
     )
     expect(unconfirmed).toEqual(unknown)
     expect(unconfirmed.status).toBe(401)
-    expect(JSON.parse(unconfirmed.body).message).toBe('Sign in to get a new confirmation link.')
+    expect(JSON.parse(unconfirmed.body).message).toBe('Sign in to get a new verification link.')
     expect(provider).not.toHaveBeenCalled()
   })
 
@@ -513,7 +653,7 @@ describe('a person is told when their email could not be sent', () => {
     expect(resend.status).toBe(503)
     expect(await json(resend)).toEqual({
       code: 'AUTH_MAIL_NOT_SENT',
-      message: 'We could not send the confirmation email. Try again in a few minutes.',
+      message: 'We could not send the verification email. Try again in a few minutes.',
     })
     provider.mockImplementation(async () => accepted())
     provider.mockClear()
