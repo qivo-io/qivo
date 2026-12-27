@@ -984,6 +984,10 @@ describe('the states', { timeout: 60_000 }, () => {
 })
 
 describe('rows', { timeout: 60_000 }, () => {
+  const buttons = () => [...find('[data-slot="popover-content"]').querySelectorAll('button')]
+  const labels = () => buttons().map((button) => button.textContent?.trim())
+  const shared = ['Project settings', 'Archived tasks']
+
   it('keeps Project settings and Archived tasks in place while checking access for New sub-project…', async () => {
     const next = base(true, 'admin')
     const managed = top(next, 'Home project')
@@ -992,9 +996,6 @@ describe('rows', { timeout: 60_000 }, () => {
     await load(next)
     await render('mine')
     double.live?.forceProjectNav({ byIdsLoading: true })
-    const buttons = () => [...find('[data-slot="popover-content"]').querySelectorAll('button')]
-    const labels = () => buttons().map((button) => button.textContent?.trim())
-    const shared = ['Project settings', 'Archived tasks']
 
     await click(find('[aria-label="Project actions"]', row(used)))
     expect(labels()).toEqual(shared)
@@ -1023,6 +1024,48 @@ describe('rows', { timeout: 60_000 }, () => {
     expect(labels()).toEqual(['New sub-project…', ...shared])
     await click(buttons()[0])
     expect(actions.newProject).toHaveBeenCalledWith({ parent: led }, expect.any(Function))
+  })
+
+  it('keeps the open menu in place when the project lead changes and updates the choices on reopening', async () => {
+    const next = base()
+    const id = top(next, 'Launch')
+    const me = next.myProfileIds[0]
+    const other = next.projects[0].lead_id
+    next.projects[0].lead_id = me
+    await load(next)
+    await render('mine')
+    const toggle = () => click(find('[aria-label="Project actions"]', row(id)))
+    const waitForLevel = async (level: 'lead' | 'user') => {
+      await vi.waitFor(() => expect(store.P.levelOn(id)).toBe(level))
+      await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+    }
+    const whole = open('workspace:whole')[0]
+    await toggle()
+    await waitForLevel('lead')
+    expect(labels()).toEqual(['New sub-project…', ...shared])
+
+    next.projects[0].lead_id = other
+    await act(async () => whole.next(structuredClone(next)))
+    await waitForLevel('user')
+    await republish()
+    expect(labels()).toEqual(['Access changed', ...shared])
+    await click(buttons()[0])
+    expect(actions.newProject).not.toHaveBeenCalled()
+    expect(actions.openProject).not.toHaveBeenCalled()
+
+    await toggle()
+    await toggle()
+    await waitForLevel('user')
+    expect(labels()).toEqual(shared)
+    next.projects[0].lead_id = me
+    await act(async () => whole.next(structuredClone(next)))
+    await waitForLevel('lead')
+    await republish()
+    expect(labels()).toEqual(shared)
+    await toggle()
+    await toggle()
+    await waitForLevel('lead')
+    expect(labels()).toEqual(['New sub-project…', ...shared])
   })
 
   it('offers New sub-project… where the person leads, and opens every row at once with its facts seeded', async () => {

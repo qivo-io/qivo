@@ -59,8 +59,9 @@
      empty end of the expanded list, show where the person manages the
      project (P.canManageOwnProjectAccess, its lead or an organization
      admin) by the project cache's answer, which the open menu and the
-     expanded list name the project with. A project the cache has not
-     answered offers neither.
+     expanded list name the project with. The menu decides whether to
+     reserve a row for New sub-project… only when it opens, so a change
+     of access cannot move another action under the pointer.
    - No list says it is empty or ended before the server said so: not
      ready, the access_unchecked refusal, a stopped batch, a failure and
      the bound each show as themselves, the refusal and a failure with
@@ -92,7 +93,14 @@
    hidden every read stops and the scope rule waits. */
 
 import { compareValues } from 'convex/values'
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
+import {
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { api } from '../../convex/_generated/api'
 import { nameKey } from '../../convex/lib/nameKey'
 import type {
@@ -141,16 +149,20 @@ function NewSubprojectItem({
   actions: Actions
 }) {
   useProjects([row.id])
-  if (!P.canManageOwnProjectAccess(row.id)) {
-    const state = P.projectState(row.id)
-    if (state !== 'loading' && state !== 'failed' && state !== 'unchecked') return null
+  const manages = P.canManageOwnProjectAccess(row.id)
+  const state = P.projectState(row.id)
+  const [hasSlot] = useState(() => {
+    if (manages) return true
+    if (state === 'ok' || state === 'gone') return false
     const seat = P.seatIn(row.org_id)
-    if (!seat || (seat !== row.lead_id && !P.isAdmin(seat))) return null
-    return (
-      <MenuItem disabled>
-        {state === 'loading' ? 'Checking access…' : "Couldn't check access"}
-      </MenuItem>
-    )
+    return !!seat && (seat === row.lead_id || P.isAdmin(seat))
+  })
+  if (!hasSlot) return null
+  if (!manages) {
+    if (state === 'loading') return <MenuItem disabled>Checking access…</MenuItem>
+    if (state === 'failed' || state === 'unchecked')
+      return <MenuItem disabled>Couldn't check access</MenuItem>
+    return <MenuItem disabled>Access changed</MenuItem>
   }
   return (
     <MenuItem
