@@ -119,12 +119,6 @@
   .directory-child {
     cursor: pointer;
   }
-  @media (hover: hover) {
-    .directory-item > .directory-line:hover,
-    .directory-child:hover {
-      background: var(--hover);
-    }
-  }
   .directory-item + .directory-item {
     border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   }

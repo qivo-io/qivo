@@ -37,6 +37,7 @@ async function paint(locator) {
       outline: style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0,
       shadow: style.boxShadow,
       border: style.borderTopColor,
+      fill: style.backgroundColor,
     }
   })
 }
@@ -139,6 +140,20 @@ try {
   })
 
   const project = page.locator('aside').getByRole('button', { name: 'Pilot & Launch', exact: true })
+  const row = page.locator('aside [data-project-row]').filter({ hasText: 'Pilot & Launch' })
+  const actions = row.getByRole('button', { name: 'Project actions', exact: true })
+  const plus = page.locator('aside').getByRole('button', { name: 'New project', exact: true })
+  await plus.hover()
+  const reference = await paint(plus)
+  const resting = await paint(row)
+  await actions.hover()
+  const hovered = await paint(actions)
+  assert.equal(hovered.fill, reference.fill, 'Project actions should use the New project fill')
+  assert.equal(hovered.border, reference.border, 'Project actions gained a hover border')
+  assert.equal((await paint(row)).fill, resting.fill, 'Project actions also highlighted the row')
+  await project.hover()
+  assert.notEqual((await paint(row)).fill, resting.fill, 'The project lost its own hover')
+
   await project.click()
   const projectRest = await paint(project)
   await quiet(project, projectRest, 'Pointer-selected sidebar project', true)

@@ -32,7 +32,7 @@ export function ClearSearch({
       type="button"
       variant="ghost"
       size="icon"
-      className="size-6 shrink-0 bg-transparent hover:bg-transparent hover:border-border-strong [[data-phone]_&]:size-control"
+      className="size-6 shrink-0 [[data-phone]_&]:size-control"
       title="Clear search"
       aria-label="Clear search"
       onKeyDown={(event) => {
@@ -76,7 +76,7 @@ export function FilterSearch({
       data-filter-search
       style={width === undefined ? undefined : { flex: `0 1 ${width}px` }}
       className={cn(
-        'flex h-control min-w-24 items-center gap-2 border border-border px-2 text-text-3 transition-[border-color,color] hover:border-border-strong hover:text-text-2 focus-within:text-text-2',
+        'flex h-control min-w-24 items-center gap-2 border border-border px-2 text-text-3 transition-[border-color,color] row-hover:border-border-strong row-hover:text-text-2 focus-within:text-text-2',
         ground === 'well' ? 'bg-transparent' : 'bg-surface-1',
         groundRadius(ground),
         className,

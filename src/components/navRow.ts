@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
    rows. No row in the rail carries hover help. */
 export const navRow = 'menu-control w-full justify-start gap-2 px-2 text-base'
 export const navRowDiv = cn(
-  buttonVariants({ variant: 'quiet', size: null }),
-  'flex min-h-control border-0',
+  buttonVariants({ variant: null, size: null }),
+  'flex min-h-control border-0 bg-transparent text-text-2 row-hover:bg-hover row-hover:text-text-1',
   navRow,
 )
