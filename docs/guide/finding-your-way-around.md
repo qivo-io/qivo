@@ -60,8 +60,9 @@ every project of the organization, and a project they only manage opens
 from there, on its settings page.
 
 The **…** menu on a project row and the **Project** menu on a phone list
-**Project settings** and **Archived tasks** first. For the project lead
-and organization admins, **New sub-project…** comes last on a parent project.
+**Project settings** and **Archived tasks**. On a parent project, the
+project lead and organization admins also see **New sub-project…** first
+in the sidebar menu and last in the phone's **Project** menu.
 The Projects header's **+** creates a project. It appears for organization
 admins, and for standard users when
 [Who can create projects](./organization-and-team-settings.md#who-can-create-projects)

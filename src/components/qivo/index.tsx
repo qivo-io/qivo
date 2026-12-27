@@ -439,6 +439,7 @@ function MenuItem({
         danger && 'text-danger hover:bg-danger-soft hover:text-danger',
         disabled && 'cursor-default disabled:opacity-100',
         disabled && !danger && 'text-text-2',
+        'aria-disabled:cursor-default aria-disabled:text-text-2 aria-disabled:hover:bg-transparent',
       )}
     >
       {children}

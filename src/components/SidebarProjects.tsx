@@ -59,8 +59,9 @@
      empty end of the expanded list, show where the person manages the
      project (P.canManageOwnProjectAccess, its lead or an organization
      admin) by the project cache's answer, which the open menu and the
-     expanded list name the project with. A project the cache has not
-     answered offers neither.
+     expanded list name the project with. The menu decides whether to
+     reserve a row for New sub-project… only when it opens, so a change
+     of access cannot move another action under the pointer.
    - No list says it is empty or ended before the server said so: not
      ready, the access_unchecked refusal, a stopped batch, a failure and
      the bound each show as themselves, the refusal and a failure with
@@ -92,7 +93,14 @@
    hidden every read stops and the scope rule waits. */
 
 import { compareValues } from 'convex/values'
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
+import {
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { api } from '../../convex/_generated/api'
 import { nameKey } from '../../convex/lib/nameKey'
 import type {
@@ -131,11 +139,48 @@ import { useProjects } from './useProjects'
 
 type Actions = Record<string, (...args: unknown[]) => void>
 
-/** Names project `id` with the project cache while a row's open menu
-    shows, so its New sub-project offer reads the person's level. */
-function RowNamed({ id }: { id: string }) {
-  useProjects([id])
-  return null
+function NewSubprojectItem({
+  row,
+  close,
+  actions,
+}: {
+  row: NavPageRow
+  close: () => void
+  actions: Actions
+}) {
+  useProjects([row.id])
+  const manages = P.canManageOwnProjectAccess(row.id)
+  const state = P.projectState(row.id)
+  const [hasSlot] = useState(() => {
+    if (manages) return true
+    if (state === 'ok' || state === 'gone') return false
+    const seat = P.seatIn(row.org_id)
+    return !!seat && (seat === row.lead_id || P.isAdmin(seat))
+  })
+  if (!hasSlot) return null
+  if (!manages) {
+    return (
+      <MenuItem aria-disabled tabIndex={-1} onClick={(event) => event.stopPropagation()}>
+        {state === 'loading'
+          ? 'Checking access…'
+          : state === 'failed' || state === 'unchecked'
+            ? "Couldn't check access"
+            : 'Access changed'}
+      </MenuItem>
+    )
+  }
+  return (
+    <MenuItem
+      onClick={(e) => {
+        const trigger = menuTrigger(e.currentTarget)
+        close()
+        actions.newProject({ parent: row.id }, () => trigger)
+      }}
+    >
+      <Icon name="plus" size={16} />
+      New sub-project…
+    </MenuItem>
+  )
 }
 
 /** App's request to focus row `id` once the tree shows it; `n` tells two
@@ -425,7 +470,7 @@ export function SidebarProjects({
           >
             {(close) => (
               <>
-                <RowNamed id={row.id} />
+                <NewSubprojectItem row={row} close={close} actions={actions} />
                 <MenuItem
                   onClick={() => {
                     close()
@@ -444,18 +489,6 @@ export function SidebarProjects({
                   <Icon name="inbox" size={14} />
                   Archived tasks
                 </MenuItem>
-                {P.canManageOwnProjectAccess(row.id) && (
-                  <MenuItem
-                    onClick={(e) => {
-                      const trigger = menuTrigger(e.currentTarget)
-                      close()
-                      actions.newProject({ parent: row.id }, () => trigger)
-                    }}
-                  >
-                    <Icon name="plus" size={16} />
-                    New sub-project…
-                  </MenuItem>
-                )}
               </>
             )}
           </Popover>
