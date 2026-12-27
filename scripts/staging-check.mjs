@@ -149,7 +149,7 @@
  * sub-project opened from its first project's sidebar menu, after that
  * parent's check (projectSettings.get), a sub-project under the new
  * project, picked from the deployment's sub_project_parents list, led by
- * the Standard agent and without a starter task, each checked over REST
+ * the Standard agent and containing no tasks, each checked over REST
  * (ui/project-dialogs). Over REST it makes `<tag> Managed` led by the
  * Standard agent, takes Nora's automatic User grant away, and with the
  * agent's key adds a sub-project and a task there, then checks that Nora,
@@ -11161,9 +11161,7 @@ async function projectSettingsCheck() {
  *  (projectDialogsCheck). */
 export const PROJECT_DIALOGS_STEP = 'ui/project-dialogs'
 
-/** What the New project dialog's pickers save (projectDialogsCheck): the
- *  team's share and Nora's grant. The Standard agent leads both projects. */
-export const PROJECT_DIALOGS_EXPECTED = { team: 'viewer', nora: 'user' }
+export const PROJECT_DIALOGS_EXPECTED = { team: 'viewer', nora: 'user', tasks: 0 }
 
 /** The New project and New sub-project dialogs on the deployment's reads
  *  (projectSettings.leadCandidates, candidates without a project, get and
@@ -11180,10 +11178,9 @@ export const PROJECT_DIALOGS_EXPECTED = { team: 'viewer', nora: 'user' }
  *  sub-project from the sidebar menu of the run's project M, waits for
  *  M's parent check, names it `<tag> Dialogs sub`, picks the new project
  *  from the Project popover's search of the run's tag, waits until the
- *  Project button names it after its check, picks the agent as lead,
- *  clears Create a starter task and presses Create sub-project. Over REST
- *  the sub-project's parent must be the new project, not M, and its lead
- *  the agent.
+ *  Project button names it after its check, picks the agent as lead and
+ *  presses Create sub-project. Its Board must open. Over REST the new
+ *  project must be its parent, the agent its lead and its task list empty.
  *  The project goes in the cleanup with its sub-project, and the sweep
  *  finds both by their tag. It needs the run's team, and a backend from the
  *  release after v0.1.140 on, which takes a create without a sort_order. */
@@ -11292,7 +11289,6 @@ async function projectDialogsCheck() {
       app.locator('[data-lead-choice]'),
       app.locator(`[data-lead-choice="${std.id}"]`),
     )
-    await sub.locator('#subproject-starter').uncheck()
     const create = sub.getByRole('button', { name: 'Create sub-project', exact: true })
     expect(
       await until(async () => await create.isEnabled(), 30_000),
@@ -11311,7 +11307,15 @@ async function projectDialogsCheck() {
     const madeSub = await restOk(w, 'GET', `/projects/${child.id}`)
     eq(madeSub.parent_id, project.id, "the sub-project's parent")
     eq(madeSub.lead_id, std.id, "the sub-project's lead")
-    return `created ${name} led by ${std.name}, shared with ${team.name} as Viewer and ${run.nora.name} as User, and ${subName} under it led by ${std.name}, each from the server's pickers`
+    await app.waitForURL((url) => url.pathname.endsWith(`/board/p/${child.num}`), {
+      timeout: 30_000,
+    })
+    await app
+      .locator('[data-workspace-view] [data-board-root][data-board-state="ok"]')
+      .waitFor({ timeout: 60_000 })
+    const tasks = await restTasks(w, `/tasks?project=${child.id}`)
+    eq(tasks.length, PROJECT_DIALOGS_EXPECTED.tasks, "the new sub-project's task count")
+    return `created ${name} led by ${std.name}, shared with ${team.name} as Viewer and ${run.nora.name} as User, and opened ${subName} under it led by ${std.name} with no tasks`
   })
 }
 

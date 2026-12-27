@@ -726,11 +726,10 @@ describe('staging check REST contract', () => {
       'data-new-subproject-parent=',
       'probe="data-new-subproject-parent-search"',
       'data-new-subproject-parent-choice={row.id}',
-      'id="subproject-starter"',
     ])
       expect(source).toContain(mark)
     expect(PROJECT_DIALOGS_STEP).toBe('ui/project-dialogs')
-    expect(PROJECT_DIALOGS_EXPECTED).toEqual({ team: 'viewer', nora: 'user' })
+    expect(PROJECT_DIALOGS_EXPECTED).toEqual({ team: 'viewer', nora: 'user', tasks: 0 })
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
     // New sub-project opens on the run's project M and picks the step's
     // own project from the list, so only a pick that changes the parent

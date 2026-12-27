@@ -111,6 +111,7 @@ import {
   loadTeamSync,
   workspaceModules,
 } from './lib/workspaceChunks'
+import type { SubProjectOptions } from './panels/Modals'
 import {
   type IssueFilters,
   type NewProjectInput,
@@ -118,7 +119,6 @@ import {
   P,
   type ProjectAsk,
   type ProjectCreated,
-  type ProjectShown,
   type ScopeInfo,
 } from './store/planner'
 import { usePlannerVersion } from './store/usePlannerVersion'
@@ -2637,29 +2637,11 @@ function App() {
     closeOrAsk(closedBy(from, to, unsent), toTask)
     return true
   }
-  // The sidebar's tree shows the new project once the server's list holds
-  // it, which usually lands with the save's answer, and the toast, the
-  // starter task and the move into the project wait for the server too. A
-  // refused create must not leave the user inside a project that then
-  // disappears. `shown` is the organization New sub-project's parent check
-  // named, which the create goes to (P.addProject). App moves into a new
-  // sub-project, and makes its starter task, only once one projectNav.byIds
-  // read of it (P.projectsByIds) answers that the creator opens it, since
-  // an organization admin manages parents they cannot see, and the
-  // project cache, which the starter task's create reads, holds it. `sees`
-  // false, the dialog's own knowledge that they will not, skips the read
-  // and says so. The starter task also needs that answer to give the
-  // creator Edit there, as the server's task create does, so a Viewer of
-  // the parent, who sees the sub-project, gets the plain toast and no
-  // task, also where the dialog offered one.
-  const createProject = (
-    p: NewProjectInput,
-    {
-      withStarter,
-      shown,
-      sees,
-    }: { withStarter: boolean; shown?: ProjectShown; sees?: boolean | null },
-  ) => {
+  // Wait for the save before navigating so a refusal cannot leave the
+  // creator inside a project that disappears. An organization admin can
+  // manage a parent they cannot see, so confirm access to a new sub-project
+  // unless the dialog already knows the creator won't see it.
+  const createProject = (p: NewProjectInput, options?: SubProjectOptions) => {
     // while edits are paused the dialog stays open with what was typed
     if (P.refusePausedEdit()) return
     // Projects and sub-projects are led by people and shared through explicit grants.
@@ -2675,20 +2657,7 @@ function App() {
       p,
       (created: ProjectCreated) => {
         answered({ num: created.num })
-        /* What follows once whether the creator sees the project is known:
-           true, false or null for unknown, with whether they may add tasks
-           to it. */
         const follow = (seen: boolean | null, writes = false) => {
-          if (withStarter && seen === true && writes && id) {
-            P.addIssue({
-              title: p.name,
-              project: id,
-              status: 'backlog',
-              priority: 'medium',
-              assignee: p.lead || null,
-              parent: null,
-            })
-          }
           // A top-level project's visibility comes from the draft by the
           // rule the dialog's warning used. A sub-project opens once the
           // server's read confirmed that the creator sees it.
@@ -2731,31 +2700,12 @@ function App() {
           })
         }
         if (p.type === 'meta' || !id) follow(true)
-        else if (sees === false) follow(false)
+        else if (options?.sees === false) follow(false)
         else {
-          // the new sub-project, named while its starter task may need it,
-          // so the project cache reads it beside this one-shot answer
-          P.nameProjects(`created:${id}`, [id])
           void P.projectsByIds([id]).then((answer) => {
             const row = answer?.rows.find((r) => r.id === id)
             const seen = answer === null || answer.unchecked.includes(id) ? null : row !== undefined
-            const done = () => {
-              follow(seen, row?.level === 'lead' || row?.level === 'user')
-              P.nameProjects(`created:${id}`, [])
-            }
-            // the starter task's create reads the project cache, which the
-            // live read fills a moment after this answer
-            if (!withStarter || !row || P.projectState(id) === 'ok') return done()
-            const off = P.updates.workspace.subscribe(() => {
-              if (P.projectState(id) !== 'ok') return
-              off()
-              clearTimeout(bound)
-              done()
-            })
-            const bound = setTimeout(() => {
-              off()
-              done()
-            }, 10_000)
+            follow(seen, row?.level === 'lead' || row?.level === 'user')
           })
         }
       },
@@ -2770,7 +2720,7 @@ function App() {
           askFocusRow(parent, scopeRef.current)
         }
       },
-      shown,
+      options?.shown,
     )
     createdProject.current = id ?? null
     if (id) modal?.onCreated?.(id, saved, p.name)

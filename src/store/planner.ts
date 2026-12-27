@@ -12926,9 +12926,8 @@ const PLANNER = {
      it). The awaited exceptions carry their own error mapping (§ header). */
   ISSUE_PREFIX,
 
-  /** Creates a task from the New task dialog, a window's subtask create or
-      a new sub-project's starter task, and answers what opening it passes
-      on (P.openTask): a reference that names its organization, preview
+  /** Creates a task or subtask and returns the reference used to open it
+      (P.openTask). The reference names its organization, preview
       number and uuid. The preview number is exact unless someone else
       creates first (0050's organization-wide counter). Once a view's
       answer brings another task with that number, the new task moves to

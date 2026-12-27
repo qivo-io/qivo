@@ -24,15 +24,13 @@ import { Appearance } from './views/appearanceStandIn.setup'
    on App and the real store. The Planner leads Plan. New sub-project opens
    from buttons that leave once the new sub-project shows, and from menu
    rows that leave with their menu; the server holds the create until the
-   test answers it, and App then moves into the new sub-project, and makes
-   its starter task, only once the server confirms that its creator sees
-   it (P.resolveProject). The sidebar's tree lists the server's navigation reads, which take in an
+   test answers it, and App moves into the new sub-project only once the
+   server confirms that its creator sees it. The sidebar's tree lists
+   the server's navigation reads, which take in an
    accepted create and answer again before the create answers, as Convex
    does, so the tree shows the new project only with the save, or only
    once the test answers the reads it holds. Milestones opens on a
-   milestone that it then deletes. A store that boots without the tasks,
-   as the app does, asks for every task only for a create with a starter
-   task. */
+   milestone that it then deletes. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
 vi.mock('./lib/convex', async () => ({
@@ -294,8 +292,6 @@ async function boot(
         }
         refused = () => reject(new ConvexError({ message: 'Qivo cannot save changes right now.' }))
       })
-    // a starter task's create answers with its number, as the server's does
-    if (name === 'issues:create') return Promise.resolve({ num: 1 })
     return Promise.resolve(null)
   })
   const store = await import('./store/planner')
@@ -391,6 +387,22 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     },
   )
 
+  it('opens the new sub-project without creating a task when the creator is its lead', async () => {
+    await boot()
+    await press(await find('Add sub-project'))
+    await finish(true)
+    expect(sent.find((w) => w.name === 'projects:create')?.args).toMatchObject({
+      type: 'project',
+      parent_id: 'plan',
+      name: 'Docs',
+      lead_id: server.profiles[0].id,
+    })
+    await save()
+    const row = await waitFor(treeRow, "Docs's row")
+    expect(row.getAttribute('aria-current')).toBe('page')
+    expect(sent.some((w) => w.name === 'issues:create')).toBe(false)
+  })
+
   it('keeps focus on Add sub-project when the server refuses the sub-project', async () => {
     await boot()
     const add = await find('Add sub-project')
@@ -467,9 +479,6 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     )
     await press(await find('New sub-project…', menu))
     await waitFor(() => document.querySelector('[data-new-subproject-parent="ops"]'), 'the check')
-    // the parent's check says the person edits Ops, so the starter task is
-    // offered
-    expect(document.querySelector('#subproject-starter')).not.toBeNull()
     await finish(true)
     const create = sent.find((w) => w.name === 'projects:create')
     expect(create?.args).toMatchObject({ type: 'project', parent_id: 'ops', name: 'Docs' })
@@ -482,14 +491,10 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     const saves = vi.spyOn(P, 'saveUINow')
     await save()
     expect(document.body.textContent).toContain('Sub-project “Docs” created')
-    // App stays in Settings › Projects and never remembers the sub-project,
-    // and its starter task goes to Docs once the server's read by id
-    // showed the creator Docs with Edit
     expect(document.querySelector('[data-settings-projects]')).not.toBeNull()
     expect(location.pathname).toBe('/app/testbed/settings/projects')
     expect(saves.mock.calls.some(([patch]) => patch.lastProject?.project_id === id)).toBe(false)
-    await waitFor(() => sent.find((w) => w.name === 'issues:create'), 'the starter task')
-    expect(sent.find((w) => w.name === 'issues:create')?.args).toMatchObject({ project_id: id })
+    expect(sent.some((w) => w.name === 'issues:create')).toBe(false)
   })
 
   /* The Planner, an organization admin, creates Docs, led by Leo, under
@@ -498,10 +503,8 @@ describe('New sub-project', { timeout: 30_000 }, () => {
      navigation and the Planner manages it as an admin. Ops' parent check
      (projectSettings.get) stopped before it knew their level, as past a
      read bound, and answers level and accessible null to a manager, so the
-     dialog cannot tell whether they will see Docs: it warns of nothing and
-     offers no starter task, as an unknown level gives no Edit. So only
-     App's check that the creator sees it, one projectNav.byIds read of it
-     (P.projectsByIds), keeps App from opening it. `resolve` answers that
+     dialog cannot tell whether they will see Docs. Only App's check
+     after the save can tell. `resolve` answers that
      check from the navigation stand-in, which leaves Docs out as the
      Planner holds no level on it, or fails it. She opens Settings from Plan's Overview, so App
      shows and remembers Plan beneath it. Answers the way out of Settings,
@@ -599,11 +602,8 @@ describe('New sub-project', { timeout: 30_000 }, () => {
         "Leo's choice",
       ),
     )
-    // an unknown sight warns of nothing, and an unknown level offers no
-    // starter task
     const shell = await waitFor(() => document.querySelector('[data-modal-shell]'), 'the dialog')
     expect(shell.textContent).not.toContain("You won't see this sub-project.")
-    expect(document.querySelector('#subproject-starter')).toBeNull()
     await finish(true)
     const create = sent.find((w) => w.name === 'projects:create')
     expect(create?.args).toMatchObject({ parent_id: 'ops', lead_id: 'leo', name: 'Docs' })
@@ -619,7 +619,6 @@ describe('New sub-project', { timeout: 30_000 }, () => {
           (args as { ids?: string[] }).ids?.includes(id),
       ),
     ).toBe(true)
-    // it stays in Settings › Projects and makes no starter task
     expect(document.querySelector('[data-settings-projects]')).not.toBeNull()
     expect(sent.some((w) => w.name.startsWith('issues:'))).toBe(false)
     return async () => {
@@ -641,7 +640,7 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     }
   }
 
-  it("says the creator can't see a sub-project the server does not show them, without opening it or making its starter task", async () => {
+  it("says the creator can't see a sub-project the server does not show them, without opening it", async () => {
     const leave = await createUnderOps('answered')
     expect(document.body.textContent).toContain(
       "Sub-project “Docs” created. You don't have access to it.",
@@ -656,15 +655,7 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     await leave()
   })
 
-  /* The Planner, an organization admin with a Viewer grant on Ops, which
-     Leo leads, creates Docs led by Leo under it from Settings › Projects.
-     Docs inherits Viewer, so she sees it and may add no task there, which
-     the server's task create refuses. `level` 'user' has Ops' parent check
-     answer User, as a check that knew more than the workspace would, so
-     the dialog offers the starter task and only App's own check of Edit
-     (P.canWrite) keeps the task from being sent. Answers whether the
-     dialog offered the starter task. */
-  async function createAsViewer(level: 'answered' | 'user') {
+  it('confirms creation without an access warning when the creator inherits Viewer from the parent', async () => {
     history.replaceState(null, '', '/app/testbed/settings/projects')
     await boot((snap) => {
       const me = snap.profiles[0]
@@ -686,20 +677,6 @@ describe('New sub-project', { timeout: 30_000 }, () => {
       })
       snap.access.push({ project_id: 'ops', profile_id: me.id, level: 'viewer' })
     })
-    if (level === 'user') {
-      const watch = network.onUpdate.getMockImplementation()
-      network.onUpdate.mockImplementation((ref, args, next, fail) =>
-        getFunctionName(ref) === 'projectSettings:get' && (args as { id: string }).id === 'ops'
-          ? watch?.(
-              ref,
-              args,
-              (value: { state: string }) =>
-                next(value.state === 'ok' ? { ...value, level: 'user', accessible: true } : value),
-              fail,
-            )
-          : watch?.(ref, args, next, fail),
-      )
-    }
     // the Lead picker's one-shot read (projectSettings.leadCandidates)
     // answers from the stand-in too
     const reads = projectSettingsServer(() => server)
@@ -735,25 +712,13 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     // she will see Docs, as a Viewer
     const shell = await waitFor(() => document.querySelector('[data-modal-shell]'), 'the dialog')
     expect(shell.textContent).not.toContain("You won't see this sub-project.")
-    const offered = document.querySelector('#subproject-starter')?.getAttribute('aria-checked')
     await finish(true)
     const create = sent.find((w) => w.name === 'projects:create')
     expect(create?.args).toMatchObject({ parent_id: 'ops', lead_id: 'leo', name: 'Docs' })
     await save()
-    // App confirmed that she sees Docs, said so with the plain toast and
-    // sent no task
     expect(document.body.textContent).toContain('Sub-project “Docs” created')
     expect(document.body.textContent).not.toContain("You don't have access to it.")
     expect(sent.some((w) => w.name.startsWith('issues:'))).toBe(false)
-    return offered === 'true'
-  }
-
-  it('offers no starter task to an admin who views the parent and names another lead, and sends none', async () => {
-    expect(await createAsViewer('answered')).toBe(false)
-  })
-
-  it('sends no starter task where the workspace gives the creator no Edit, also when the dialog offered it', async () => {
-    expect(await createAsViewer('user')).toBe(true)
   })
 
   it.each([
@@ -788,29 +753,6 @@ describe('New sub-project', { timeout: 30_000 }, () => {
       expect(document.activeElement).toBe(trigger)
     },
   )
-})
-
-describe("New sub-project's starter task", { timeout: 30_000 }, () => {
-  // the starter task paints the new sub-project's views, as every create
-  // does (store/planner.ts P.addIssue)
-  it.each<[string, boolean]>([
-    ['with', true],
-    ['without', false],
-  ])('creates a sub-project %s a starter task', async (_, starter) => {
-    await boot()
-    const { __layerProbe } = await import('./store/planner')
-    await press(await find('Add sub-project'))
-    const box = await waitFor(
-      () => document.querySelector<HTMLButtonElement>('#subproject-starter'),
-      'Create a starter task',
-    )
-    if (!starter) await press(box)
-    expect(box.getAttribute('aria-checked')).toBe(String(starter))
-    await finish(true)
-    await save()
-    expect(sent.some((w) => w.name === 'issues:create')).toBe(starter)
-    expect(__layerProbe?.faults()).toEqual([])
-  })
 })
 
 describe('a project saved from the Projects page', { timeout: 30_000 }, () => {
@@ -895,12 +837,10 @@ describe('a project saved from the Projects page', { timeout: 30_000 }, () => {
       // which hides as App moves into the saved project
       await save()
       expect(held.closest('[data-hidden-view]')).not.toBeNull()
-      // a project past the tree's first batch shows once the scope rule
-      // has read the second, a commit after the move, where the tree's
-      // focus request gives its row focus
-      const own = prepare ? await waitFor(target, "Docs's row") : target()
-      expect(own).toBeTruthy()
-      expect(own?.closest('[data-hidden-view]')).toBeNull()
+      // The tree may need a second batch for the row, and the phone
+      // shows New task once the project cache confirms write access.
+      const own = await waitFor(target, "Docs's control")
+      expect(own.closest('[data-hidden-view]')).toBeNull()
       expect(document.activeElement).toBe(own)
     },
   )

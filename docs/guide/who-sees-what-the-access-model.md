@@ -214,10 +214,14 @@ Qivo normally opens the new project. If you cannot see it, you stay where you
 are, and a message confirms the project was created, such as **Project “Luma
 Mount” created. You don't have access to it.**
 
-**New sub-project** asks for a name, parent project and lead; add optional
-shares in its settings. It needs managing the parent project, as its lead or
-an organization admin, and **Who can create new projects?** does not affect
-it. **Project** lists the
+**New sub-project** asks for a name, parent project and lead. Add optional
+shares in its settings. The sub-project starts empty. If you have edit
+access, you can [add the first task](./how-work-is-organized.md#creating-a-task)
+from its Board.
+
+Only the parent project's lead or an organization admin can create a
+sub-project. **Who can create new projects?** does not affect this.
+**Project** lists the
 projects you may add a sub-project to in the organization you opened it
 from, 25 at a time with a search: every project of the organization for an
 organization admin, and the projects you lead for anyone else. If the project
