@@ -2292,7 +2292,8 @@ describe('Add person: weekly hours and teams', () => {
   it('sends the typed hours and the chosen teams in the one create, shows the hours on the added row, and resets both after it', async () => {
     await load(withTeams(['Design', 'Platform', 'Sales']))
     await show()
-    expect([hours().value, teams().textContent]).toEqual(['40', 'Teams'])
+    expect([hours().value, teams().textContent]).toEqual(['40', 'Select teams'])
+    expect(teams().getAttribute('aria-label')).toBe('Select teams: none chosen')
     await type(nameInput(), 'Mattias Lindén Müller')
     await type(email(), 'mattias@example.test')
     await type(hours(), '20')
@@ -2311,7 +2312,7 @@ describe('Add person: weekly hours and teams', () => {
       '',
       '',
       '40',
-      'Teams',
+      'Select teams',
     ])
   })
 
@@ -2436,7 +2437,7 @@ describe('Add person: weekly hours and teams', () => {
       'A team you chose no longer exists. Choose the teams again.',
       'error',
     )
-    expect([nameInput().value, teams().textContent]).toEqual(['Bo Lind', 'Teams'])
+    expect([nameInput().value, teams().textContent]).toEqual(['Bo Lind', 'Select teams'])
     expect(creates()).toHaveLength(3)
   })
 

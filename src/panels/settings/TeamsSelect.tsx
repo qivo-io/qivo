@@ -25,15 +25,17 @@ export type ChosenTeam = { id: string; name: string }
 type SetChosen = (update: (was: readonly ChosenTeam[]) => readonly ChosenTeam[]) => void
 
 const SEARCH = 'data-add-teams-search'
+const EMPTY_LABEL = 'Select teams'
 
-/** The trigger's words: Teams, the one team's name, or a count. */
-const teamsLabel = (chosen: readonly ChosenTeam[]) =>
-  chosen.length === 0 ? 'Teams' : chosen.length === 1 ? chosen[0].name : `${chosen.length} teams`
+function teamsLabel(chosen: readonly ChosenTeam[]) {
+  if (chosen.length === 0) return EMPTY_LABEL
+  return chosen.length === 1 ? chosen[0].name : `${chosen.length} teams`
+}
 
 /** The trigger's accessible name, which holds its words, so voice control
     finds the button by what it shows. */
 function teamsName(chosen: readonly ChosenTeam[]) {
-  if (chosen.length === 0) return 'Teams: none chosen'
+  if (chosen.length === 0) return `${EMPTY_LABEL}: none chosen`
   const names = chosen.map((t) => t.name).join(', ')
   return chosen.length === 1 ? `Teams: ${names}` : `${chosen.length} teams: ${names}`
 }
@@ -58,7 +60,7 @@ export function TeamsSelect({
           data-add-teams={chosen.map((t) => t.id).join(' ')}
           data-field-trigger
           aria-label={teamsName(chosen)}
-          className="h-control w-full justify-between gap-2 bg-surface-1 pr-2 pl-2.5 text-sm font-normal text-text-1 has-[>svg]:pr-2"
+          className="h-control w-full justify-between gap-1 bg-surface-1 pr-2 pl-2.5 text-sm font-normal text-text-1 has-[>svg]:pr-2"
         >
           <span className={chosen.length > 0 ? 'min-w-0 truncate' : 'min-w-0 truncate text-text-2'}>
             {teamsLabel(chosen)}
