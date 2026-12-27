@@ -72,7 +72,7 @@ function ClearX({ kind, label, onClear }: ClearFilter) {
     // is exactly what a check of it has to say
     <Button
       type="button"
-      className="absolute right-0.5 top-1/2 size-6 -translate-y-1/2 border-0 text-inherit hover:bg-current/10"
+      className="absolute right-0.5 top-1/2 h-6 w-6 -translate-y-1/2 border-0 text-inherit [[data-phone]_&]:size-control"
       data-filter-x={kind}
       aria-label={label}
       title={label}

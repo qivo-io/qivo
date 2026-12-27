@@ -106,7 +106,7 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
   [data-workspace-bar="inbox"] > [data-filter-well] {
     padding: 5px 8px;
   }
-  [data-workspace-bar="inbox"] [data-filter-well] button {
+  [data-workspace-bar="inbox"] [data-filter-well] > button {
     height: 32px;
     flex-shrink: 0;
     padding-inline: 9px;

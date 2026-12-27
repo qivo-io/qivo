@@ -58,6 +58,13 @@ body[data-planner] > .mention-positioner > .mentionpop {
 }
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant row-hover {
+  @media (hover: hover) {
+    &:hover:where(:not(:has([data-variant="ghost"][data-size^="icon"]:hover))) {
+      @slot;
+    }
+  }
+}
 /* Match the handwritten focus rules in tokens.css, including Radix portals. */
 @custom-variant focus-visible (&:focus-visible:where(html:not([data-focus-modality="pointer"]) *));
 

@@ -243,9 +243,6 @@ function MessageRow({
   onSelect: (row: InboxRowVM) => void
   onMenu: (e: React.MouseEvent, row: InboxRowVM) => void
 }) {
-  // the imperative hover below has to fall back to THIS, not to transparent —
-  // the pointer leaves the row the moment its context menu opens
-  const bg = selected ? 'var(--accent-soft)' : menuOpen ? 'var(--hover)' : 'transparent'
   const snoozed = row.snoozedUntil !== null
   const Kind = { comment: MessageSquare, mention: AtSign, change: History }[row.kind]
   const places = row.parent ? [row.parent, row.project] : [row.project]
@@ -268,14 +265,10 @@ function MessageRow({
       data-count={row.unreadCount}
       data-held={row.count}
       onContextMenu={(e) => onMenu(e, row)}
-      style={{ background: bg }}
-      className="[display:flex] [gap:8px] [padding:8px] [border-radius:var(--r-md)] [cursor:pointer]"
-      onMouseEnter={(e) => {
-        if (!selected) e.currentTarget.style.background = 'var(--hover)'
+      style={{
+        background: selected ? 'var(--accent-soft)' : menuOpen ? 'var(--hover)' : undefined,
       }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.background = bg
-      }}
+      className="[display:flex] [gap:8px] [padding:8px] [border-radius:var(--r-md)] [cursor:pointer] row-hover:bg-hover"
     >
       <Button
         type="button"

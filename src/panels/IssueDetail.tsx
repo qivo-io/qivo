@@ -229,7 +229,7 @@ function MiniIssueRow({
     <div
       data-related-task={task.handle}
       data-control-fill
-      className="flex w-full items-center rounded-md border border-border bg-surface-1 transition-colors hover:border-border-strong hover:bg-hover focus-within:border-border-strong"
+      className="flex w-full items-center rounded-md border border-border bg-surface-1 transition-colors row-hover:border-border-strong row-hover:bg-hover focus-within:border-border-strong"
     >
       <Button
         type="button"

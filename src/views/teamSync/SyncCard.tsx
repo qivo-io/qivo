@@ -894,7 +894,7 @@ type SyncCardProps = {
 
 /** One row of a person's page, as a board card: the delay banner, the
     title, the meta and marks lines, then the controls. `later` quiets a
-    To Do row planned past this week until it is under the pointer, holds
+    To Do row planned past this week until the row itself is hovered, holds
     focus or has a menu or window of its own open or still fading out,
     which takes the pointer and focus from the row (data-popover-shown). */
 function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
@@ -939,7 +939,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
         className={cn(
           'board-card overflow-hidden rounded-md border border-border bg-surface-1 shadow-card',
           later &&
-            'opacity-60 focus-within:opacity-100 hover:opacity-100 has-[[aria-expanded=true]]:opacity-100 has-[[data-popover-shown]]:opacity-100',
+            'opacity-60 focus-within:opacity-100 row-hover:opacity-100 has-[[aria-expanded=true]]:opacity-100 has-[[data-popover-shown]]:opacity-100',
         )}
       >
         <DelayBanner it={it} verdict={verdict} />
