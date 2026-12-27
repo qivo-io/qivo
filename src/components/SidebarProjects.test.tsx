@@ -1008,7 +1008,7 @@ describe('rows', { timeout: 60_000 }, () => {
     await vi.waitFor(() => expect(store.P.projectState(managed)).toBe('unchecked'))
     await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
     expect(labels()).toEqual(["Couldn't check access", ...shared])
-    expect(buttons()[0].disabled).toBe(true)
+    expect(buttons()[0].getAttribute('aria-disabled')).toBe('true')
     await click(buttons()[2])
     expect(actions.openArchivedTasks).toHaveBeenCalledWith(managed)
 
@@ -1043,12 +1043,15 @@ describe('rows', { timeout: 60_000 }, () => {
     await toggle()
     await waitForLevel('lead')
     expect(labels()).toEqual(['New sub-project…', ...shared])
+    await act(async () => buttons()[0].focus())
 
     next.projects[0].lead_id = other
     await act(async () => whole.next(structuredClone(next)))
     await waitForLevel('user')
     await republish()
     expect(labels()).toEqual(['Access changed', ...shared])
+    expect(document.activeElement).toBe(buttons()[0])
+    expect(buttons()[0].getAttribute('aria-disabled')).toBe('true')
     await click(buttons()[0])
     expect(actions.newProject).not.toHaveBeenCalled()
     expect(actions.openProject).not.toHaveBeenCalled()

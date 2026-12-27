@@ -159,10 +159,15 @@ function NewSubprojectItem({
   })
   if (!hasSlot) return null
   if (!manages) {
-    if (state === 'loading') return <MenuItem disabled>Checking access…</MenuItem>
-    if (state === 'failed' || state === 'unchecked')
-      return <MenuItem disabled>Couldn't check access</MenuItem>
-    return <MenuItem disabled>Access changed</MenuItem>
+    return (
+      <MenuItem aria-disabled tabIndex={-1} onClick={(event) => event.stopPropagation()}>
+        {state === 'loading'
+          ? 'Checking access…'
+          : state === 'failed' || state === 'unchecked'
+            ? "Couldn't check access"
+            : 'Access changed'}
+      </MenuItem>
+    )
   }
   return (
     <MenuItem
