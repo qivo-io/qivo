@@ -1438,24 +1438,6 @@ textarea {
   border-radius: var(--r-lg);
   box-shadow: var(--qivo-shadow-pop);
 }
-.mdmenu button {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: var(--sp-2);
-  min-height: 32px;
-  padding: 8px;
-  border: none;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-1);
-  font-size: var(--fs-sm);
-  text-align: left;
-  font-family: var(--sans);
-}
-.mdmenu button:hover {
-  background: var(--surface-3);
-}
 
 /* WYSIWYG description editor (TipTap): shares the .md typography above */
 .md.ProseMirror {

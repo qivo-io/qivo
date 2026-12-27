@@ -343,17 +343,21 @@ html[data-appearance] .board-card {
 /* A subtask's card inside its parent's frame answers the pointer as a
    loose card does, and the frame keeps its rim while the pointer is on a
    subtask. */
-html[data-appearance] :is(.board-card, [data-child-row]):hover:not(:has([data-child-row]:hover)) {
-  border-color: var(--border-strong);
+html[data-appearance] :is(.board-card, [data-child-row]):not(:has([data-child-row]:hover)) {
+  @variant row-hover {
+    border-color: var(--border-strong);
+  }
 }
 /* Light cards are white objects on the lane, opaque with No image. A
    hovered card answers with a contact shadow and a slightly deeper rim, and
    the rows inside it hover at a faint ink, rather than the full row fill in
-   a --border-strong frame, which read as selected. The scoped --hover also
-   reaches buttons inside the card. */
+   a --border-strong frame, which read as selected. */
 html[data-appearance="light"] .board-card {
   --hover: rgba(25, 39, 56, 0.04);
   background: var(--surface-1);
+}
+html[data-appearance="light"] .board-card [data-variant="ghost"][data-size^="icon"] {
+  --hover: var(--accent);
 }
 /* Over a photo every card tints the lane with half the control fill. */
 html[data-appearance][data-background-state="ready"] .board-card {
@@ -362,12 +366,13 @@ html[data-appearance][data-background-state="ready"] .board-card {
 html[data-appearance] .board-card[data-parent-card] {
   background: var(--board-frame-fill);
 }
-html[data-appearance="light"]
-  :is(.board-card, [data-child-row]):hover:not(:has([data-child-row]:hover)) {
-  border-color: rgba(25, 39, 56, 0.32);
-  box-shadow:
-    0 1px 2px rgba(25, 39, 56, 0.1),
-    0 2px 6px rgba(25, 39, 56, 0.06);
+html[data-appearance="light"] :is(.board-card, [data-child-row]):not(:has([data-child-row]:hover)) {
+  @variant row-hover {
+    border-color: rgba(25, 39, 56, 0.32);
+    box-shadow:
+      0 1px 2px rgba(25, 39, 56, 0.1),
+      0 2px 6px rgba(25, 39, 56, 0.06);
+  }
 }
 html[data-appearance] .overview-section {
   padding: 20px;
@@ -439,6 +444,12 @@ html[data-appearance="dark"][data-background-state="ready"]
   &:where(html[data-focus-modality="pointer"] *, option:not(:focus)) {
     box-shadow: inset 0 0 0 1px var(--border-strong);
   }
+}
+
+:root:not([data-appearance])
+  [data-slot="dialog-content"]
+  > [data-variant="ghost"][data-size^="icon"] {
+  --hover: var(--lit);
 }
 
 @media (hover: hover) {

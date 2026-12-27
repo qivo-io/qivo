@@ -32,7 +32,7 @@ export function ClearSearch({
       type="button"
       variant="ghost"
       size="icon"
-      className="size-6 shrink-0 [[data-phone]_&]:size-control"
+      className="h-6 w-6 shrink-0 [[data-phone]_&]:size-control"
       title="Clear search"
       aria-label="Clear search"
       onKeyDown={(event) => {

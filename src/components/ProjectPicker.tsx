@@ -649,6 +649,7 @@ export function ProjectPickerPanel({
             data-project-expand={row.id}
             aria-expanded={open}
             aria-label={`${open ? 'Hide' : 'Show'} the sub-projects of ${row.name}`}
+            onMouseMove={() => setActive(null)}
             onClick={() => toggle(row)}
             className="size-6 shrink-0"
           >

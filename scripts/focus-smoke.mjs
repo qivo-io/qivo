@@ -324,6 +324,18 @@ try {
   await page.setViewportSize({ width: 1500, height: 1000 })
   log('Mobile task open, screenshot keys and close preserve pointer and keyboard focus behavior')
 
+  await page.locator('button[data-sidebar-search]').click()
+  await page.locator('[data-palette-scope]').click()
+  const pick = page.locator('[data-project-pick]').first()
+  const expand = page.locator('[data-project-expand]').first()
+  await page.mouse.move(0, 0)
+  const plain = await paint(pick)
+  await pick.hover()
+  assert.notEqual((await paint(pick)).fill, plain.fill, 'The project picker lost its row hover')
+  await expand.hover()
+  assert.equal((await paint(expand)).fill, reference.fill, 'The expand arrow lost its hover')
+  assert.equal((await paint(pick)).fill, plain.fill, 'Expand also highlighted the project')
+
   assert.deepEqual(errors, [], 'Uncaught browser errors')
   passed = true
 } catch (error) {

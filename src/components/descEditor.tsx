@@ -1849,7 +1849,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       {linkPop &&
         createPortal(
           <div
-            className="mdmenu animate-in fade-in zoom-in-95 [min-width:230px] [padding:8px]"
+            className="mdmenu animate-in fade-in zoom-in-95 max-w-[246px] [min-width:230px] [padding:8px]"
             data-mdpop
             role="dialog"
             aria-label="Link"
@@ -1866,7 +1866,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  className="aria-pressed:bg-primary-soft"
                   title="Open link"
                   aria-label="Open link"
                   onMouseDown={swallow}
@@ -1880,8 +1879,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
-                  className="aria-pressed:bg-primary-soft"
+                  size="xs"
                   onMouseDown={swallow}
                   onClick={() => setLinkPop({ ...linkPop, mode: 'create', withText: false })}
                 >
@@ -1891,7 +1889,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  className="aria-pressed:bg-primary-soft"
                   title="Remove link"
                   aria-label="Remove link"
                   onMouseDown={swallow}
