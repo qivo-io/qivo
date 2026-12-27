@@ -67,6 +67,7 @@ import {
   P,
   type ProjectFacts,
   type ProjectRemovalSummary,
+  type ProjectShown,
   REMOVAL_UNCHECKED,
   type ReassignChoice,
   type ReassignChoices,
@@ -553,18 +554,6 @@ function NameRow({ nameRef, name, setName, submit }) {
   )
 }
 
-/** What a create dialog hands App with its project: whether to make a
-    starter task, which New sub-project asks only for a creator who will
-    be able to add one there, and for a sub-project the organization its
-    parent check named (ProjectShown), which the create goes to, and
-    whether its creator will see it (`sees`, null while unknown), which
-    App's toast and its move into the sub-project use. */
-type CreateOptions = {
-  withStarter: boolean
-  shown?: { orgId: string }
-  sees?: boolean | null
-}
-
 /* New top-level project (program). A project is an organization-wide
    container, so it has a lead but no owning/managing team. Teams can still be
    added through the access picker below; sub-projects use the same model.
@@ -587,7 +576,7 @@ function NewProjectModal({
 }: {
   init?: { team?: string }
   onClose: () => void
-  onCreate: (p: NewProjectInput, opts: CreateOptions) => void
+  onCreate: (p: NewProjectInput) => void
 }) {
   const creatorName = P.user(P.CURRENT_USER)?.name ?? ''
   const [name, setName] = useStateM('')
@@ -623,18 +612,15 @@ function NewProjectModal({
 
   const submit = () => {
     if (!canSave) return
-    onCreate(
-      {
-        key: firstKey(name),
-        name: name.trim(),
-        type: 'meta',
-        lead: lead.id || undefined,
-        description: desc.trim() || undefined,
-        teamAccess,
-        access: requestedAccess(draft, creator),
-      },
-      { withStarter: false },
-    )
+    onCreate({
+      key: firstKey(name),
+      name: name.trim(),
+      type: 'meta',
+      lead: lead.id || undefined,
+      description: desc.trim() || undefined,
+      teamAccess,
+      access: requestedAccess(draft, creator),
+    })
   }
 
   return (
@@ -741,6 +727,11 @@ function parentNote(read: ProjectSettingsRead, picked: ParentPick, opener: boole
   return null
 }
 
+export type SubProjectOptions = {
+  shown: ProjectShown
+  sees: boolean | null
+}
+
 /* New sub-project. Every opener names a parent, which the dialog checks on
    the server while it is open (projectSettings.get, useProjectSettings),
    whose answer names the parent's organization and whether the caller may
@@ -759,19 +750,13 @@ function parentNote(read: ProjectSettingsRead, picked: ParentPick, opener: boole
    a current answer that the parent may take a sub-project, so it is off
    while the check loads, failed, refreshes after a failure, or answered
    archived, unavailable or no. The create goes to the answer's
-   organization (CreateOptions `shown`). The creator sees the sub-project
+   organization (`shown`). The creator sees the sub-project
    as its lead, or by their own level on the parent, which the parent check
    answers without navigation (`accessible`), so an organization admin who
    manages a parent they take no part in and names someone else as lead
    reads "You won't see this sub-project.", and an unknown answer, as from
-   a check that stopped, warns of nothing. A starter task is offered only
-   under a parent the workspace holds, as P.addIssue creates tasks only in
-   a project it holds, and only to a creator who will be able to add a
-   task there, its lead or one whose level on the parent, which the
-   sub-project inherits, is User or Lead (a team share counts at its
-   level). Seeing it is not enough, as a Viewer on the parent sees the
-   sub-project and may add no task, and an unknown level offers none. Of the
-   store it reads the caller's seats and their names, the organizations'
+   a check that stopped, warns of nothing. Of the store it reads the
+   caller's seats and their names, the organizations'
    names, the parent's facts in the project cache and the creator's admin
    flag for the footer; no list, choice or right. The key it sends is the
    name's first candidate (firstKey). */
@@ -783,13 +768,12 @@ function NewSubProjectModal({
 }: {
   init?: { parent?: string }
   onClose: () => void
-  onCreate: (p: NewProjectInput, opts: CreateOptions) => void
+  onCreate: (p: NewProjectInput, opts: SubProjectOptions) => void
   focusAfterClose?: () => HTMLElement | null
 }) {
   const [name, setName] = useStateM('')
   const [parent, setParent] = useStateM<ParentPick | null>(init.parent ? { id: init.parent } : null)
   const [picked, setPicked] = useStateM<{ id: string; name: string; org: string } | null>(null)
-  const [withStarter, setWithStarter] = useStateM(true)
   const nameRef = useRefM(null)
   useEffectM(() => {
     nameRef.current?.focus()
@@ -841,19 +825,6 @@ function NewSubProjectModal({
       : answer && parent && answer.project.id === parent.id
         ? answer.accessible
         : null
-  // whether the creator will be able to add a task to it, which the
-  // server's task create allows User and Lead (model/issues.ts
-  // assertCanEdit), as its lead or by User or Lead on the parent, which it
-  // inherits, and false while the parent's level is unknown
-  const edits =
-    (!!seat && lead.id === seat) ||
-    (!!answer &&
-      !!parent &&
-      answer.project.id === parent.id &&
-      (answer.level === 'user' || answer.level === 'lead'))
-  // App makes the starter task once the new sub-project's read by id
-  // answers that the creator may add tasks there (App.tsx createProject)
-  const offersStarter = edits
 
   const submit = () => {
     if (!canSave || !parent || !answer) return
@@ -866,7 +837,6 @@ function NewSubProjectModal({
         lead: lead.id,
       },
       {
-        withStarter: offersStarter && withStarter,
         shown: { orgId: answer.project.org_id },
         sees,
       },
@@ -939,20 +909,6 @@ function NewSubProjectModal({
             </Button>
           )}
         </div>
-      )}
-      {offersStarter && (
-        <Label
-          htmlFor="subproject-starter"
-          className="mb-6 flex cursor-pointer items-center gap-2 text-base font-normal text-text-1"
-        >
-          <Checkbox
-            id="subproject-starter"
-            checked={withStarter}
-            onCheckedChange={(checked) => setWithStarter(checked === true)}
-            className="cursor-pointer"
-          />
-          Create a starter task
-        </Label>
       )}
     </ModalShell>
   )

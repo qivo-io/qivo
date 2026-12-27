@@ -491,10 +491,10 @@ it last loaded and says so, with **Retry**. Its changes then wait with
 description, hours or comment you are typing stays until you can save it.
 
 A task you create from **New task** or a status column's **+** opens at
-once from what you typed, before Qivo has saved it. A task you create as a
-new sub-project's first task or from a picker's **Create new** row shows at
-once on the Board, a new subtask or parent shows at once in the window you
-created it from, and a new linked task shows in **Linked tasks** once Qivo
+once from what you typed, before Qivo has saved it. A task you create from
+a picker's **Create new** row shows at once on the Board. A new subtask
+or parent shows at once in the window you created it from.
+A new linked task shows in **Linked tasks** once Qivo
 has saved it. Each opens the same way from there. A new task's title,
 description, status, priority, dates, hours, due date, pause, labels,
 files, comments and the eye take changes at once, and Qivo saves each of

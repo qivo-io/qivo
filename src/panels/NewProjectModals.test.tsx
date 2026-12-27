@@ -425,7 +425,6 @@ describe('New project for a standard user', () => {
     // the automatic entry is the server's own rule, so the dialog sends none
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ lead: 'leo', access: {}, teamAccess: {} }),
-      { withStarter: false },
     )
   })
 
@@ -439,7 +438,6 @@ describe('New project for a standard user', () => {
     await click(button('Create project'))
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ lead: 'leo', access: { aisha: null } }),
-      { withStarter: false },
     )
   })
 })
@@ -619,7 +617,6 @@ describe("New project's Project access", () => {
     await click(button('Create project'))
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ lead: 'aisha', access: { nora: 'viewer' }, teamAccess: {} }),
-      { withStarter: false },
     )
   })
 
@@ -807,17 +804,14 @@ describe('New sub-project', () => {
     })
     const onCreate = await openSub('beam')
     await type(nameField(), 'Docs')
-    // as its lead she sees it, and may make a starter task there
     expect(note()).toBeNull()
-    expect(has('#subproject-starter')).toBe(true)
     await pickLead('leo')
     expect(note()?.getAttribute('data-footer-note')).toBe('warn')
     expect(note()?.textContent).toBe("You won't see this sub-project.")
-    expect(has('#subproject-starter')).toBe(false)
     await click(create())
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'project', parent: 'beam', lead: 'leo' }),
-      { withStarter: false, shown: { orgId: home }, sees: false },
+      { shown: { orgId: home }, sees: false },
     )
   })
 
@@ -843,42 +837,23 @@ describe('New sub-project', () => {
     expect(note()?.textContent).toBe("You won't see this sub-project.")
   })
 
-  it('offers a Viewer of the parent no starter task for a sub-project someone else leads, which they see', async () => {
-    // Aisha, an admin, holds Viewer on Beam, which Leo leads, so a
-    // sub-project Leo leads there shows to her and takes no task of hers
-    await load('admin', (snap) => {
-      snap.access = [{ project_id: 'beam', profile_id: 'aisha', level: 'viewer' }]
-    })
-    const viewer = await openSub('beam')
-    await type(nameField(), 'Docs')
-    // as its lead she adds tasks there
-    expect(has('#subproject-starter')).toBe(true)
-    await pickLead('leo')
-    expect(note()).toBeNull()
-    expect(has('#subproject-starter')).toBe(false)
-    await click(create())
-    expect(viewer).toHaveBeenCalledWith(expect.objectContaining({ parent: 'beam', lead: 'leo' }), {
-      withStarter: false,
-      shown: { orgId: home },
-      sees: true,
-    })
-  })
-
-  it('offers a starter task to a creator with User on the parent who names another lead', async () => {
-    // Aisha, an admin, holds the fixture's User on Beam, which the
-    // sub-project inherits
-    await load('admin')
-    const user = await openSub('beam')
-    await type(nameField(), 'Docs')
-    await pickLead('leo')
-    expect(has('#subproject-starter')).toBe(true)
-    await click(create())
-    expect(user).toHaveBeenCalledWith(expect.objectContaining({ parent: 'beam', lead: 'leo' }), {
-      withStarter: true,
-      shown: { orgId: home },
-      sees: true,
-    })
-  })
+  it.each(['viewer', 'user'] as const)(
+    'counts inherited %s access when someone else leads the new sub-project',
+    async (level) => {
+      await load('admin', (snap) => {
+        snap.access = [{ project_id: 'beam', profile_id: 'aisha', level }]
+      })
+      const onCreate = await openSub('beam')
+      await type(nameField(), 'Docs')
+      await pickLead('leo')
+      expect(note()).toBeNull()
+      await click(create())
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ parent: 'beam', lead: 'leo' }),
+        { shown: { orgId: home }, sees: true },
+      )
+    },
+  )
 
   it('checks its parent on the server and turns Create on only once the answer allows it', async () => {
     await load('user')
@@ -1081,7 +1056,7 @@ describe('New sub-project', () => {
     await click(create())
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'project', parent: 'test-b', lead: 'leo' }),
-      { withStarter: true, shown: { orgId: home }, sees: true },
+      { shown: { orgId: home }, sees: true },
     )
   })
 
@@ -1193,25 +1168,24 @@ describe('New sub-project', () => {
     await click(create())
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'project', parent: 'beacon-plan', lead: 'aisha-b' }),
-      { withStarter: true, shown: { orgId: beacon }, sees: true },
+      { shown: { orgId: beacon }, sees: true },
     )
   })
 
-  it('offers a starter task where the check says the creator may add tasks, whatever the store names', async () => {
+  it('creates under a parent the server confirms even when the store lacks it', async () => {
     // the server holds Test #9, and the store's copy leaves it out, so the
     // project cache answers it gone; the check alone decides
     await load('user', undefined, (copy) => {
       copy.projects = copy.projects.filter((p) => p.id !== 'test-b')
     })
     const onCreate = await openSub('test-b')
-    expect(has('#subproject-starter')).toBe(true)
-    // the check names the organization, so the popovers wait for it
     expect(parentButton().textContent).toBe('Test')
+    expect(find('[data-modal-shell]').textContent).not.toContain('Create a starter task')
     await type(nameField(), 'Docs')
     await click(create())
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ parent: 'test-b', lead: 'aisha' }),
-      { withStarter: true, shown: { orgId: home }, sees: true },
+      { shown: { orgId: home }, sees: true },
     )
   })
 
