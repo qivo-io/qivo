@@ -837,12 +837,10 @@ describe('a project saved from the Projects page', { timeout: 30_000 }, () => {
       // which hides as App moves into the saved project
       await save()
       expect(held.closest('[data-hidden-view]')).not.toBeNull()
-      // a project past the tree's first batch shows once the scope rule
-      // has read the second, a commit after the move, where the tree's
-      // focus request gives its row focus
-      const own = prepare ? await waitFor(target, "Docs's row") : target()
-      expect(own).toBeTruthy()
-      expect(own?.closest('[data-hidden-view]')).toBeNull()
+      // The tree may need a second batch for the row, and the phone
+      // shows New task once the project cache confirms write access.
+      const own = await waitFor(target, "Docs's control")
+      expect(own.closest('[data-hidden-view]')).toBeNull()
       expect(document.activeElement).toBe(own)
     },
   )
