@@ -154,6 +154,7 @@ type Invitation = NonNullable<FunctionReturnType<typeof api.invites.landing>> & 
 type Verification = {
   email: string | null
   verificationToken?: string
+  verifiedLinkToken?: string
   error?: string
   expired?: boolean
 }
@@ -382,6 +383,7 @@ export function AuthGate() {
   const [link, setLink] = useState(() => emailLink(location))
   const pendingInvite = useRef<string | null>(null)
   const pendingVerification = useRef<Verification | null>(null)
+  const switchedConnection = useRef<Verification | null>(null)
   const pendingChoice = useRef<AccountChoice | undefined>(undefined)
   const [invitation, setInvitation] = useState<Invitation | null>(null)
   const [heldLogin, setHeldLogin] = useState<{
@@ -484,7 +486,8 @@ export function AuthGate() {
   // they leave.
   function moveToForm(next: typeof mode) {
     formVisit.current++
-    if (challenge) {
+    if (challenge || switchedConnection.current) {
+      switchedConnection.current = null
       setPassword('')
       setShowPw(false)
     }
@@ -534,7 +537,20 @@ export function AuthGate() {
       return openSession(isActive, choice, true)
     }
     const sessionResult = await withinRequestBudget((signal) =>
-      authClient.getSession({ ...NO_QUERY, fetchOptions: { signal } }),
+      authClient.getSession({
+        query: cookie === null ? NO_QUERY.query : { disableRefresh: true },
+        fetchOptions: {
+          signal,
+          onResponse({ response }) {
+            // Even without refresh, an expired session can clear a newer tab's cookie
+            // before the cross-domain plugin checks which token the request sent.
+            if (cookie === null || !response.headers.has('set-better-auth-cookie')) return
+            const readOnly = new Response(response.body, response)
+            readOnly.headers.delete('set-better-auth-cookie')
+            return readOnly
+          },
+        },
+      }),
     )
     if (!isActive()) return
     if (cookie !== null && sessionCookie() !== cookie) return retryChangedSession()
@@ -618,6 +634,7 @@ export function AuthGate() {
       setHeldLogin(null)
     }
     if (session) {
+      switchedConnection.current = null
       rememberInvite(null)
       setInvitation(null)
     }
@@ -642,7 +659,12 @@ export function AuthGate() {
   }
 
   function recheckSession(choice?: CompanyChoice, action?: AccountChoice) {
-    if (action) pendingChoice.current = action
+    if (action) {
+      pendingChoice.current = action
+      const verification = heldLogin?.verification
+      switchedConnection.current =
+        action === 'switch' && verification?.verifiedLinkToken ? verification : null
+    }
     clearMessages()
     setAppearanceAccount(null)
     setBootFailed(false)
@@ -875,7 +897,10 @@ export function AuthGate() {
             ? asciiEmail(user.email)
             : null
         if (data?.status === true && !result.error) {
-          pendingVerification.current = { email }
+          pendingVerification.current = {
+            email,
+            verifiedLinkToken: connection?.oauthQuery && email ? token : undefined,
+          }
         } else if (
           data?.status === false &&
           !result.error &&
@@ -1088,12 +1113,17 @@ export function AuthGate() {
       setPassword('')
       rememberAccount((data as { user?: SessionUser }).user)
     } else {
+      const switched =
+        mode === 'in' && switchedConnection.current?.email === addr
+          ? switchedConnection.current
+          : null
+      const verificationToken = challenge?.verificationToken ?? switched?.verifiedLinkToken
       const answer = await withinRequestBudget((signal) =>
         authClient.signIn.email({
           email: addr,
           password,
           callbackURL,
-          ...(challenge && { verificationToken: challenge.verificationToken }),
+          ...(verificationToken && { verificationToken }),
           fetchOptions: { signal },
         }),
       ).catch(() => null)
@@ -1101,19 +1131,27 @@ export function AuthGate() {
       setShowPw(false)
       if (!answer) return failed(UNANSWERED_TEXT)
       const { data, error } = answer
-      if (challenge && error?.status === 403 && error.code === 'ACCOUNT_MISMATCH') {
-        pendingVerification.current = challenge
+      if (verificationToken && error?.status === 403 && error.code === 'ACCOUNT_MISMATCH') {
+        pendingVerification.current = challenge ?? switched
         pendingInvite.current = invitation?.token ?? null
         moveToForm('in')
         recheckSession()
         return
       }
-      if (challenge && (error?.code === 'TOKEN_EXPIRED' || error?.code === 'INVALID_TOKEN')) {
+      if (
+        verificationToken &&
+        (error?.code === 'TOKEN_EXPIRED' || error?.code === 'INVALID_TOKEN')
+      ) {
         moveToForm('in')
-        return failed(EXPIRED_VERIFICATION)
+        return failed(
+          switched
+            ? 'That verification link is invalid or expired. Reconnect from your app to sign in.'
+            : EXPIRED_VERIFICATION,
+        )
       }
       if (error) return failed(authErrorText(error, 'Sign-in failed. Try again.'))
-      if (challenge) {
+      switchedConnection.current = null
+      if (verificationToken) {
         setPhase('loading')
         setMode('in')
         setPassword('')
@@ -1123,7 +1161,7 @@ export function AuthGate() {
       if (connection && data?.redirect && data.url) return
       const login = data as { token?: string | null; user?: SessionUser } | null
       if (login?.token === null && login.user?.emailVerified === false) return checkInbox()
-      if (challenge) pendingVerification.current = { email: addr }
+      if (verificationToken) pendingVerification.current = { email: addr }
       rememberAccount(login?.user)
     }
     // the session read gets the request deadline and ends on the card
@@ -1150,6 +1188,7 @@ export function AuthGate() {
       return
     }
     leaveProviderSignIn()
+    switchedConnection.current = null
     setOauth(provider)
     try {
       // A session the browser holds ends first, so a sign-in that fails on

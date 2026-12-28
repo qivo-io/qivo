@@ -5,12 +5,14 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Seatless } from '../convex/lib/workspaceJoin'
+import { createAuthSession } from './lib/authSession'
 import {
   checkoutFailure,
   clearCheckoutFailure,
   endCheckoutReturn,
   returnedFromCheckout,
 } from './lib/checkoutLanding'
+import { convex } from './lib/convex'
 import {
   claimProviderReturn,
   type ProviderReturn,
@@ -153,6 +155,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   vi.restoreAllMocks()
 })
 
@@ -285,6 +288,51 @@ describe('an invitation opened from email', () => {
     auth.signOutIfHeld.mockClear()
     await render()
   }
+
+  it.each(['refresh', 'expiry'])(
+    'keeps a newer sign-in when a delayed session %s answers the invitation check',
+    async (change) => {
+      vi.stubEnv('VITE_CONVEX_SITE_URL', 'https://auth.example.test')
+      const storeLogin = (token: string) =>
+        localStorage.setItem(
+          'better-auth_cookie',
+          JSON.stringify({ 'better-auth.session_token': { value: token, expires: null } }),
+        )
+      storeLogin('old')
+      const checks: URL[] = []
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(new Request(input).url)
+        checks.push(url)
+        const newer =
+          new Headers(init?.headers).get('better-auth-cookie') === 'better-auth.session_token=new'
+        if (!newer) storeLogin('new')
+        const email = newer ? 'other@example.com' : invitation.email
+        const result = { session: { id: email }, user: { email, emailVerified: true } }
+        if (newer) return Response.json(result)
+        if (change === 'expiry')
+          return Response.json(null, {
+            headers: { 'set-better-auth-cookie': 'better-auth.session_token=; Max-Age=0' },
+          })
+        return url.searchParams.has('disableRefresh')
+          ? Response.json(result)
+          : Response.json(result, {
+              headers: { 'set-better-auth-cookie': 'better-auth.session_token=old; Max-Age=86400' },
+            })
+      })
+      const { authClient } = createAuthSession('better-auth', convex)
+      const gate = await import('./lib/auth')
+      vi.spyOn(gate.authClient, 'getSession').mockImplementation(authClient.getSession)
+      auth.getCookie.mockImplementation(() => authClient.getCookie())
+      history.replaceState(null, '', `/app#signup?invite=${inviteToken}`)
+      backend.answers['invites:landing'] = () => invitation
+      await render()
+      expect(authClient.getCookie()).toBe('better-auth.session_token=new')
+      expect(checks.map((url) => url.searchParams.get('disableRefresh'))).toEqual(['true', 'true'])
+      expect(container.textContent).toContain('other@example.com')
+      expect(container.textContent).toContain(invitation.email)
+      expect(planner.initStore).not.toHaveBeenCalled()
+    },
+  )
 
   it.each(['signed out', 'signed in as the invitee'])(
     'asks before opening another account that signed in during the lookup, initially %s',
@@ -629,6 +677,87 @@ describe('an invitation opened from email', () => {
 })
 
 describe('password signup and email verification', () => {
+  async function switchAfterVerification() {
+    history.replaceState(null, '', `${CONNECT_URL}#verify?token=verified-proof`)
+    signIn()
+    auth.verifyEmail.mockResolvedValueOnce({
+      data: { status: true, user: { email: 'sam@example.com' } },
+      error: null,
+    })
+    await render()
+    expect(container.textContent).toContain('You verified sam@example.com')
+    auth.signOutIfHeld.mockImplementationOnce(async () => {
+      auth.session = { data: null, error: null }
+      auth.getCookie.mockReturnValue('')
+      return true
+    })
+    await act(async () => button('Switch accounts').click())
+    expect(location.href).toBe(CONNECT_URL)
+    expect(JSON.stringify([history.state, localStorage, sessionStorage])).not.toContain(
+      'verified-proof',
+    )
+    expect(container.textContent).toContain('Email verified')
+    expect(field('auth-email')?.value).toBe('sam@example.com')
+    expect(button('Sign in').disabled).toBe(true)
+    await type(field('auth-password'), 'wrong password')
+    await submit(field('auth-password'))
+    expect(auth.signIn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ email: 'sam@example.com', verificationToken: 'verified-proof' }),
+    )
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Wrong')
+  }
+
+  it('keeps proof for a password retry after switching to the verified account on an expired connection', async () => {
+    await switchAfterVerification()
+    auth.signIn.mockImplementationOnce(async () => {
+      const user = { email: 'sam@example.com', emailVerified: true }
+      auth.session = { data: { session: { id: 'sam' }, user }, error: null }
+      return { data: { token: 'signed-in', user }, error: null }
+    })
+    const expired = 'This connection request is invalid or expired. Reconnect from your app.'
+    planner.getOAuthConnectionContext.mockRejectedValueOnce(
+      new ConvexError({ code: 'bad_request', message: expired }),
+    )
+    await type(field('auth-password'), 'correct password')
+    await submit(field('auth-password'))
+    expect(auth.signIn).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        email: 'sam@example.com',
+        password: 'correct password',
+        verificationToken: 'verified-proof',
+        callbackURL: `${CONNECT_URL}#verify`,
+      }),
+    )
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(expired)
+    expect(location.href).toBe(CONNECT_URL)
+  })
+
+  it.each(['another address', 'password reset', 'signup'])(
+    'leaves the verified connection proof behind on %s',
+    async (exit) => {
+      await switchAfterVerification()
+      if (exit === 'password reset') {
+        await press('[data-auth-forgot]')
+        await submit(field('reset-email'))
+        expect(auth.requestPasswordReset.mock.lastCall?.[0]).not.toHaveProperty('verificationToken')
+      } else if (exit === 'signup') {
+        await press('[data-auth-toggle]')
+        await type(field('auth-password'), 'new password')
+        await submit(field('auth-password'))
+        expect(auth.signUp.mock.lastCall?.[0]).not.toHaveProperty('verificationToken')
+        expect(container.textContent).toContain('Check your inbox')
+        return
+      } else await type(field('auth-email'), 'other@example.com')
+      await type(field('auth-password'), 'another password')
+      await submit(field('auth-password'))
+      expect(auth.signIn.mock.lastCall?.[0]).not.toHaveProperty('verificationToken')
+      expect(auth.signIn.mock.lastCall?.[0]).toMatchObject({
+        email: exit === 'password reset' ? 'sam@example.com' : 'other@example.com',
+        password: 'another password',
+      })
+    },
+  )
+
   const passwordRequired = (email: string) => ({
     data: { status: false, passwordRequired: true, user: { email } },
     error: null,
