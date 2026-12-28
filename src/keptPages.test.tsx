@@ -916,22 +916,23 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
   })
 
   it.each([
-    ['a sub-project’s +', '[data-lane-add="other"]', true],
-    ['New task', '[data-empty-state] button', false],
+    ['a sub-project heading', '[data-lane-open="other"]', true, 'Board'],
+    ['a sub-project’s +', '[data-lane-add="other"]', true, 'Filter tasks…'],
+    ['New task', '[data-empty-state] button', false, 'No tasks yet'],
   ] as const)(
     'keeps focus when switching tabs from %s on an empty project',
-    async (_, selector, several) => {
+    async (label, selector, several, expected) => {
       const { board } = await emptyProjectBoard(several)
-      const add = await waitFor(() => board.querySelector<HTMLElement>(selector), 'New task')
-      await act(async () => add.focus())
+      const control = await waitFor(() => board.querySelector<HTMLElement>(selector), label)
+      await act(async () => control.focus())
       const visibility = vi.spyOn(document, 'visibilityState', 'get')
       for (const state of ['hidden', 'visible'] as const) {
         visibility.mockReturnValue(state)
         await act(async () => document.dispatchEvent(new Event('visibilitychange')))
       }
-      await waitFor(() => board.querySelector(selector), 'New task after the refresh')
-      if (several) expect(document.activeElement?.getAttribute('aria-label')).toBe('Filter tasks…')
-      else expect(document.activeElement?.textContent).toBe('No tasks yet')
+      await waitFor(() => board.querySelector(selector), `${label} after the refresh`)
+      const active = document.activeElement
+      expect(active?.getAttribute('aria-label') ?? active?.textContent?.trim()).toBe(expected)
     },
   )
 

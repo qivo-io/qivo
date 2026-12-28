@@ -1,5 +1,5 @@
 import { type FocusEvent, type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
-import { lastInputWasPointer, restoreFocus } from './focusVisibility'
+import { lastInputWasPointer, restoreFocus, selectedViewButton } from './focusVisibility'
 import { OUT_OF_USE } from './viewHidden'
 
 /* Focus that follows a task's card. A card that moves to another cell (its
@@ -236,7 +236,9 @@ export function boardControlReturn(control: Element | null) {
   if (!(control instanceof HTMLElement)) return null
   const status = control.dataset.statusAdd
   const lane = control.dataset.laneAdd
-  if (!status && !lane && !control.matches('[data-status-title], [data-empty-state] *')) return null
+  const opens = control.hasAttribute('data-lane-open')
+  if (!status && !lane && !opens && !control.matches('[data-status-title], [data-empty-state] *'))
+    return null
   const board = control.closest<HTMLElement>('[data-board-root]')
   if (!board) return null
   const title = status
@@ -244,6 +246,7 @@ export function boardControlReturn(control: Element | null) {
     : null
   return () => {
     if (control.isConnected || !usable(board)) return null
+    if (opens) return selectedViewButton()
     if (status) {
       const target = columnAdd(board, status) ?? headingTarget(title)
       if (target) return target
