@@ -44,10 +44,11 @@ import { usedMoreThan } from '../lib/db'
 import { GRANT_LEVELS, type GrantLevel, vGrantLevel } from '../lib/enums'
 import { badRequest, forbidden, type Refusal, rule } from '../lib/functions'
 import { grouped, LIMITS } from '../lib/limits'
+import { countsAsSubtask } from '../lib/liveTasks'
 import { nameKey } from '../lib/nameKey'
 import { logActivity, signedDetail } from './activity'
 import { assertExpected, exact, type Fields, oneOf } from './expected'
-import { assertAssigneeRule, hasSubtasks, holderKey, updateIssueCore } from './issues'
+import { assertAssigneeRule, holderKey, updateIssueCore } from './issues'
 import { newNotifyPreload } from './messages'
 import { assertRecipient, organizationSeat, organizationSeats, RECIPIENT_CHANGED } from './people'
 import { deleteGrant, deleteShare, grantBatch, insertGrant, insertShare } from './projectNav'
@@ -410,18 +411,18 @@ type After = { remove: () => Promise<void> } | { without: RemovedAccess }
  * the room left (model/removalPreview.ts).
  *
  * The reads are bounded by what the app's snapshot reads, never by history.
- * Only the active tasks of `projects` are read (by_project_archived). The
- * people holding them get their sight worked out once before and once after,
+ * The scan of active tasks (by_project_archived) includes every active
+ * subtask of each group, even a Done one, so one such row per parent
+ * identifies dormant reviewers without another read. The people holding
+ * open tasks get their sight worked out once before and once after,
  * for every project at a time and, when there are many of them, all together
  * (lib/access.ts projectLevelsForPeople, over one read of the organization's
- * projects). Only a reviewer who lost sight costs a subtask lookup. A
- * removal that keeps people as Viewers or reassigns their tasks is refused
- * with LIMITS.removalHolders' sentence before their sight is read when more
- * than LIMITS.removalHolders.max people hold such tasks. The room
+ * projects). A removal that keeps people as Viewers or reassigns their
+ * tasks is refused with LIMITS.removalHolders' sentence before their sight
+ * is read when more than LIMITS.removalHolders.max people hold such tasks. The room
  * (REASSIGN_ROOM) is checked before and during each read, the task scan
- * included, and before each subtask lookup, so any removal too large for
- * one request is refused with REMOVAL_FULL before a read passes Convex's
- * limits.
+ * included, so any removal too large for one request is refused with
+ * REMOVAL_FULL before a read passes Convex's limits.
  */
 export async function findLost(
   ctx: QueryCtx,
@@ -443,6 +444,8 @@ export async function findLost(
     let read = 0
     for (const project of a.projects) {
       await assertRoom(ctx)
+      const roles: Lost[] = []
+      const subtaskOf = new Map<string, Doc<'issues'>>()
       const tasks = ctx.db
         .query('issues')
         .withIndex('by_project_archived', (q) =>
@@ -450,13 +453,19 @@ export async function findLost(
         )
       for await (const task of tasks) {
         if (++read % TASK_GUARD_ROWS === 0) await assertRoom(ctx)
+        if (task.parent_id !== undefined) subtaskOf.set(task.parent_id, task)
         if (task.status === 'done') continue
         for (const role of ['assignee', 'reviewer'] as const) {
           const holder = role === 'assignee' ? task.assignee_id : task.reviewer_id
           if (holder !== undefined && a.people.get(holder)?.active) {
-            candidates.push({ task, project, profile_id: holder, role })
+            roles.push({ task, project, profile_id: holder, role })
           }
         }
+      }
+      for (const h of roles) {
+        const child = h.role === 'reviewer' && subtaskOf.get(h.task.id)
+        if (child && countsAsSubtask(h.task, child)) continue
+        candidates.push(h)
       }
     }
     const holders = [...new Set(candidates.map((h) => h.profile_id))]
@@ -485,15 +494,7 @@ export async function findLost(
     } else after = await sight(a.after.without)
     const sees = (levels: Map<string, OrgProjectLevels>, h: Lost) =>
       (levels.get(h.profile_id)?.levelOf(h.project) ?? null) !== null
-    const lost: Lost[] = []
-    for (const h of candidates) {
-      if (!sees(before, h) || sees(after, h)) continue
-      if (h.role === 'reviewer') {
-        await assertRoom(ctx)
-        if (await hasSubtasks(ctx, h.task)) continue
-      }
-      lost.push(h)
-    }
+    const lost = candidates.filter((h) => sees(before, h) && !sees(after, h))
     return { lost, orgProjects, holders: holders.length, before, after }
   })
 }
@@ -598,6 +599,25 @@ function assertReviewedRecipient(
   assertRecipient(profile, expected[profile.id])
 }
 
+export async function assertExpectedTaker(
+  ctx: QueryCtx,
+  a: {
+    me: Doc<'profiles'>
+    expectedTaker?: string
+    expectedRecipients?: Record<string, string | null>
+    people?: ReadonlyMap<string, Doc<'profiles'>>
+  },
+) {
+  const { expectedTaker } = a
+  if (expectedTaker === undefined) return
+  await withinRoom(async () => {
+    await assertRoom(ctx)
+    const person = a.people?.get(expectedTaker) ?? (await organizationSeat(ctx, expectedTaker))
+    if (person?.org_id !== a.me.org_id) throw rule(RECIPIENT_CHANGED)
+    assertReviewedRecipient(person, a.expectedRecipients)
+  })
+}
+
 /**
  * Takes access away with `remove` and settles, by `held`, the open tasks in
  * `projects` that someone in `people` worked on and could see before and
@@ -636,6 +656,7 @@ export async function removeAndSettle(
     remove: () => Promise<void>
     held: HeldTasks
     expectedHolders?: string[]
+    expectedTaker?: string
     expectedRecipients?: Record<string, string | null>
     viewerOn: (project: Doc<'projects'>) => Promise<Doc<'projects'>>
     keepRefusal?: string
@@ -660,6 +681,7 @@ export async function removeAndSettle(
     }
     for (const id of holders) assertReviewedRecipient(a.people.get(id), expectedRecipients)
   }
+  await assertExpectedTaker(ctx, a)
   const stranded = lost.map(({ project: _where, ...h }) => h)
   const result: Settlement = { stranded, kept_as_viewer: [], reassigned: [], viewer_grants: [] }
   // Each Viewer grant and each reassigned task first checks the room left
@@ -743,8 +765,10 @@ export async function removeAndSettle(
         const reviewed = expectedRecipients !== undefined && Object.hasOwn(expectedRecipients, to)
         if (reviewed) {
           await full()
-          const person = await organizationSeat(ctx, to)
-          if (person?.org_id === me.org_id) assertRecipient(person, expectedRecipients[to])
+          if (to !== a.expectedTaker) {
+            const person = await organizationSeat(ctx, to)
+            if (person?.org_id === me.org_id) assertRecipient(person, expectedRecipients[to])
+          }
         }
         await settling(() => assertCanTakeOver(ctx, lost, to, bulk.checked))
         if (expectedRecipients !== undefined && !reviewed) throw rule(RECIPIENT_CHANGED)
@@ -800,6 +824,7 @@ export async function removeProjectGrantCore(
     subject: AccessSubject
     held: HeldTasks
     expectedHolders?: string[]
+    expectedTaker?: string
     expectedRecipients?: Record<string, string | null>
     expectedRecipient?: string | null
     now: string
@@ -824,6 +849,7 @@ export async function removeProjectGrantCore(
     remove: () => ('team_id' in row ? deleteShare(ctx, row) : deleteGrant(ctx, row)),
     held: a.held,
     expectedHolders: a.expectedHolders,
+    expectedTaker: a.expectedTaker,
     expectedRecipients: a.expectedRecipients,
     viewerOn: async () => project,
     keepRefusal: grantKeepRefusal(subject, row),

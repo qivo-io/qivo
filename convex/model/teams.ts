@@ -76,6 +76,7 @@ import { assertNotLastTeam, newTeamDefaults } from './orgs'
 import { assertRecipient, organizationSeat } from './people'
 import {
   type AccessRemoval,
+  assertExpectedTaker,
   assertRoom,
   type HeldTasks,
   narrateAccess,
@@ -981,6 +982,7 @@ export async function removeTeamMemberCore(
     team: Doc<'teams'>
     profileId: string
     held: HeldTasks
+    expectedTaker?: string
     expectedRecipients?: Record<string, string | null>
     expectedRecipient?: string | null
     now: string
@@ -1011,6 +1013,7 @@ export async function removeTeamMemberCore(
       await countMemberRemoved(ctx, row, countedIn)
     },
     held: a.held,
+    expectedTaker: a.expectedTaker,
     expectedRecipients: a.expectedRecipients,
     viewerOn: (project) => viewerProjectFor(ctx, reach.shared, project),
     now,
@@ -1072,6 +1075,7 @@ export async function deleteTeamCore(
     team: Doc<'teams'>
     held: HeldTasks
     expectedHolders?: string[]
+    expectedTaker?: string
     expectedRecipients?: Record<string, string | null>
     expected?: Readonly<Record<string, unknown>>
     now: string
@@ -1082,6 +1086,7 @@ export async function deleteTeamCore(
   await assertTeamExpected(ctx, me, team, a.expected, DELETES)
   const owned = await assertTeamFits(ctx, team)
   if (a.held === 'leave' && a.expectedHolders === undefined) {
+    await assertExpectedTaker(ctx, a)
     return deleteTeamDeep(ctx, { team, actor: me, now, owned })
   }
   const remove = () =>
@@ -1095,6 +1100,7 @@ export async function deleteTeamCore(
     remove,
     held: a.held,
     expectedHolders: a.expectedHolders,
+    expectedTaker: a.expectedTaker,
     expectedRecipients: a.expectedRecipients,
     viewerOn: (project) => viewerProjectFor(ctx, reach.shared, project),
     now,

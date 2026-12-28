@@ -90,13 +90,14 @@ const learning = (
 function useHeldRow(
   id: string,
   unresolved: boolean,
-  onUnsaved: ((id: string, unsaved: boolean) => void) | undefined,
+  onUnsaved: ((id: string, unsaved: boolean, saving: boolean) => void) | undefined,
 ) {
   // the saves sent and not answered yet
   const [sending, setSending] = useStateS(0)
-  const held = unresolved || sending > 0
-  React.useLayoutEffect(() => onUnsaved?.(id, held), [id, held])
-  React.useLayoutEffect(() => () => onUnsaved?.(id, false), [id])
+  const saving = sending > 0
+  const held = unresolved || saving
+  React.useLayoutEffect(() => onUnsaved?.(id, held, saving), [id, held, saving])
+  React.useLayoutEffect(() => () => onUnsaved?.(id, false, false), [id])
   const send = (save: FieldSave, write: (save: FieldSave) => boolean): boolean => {
     let open = true
     const settle = () => {
@@ -109,7 +110,7 @@ function useHeldRow(
     if (!sent) settle()
     return sent
   }
-  return { send, held, sending: sending > 0 }
+  return { send, held, sending: saving }
 }
 
 // Roster renames commit on blur and affect this organization only. Account
@@ -681,7 +682,7 @@ export function PlannableHoursInput({
   user: ShownPerson
   canEdit: boolean
   waiting?: boolean
-  onUnsaved?: (id: string, unsaved: boolean) => void
+  onUnsaved?: (id: string, unsaved: boolean, saving: boolean) => void
   onAccepted?: OnAccepted
 }) {
   const draft = useSavedDraft(

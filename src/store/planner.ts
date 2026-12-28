@@ -9006,13 +9006,11 @@ const removalKey = (change: AccessRemoval): string =>
     'userId' in change ? change.userId : '',
   ])
 
-type RemovalChoice =
-  | { keep: true }
-  | { to: string | null; expectedRecipient?: string | null }
-  | { leave: true }
+type RemovalTarget = { to: string | null; expectedRecipient?: string | null }
+type RemovalChoice = { keep: true } | (RemovalTarget & { leave?: true })
 type RemovalSettlement = Pick<
   FunctionArgs<typeof api.projects.removeAccess>,
-  'on_held_tasks' | 'expected_holders' | 'expected_recipients'
+  'on_held_tasks' | 'expected_holders' | 'expected_taker' | 'expected_recipients'
 >
 
 function removalSettlement(
@@ -9026,13 +9024,16 @@ function removalSettlement(
     shown.people.map((person) => [person.id, person.invitation_revision ?? null]),
   )
   if ('keep' in choice && shown.people.length) settlement.on_held_tasks = 'keep_as_viewer'
-  if ('to' in choice && shown.tasks) {
-    settlement.on_held_tasks = { reassign_to: choice.to }
-    if (choice.to !== null) expected[choice.to] = choice.expectedRecipient ?? null
+  if ('to' in choice) {
+    if (!choice.leave && shown.tasks) settlement.on_held_tasks = { reassign_to: choice.to }
+    if (choice.to !== null) {
+      settlement.expected_taker = choice.to
+      expected[choice.to] = choice.expectedRecipient ?? null
+    }
   }
   if (change.kind === 'teamGrant' || change.kind === 'deleteTeam') {
     settlement.expected_holders = shown.people.map((person) => person.id)
-  } else if (settlement.on_held_tasks === 'leave') return settlement
+  }
   settlement.expected_recipients = expected
   return settlement
 }
@@ -11861,8 +11862,9 @@ const PLANNER = {
     change: AccessRemoval,
     answer: RemovalAnswer,
     shown?: RemovalAnswer,
+    target: RemovalTarget = { to: null },
   ): Promise<boolean> => {
-    const removed = await PLANNER.removeAccess(change, { leave: true }, shown)
+    const removed = await PLANNER.removeAccess(change, { ...target, leave: true }, shown)
     if (removed && answer.tasks > 0) {
       const who = andList(answer.people.map((p) => p.name || 'Someone'))
       toast(
@@ -11937,6 +11939,7 @@ const PLANNER = {
       `shown`, the preview the person read there: keep its people as Viewers
       ('keep_as_viewer', when it names anyone), or hand every lost task to
       `to` (null clears them) when it counts any task, else leave them.
+      With `leave`, check the chosen person but leave the tasks in place.
       Without `shown` it sends 'leave' and paints the removal alone, as the
       staging check's cleanup and the write recipes call it. A person's or a
       team's grant, a member leaving a team, or a deleted team goes in one

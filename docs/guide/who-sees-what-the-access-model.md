@@ -78,12 +78,13 @@ separate count. It explains why an option is disabled.
   more**. New assignees get an Inbox message by default. Followers who
   choose **Other changes on tasks you follow** also get an update.
 
-When you save, Qivo checks the tasks, the people losing access and anyone
-taking over. If one of their invitation addresses changed during review,
-Qivo stops the removal even if editing has since paused. Check the names
-in the warning. If **Reassign** is still available but the person you
-chose has changed or is no longer eligible, choose again or select
-**Unassigned**.
+When you save, Qivo checks the tasks, the people losing access and the
+person you chose to take over. Qivo checks that person even if editing
+has paused or the last task became **Done**. If an invitation address
+changed during review or while Qivo was saving, the removal stops.
+Check the names in the warning. If **Reassign** is still available but
+the person you chose has changed or is no longer eligible, choose again
+or select **Unassigned**.
 
 When you review a team grant removal or team deletion, Qivo checks that
 exactly the same people are affected when it saves. If the list changes,
@@ -107,9 +108,10 @@ nothing.
   choose **Keep as Viewer** and reassign them later.
 - Both options are disabled if more than 700 active team members are
   assigned to or reviewing open tasks in the projects being checked.
-  Each person counts once, even if they keep access. Before removing
-  access, finish or reassign work so at most 700 members have open tasks.
-  Ask a project lead with access for help if needed.
+  Each person counts once, even if they keep access. Grouping parents
+  have no reviewer, so only their assignees count for those tasks.
+  Before removing access, finish or reassign work so at most 700 members
+  have open tasks. Ask a project lead with access for help if needed.
 - If there are too many Viewer grants to save or too many people and
   tasks to check at once, remove fewer people at a time or reassign
   some tasks first.

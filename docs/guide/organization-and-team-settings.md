@@ -349,6 +349,11 @@ projects without joining the team. A team can have no leader, and
 organization admins still manage it. Members receive access to projects shared
 with their team. Team leadership alone does not grant project authority.
 
+If you lead a team and aren't an organization admin, removing yourself
+or clearing your own **Leader** checkbox closes the team's settings.
+If you have unsaved edits, choose **Keep editing** to resolve them first
+or **Discard** to continue without them.
+
 Only organization admins can delete a team. While editing is paused,
 only admins can remove members, and nobody can delete a team.
 

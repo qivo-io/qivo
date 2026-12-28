@@ -52,9 +52,10 @@ import {
 import { usePeople } from '../../components/usePeople'
 import { TEAM_CAPS } from '../../lib/accessCaps'
 import { DEMO_MODE } from '../../lib/demoMode'
+import { closeOrAsk } from '../../lib/discardQuestion'
 import { limitSentence, overLimit, sentence } from '../../lib/fieldLimits'
 import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
-import { useUnsaved } from '../../lib/leaveGuard'
+import { UnsentScopeContext, useUnsaved, useUnsentScope } from '../../lib/leaveGuard'
 import {
   type BatchAt,
   type ListEnd,
@@ -439,6 +440,17 @@ function TeamFields({
   const blocked = read.afterFailure || read.state === 'unavailable'
   const canManage = answer.can_manage
   const canManageMembers = answer.can_manage_members
+  const scope = useUnsentScope()
+  const savingHours = useRef(new Set<string>())
+  const renaming = useRef(0)
+  const beforeLeaving = (go: () => void) => {
+    if (renaming.current || savingHours.current.size) {
+      const field = renaming.current ? 'the team name' : 'plannable hours'
+      window.showToast?.(`Wait for ${field} to save, then try again.`, 'info')
+      return
+    }
+    closeOrAsk([scope], go)
+  }
   const confirm = useConfirmArm<string>()
   /* Removing a member asks the server which open tasks they would lose
      sight of, and when some, whether to keep them as Viewers or reassign
@@ -467,7 +479,9 @@ function TeamFields({
   // save on its way (PlannableHoursInput)
   const [added, setAdded] = useState<ReadonlyMap<string, Added>>(() => new Map())
   const [drafts, setDrafts] = useState<ReadonlySet<string>>(() => new Set())
-  const onUnsaved = useCallback((id: string, unsaved: boolean) => {
+  const onUnsaved = useCallback((id: string, unsaved: boolean, saving: boolean) => {
+    if (saving) savingHours.current.add(id)
+    else savingHours.current.delete(id)
     setDrafts((s) => (unsaved === s.has(id) ? s : toggled(s, id, unsaved)))
   }, [])
   const current = useListCurrent(list)
@@ -522,6 +536,7 @@ function TeamFields({
       removing={removing(id)}
       confirm={confirm}
       removal={removal}
+      beforeLeaving={id === P.CURRENT_USER && !P.isAdmin() ? beforeLeaving : undefined}
       onRemoved={() => setAdded((m) => without(m, (gone) => gone === id))}
       onUnsaved={onUnsaved}
     />
@@ -565,7 +580,7 @@ function TeamFields({
   }
 
   return (
-    <>
+    <UnsentScopeContext.Provider value={scope}>
       <SettingsSection
         title="Team"
         description={
@@ -580,9 +595,11 @@ function TeamFields({
             limit={LIMITS.teamName}
             readOnly={blocked}
             onCommit={(v, save) => {
+              renaming.current++
               // the toast waits for the server, so a refusal never reads as done
               void P.updateTeam(teamId, { name: v }, save.as('name'), { orgId: org, name }).then(
                 (saved) => {
+                  renaming.current--
                   if (saved) window.showToast?.('Team renamed')
                 },
               )
@@ -666,7 +683,7 @@ function TeamFields({
           Removing a member leaves their other team and individual project access intact.
         </FieldHint>
       </SettingsSection>
-    </>
+    </UnsentScopeContext.Provider>
   )
 }
 
@@ -692,6 +709,7 @@ function MemberRow({
   removing,
   confirm,
   removal,
+  beforeLeaving = (go) => go(),
   onRemoved,
   onUnsaved,
 }: {
@@ -707,8 +725,9 @@ function MemberRow({
   removing: boolean
   confirm: ReturnType<typeof useConfirmArm<string>>
   removal: ReturnType<typeof useAccessRemoval>
+  beforeLeaving?: (go: () => void) => void
   onRemoved: () => void
-  onUnsaved: (id: string, unsaved: boolean) => void
+  onUnsaved: (id: string, unsaved: boolean, saving: boolean) => void
 }) {
   const user = storePerson(id)
   const lastMember = useRef(answer)
@@ -831,12 +850,15 @@ function MemberRow({
                 // waits, so a reversal goes out too
                 const original = pressedLeader.current ?? leaderShown
                 pressedLeader.current = null
-                const sent = P.setTeamLeader(teamId, id, next, original)
-                if (!sent) return
-                const write = ++leaderWrites.current
-                setSentLeader({ on: next, write, expectedRecipient: original.expectedRecipient })
-                // an older write's answer leaves the newer one's value
-                void sent.then(() => setSentLeader((was) => (was?.write === write ? null : was)))
+                const apply = () => {
+                  const sent = P.setTeamLeader(teamId, id, next, original)
+                  if (!sent) return
+                  const write = ++leaderWrites.current
+                  setSentLeader({ on: next, write, expectedRecipient: original.expectedRecipient })
+                  void sent.then(() => setSentLeader((was) => (was?.write === write ? null : was)))
+                }
+                if (next) apply()
+                else beforeLeaving(apply)
               }}
               className="enabled:cursor-pointer disabled:opacity-100"
             />
@@ -872,7 +894,7 @@ function MemberRow({
                   document.querySelector<HTMLElement>('[data-team-members-none]') ??
                   document.querySelector<HTMLElement>('[data-team-member-picker]'),
               )
-              removal.press(change, focus, onRemoved)
+              beforeLeaving(() => removal.press(change, focus, onRemoved))
             })
           }
         >

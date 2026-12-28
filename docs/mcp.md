@@ -2631,7 +2631,8 @@ in the projects being checked. Members who keep access count too. To keep
 people as Viewers or reassign tasks during removal, first finish or reassign
 work so at most 700 members have open tasks. Ask a project lead with access
 for help if needed.`
-The 700-member limit does not apply to `"leave"`.
+Grouping parents have no reviewer, so only their assignees count for those
+tasks. The 700-member limit does not apply to `"leave"`.
 Any removal whose people and tasks are too many to check in one call is
 refused with `a removal can check only as many people and tasks as fit in one request, so
 remove fewer people at once, such as some of a team's members, or reassign

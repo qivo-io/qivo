@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { api } from '../_generated/api'
+import { api, internal } from '../_generated/api'
 import {
   as,
   expectRefusal,
@@ -129,6 +129,111 @@ it('checks every reviewed invitation before leaving tasks during a billing pause
     removed: true,
     stranded: 2,
   })
+})
+
+it.each(['user_grant', 'team_member', 'team_grant'] as const)(
+  'checks the selected replacement when a billing pause leaves tasks in place for %s',
+  async (kind) => {
+    const { t, f, admin, org_id, team_id, holder, taker, task } = await fixture(kind)
+    const project_id = f.meta.id
+    const user_id = holder.id
+    const change =
+      kind === 'team_grant'
+        ? { kind, project_id, team_id }
+        : kind === 'team_member'
+          ? { kind, team_id, user_id }
+          : { kind, project_id, user_id }
+    const preview = () =>
+      admin.query(api.accessRemovals.preview, {
+        org_id,
+        change,
+        reassign_to: taker.id,
+        expected_holder_revision: null,
+      })
+    const leave = (revision: string | null) => {
+      const args = {
+        org_id,
+        on_held_tasks: 'leave' as const,
+        expected_taker: taker.id,
+        expected_recipients: { [user_id]: null, [f.agent.id]: null, [taker.id]: revision },
+      }
+      if (kind === 'team_grant') {
+        return admin.mutation(api.projects.removeAccess, {
+          ...args,
+          id: project_id,
+          team_id,
+          expected_holders: [user_id, f.agent.id],
+        })
+      }
+      return kind === 'team_member'
+        ? admin.mutation(api.teams.removeMember, { ...args, team_id, profile_id: user_id })
+        : admin.mutation(api.projects.removeAccess, { ...args, id: project_id, user_id })
+    }
+    expect(await preview()).toMatchObject({ reassign: { holder_eligible: true } })
+    vi.stubEnv('BILLING_ENABLED', 'true')
+    expect(await preview()).toMatchObject({ leave_only: true, tasks: 1 })
+    const email = 'replacement@example.test'
+    const confirmation = await admin.query(api.profiles.invitationAccess, {
+      org_id,
+      profile_id: taker.id,
+      email: taker.email ?? '',
+      new_email: email,
+    })
+    await t.mutation(internal.adminOrgs.updateInvite, {
+      actor: { auth_user_id: uuid(), email: 'operator@example.test' },
+      profile_id: taker.id,
+      name: taker.name,
+      email,
+      access_confirmation: confirmation ?? undefined,
+    })
+    await expectRefusal(leave(null), 'rule', /recipient changed/)
+    expect(await preview()).toMatchObject({ pending: true, tasks: 1 })
+    const users = await admin.query(api.projectSettings.users, { org_id, project_id })
+    if (users.state !== 'ready') throw new Error(users.state)
+    const revision = users.rows.find((row) => row.id === taker.id)?.invitation_revision
+    if (!revision) throw new Error('Missing recipient revision')
+    await leave(revision)
+    expect(await preview()).toMatchObject({ pending: false })
+    expect(await t.run((ctx) => ctx.db.get(task._id))).toMatchObject({ assignee_id: holder.id })
+  },
+)
+
+it('checks the replacement when the last task becomes Done before handover', async () => {
+  const { f, admin, org_id, holder, taker, task, correct } = await fixture('user_grant')
+  const transfer = (expected_recipients: Record<string, string | null>) =>
+    admin.mutation(api.projects.removeAccess, {
+      org_id,
+      id: f.meta.id,
+      user_id: holder.id,
+      on_held_tasks: { reassign_to: taker.id },
+      expected_taker: taker.id,
+      expected_recipients,
+    })
+  await admin.mutation(api.issues.update, { org_id, id: task.id, patch: { status: 'done' } })
+  await expectRefusal(transfer({ [holder.id]: null }), 'rule', /recipient changed/)
+  await correct(taker)
+  await expectRefusal(
+    transfer({ [holder.id]: null, [taker.id]: null }),
+    'rule',
+    /recipient changed/,
+  )
+})
+
+it('refuses unavailable replacements uniformly even when team deletion skips task review', async () => {
+  const { t, f, admin, org_id, team_id, taker } = await fixture('delete_team')
+  const personal = await plantSeat(t, { org_id, kind: 'agent', personal_owner_id: f.admin.id })
+  const remove = (expected_taker: string) =>
+    admin.mutation(api.teams.deleteDeep, {
+      org_id,
+      id: team_id,
+      expected_taker,
+      expected_recipients: { [expected_taker]: null, [f.viewer.id]: 'unused' },
+    })
+  for (const id of [uuid(), f.otherAdmin.id, personal.id]) {
+    await expectRefusal(remove(id), 'rule', /recipient changed/)
+  }
+  await remove(taker.id)
+  await expectRefusal(remove(taker.id), 'not_found')
 })
 
 it.each(['team_grant', 'delete_team'] as const)(

@@ -767,6 +767,7 @@ describe('removing access through the server preview', () => {
         ['teams:deleteDeep', { reassign_to: 'dan' }],
       ])
       expect(requests[0].args.expected_holders).toEqual(['ann'])
+      expect(requests[0].args.expected_taker).toBe('dan')
       expect(requests[0].args.expected_recipients).toEqual({ ann: null, dan: null })
       expect(window.showToast).toHaveBeenLastCalledWith('Team “Crew” deleted', 'success')
       await load(inCrew)

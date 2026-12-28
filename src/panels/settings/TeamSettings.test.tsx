@@ -956,6 +956,120 @@ describe("a team's page", () => {
     expect(memberIds()).toEqual(['bot'])
   })
 
+  async function leadCrew() {
+    await load((snap) => {
+      snap.profiles[0].org_role = 'user'
+      snap.teamMembers.push({ team_id: 'crew', profile_id: snap.profiles[0].id, is_leader: true })
+    })
+    const { DiscardPrompt } = await import('../../components/DiscardPrompt')
+    await show(() => (
+      <>
+        <pages.TeamPage teamId="crew" setPage={vi.fn()} />
+        <DiscardPrompt />
+      </>
+    ))
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+  }
+
+  const advance = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CONFIRM_IGNORE_MS + 1)
+    })
+  }
+
+  it('asks before I give up leadership with my unsaved hours held outside the search', async () => {
+    await leadCrew()
+    const field = find<HTMLInputElement>(`[data-plannable-for="${me()}"]`)
+    await act(async () => field.focus())
+    await type(field, '0')
+    await act(async () => field.blur())
+    await type(find<HTMLInputElement>('[data-team-members-search]'), 'relay')
+    await advance()
+    expect(memberIds()).toEqual([me(), 'bot'])
+    await click(leader(me()))
+    await advance()
+    expect(requests).toEqual([])
+    expect(find('[data-discard-prompt]').textContent).toContain('plannable hours')
+    await click(find('[data-discard-keep]'))
+    expect(field.value).toBe('0')
+    expect(leader(me()).getAttribute('aria-checked')).toBe('true')
+    await click(leader(me()))
+    await advance()
+    await click(find('[data-discard-confirm]'))
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:setLeader',
+      args: { profile_id: me(), is_leader: false },
+    })
+    expect(memberIds()).toEqual(['bot'])
+  })
+
+  it('checks for another member’s hours conflict when I confirm my own removal', async () => {
+    await leadCrew()
+    const field = find<HTMLInputElement>('[data-plannable-for="leo"]')
+    await act(async () => field.focus())
+    await type(field, '30')
+    const leo = server.snap.profiles.find((p) => p.id === 'leo')
+    if (!leo) throw new Error('missing member')
+    leo.plannable_hours = 36
+    await rerun()
+    await act(async () => field.blur())
+    await type(find<HTMLInputElement>('[data-team-members-search]'), 'planner')
+    await advance()
+    expect(memberIds()).toEqual(['leo', me()])
+    const remove = find(`[data-settings-team-member="${me()}"] [data-team-member-remove]`)
+    await click(remove)
+    await advance()
+    await click(remove)
+    await advance()
+    expect(previews).toEqual([])
+    expect(requests).toEqual([])
+    await click(find('[data-discard-keep]'))
+    expect(field.value).toBe('30')
+    expect(find('[data-draft-conflict]').textContent).toContain('Changed elsewhere to “36”.')
+    await click(find('[data-draft-use-saved]'))
+    await click(remove)
+    await advance()
+    await click(remove)
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:removeMember',
+      args: { profile_id: me(), team_id: 'crew' },
+    })
+  })
+
+  it.each(['my hours', 'another member’s hours', 'the team name'])(
+    'waits for a save of %s before letting me give up leadership',
+    async (edit) => {
+      await leadCrew()
+      const rename = edit === 'the team name'
+      const field = find<HTMLInputElement>(
+        rename
+          ? 'input[aria-label="Team name"]'
+          : `[data-plannable-for="${edit === 'my hours' ? me() : 'leo'}"]`,
+      )
+      await act(async () => field.focus())
+      await type(field, rename ? 'Field crew' : '30')
+      await act(async () => field.blur())
+      await click(leader(me()))
+      const save = rename ? 'teams:update' : 'profiles:setPlannableHours'
+      expect(requests.map((r) => r.name)).toEqual([save])
+      expect(toast).toHaveBeenLastCalledWith(
+        rename
+          ? 'Wait for the team name to save, then try again.'
+          : 'Wait for plannable hours to save, then try again.',
+        'info',
+      )
+      await answer(save, 'accept')
+      await click(leader(me()))
+      expect(requests.at(-1)).toMatchObject({
+        name: 'teams:setLeader',
+        args: { profile_id: me(), is_leader: false },
+      })
+    },
+  )
+
   it('keeps my reviewed recipient for Leader and a removal confirmed across a search', async () => {
     await load((snap) => {
       snap.profiles[0].invitation_revision = 'claimed'

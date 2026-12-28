@@ -906,6 +906,73 @@ describe('saving the removal window', () => {
   }
 
   it.each([
+    ['userGrant', 'editing pauses'],
+    ['teamMember', 'editing pauses'],
+    ['teamGrant', 'editing pauses'],
+    ['userGrant', 'the last task becomes Done'],
+    ['teamMember', 'editing pauses during reassignment'],
+  ] as const)(
+    'checks the chosen invitation through the %s write that leaves tasks when %s',
+    async (kind, when) => {
+      if (kind !== 'userGrant') await load({ viaTeam: true })
+      const onClose = await open(
+        answer(),
+        kind === 'userGrant'
+          ? leoGrant()
+          : kind === 'teamMember'
+            ? { kind, teamId: 'crew', userId: 'leo', orgId: snap.orgs[0].id }
+            : { kind, teamId: 'crew', projectId: work },
+      )
+      choices = async () => invitedAda('original')
+      await click(pickerButton())
+      await click(find('[data-reassign-choice="ada-berg"]'))
+      const done = when === 'the last task becomes Done'
+      const retry = when === 'editing pauses during reassignment'
+      const paused = { allowed: false, refusal: 'Editing is paused.' }
+      preview = async () => {
+        if (retry && !writes().length)
+          return answer({ reassign: { holder_eligible: true, holder_revision: 'original' } })
+        const changed = writes().at(-1)?.[1] === 'leave'
+        return done
+          ? answer({
+              tasks: 0,
+              people: [],
+              items: [],
+              items_total: 0,
+              reassign: {
+                holder_eligible: true,
+                holder_revision: changed ? 'corrected' : 'original',
+              },
+            })
+          : answer({
+              leave_only: true,
+              keep: paused,
+              reassign: { ...paused, holder_eligible: false, holder_changed: changed || undefined },
+            })
+      }
+      if (retry)
+        network.mutation.mockRejectedValueOnce(
+          new ConvexError({ code: 'rule', message: 'Editing is paused.' }),
+        )
+      refusal = new ConvexError({ code: 'rule', message: 'The invitation recipient changed.' })
+      await click(shellButton('Reassign and remove'))
+      const mutation = kind === 'teamMember' ? 'teams:removeMember' : 'projects:removeAccess'
+      expect(writes()).toEqual([
+        ...(retry ? [[mutation, { reassign_to: 'ada-berg' }]] : []),
+        [mutation, 'leave'],
+      ])
+      expect(network.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+        expected_taker: 'ada-berg',
+        expected_recipients: { 'ada-berg': 'original' },
+        ...(kind === 'teamGrant' && { expected_holders: ['leo'] }),
+      })
+      expect(onClose).not.toHaveBeenCalled()
+      expect(windowText()).toContain('The invitation recipient for Ada Berg changed.')
+      expect(windowText()).toContain('Only Cancel is available.')
+    },
+  )
+
+  it.each([
     ['before saving', false, false],
     ['after a refused write', true, true],
   ] as const)(
@@ -1076,6 +1143,7 @@ describe('saving the removal window', () => {
       await pick()
       await click(shellButton('Reassign and remove'))
       expect(network.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+        expected_taker: 'ada-berg',
         expected_recipients: { leo: null, 'ada-berg': 'corrected' },
         on_held_tasks: { reassign_to: 'ada-berg' },
       })

@@ -1462,7 +1462,7 @@ function AccessRemovalModal({
         : 'Change to Viewer'
   // Reassign waits for a new choice once the chosen person was dropped
   const choosing = keep ? keepOk : reassignOk && dropped === null
-  const askAgain = (next: RemovalAnswer, refused: boolean) => {
+  const askAgain = (next: RemovalAnswer, refused?: 'leave' | 'settle') => {
     const seen = new Map(shown.people.map((p) => [p.id, p.invitation_revision]))
     const peopleChanged =
       wholeTeam && (next.people.length !== seen.size || next.people.some((p) => !seen.has(p.id)))
@@ -1475,8 +1475,9 @@ function AccessRemovalModal({
       (next.reassign.holder_changed ||
         (!ineligible && taker.invitation_revision !== next.reassign.holder_revision))
     const recipientsChanged = peopleChanged || changed.length > 0 || replaced
-    if (!recipientsChanged && !(refused && wholeTeam) && (next.leave_only || next.tasks === 0))
-      return false
+    if (!recipientsChanged && (next.leave_only || next.tasks === 0)) {
+      if (!refused || (refused === 'settle' && !wholeTeam && next.leave_only)) return false
+    }
     const otherChanges = removalKey(next) !== removalKey(shown)
     if (!refused && !recipientsChanged && !ineligible && !otherChanges) return false
     askedAt.current = Date.now()
@@ -1529,16 +1530,12 @@ function AccessRemovalModal({
     }
     return true
   }
-  /* The removal that leaves the tasks, once a read-only organization
-     allows only that, reported once the server accepts it. */
-  const leaveTasks = (now: RemovalAnswer) => {
-    onClose()
-    void P.removeLeavingTasks(change, now).then((removed) => {
-      if (removed) onRemoved?.()
-    })
-  }
-  const finish = (removal: Promise<boolean>) => {
-    setSaving(true)
+  const finish = (checked: RemovalAnswer) => {
+    const target = { to: taker?.id ?? null, expectedRecipient: taker?.invitation_revision ?? null }
+    const leave = checked.leave_only || checked.tasks === 0
+    const removal = leave
+      ? P.removeLeavingTasks(change, checked, shown, target)
+      : P.removeAccess(change, keep ? { keep: true } : target, shown)
     void removal.then(async (removed) => {
       if (removed) {
         onRemoved?.()
@@ -1546,14 +1543,14 @@ function AccessRemovalModal({
       }
       const now = await preview()
       if (!open.current) return
-      setSaving(false)
-      if (now === null || now.state === 'too_large') return
+      if (now === null || now.state === 'too_large') return setSaving(false)
       if (now.state === 'refused') return onClose()
       if (now.state === 'unavailable' || !now.pending) {
         onRemoved?.()
         return onClose()
       }
-      if (!askAgain(now, true) && now.leave_only) leaveTasks(now)
+      if (!askAgain(now, leave ? 'leave' : 'settle')) return finish(now)
+      setSaving(false)
     })
   }
   const submit = () => {
@@ -1588,27 +1585,8 @@ function AccessRemovalModal({
         window.showToast?.(sentence(now.message), 'error')
         return
       }
-      if (askAgain(now, false)) {
-        setSaving(false)
-        return
-      }
-      if (now.leave_only) {
-        if (wholeTeam) return finish(P.removeLeavingTasks(change, now, shown))
-        return leaveTasks(now)
-      }
-      if (now.tasks === 0) {
-        finish(P.removeAccess(change, { leave: true }, shown))
-        return
-      }
-      finish(
-        P.removeAccess(
-          change,
-          keep
-            ? { keep: true }
-            : { to: taker?.id ?? null, expectedRecipient: taker?.invitation_revision ?? null },
-          shown,
-        ),
-      )
+      if (askAgain(now)) return setSaving(false)
+      finish(now)
     })
   }
   if (count === 0) {
