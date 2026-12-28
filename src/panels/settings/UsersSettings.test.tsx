@@ -1065,22 +1065,32 @@ describe('kept rows', () => {
     expect(pending[0].args).toEqual({ org_id: anna.org_id, id: 'anna' })
   })
 
-  it('hides a row removed here while its removal is on its way, and shows it again after a refusal', async () => {
-    await load((s) => s.profiles.push(...people(3)))
-    await show()
-    const remove = () =>
-      find(
-        '[data-user-row="p01"] button[aria-label*="Remove from the organization"], [data-user-row="p01"] button[aria-label="Click again to confirm removal"]',
+  it.each(['user', 'guest'] as const)(
+    'hides a removed %s and restores the row on refusal without losing keyboard focus',
+    async (org_role) => {
+      await load((s) => {
+        s.profiles.push(person('lee', 'Lee Park', { org_role }))
+      })
+      await show()
+      const remove = find<HTMLButtonElement>('[data-user-row="lee"] button[aria-label^="Remove"]')
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      await act(async () => remove.focus())
+      await act(async () => remove.click())
+      expect(document.activeElement).toBe(remove)
+      vi.advanceTimersByTime(1000)
+      await act(async () => remove.click())
+      expect(has('[data-user-row="lee"]')).toBe(false)
+      expect(document.activeElement).toBe(find('[data-users-search]'))
+      expect(pending[0]).toMatchObject({ name: 'profiles:remove', args: { id: 'lee' } })
+      const next = find<HTMLInputElement>('[data-user-name="anna"]')
+      await act(async () => next.focus())
+      await act(async () =>
+        pending[0].reject(new ConvexError({ code: 'rule', message: 'Cannot remove Lee' })),
       )
-    await click(remove())
-    await act(async () => await new Promise((r) => setTimeout(r, 550)))
-    await click(remove())
-    expect(has('[data-user-row="p01"]')).toBe(false)
-    const sent = pending.find((p) => p.name === 'profiles:remove')
-    await act(async () => sent?.reject(new ConvexError({ code: 'rule', message: 'not now' })))
-    await settle()
-    expect(has('[data-user-row="p01"]')).toBe(true)
-  })
+      expect(has('[data-user-row="lee"]')).toBe(true)
+      expect(document.activeElement).toBe(next)
+    },
+  )
 })
 
 /* ------------------------------------------------------- the last admin */
@@ -2861,7 +2871,9 @@ describe("An invitation's address", () => {
     })
     expect(dialog().textContent).toContain('anna@xn--bcher-kva.de')
     expect(dialog().textContent).toContain('anna@company.test')
-    expect(dialog().textContent).toMatch(/project access.*team memberships/i)
+    expect(dialog().textContent).toMatch(/project or team access/i)
+    expect(dialog().textContent).toContain('Deleted items')
+    expect(dialog().textContent).toContain('Guests cannot join teams')
     await click(action('Cancel'))
     expect(field.value).toBe('anna@xn--bcher-kva.de')
     expect(document.activeElement).toBe(field)
@@ -2879,6 +2891,22 @@ describe("An invitation's address", () => {
       },
     ])
     expect(pending[0].args.patch).toEqual({ email: 'anna@company.test' })
+  })
+
+  it('does not promise email for an inactive invitation at either confirmation', async () => {
+    await load(() => {
+      invitation().active = false
+    })
+    invitationAccess.mockResolvedValue('projects')
+    await show()
+    await act(async () => publishDomains([rule]))
+    await edit()
+    expect(dialog().textContent).toContain('Google Workspace')
+    expect(dialog().textContent).toContain('won’t send an invitation while this user is Inactive')
+    await click(action('Require Google'))
+    expect(dialog().textContent).toContain('Transfer access?')
+    expect(dialog().textContent).not.toContain('new invitation')
+    expect(pending).toHaveLength(0)
   })
 
   it('confirms both allowing any method and transferring existing access', async () => {

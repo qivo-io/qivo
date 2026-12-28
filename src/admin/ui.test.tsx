@@ -31,6 +31,7 @@ const render = () =>
     root.render(
       <TooltipProvider>
         <ConfirmAction
+          confirmKey="sam@pine.test"
           label="Cancel invite"
           confirmLabel="Click again to cancel"
           busyLabel="Cancelling…"

@@ -378,8 +378,9 @@ function SendAgain({
         onBlurCapture={(event) => {
           if (!event.currentTarget.disabled) focused.current = null
         }}
-        onClick={() => {
+        onClick={(event) => {
           if (waiting || addressHeld) return
+          if (event.detail > 0) focused.current = null
           setSending(true)
           void P.sendInvitationAgain(orgId, seat, email).finally(() => setSending(false))
         }}

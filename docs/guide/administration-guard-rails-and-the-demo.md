@@ -559,7 +559,9 @@ refuses the edit. Reload the page and review the invitation again.
 If the invitation already has project access or team memberships, Qivo
 shows the saved address and the new address. Confirm the transfer only
 if the new recipient should inherit that access, including any leadership
-roles. If the access changes before you confirm, review it again.
+roles and access that could return when someone restores a project from
+**Deleted items**. Guests can't join teams. If the access changes before
+you confirm, review it again.
 When cancelling or resending an invitation, check the address in **People**.
 Qivo stops the request if another admin has since corrected the address.
 

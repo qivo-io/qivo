@@ -1109,7 +1109,8 @@ export function EditInviteDialog({
           >
             Transfer existing project access and team memberships from{' '}
             <bdi className="font-semibold">{member.email ?? 'this invitation'}</bdi> to{' '}
-            <bdi className="font-semibold">{cleanedEmail}</bdi>?
+            <bdi className="font-semibold">{cleanedEmail}</bdi>? This includes access to projects
+            restored from Deleted items. Guests cannot join teams.
           </p>
         )}
         {(stale || error) && (

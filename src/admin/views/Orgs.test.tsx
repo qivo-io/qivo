@@ -189,6 +189,49 @@ describe("an organization's page", () => {
     }
   })
 
+  it.each([{ email: 'alex@pine.test' }, { sign_in_method: 'any' }])(
+    'requires a fresh confirmation when another row refreshes the invitation with %o',
+    async (change) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      try {
+        const role = people().querySelector<HTMLSelectElement>('[aria-label="Role for Relay"]')!
+        server.mutate.mockResolvedValue(null)
+        hold('adminPeople:orgDetail')
+        await act(async () => {
+          role.value = 'viewer'
+          role.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        const cancel = button(people(), 'Cancel invite')
+        cancel.focus()
+        await act(async () => cancel.click())
+        expect(cancel.textContent).toBe('Click again to cancel')
+        vi.advanceTimersByTime(1000)
+        await answer('adminPeople:orgDetail', (held) =>
+          held.resolve({
+            ...DETAIL,
+            members: [
+              { ...DETAIL.members[0], ...change },
+              DETAIL.members[1],
+              { ...DETAIL.members[2], org_role: 'viewer' },
+            ],
+          }),
+        )
+        expect(document.activeElement).toBe(cancel)
+        expect(cancel.textContent).toBe('Cancel invite')
+        await act(async () => cancel.click())
+        expect(server.mutate).toHaveBeenCalledTimes(1)
+        expect(cancel.textContent).toBe('Click again to cancel')
+        vi.advanceTimersByTime(1000)
+        await act(async () => cancel.click())
+        const [ref, args] = server.mutate.mock.calls[1]
+        expect(getFunctionName(ref)).toBe('adminOrgs:cancelInvite')
+        expect(args).toMatchObject({ profile_id: 'p-sam', expected: change })
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
   it('sends the displayed invitation with a role change and rolls back a refusal', async () => {
     const role = people().querySelector<HTMLSelectElement>('[aria-label="Role for Sam"]')
     if (!role) throw new Error('Missing role control')

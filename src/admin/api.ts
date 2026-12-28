@@ -118,7 +118,7 @@ export const orgUsagePeople = (orgId: string, month: string): Promise<UsagePeopl
 export const demoMetrics = (): Promise<DemoMetricsResult> =>
   convex.query(api.adminDemo.metrics, {}).catch(mapError)
 
-function roleTarget(member: OrgMember | SeatRow) {
+export function roleTarget(member: OrgMember | SeatRow) {
   const { profile_id, name, email, org_role, active, sign_in_method } = member
   return {
     profile_id,

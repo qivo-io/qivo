@@ -166,7 +166,11 @@ describe('the outcome of an invitation from the project form', () => {
     expect(host.querySelector('[role="status"]')).toBe(region)
     expect(host.querySelector('[data-invite-again]')?.textContent).toBe('Send invitation')
     expect(toast).not.toHaveBeenCalled()
-    await act(async () => host.querySelector<HTMLButtonElement>('[data-invite-again]')?.click())
+    const send = host.querySelector<HTMLButtonElement>('[data-invite-again]')
+    if (!send) throw new Error('Missing Send invitation')
+    await act(async () => send.focus())
+    await act(async () => send.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+    expect(document.activeElement).not.toBe(host.querySelector('[data-invite-email]'))
     expect(network.mutation.mock.calls.at(-1)?.[1]).toEqual({
       org_id: 'org-1',
       profile_id: seat,

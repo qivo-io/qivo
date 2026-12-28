@@ -27,6 +27,7 @@ import {
   isBanned,
   type OrgMember,
   resendInvite,
+  roleTarget,
   setMemberRole,
 } from '../api'
 import type { BeginRecoveryLink } from '../recoveryLink'
@@ -336,6 +337,7 @@ function PersonRow({
                 </Button>
               )}
               <ConfirmAction
+                confirmKey={JSON.stringify(roleTarget(m))}
                 label="Cancel invite"
                 confirmLabel="Click again to cancel"
                 busyLabel="Cancelling…"

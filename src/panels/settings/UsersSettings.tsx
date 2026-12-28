@@ -466,7 +466,7 @@ type RowContext = {
   /** Hides person `id`'s row while their removal `removal` is on its way
       and once the server accepted it, then runs `done`; a refused one
       shows the row again. */
-  onRemove: (id: string, removal: Promise<boolean>, done: () => void) => void
+  onRemove: (id: string, removal: Promise<boolean>, focusSearch: boolean, done: () => void) => void
   /** Keeps `fields`, the values the server accepted for person `id`, for
       the row a kept row shows (UserControls.tsx OnAccepted). */
   learn: (id: string, fields: Partial<SettingsPersonRow>) => void
@@ -710,15 +710,20 @@ function PersonSignIn({
               <AlertDialogDescription>
                 {transfer && question.address ? (
                   <>
-                    Existing project access and team memberships will transfer from{' '}
+                    This moves any project or team access on the invitation from{' '}
                     <bdi className="font-semibold">{question.email || 'this invitation'}</bdi> to{' '}
-                    <bdi className="font-semibold">{question.address.email}</bdi>. Qivo will send a
-                    new invitation to the corrected address.
+                    <bdi className="font-semibold">{question.address.email}</bdi>, including access
+                    to projects restored from Deleted items. Guests cannot join teams.
                   </>
-                ) : question.user.pending && !allowAny ? (
-                  `Qivo will send a new invitation to this address. The recipient must sign in with a ${workAccount}.`
                 ) : question.user.pending ? (
-                  'Qivo will send a new invitation to this address. The recipient can sign in with a password, even without a work account.'
+                  <>
+                    {question.user.active
+                      ? 'Qivo will try to send a new invitation to this address. '
+                      : 'Qivo won’t send an invitation while this user is Inactive. '}
+                    {allowAny
+                      ? 'The recipient can sign in with a password, even without a work account.'
+                      : `The recipient must sign in with a ${workAccount}.`}
+                  </>
                 ) : allowAny ? (
                   'This allows sign-in with a password, even without a work account.'
                 ) : (
@@ -816,17 +821,18 @@ function RemoveUserButton({
       className="[flex-shrink:0]"
       aria-label={label}
       title={label}
-      onClick={() => {
+      onClick={(event) => {
         if (blocked) return
-        press(key, () =>
-          ctx.onRemove(id, P.removeUser(id, user), () =>
+        press(key, () => {
+          const focusSearch = event.detail === 0 && document.activeElement === event.currentTarget
+          ctx.onRemove(id, P.removeUser(id, user), focusSearch, () =>
             window.showToast?.(
               guest
                 ? `${email || name} no longer has access`
                 : `${name} removed from the organization`,
             ),
-          ),
-        )
+          )
+        })
       }}
     >
       <Icon name="trash" size={16} />
@@ -1458,7 +1464,8 @@ export function OrgUsersPage({
     onKeysChanged,
     onUnsaved,
     addressHeld: (id) => drafts.get(id)?.has('email') ?? false,
-    onRemove: (id, removal, done) => {
+    onRemove: (id, removal, focusSearch, done) => {
+      if (focusSearch) restoreFocus(searchBox.current)
       setRemoved((was) => new Set(was).add(id))
       void removal.then((accepted) => {
         if (accepted) return done()

@@ -49,13 +49,17 @@ choose the sign-in method for the new address. It selects the person's
 individual work requirement if they have one, or the previous domain's
 method otherwise. To allow passwords on a work invitation, choose
 **Any method** and confirm with **Allow any method**. Qivo sends one new
-invitation with the updated address and method.
+invitation with the updated address and method if the person is active.
 
 If the invitation already has project access or team memberships, check
-the old and new addresses before you confirm the transfer. The new
-recipient will inherit that access, including any leadership roles.
-If the access changes before you save, Qivo stops the transfer so you
-can review it again.
+the old and new addresses before you confirm the transfer. This includes
+leadership roles and access that could return if someone restores a project
+from **Deleted items**. If the access changes before you save, Qivo stops
+the transfer so you can review it again.
+
+If an admin corrects an address after you select someone for a team or
+project, Qivo asks you to select the person again. Check with the admin
+that the invitation now goes to the right person.
 
 Save the address before you change the role or sign-in method, activate
 the seat, grant **Can create projects**, resend or cancel the invitation. If Qivo
@@ -161,7 +165,8 @@ sign-ins** takes you back to the list.
 If you're waiting to join your company, sign in with the required account
 before you [create a separate organization](./administration-guard-rails-and-the-demo.md#managing-projects-and-accounts).
 If you create your own first, you'll join the company as a guest, even
-if it invited you as an admin.
+if it invited you as an admin. Guests can't join teams. If you were
+invited as a Viewer, your existing project access stays read-only.
 
 If Qivo says the email already has an account when you try Microsoft or Google,
 choose **Sign in to your existing account**. Use your usual method and

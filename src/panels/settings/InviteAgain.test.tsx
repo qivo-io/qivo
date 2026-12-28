@@ -131,6 +131,32 @@ describe('a held invitation', () => {
     expect(document.activeElement).toBe(hours)
   })
 
+  it.each([false, true])(
+    'resends on a pointer click without starting an edit (guest: %s)',
+    async (guest) => {
+      act(() =>
+        root.render(
+          <TooltipProvider>
+            <Label user={user} guest={guest} />
+          </TooltipProvider>,
+        ),
+      )
+      act(() =>
+        network.push([{ profile_id: user.id, email: 'anna@example.test', state: 'unsent' }]),
+      )
+      const send = control()
+      if (!send) throw new Error('Missing Send invitation')
+      network.mutation.mockResolvedValueOnce(null)
+      const calls = network.mutation.mock.calls.length
+      await act(async () => send.focus())
+      await act(async () =>
+        send.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })),
+      )
+      expect(network.mutation).toHaveBeenCalledTimes(calls + 1)
+      expect(document.activeElement).not.toBeInstanceOf(HTMLInputElement)
+    },
+  )
+
   it('moves focus to guest hours when a corrected address removes the focused resend', async () => {
     act(() =>
       root.render(
