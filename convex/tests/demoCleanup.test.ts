@@ -188,6 +188,7 @@ const APP_OWNED: TableNames[] = [
   'demo_uploads',
   'roadmap_history',
   'organizations',
+  'sign_in_domains',
   'org_counters',
   // which migrations the organization's rows finished, deleted with it
   'org_ready',

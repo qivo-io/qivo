@@ -98,6 +98,7 @@ const EXCLUDED_TABLES = [
   // not organization work.
   'project_favorites',
   'mcp_tokens',
+  'sign_in_domains',
   // Cleanup progress of a profile that is already removed.
   'profile_removals',
   // Cleanup progress of a label that is already deleted.

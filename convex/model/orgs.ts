@@ -460,7 +460,7 @@ export function tallyRow(
     : tallyRows(ctx, table, [[before, after]])
 }
 
-/** Deletes the organization's org_counters and org_ready rows, its
+/** Deletes the organization's sign-in domains, org_counters and org_ready rows, its
  * stored-byte totals row (model/storageTotals.ts) and its running label
  * and overview counts (label_count_runs, overview_count_runs), if any. Every organization delete
  * (model/cascade.ts deleteOrgDeep, the last step of model/orgDeletion.ts,

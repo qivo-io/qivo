@@ -50,6 +50,7 @@ const REF_EDGES: readonly RefEdge[] = [
   { table: 'marketing_demo', field: 'org_id', target: 'organizations' },
   { table: 'org_counters', field: 'org_id', target: 'organizations' },
   { table: 'org_ready', field: 'org_id', target: 'organizations' },
+  { table: 'sign_in_domains', field: 'org_id', target: 'organizations' },
   { table: 'storage_org_totals', field: 'org_id', target: 'organizations' },
   { table: 'storage_project_totals', field: 'org_id', target: 'organizations' },
   { table: 'storage_task_totals', field: 'org_id', target: 'organizations' },

@@ -357,6 +357,13 @@ describe('deleteOrgDeep', () => {
     await plantEvent(t, { org_id: f.org.id, actor_id: f.admin.id, project_id: f.sub.id })
     const { storage_id: attachmentBytes } = await plantAttachment(t, { issue_id: issue.id })
     const avatarBytes = await t.run(async (ctx) => {
+      for (const org_id of [f.org.id, f.otherOrg.id])
+        await ctx.db.insert('sign_in_domains', {
+          org_id,
+          domain: 'studio.test',
+          requirement: { method: 'google', company: 'studio.test' },
+          version: uuid(),
+        })
       const storage_id = await ctx.storage.store(new Blob(['avatar']) as never)
       await ctx.db.patch(f.user._id, { avatar_storage_id: storage_id })
       await ctx.db.insert('issue_labels', {
@@ -515,6 +522,7 @@ describe('deleteOrgDeep', () => {
       'labels',
       'activity_events',
       'org_counters',
+      'sign_in_domains',
       'task_comment_counts',
       'comment_rates',
       'archive_rechecks',
@@ -527,6 +535,7 @@ describe('deleteOrgDeep', () => {
       ).toBe(false)
       if (
         table === 'org_counters' ||
+        table === 'sign_in_domains' ||
         table === 'task_comment_counts' ||
         table === 'comment_rates' ||
         table === 'archive_rechecks' ||
