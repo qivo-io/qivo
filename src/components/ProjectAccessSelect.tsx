@@ -8,7 +8,13 @@ import { ACCESS_CAPS } from '../lib/accessCaps'
 import { restoreFocus } from '../lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { usePickerPlacement } from '../lib/usePickerPlacement'
-import { type AccessChoices, type AccessLevel, P, type TeamAccessLevel } from '../store/planner'
+import {
+  type AccessChoices,
+  type AccessLevel,
+  P,
+  type ProjectRecipientRefusal,
+  type TeamAccessLevel,
+} from '../store/planner'
 import { FieldTrigger } from './FieldTrigger'
 import { ChoiceEnd, PickerList, PickerSearch } from './pickerParts'
 import { ACCESS_WORDS, escapeClearsFirst } from './pickerWords'
@@ -90,7 +96,7 @@ export function ProjectAccessSelect({
   teamAccess: Record<string, TeamAccessLevel>
   access: Record<string, AccessLevel>
   people: KeptNames['people']
-  changedRecipient?: { id: string; unavailable: boolean }
+  changedRecipient?: ProjectRecipientRefusal
   onReselect?: (id: string) => void
   you: string
   youName: string
@@ -235,7 +241,7 @@ function AccessChoiceList({
   you: string
   youName: string
   names: KeptNames
-  changedRecipient?: { id: string; unavailable: boolean }
+  changedRecipient?: ProjectRecipientRefusal
   members: { teams: string[]; people: string[] }
   onTeam: (id: string, name: string, on: boolean) => void
   onPerson: (id: string, person: PickedPerson, on: boolean, fresh: boolean) => void
@@ -334,7 +340,11 @@ function AccessChoiceList({
     const { id, name, levels, invitation_revision } = person
     const changed = id === changedRecipient?.id
     const fresh = !!hook['data-project-access-user-option']
-    const warning = changedRecipient?.unavailable ? 'Role unavailable' : 'Recipient changed'
+    const warning = changedRecipient?.unavailable
+      ? changedRecipient.recipientChanged
+        ? 'Recipient changed, role unavailable'
+        : 'Role unavailable'
+      : 'Recipient changed'
     const label = id === you ? `${name} (you)` : name
     const level = changed && fresh ? undefined : access[id]
     const viewerOnly = !levels.includes('user')

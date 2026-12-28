@@ -69,6 +69,7 @@ import {
   type NewTaskInit,
   P,
   type ProjectFacts,
+  type ProjectRecipientRefusal,
   type ProjectRemovalSummary,
   type ProjectShown,
   REMOVAL_UNCHECKED,
@@ -574,22 +575,24 @@ type LeadPick = { id: string; name: string; invitation_revision?: string }
 
 type ProjectCreationState = {
   creating?: boolean
-  changedRecipient?: { id: string; revision: string | null; unavailable: boolean }
+  changedRecipient?: ProjectRecipientRefusal & { revision: string | null }
   onReselect?: (id: string) => void
 }
 
 function leadChanged(lead: LeadPick, changed: ProjectCreationState['changedRecipient']) {
   return changed?.id === lead.id && changed.revision === (lead.invitation_revision ?? null)
+    ? changed
+    : undefined
 }
 
 function RecipientNote({
   name,
   lead = false,
-  unavailable,
+  change: { unavailable, recipientChanged },
 }: {
   name: string
   lead?: boolean
-  unavailable?: boolean
+  change: ProjectRecipientRefusal
 }) {
   const note = useRefM<HTMLParagraphElement>(null)
   useEffectM(() => {
@@ -597,7 +600,17 @@ function RecipientNote({
   }, [])
   return (
     <p ref={note} role="alert" className="mt-2 wrap-anywhere text-sm text-danger">
-      {unavailable ? (
+      {recipientChanged && <>The invitation recipient for {name} changed. </>}
+      {unavailable && recipientChanged ? (
+        lead ? (
+          <>The new recipient can’t lead. Choose another lead.</>
+        ) : (
+          <>
+            The new recipient can’t receive this access. Remove them from Selected or check who
+            should have access before selecting again under Users.
+          </>
+        )
+      ) : unavailable ? (
         lead ? (
           <>{name} can no longer lead. Choose another lead.</>
         ) : (
@@ -606,13 +619,10 @@ function RecipientNote({
             if listed under Users.
           </>
         )
+      ) : lead ? (
+        'Choose the lead again.'
       ) : (
-        <>
-          The invitation recipient for {name} changed.{' '}
-          {lead
-            ? 'Choose the lead again.'
-            : 'Select them again under Users or remove them from Selected.'}
-        </>
+        'Select them again under Users or remove them from Selected.'
       )}
     </p>
   )
@@ -735,9 +745,7 @@ function NewProjectModal({
           modal
           onPick={changeLead}
         />
-        {checkLead && (
-          <RecipientNote lead name={lead.name} unavailable={changedRecipient?.unavailable} />
-        )}
+        {checkLead && <RecipientNote lead name={lead.name} change={checkLead} />}
       </MField>
       <MField label="Description">
         <LimitedInput
@@ -774,7 +782,7 @@ function NewProjectModal({
         {checkAccess && (
           <RecipientNote
             name={people.get(checkAccess.id)?.name ?? 'This person'}
-            unavailable={checkAccess.unavailable}
+            change={checkAccess}
           />
         )}
         <p className="mt-2 text-sm leading-normal text-text-2">
@@ -998,9 +1006,7 @@ function NewSubProjectModal({
               setPicked({ ...person, org })
             }}
           />
-          {checkLead && (
-            <RecipientNote lead name={lead.name} unavailable={changedRecipient?.unavailable} />
-          )}
+          {checkLead && <RecipientNote lead name={lead.name} change={checkLead} />}
         </MField>
       </div>
       {note && (
@@ -1463,7 +1469,7 @@ function AccessRemovalModal({
     askedAt.current = Date.now()
     beforeSave.current = null
     const message = changed.length
-      ? `The invitation recipient${changed.length === 1 ? '' : 's'} for ${andList(changed)} changed. Check the people and tasks before saving.`
+      ? `The invitation recipient${changed.length === 1 ? '' : 's'} for ${new Intl.ListFormat('en-GB').format(changed)} changed. Check the people and tasks before saving.`
       : replaced && !otherChanges
         ? ''
         : 'Access or tasks changed while this window was open. Check them and choose again.'

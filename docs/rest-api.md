@@ -1459,8 +1459,9 @@ a project role. What someone holds on a given project is that project's
 
 User rows can also include [`invitation_revision`](#checking-the-invitation-recipient),
 a string that changes when an admin corrects an invitation's email address.
-Keep this value with the ID when selecting someone. If the field is absent,
-use `null` for the recipient check.
+A new user can already have a revision. Keep the value you read with the
+ID when selecting someone. If the field is absent, use `null` for the
+recipient check.
 
 The row carries **no email address**, no auth id, and no
 profile picture, deliberately: a roster of addresses is exactly the sort of

@@ -119,6 +119,7 @@ import {
   P,
   type ProjectAsk,
   type ProjectCreated,
+  type ProjectRecipientRefusal,
   type ScopeInfo,
 } from './store/planner'
 import { usePlannerVersion } from './store/usePlannerVersion'
@@ -2650,7 +2651,7 @@ function App() {
       ? { ...modal, creating: true }
       : null
     if (waiting) setModal(waiting)
-    const finish = (refused?: { id: string; unavailable: boolean }) => {
+    const finish = (refused?: ProjectRecipientRefusal) => {
       if (!waiting) return
       const changedRecipient = refused && {
         ...refused,
@@ -2807,7 +2808,8 @@ function App() {
   }
 
   const reselectRecipient = (id: string) => {
-    if (modal?.changedRecipient?.unavailable && modal.changedRecipient.id === id && !modal.creating)
+    const change = modal?.changedRecipient
+    if (change?.id === id && !change.recipientChanged && !modal.creating)
       setModal((current) =>
         current === modal ? { ...modal, changedRecipient: undefined } : current,
       )

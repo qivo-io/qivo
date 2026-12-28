@@ -683,6 +683,42 @@ describe('saving the removal window', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('names every changed invitation recipient before keeping holders of hidden tasks as Viewers', async () => {
+    await load({ viaTeam: true, lead: false })
+    const leo = answer().people[0]
+    const names = ['Ada Berg', 'Ben Holm', 'Cara Lee', 'Dan Park']
+    const shown = (revision: string) =>
+      answer({
+        people: [
+          ...names.map((name) => ({
+            ...leo,
+            id: name.toLowerCase().replace(' ', '-'),
+            name,
+            invitation_revision: revision,
+          })),
+          leo,
+        ],
+        tasks: 5,
+        hidden: 5,
+        items: [],
+        items_total: 0,
+        reassign: { allowed: false, refusal: 'no write access to this project', permitted: false },
+      })
+    await open(shown('original'), {
+      kind: 'deleteTeam',
+      teamId: 'crew',
+      label: 'Crew',
+      orgId: snap.orgs[0].id,
+    })
+    preview = async () => shown('corrected')
+    await click(shellButton('Keep as Viewers and delete'))
+    expect(writes()).toEqual([])
+    const notice = find('[data-access-removal-notice]')
+    expect(document.activeElement).toBe(notice)
+    for (const name of names) expect(notice.textContent).toContain(name)
+    expect(notice.textContent).not.toContain('Leo Berg')
+  })
+
   it.each(['before saving', 'during the write'])(
     'requires a fresh Reassign choice when the invitation changes %s',
     async (when) => {

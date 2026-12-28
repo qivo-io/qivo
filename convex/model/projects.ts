@@ -57,7 +57,7 @@ import {
 import { scheduleArchivedReads } from './messages'
 import { nextProjectNum, tallyRow } from './orgs'
 import { startRegroup } from './overviewCounts'
-import { assertRecipient, organizationSeat } from './people'
+import { assertRecipient, organizationSeat, RECIPIENT_CHANGED } from './people'
 import {
   archiveStateOf,
   childRows,
@@ -416,19 +416,29 @@ async function nextSiblingPlace(
   return place
 }
 
-function createRecipient(project: NewProject, id: string, eligible: () => Doc<'profiles'>) {
+function createRecipient(
+  project: NewProject,
+  orgId: string,
+  id: string,
+  seat: Doc<'profiles'> | null,
+  eligible: (person: Doc<'profiles'> | null) => Doc<'profiles'>,
+) {
   const expected = project.expected_recipients
-  if (!expected || !Object.hasOwn(expected, id)) return eligible()
+  if (!expected || !Object.hasOwn(expected, id)) return eligible(seat)
+  const changed = seat?.org_id === orgId && expected[id] !== (seat.invitation_revision ?? null)
   const unavailable = () =>
     new ConvexError({
       code: 'rule',
       reason: 'recipient_unavailable',
       changed_recipient: id,
-      message: 'A selected person is no longer available for that role.',
+      ...(changed && { recipient_changed: true }),
+      message: changed
+        ? 'The invitation recipient changed and can no longer receive that role.'
+        : 'A selected person is no longer available for that role.',
     })
   let profile: Doc<'profiles'>
   try {
-    profile = eligible()
+    profile = eligible(seat)
   } catch (error) {
     if (!(error instanceof ConvexError)) throw error
     throw unavailable()
@@ -436,11 +446,8 @@ function createRecipient(project: NewProject, id: string, eligible: () => Doc<'p
   if (!profile.active || (project.type === 'meta' && profile.org_role === 'guest')) {
     throw unavailable()
   }
-  try {
-    assertRecipient(profile, expected[id])
-  } catch (error) {
-    if (!(error instanceof ConvexError)) throw error
-    throw new ConvexError({ ...(error.data as Refusal), changed_recipient: id })
+  if (changed) {
+    throw new ConvexError({ code: 'rule', message: RECIPIENT_CHANGED, changed_recipient: id })
   }
   return profile
 }
@@ -505,7 +512,9 @@ export async function createProjectCore(
   )
   const description = projectDescription(p.description)
   const chosenLead = await organizationSeat(ctx, lead_id)
-  const lead = createRecipient(p, lead_id, () => assertLeadAllowed(me, chosenLead))
+  const lead = createRecipient(p, me.org_id, lead_id, chosenLead, (seat) =>
+    assertLeadAllowed(me, seat),
+  )
   const num = await nextProjectNum(ctx, org)
   const parent_id = p.type === 'meta' ? undefined : p.parent_id
   const sort_order = p.sort_order ?? (await nextSiblingPlace(ctx, me.org_id, parent_id))
@@ -564,7 +573,9 @@ export async function createProjectCore(
   const given = grantBatch(ctx)
   for (const [uid, level] of grants) {
     const profile = uid === lead.id ? lead : await organizationSeat(ctx, uid)
-    const grantee = createRecipient(p, uid, () => assertGrantee(project, profile, level))
+    const grantee = createRecipient(p, project.org_id, uid, profile, (seat) =>
+      assertGrantee(project, seat, level),
+    )
     await given.grant(project, {
       project_id: project.id,
       profile_id: uid,

@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
 import { as, expectRefusal, newT, plantIssue, plantSeat, uuid, withOrg } from './helpers.setup'
 import { keyOrg } from './nameKeys.setup'
@@ -255,6 +255,56 @@ it.each(['project lead', 'sub-project lead', 'direct grant'])(
     expect(await create(choice.invitation_revision ?? null)).toMatchObject({ id })
   },
 )
+
+it.each([
+  { role: 'direct grant', kind: 'person' },
+  { role: 'lead', kind: 'agent' },
+] as const)('rejects a stale $role after ID reuse by a new $kind', async ({ role, kind }) => {
+  vi.useFakeTimers()
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const { t, admin, org_id, seat } = await fixture()
+  const choose = async () => {
+    if (role === 'lead') {
+      const rows = await admin.query(api.projectSettings.leadCandidates, { org_id })
+      return selected(rows, seat.id).invitation_revision ?? null
+    }
+    const row = selected(await admin.query(api.projectSettings.candidates, { org_id }), seat.id)
+    if (row.type !== 'user') throw new Error('Expected a user')
+    return row.invitation_revision ?? null
+  }
+  const original = await choose()
+  await admin.mutation(api.profiles.remove, {
+    org_id,
+    id: seat.id,
+    expected_invitation_email: seat.email,
+  })
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  await admin.mutation(api.profiles.create, {
+    org_id,
+    id: seat.id,
+    kind,
+    name: 'Taylor',
+    email: kind === 'person' ? 'taylor@example.test' : undefined,
+    org_role: 'user',
+    color: '#7a7ad0',
+  })
+  const id = uuid()
+  const create = (revision: string | null) =>
+    admin.mutation(api.projects.create, {
+      org_id,
+      id,
+      type: 'meta',
+      name: 'Navigation',
+      key: 'NAV',
+      ...(role === 'lead' ? { lead_id: seat.id } : { access: { [seat.id]: 'user' as const } }),
+      expected_recipients: { [seat.id]: revision },
+    })
+  const refusal = await stale(create(original))
+  expect(refusal.data).toMatchObject({ changed_recipient: seat.id })
+  expect(await create(await choose())).toMatchObject({ id })
+})
 
 it('refuses to remove a transferred team membership until the corrected recipient is selected', async () => {
   const { admin, org_id, team, member, seat, change } = await fixture()

@@ -2038,7 +2038,8 @@ An admin can correct an invitation's email address without changing its
 user ID. When selecting a person in `list_users` or `list_project_users`,
 keep the optional `invitation_revision` string with their ID. Send that
 string as `expected_recipient`, or send `null` if the row had no revision.
-Omitting the argument skips this check.
+A new user can already have a revision. Always use the value you read,
+even if the address has never changed. Omitting the argument skips this check.
 
 Use it with an explicit `lead_id` on `create_project` or `update_project`,
 with a `user_id` on `set_project_access` (including removal), and on

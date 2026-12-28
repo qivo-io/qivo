@@ -6107,6 +6107,7 @@ type ErrData = {
   message?: string
   reason?: string
   changed_recipient?: string
+  recipient_changed?: boolean
   changes?: FieldChange[]
   task_id?: string
 }
@@ -10760,6 +10761,11 @@ export type AccessLevel = Row<'project_access'>['level'] | 'lead'
 /** A level a grant row stores; the lead is projects.lead_id instead. */
 type GrantLevel = Row<'project_access'>['level']
 export type TeamAccessLevel = Row<'project_team_access'>['level']
+export type ProjectRecipientRefusal = {
+  id: string
+  unavailable: boolean
+  recipientChanged: boolean
+}
 export type NewProjectInput = {
   type: Row<'projects'>['type']
   parent?: string
@@ -16036,7 +16042,7 @@ const PLANNER = {
   addProject: (
     p: NewProjectInput,
     onSaved?: (created: ProjectCreated) => void,
-    onRefused?: (changedRecipient?: { id: string; unavailable: boolean }) => void,
+    onRefused?: (changedRecipient?: ProjectRecipientRefusal) => void,
     shown?: ProjectShown,
   ) => {
     const what = `${p.type === 'meta' ? 'project' : 'sub-project'} “${p.name}”`
@@ -16078,8 +16084,10 @@ const PLANNER = {
         },
         onError: (error) => {
           toastCreateProjectError(error, what)
-          const { changed_recipient: id, reason } = errData(error)
-          onRefused?.(id ? { id, unavailable: reason === 'recipient_unavailable' } : undefined)
+          const { changed_recipient: id, reason, recipient_changed } = errData(error)
+          const unavailable = reason === 'recipient_unavailable'
+          const recipientChanged = !unavailable || recipient_changed === true
+          onRefused?.(id ? { id, unavailable, recipientChanged } : undefined)
         },
       },
     )

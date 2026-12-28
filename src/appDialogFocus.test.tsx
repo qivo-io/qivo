@@ -51,7 +51,7 @@ let container: HTMLDivElement
 let root: Root
 // answers the held projects.create, or refuses it
 let saved: () => void
-let refused: (recipient?: string, reason?: 'recipient_unavailable') => void
+let refused: (recipient?: string, reason?: 'recipient_unavailable', corrected?: boolean) => void
 // every write App sent, by name and arguments
 let sent: { name: string; args: Record<string, unknown> }[]
 /** A subscription of a navigation read, open until App drops it. */
@@ -291,16 +291,19 @@ async function boot(
               answerProjectNav(snap, read.name as never, read.args, read.next, read.fail)
           resolve({ num: 2, key: 'DOCS' })
         }
-        refused = (recipient, reason) =>
+        refused = (recipient, reason, corrected) =>
           reject(
             new ConvexError(
               recipient
                 ? {
                     code: 'rule',
                     ...(reason && { reason }),
-                    message: reason
-                      ? 'A selected person is no longer available for that role.'
-                      : 'The invitation recipient changed. Select the person again before saving.',
+                    ...(corrected && { recipient_changed: true }),
+                    message: corrected
+                      ? 'The invitation recipient changed and can no longer receive that role.'
+                      : reason
+                        ? 'A selected person is no longer available for that role.'
+                        : 'The invitation recipient changed. Select the person again before saving.',
                     changed_recipient: recipient,
                   }
                 : { message: 'Qivo cannot save changes right now.' },
@@ -788,12 +791,21 @@ describe('Project creation after an invitation changes', () => {
   }
   const creates = () => sent.filter((write) => write.name === 'projects:create')
 
-  it.each(['cancelled grant', 'Viewer grant', 'cancelled lead'])(
-    'keeps the draft and lets the creator resolve a %s without an address change',
-    async (change) => {
-      const lead = change === 'cancelled lead'
-      const viewer = change === 'Viewer grant'
-      if (!lead) history.replaceState(null, '', '/app/testbed/projects')
+  it.each([
+    { choice: 'grant', change: 'cancelled' },
+    { choice: 'grant', change: 'demoted' },
+    { choice: 'sub-project lead', change: 'cancelled' },
+    { choice: 'grant', change: 'corrected and demoted' },
+    { choice: 'project lead', change: 'corrected and demoted' },
+    { choice: 'sub-project lead', change: 'corrected and demoted' },
+  ])(
+    'keeps the draft and explains how to resolve a $choice when the invitation is $change',
+    async ({ choice, change }) => {
+      const lead = choice !== 'grant'
+      const sub = choice === 'sub-project lead'
+      const viewer = change !== 'cancelled'
+      const corrected = change === 'corrected and demoted'
+      if (!sub) history.replaceState(null, '', '/app/testbed/projects')
       const publish = await boot((snap) => {
         snap.profiles.push({
           ...snap.profiles[0],
@@ -803,41 +815,60 @@ describe('Project creation after an invitation changes', () => {
           org_role: 'user',
         })
       })
-      await press(lead ? await find('Add sub-project') : await control('[data-new-project]'))
+      await press(sub ? await find('Add sub-project') : await control('[data-new-project]'))
       const picker = lead ? '[data-project-lead-picker]' : '[data-new-project-access]'
       const grant = '[data-project-access-user-option="sam"]'
       await press(await control(picker))
       await press(await control(lead ? '[data-lead-choice="sam"]' : grant))
       if (!lead) await press(await control(picker))
       await fill('Name', 'Docs')
-      const submit = lead ? 'Create sub-project' : 'Create project'
-      if (viewer) server.profiles.find((p) => p.id === 'sam')!.org_role = 'viewer'
-      else server.profiles = server.profiles.filter((p) => p.id !== 'sam')
-      if (change === 'cancelled grant') await act(async () => publish())
+      const submit = sub ? 'Create sub-project' : 'Create project'
+      if (viewer) {
+        const sam = server.profiles.find((p) => p.id === 'sam')!
+        sam.org_role = 'viewer'
+        if (corrected) sam.invitation_revision = 'corrected'
+      } else server.profiles = server.profiles.filter((p) => p.id !== 'sam')
+      if (!lead && !viewer) await act(async () => publish())
       await press(await find(submit))
       expect(creates()[0].args.expected_recipients).toEqual({ sam: null })
-      await act(async () => refused('sam', 'recipient_unavailable'))
+      await act(async () => refused('sam', 'recipient_unavailable', corrected))
       await settle()
       expect(field('Name')?.value).toBe('Docs')
       expect(document.activeElement).toBe(await control(picker))
-      expect(document.querySelector('[data-modal-shell] [role="alert"]')?.textContent).toContain(
-        lead ? 'Sam Ellis can no longer lead' : 'Sam Ellis can no longer receive this access',
-      )
+      const note = document.querySelector('[data-modal-shell] [role="alert"]')?.textContent
+      if (corrected) {
+        expect(note).toContain('The invitation recipient for Sam Ellis changed.')
+        expect(note).toContain(
+          lead
+            ? 'The new recipient can’t lead. Choose another lead.'
+            : 'The new recipient can’t receive this access. Remove them from Selected',
+        )
+      } else {
+        expect(note).toContain(
+          lead ? 'Sam Ellis can no longer lead' : 'Sam Ellis can no longer receive this access',
+        )
+        expect(note).not.toContain('recipient')
+      }
       expect((await find(submit)).disabled).toBe(true)
       await press(await control(picker))
       if (lead) {
         await press(await control(`[data-lead-choice="${server.profiles[0].id}"]`))
       } else {
         const selected = await control('[data-project-access-selected-option="user:sam"]')
-        expect(selected.getAttribute('aria-label')).toContain('role unavailable')
+        expect(selected.getAttribute('aria-label')).toContain(
+          corrected ? 'recipient changed, role unavailable' : 'role unavailable',
+        )
         if (!viewer) expect(document.querySelector(grant)).toBeNull()
         await press(viewer ? await control(grant) : selected)
         await press(await control(picker))
       }
       await press(await find(submit))
       expect(creates()[1].args).toMatchObject({ name: 'Docs', lead_id: server.profiles[0].id })
-      expect(creates()[1].args.access).toEqual(viewer ? { sam: 'viewer' } : {})
-      expect(creates()[1].args.expected_recipients).toEqual(viewer ? { sam: null } : {})
+      const grantViewer = !lead && viewer
+      expect(creates()[1].args.access).toEqual(grantViewer ? { sam: 'viewer' } : {})
+      expect(creates()[1].args.expected_recipients).toEqual(
+        grantViewer ? { sam: corrected ? 'corrected' : null } : {},
+      )
       await save()
       expect(document.querySelector('[data-modal-shell]')).toBeNull()
     },

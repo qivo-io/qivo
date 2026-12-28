@@ -105,8 +105,7 @@ export function parseRecipient(value: unknown): string | null | undefined {
 export const EXPECTED_RECIPIENTS_SCHEMA = {
   type: 'object',
   description:
-    'Only with `keep_as_viewer` or `reassign_to`, including null to unassign. Map each user losing sight of an open task and the new holder, if any, to their `invitation_revision` from list_users or null if absent. Extra IDs are ignored.',
-  propertyNames: { format: 'uuid' },
+    'Only with `keep_as_viewer` or `reassign_to`, including null to unassign. Map user IDs (UUIDs) to `invitation_revision` from list_users or null if absent. Include each user losing sight of an open task and the new holder, if any. Extra IDs are ignored.',
   additionalProperties: { anyOf: [{ type: 'string' }, { type: 'null' }] },
 }
 

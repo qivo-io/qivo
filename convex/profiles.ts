@@ -219,6 +219,7 @@ export const create = adminMutation({
         org_id: org.id,
         email,
         sign_in_method,
+        invitation_revision: newUuid(),
         ...named(name),
         initials: nameInitials(name),
         color,
