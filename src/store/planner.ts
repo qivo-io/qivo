@@ -10721,6 +10721,7 @@ export type NewProjectInput = {
       (convex/lib/projectGrants.ts creatorGrant). */
   access?: Record<string, AccessLevel | null>
   teamAccess?: Record<string, TeamAccessLevel>
+  expectedRecipients?: Record<string, string | null>
 }
 /** A project and the project that owns it, for labels such as "Website,
     Design". owner is null for a project shown alone (see P.projectPlace). */
@@ -10841,7 +10842,7 @@ type TeamShown = { orgId: string; name: string }
 
 /** A member as a team's page showed them (teams.members): the team's
     organization and whether the page showed them leading the team. */
-type MemberShown = { orgId: string; isLeader: boolean }
+type MemberShown = { orgId: string; isLeader: boolean; expectedRecipient?: string | null }
 
 /** A label as Settings › Labels or the label picker showed it, from the
     server's answer, as the store holds no label: its organization, name
@@ -10852,7 +10853,11 @@ export type LabelShown = { orgId: string; name: string; color: string }
     project's organization, the level the grant held there (null for none)
     and, for a person's, the project's own lead (projects.lead_id, null for
     none), which the write decides and checks from. */
-type GrantShown = ProjectShown & { level: GrantLevel | null; leadId: string | null }
+type GrantShown = ProjectShown & {
+  level: GrantLevel | null
+  leadId: string | null
+  expectedRecipient?: string | null
+}
 
 /** The send() options of settings field save `save`: its callbacks, and for
     a field that keeps its draft the notice that asks for Keep mine. */
@@ -16016,6 +16021,7 @@ const PLANNER = {
         track_delay: true,
         access: p.access || {},
         team_access: p.teamAccess,
+        expected_recipients: p.expectedRecipients,
       },
       {},
       {
@@ -16052,7 +16058,7 @@ const PLANNER = {
     id: string,
     patch: ProjectPatch,
     save: FieldSave = {},
-    shown?: ProjectShown,
+    shown?: ProjectShown & { expectedRecipient?: string | null },
   ): Promise<boolean> => {
     if (!shown) {
       console.error('[qivo] a project change needs the page that showed the project')
@@ -16082,7 +16088,7 @@ const PLANNER = {
     const over = overOf('projects', { id }, fields, save.seen)
     return send(
       api.projects.update,
-      { org_id: shown.orgId, id, patch: wire },
+      { org_id: shown.orgId, id, patch: wire, expected_recipient: shown.expectedRecipient },
       {},
       { over, ...fieldSendOptions(save) },
     )
@@ -16385,7 +16391,11 @@ const PLANNER = {
       team's page keeps the added member in view from the picker's row
       until its list holds them, and asks the list whether it passed their
       place only once this resolved. */
-  addTeamMember: (teamId: string, uid: string, shown: { orgId: string }): Promise<boolean> => {
+  addTeamMember: (
+    teamId: string,
+    uid: string,
+    shown: { orgId: string; expectedRecipient?: string | null },
+  ): Promise<boolean> => {
     if (rows.teamMembers.some((m) => m.team_id === teamId && m.profile_id === uid))
       return Promise.resolve(false)
     if (refusePausedEdit()) return Promise.resolve(false)
@@ -16399,7 +16409,12 @@ const PLANNER = {
     }
     return send(
       api.teams.addMember,
-      { org_id: shown.orgId, team_id: teamId, profile_id: uid },
+      {
+        org_id: shown.orgId,
+        team_id: teamId,
+        profile_id: uid,
+        expected_recipient: shown.expectedRecipient,
+      },
       view,
     )
   },
@@ -16407,9 +16422,8 @@ const PLANNER = {
   /** Makes member `uid` of team `teamId` a leader or not, as the page
       showed them (`shown`, MemberShown): nothing when the page already
       showed them so, else to the page's organization, painting only where
-      the store holds the membership. teams.setLeader takes no expected
-      value. Answers whether the server accepted it, or undefined when
-      nothing was sent. */
+      the store holds the membership. Answers whether the server accepted
+      it, or undefined when nothing was sent. */
   setTeamLeader: (
     teamId: string,
     uid: string,
@@ -16425,7 +16439,13 @@ const PLANNER = {
     }
     return send(
       api.teams.setLeader,
-      { org_id: shown.orgId, team_id: teamId, profile_id: uid, is_leader: isLeader },
+      {
+        org_id: shown.orgId,
+        team_id: teamId,
+        profile_id: uid,
+        is_leader: isLeader,
+        expected_recipient: shown.expectedRecipient,
+      },
       view,
     )
   },
@@ -16895,6 +16915,7 @@ const PLANNER = {
         user_id: userId,
         level: role,
         expected: { level },
+        expected_recipient: shown.expectedRecipient,
       },
       {},
     )

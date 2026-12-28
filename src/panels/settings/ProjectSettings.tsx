@@ -483,7 +483,7 @@ function ProjectSettingsFields({
                 project.id,
                 { lead: person.id },
                 { seen: { lead_id: project.lead_id } },
-                shown,
+                { ...shown, expectedRecipient: person.invitation_revision ?? null },
               ).then(() => setLeadChosen(null))
             }}
           />
@@ -545,7 +545,7 @@ function ProjectSettingsFields({
             current={!blocked}
             role={grantRole}
             onRoleChange={setGrantRole}
-            onLevel={(kind, id, level, was) =>
+            onLevel={(kind, { id, invitation_revision }, level, was) =>
               kind === 'team'
                 ? P.setProjectTeamAccess(project.id, id, level === 'viewer' ? 'viewer' : 'user', {
                     ...shown,
@@ -553,6 +553,7 @@ function ProjectSettingsFields({
                   })
                 : P.setProjectAccess(project.id, id, level, {
                     ...shown,
+                    expectedRecipient: invitation_revision ?? null,
                     level: was,
                     leadId: project.lead_id,
                   })

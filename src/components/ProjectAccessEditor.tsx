@@ -66,11 +66,9 @@ type Kind = 'team' | 'user'
 /** The project the lists and pickers read, as the page showed it. */
 type ShownProject = { id: string; org_id: string }
 
-/** What the Add picker keeps of its chosen team or person, by id and
-    name, so the button names it through later searches and batches. */
-type AccessTarget = {
+type GrantTarget = Pick<UserRow, 'id' | 'invitation_revision'>
+type AccessTarget = GrantTarget & {
   type: Kind
-  id: string
   name: string
   levels: readonly GrantLevel[]
   can_lead: boolean
@@ -365,7 +363,7 @@ export function ProjectAccessEditor({
   onRoleChange: (role: AccessLevel) => void
   onLevel: (
     kind: Kind,
-    id: string,
+    target: GrantTarget,
     level: AccessLevel,
     shown: GrantLevel | null,
   ) => Promise<boolean>
@@ -388,6 +386,7 @@ export function ProjectAccessEditor({
   const [pending, setPending] = useState<ReadonlyMap<string, AccessLevel>>(() => new Map())
   const [kept, setKept] = useState<readonly Kept[]>([])
   const [target, setTarget] = useState<AccessTarget | null>(null)
+  const editingRole = useRef<UserRow | null>(null)
   // the people the editor shows, named while it shows: the lead, the kept
   // people, the users list's loaded rows and the person chosen in Add team
   // or user, whom its button shows after the picker closes, in that order
@@ -423,10 +422,10 @@ export function ProjectAccessEditor({
   })
 
   const writable = current && !adding
-  const change = (kind: Kind, id: string, level: AccessLevel, shown: GrantLevel | null) => {
-    const key = `${kind}:${id}`
+  const change = (kind: Kind, row: TeamRow | UserRow, level: AccessLevel) => {
+    const key = `${kind}:${row.id}`
     setPending((m) => new Map(m).set(key, level))
-    void onLevel(kind, id, level, shown).then(() =>
+    void onLevel(kind, row, level, row.level).then(() =>
       setPending((m) => {
         const next = new Map(m)
         next.delete(key)
@@ -451,10 +450,10 @@ export function ProjectAccessEditor({
     if (!target || !canAdd) return
     const chosen = target
     setAdding(true)
-    void onLevel(chosen.type, chosen.id, chosenRole, null).then((saved) => {
+    void onLevel(chosen.type, chosen, chosenRole, null).then((saved) => {
       setAdding(false)
+      if (saved || chosen.type === 'user') setTarget((t) => (t === chosen ? null : t))
       if (!saved) return
-      setTarget((t) => (t?.id === chosen.id && t.type === chosen.type ? null : t))
       if (chosenRole !== 'lead')
         setKept((all) => [
           { kind: chosen.type, id: chosen.id, name: chosen.name, level: chosenRole },
@@ -479,7 +478,7 @@ export function ProjectAccessEditor({
           aria-busy={busy !== undefined || undefined}
           disabled={!canManageTeams || !writable || busy !== undefined}
           value={busy ?? row.level}
-          onChange={(event) => change('team', row.id, event.target.value as GrantLevel, row.level)}
+          onChange={(event) => change('team', row, event.target.value as GrantLevel)}
           className="h-control-sm w-28 shrink-0 bg-surface-1 text-sm font-sans"
         >
           <option value="user">User</option>
@@ -565,6 +564,9 @@ export function ProjectAccessEditor({
     const busy = pending.get(`user:${row.id}`)
     const check = checking('user', row.id)
     const off = !canManageUsers || !writable || busy !== undefined
+    const beginEdit = () => {
+      if (editingRole.current?.id !== row.id) editingRole.current = row
+    }
     return (
       <div
         key={row.id}
@@ -582,7 +584,17 @@ export function ProjectAccessEditor({
           aria-busy={busy !== undefined || undefined}
           disabled={off}
           value={busy ?? row.level}
-          onChange={(event) => change('user', row.id, event.target.value as AccessLevel, row.level)}
+          onFocus={beginEdit}
+          onPointerDown={beginEdit}
+          onBlur={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget)) return
+            if (editingRole.current?.id === row.id) editingRole.current = null
+          }}
+          onChange={(event) => {
+            const shown = editingRole.current?.id === row.id ? editingRole.current : row
+            editingRole.current = null
+            change('user', shown, event.target.value as AccessLevel)
+          }}
           className="h-control-sm w-28 shrink-0 bg-surface-1 text-sm font-sans"
           title={
             row.org_role === 'viewer'
@@ -879,13 +891,7 @@ function AccessChoiceList({
                 levels: ['user', 'viewer'],
                 can_lead: false,
               }
-            : {
-                type: 'user',
-                id: row.id,
-                name: row.name,
-                levels: row.levels,
-                can_lead: row.can_lead,
-              },
+            : row,
         )
       }}
       data-project-access-choice={row.id}
@@ -962,7 +968,7 @@ export function LeadPicker({
   disabled: boolean
   busy: boolean
   modal?: boolean
-  onPick: (person: { id: string; name: string }) => void
+  onPick: (person: LeadChoice) => void
 }) {
   const label = lead?.name ?? emptyLabel ?? 'No lead'
   const off = disabled || busy
@@ -1015,7 +1021,7 @@ function LeadChoiceList({
   on: LeadPickerFor
   lead: { id: string } | null
   off: boolean
-  onPick: (person: { id: string; name: string }) => void
+  onPick: (person: LeadChoice) => void
 }) {
   const [text, setText] = useState('')
   const { tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
@@ -1043,7 +1049,7 @@ function LeadChoiceList({
             key={person.id}
             active={lead?.id === person.id}
             disabled={off}
-            onClick={() => onPick({ id: person.id, name: person.name })}
+            onClick={() => onPick(person)}
             data-lead-choice={person.id}
           >
             <Avatar id={person.id} size={20} />

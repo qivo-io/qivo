@@ -904,6 +904,72 @@ describe('the access lists', () => {
 })
 
 describe('changing access', () => {
+  it('keeps the recipient picked for a grant until refusal, then takes a new pick for Lead', async () => {
+    const nora = server.snap.profiles.find((p) => p.id === 'nora')
+    if (!nora) throw new Error('missing Nora')
+    nora.auth_user_id = undefined
+    await open()
+    await click(picker())
+    await click(find('[data-project-access-choice="nora"]'))
+    nora.invitation_revision = 'corrected'
+    await rerun()
+    await click(addButton())
+    expect(sent('projects:setAccess')).toMatchObject([
+      { user_id: 'nora', expected_recipient: null },
+    ])
+    await answer('projects:setAccess', fieldChanged('recipient'))
+    expect(addButton().disabled).toBe(true)
+    await click(picker())
+    await click(find('[data-project-access-choice="nora"]'))
+    await select(find<HTMLSelectElement>('[data-project-access-new-role]'), 'lead')
+    await click(addButton())
+    expect(sent('projects:update')).toMatchObject([
+      { patch: { lead_id: 'nora' }, expected_recipient: 'corrected' },
+    ])
+  })
+
+  it('uses the recipient from when the role menu opened, even if the row refreshed', async () => {
+    const ada = server.snap.profiles.find((p) => p.id === 'ada')
+    if (!ada) throw new Error('missing Ada')
+    ada.auth_user_id = undefined
+    ada.invitation_revision = 'first'
+    await open()
+    await act(async () => roleOf('ada').focus())
+    ada.invitation_revision = 'second'
+    await rerun()
+    await act(async () => {
+      const menu = roleOf('ada')
+      const from = menu.selectedOptions[0]
+      const to = find('select[data-project-role="ada"] option[value="user"]')
+      from.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: to }))
+      to.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: from }))
+    })
+    await select(roleOf('ada'), 'user')
+    expect(sent('projects:setAccess')).toMatchObject([
+      { user_id: 'ada', expected_recipient: 'first' },
+    ])
+    await answer('projects:setAccess', fieldChanged('recipient'))
+    await select(roleOf('ada'), 'lead')
+    expect(sent('projects:update')).toMatchObject([
+      { patch: { lead_id: 'ada' }, expected_recipient: 'second' },
+    ])
+  })
+
+  it('uses the invitation shown in the Lead picker even if the person has changed since', async () => {
+    const leo = server.snap.profiles.find((p) => p.id === 'leo')
+    if (!leo) throw new Error('missing Leo')
+    leo.auth_user_id = undefined
+    leo.invitation_revision = 'first'
+    await open()
+    await click(find('[data-project-lead-picker]'))
+    leo.invitation_revision = 'second'
+    await rerun()
+    await click(find('[data-lead-choice="leo"]'))
+    expect(sent('projects:update')).toMatchObject([
+      { patch: { lead_id: 'leo' }, expected_recipient: 'first' },
+    ])
+  })
+
   it('sends a level with the level its row showed, busy until answered, and shows the server’s after a refusal', async () => {
     // the store holds Leo as a Viewer already, which the page must not send
     await load(undefined, (copy) => {
@@ -1320,7 +1386,14 @@ describe('a project the workspace does not hold', () => {
     expect(document.activeElement).toBe(delay)
     await select(roleOf('leo'), 'viewer')
     expect(sent('projects:setAccess')).toEqual([
-      { org_id: org, id: 'plan', user_id: 'leo', level: 'viewer', expected: { level: 'user' } },
+      {
+        org_id: org,
+        id: 'plan',
+        user_id: 'leo',
+        level: 'viewer',
+        expected: { level: 'user' },
+        expected_recipient: null,
+      },
     ])
     await answer('projects:setAccess', (snap) => {
       snap.access[0].level = 'viewer'

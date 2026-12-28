@@ -92,7 +92,7 @@ const START: BatchAt = { after: null, through: null }
 
 /** A member a team's page added this visit, with the name it chose them
     by and whether the server added them yet. */
-type Added = { name: string; saved: boolean }
+type Added = Pick<MemberChoice, 'name' | 'invitation_revision'> & { saved: boolean }
 
 /** The arguments of one batch, in a fixed key order with empty fields left
     out, so equal batches share one subscription; `team` for a member
@@ -529,7 +529,7 @@ function TeamFields({
       teamId={teamId}
       id={id}
       answer={member}
-      addedName={added.get(id)?.name ?? null}
+      added={added.get(id)}
       note={note}
       canManage={canManage}
       canManageMembers={canManageMembers}
@@ -564,7 +564,7 @@ function TeamFields({
   })
   const shown = list.rows.some((r) => !removing(r.id)) || kept.length > 0
   const state = listState(list)
-  const addMember = (person: { id: string; name: string }) => {
+  const addMember = (person: MemberChoice) => {
     // a second add while the first waits sends nothing and keeps the row,
     // as the picker asks the server, which may offer them again meanwhile,
     // and the store paints no one else's membership. Once the server added
@@ -572,8 +572,11 @@ function TeamFields({
     // and the server takes it or says why.
     const before = added.get(person.id)
     if (before && !before.saved) return
-    setAdded((m) => new Map(m).set(person.id, { name: person.name, saved: false }))
-    void P.addTeamMember(teamId, person.id, { orgId: org }).then((saved) => {
+    setAdded((m) => new Map(m).set(person.id, { ...person, saved: false }))
+    void P.addTeamMember(teamId, person.id, {
+      orgId: org,
+      expectedRecipient: person.invitation_revision ?? null,
+    }).then((saved) => {
       // a refusal, or an add the store did not send, drops the row, or
       // leaves the row of the add the server took before as it was
       setAdded((m) => {
@@ -697,16 +700,15 @@ function TeamFields({
    showed: the hours through P.updateUser (PersonShown), the Leader box
    through P.setTeamLeader (MemberShown) and Remove through the removal
    window, each to the page's organization `org`. A member the page added
-   whose row no batch holds yet shows by the name the picker gave
-   (`addedName`), with Remove and no other control. A kept row says why it
-   shows (`note`). The avatar comes first and the name block second, which
-   the phone layout stacks (mobile-settings.css). */
+   whose row no batch holds yet shows by the name the picker gave.
+   A kept row says why it shows (`note`). The avatar comes first and the
+   name block second, which the phone layout stacks (mobile-settings.css). */
 function MemberRow({
   org,
   teamId,
   id,
   answer,
-  addedName,
+  added,
   note,
   canManage,
   canManageMembers,
@@ -721,8 +723,7 @@ function MemberRow({
   id: string
   /** the answer's row, null for a kept row no loaded batch held */
   answer: MemberRowAnswer | null
-  /** the name the Add member picker gave, for a member added here */
-  addedName: string | null
+  added: Added | undefined
   note: string | null
   canManage: boolean
   canManageMembers: boolean
@@ -735,7 +736,7 @@ function MemberRow({
   onUnsaved: (id: string, unsaved: boolean) => void
 }) {
   const user = storePerson(id)
-  const name = user?.name ?? answer?.name ?? addedName ?? ''
+  const name = user?.name ?? answer?.name ?? added?.name ?? ''
   const role = user?.orgRole ?? answer?.org_role
   const isAgent = user ? user.isAgent : answer?.kind === 'agent'
   const memberHeld = !!user && user.teams.includes(teamId)
@@ -744,8 +745,23 @@ function MemberRow({
   // its way, as the store paints only the signed-in person's own
   // memberships, and the members read again once that write answered; the
   // members read holds an accepted change before the write answers
-  const [sentLeader, setSentLeader] = useState<{ on: boolean; write: number } | null>(null)
+  const [sentLeader, setSentLeader] = useState<{
+    on: boolean
+    write: number
+    expectedRecipient: string | null
+  } | null>(null)
   const leaderWrites = useRef(0)
+  const leaderShown = {
+    orgId: org,
+    isLeader: sentLeader?.on ?? isLeader,
+    expectedRecipient: sentLeader
+      ? sentLeader.expectedRecipient
+      : ((answer ?? added)?.invitation_revision ?? null),
+  }
+  const pressedLeader = useRef<typeof leaderShown | null>(null)
+  const beginLeaderChange = () => {
+    pressedLeader.current = leaderShown
+  }
   // the person as the row shows them, for the hours write; none for a
   // member known only by the picker's name
   const shown = user
@@ -807,22 +823,25 @@ function MemberRow({
         <label
           htmlFor={`team-leader-${teamId}-${id}`}
           data-team-leader-toggle
+          onPointerDownCapture={beginLeaderChange}
+          onKeyDownCapture={beginLeaderChange}
           style={{ cursor: leaderOn ? 'pointer' : 'default', opacity: leaderOn ? 1 : 0.55 }}
           className="[display:flex] [align-items:center] [gap:6px] [font-size:var(--fs-sm)] [color:var(--text-2)] [flex-shrink:0]"
         >
           <Checkbox
             id={`team-leader-${teamId}-${id}`}
-            checked={sentLeader?.on ?? isLeader}
+            checked={leaderShown.isLeader}
             disabled={!leaderOn}
             onCheckedChange={(checked) => {
               const next = checked === true
               // from what the box showed, an earlier write's value while it
               // waits, so a reversal goes out too
-              const shownLeader = { orgId: org, isLeader: sentLeader?.on ?? isLeader }
-              const sent = P.setTeamLeader(teamId, id, next, shownLeader)
+              const original = pressedLeader.current ?? leaderShown
+              pressedLeader.current = null
+              const sent = P.setTeamLeader(teamId, id, next, original)
               if (!sent) return
               const write = ++leaderWrites.current
-              setSentLeader({ on: next, write })
+              setSentLeader({ on: next, write, expectedRecipient: original.expectedRecipient })
               // an older write's answer leaves the newer one's value
               void sent.then(() => setSentLeader((was) => (was?.write === write ? null : was)))
             }}
@@ -884,9 +903,9 @@ function AddMember({
   org: string
   teamId: string
   disabled: boolean
-  onAdd: (person: { id: string; name: string }) => void
+  onAdd: (person: MemberChoice) => void
 }) {
-  const [target, setTarget] = useState<{ id: string; name: string } | null>(null)
+  const [target, setTarget] = useState<MemberChoice | null>(null)
   useUpdateBlocker(!!target)
   // the chosen person, named while the button shows them after the picker
   // closes, so their portrait loads
@@ -956,7 +975,7 @@ function MemberChoiceList({
   org: string
   teamId: string
   target: { id: string } | null
-  onPick: (person: { id: string; name: string }) => void
+  onPick: (person: MemberChoice) => void
 }) {
   const [text, setText] = useState('')
   const { tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
@@ -999,7 +1018,7 @@ function MemberChoiceList({
               onClick={() => {
                 // a pick outlives the picker, so its row is kept as a name
                 P.takePeople(org, [person])
-                onPick({ id: person.id, name: person.name })
+                onPick(person)
               }}
               data-team-member-choice={person.id}
             >

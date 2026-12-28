@@ -144,7 +144,11 @@ type Client = {
     judges projects answers from. */
 export type Whole = Omit<Workspace, 'profiles' | 'create'> &
   TaskSections & {
-    profiles: (Workspace['profiles'][number] & { sync_at?: string; sync_since?: string })[]
+    profiles: (Workspace['profiles'][number] & {
+      sync_at?: string
+      sync_since?: string
+      invitation_revision?: string
+    })[]
     labels: Row<'labels'>[]
     projects: Row<'projects'>[]
     access: Row<'project_access'>[]

@@ -124,7 +124,9 @@ export function asStored(whole: Whole): Workspace {
   } = whole
   return {
     ...rest,
-    profiles: profiles.map(({ sync_at: _at, sync_since: _since, ...p }) => p),
+    profiles: profiles.map(
+      ({ sync_at: _at, sync_since: _since, invitation_revision: _revision, ...p }) => p,
+    ),
     create: create ?? 'now',
   }
 }

@@ -24,7 +24,7 @@ import { LegalLink } from '../components/LegalLink'
 import { LimitedInput, LimitedTextarea } from '../components/LimitedField'
 import { MilestoneSectionPart } from '../components/MilestoneSectionPart'
 import { LeadPicker } from '../components/ProjectAccessEditor'
-import { ProjectAccessSelect } from '../components/ProjectAccessSelect'
+import { type PickedPerson, ProjectAccessSelect } from '../components/ProjectAccessSelect'
 import { ChoiceEnd, PickerList, PickerSearch } from '../components/pickerParts'
 import { type ChoiceWords, escapeClearsFirst, TARGET_WORDS } from '../components/pickerWords'
 import { Avatar, DateSelect, Icon, MenuItem, Popover, ProjectName } from '../components/qivo'
@@ -557,6 +557,11 @@ function NameRow({ nameRef, name, setName, submit }) {
   )
 }
 
+type LeadPick = { id: string; name: string; invitation_revision?: string }
+
+const leadRecipient = (lead: LeadPick, creator: string): Record<string, string | null> =>
+  lead.id === creator ? {} : { [lead.id]: lead.invitation_revision ?? null }
+
 /* New top-level project (program). A project is an organization-wide
    container, so it has a lead but no owning/managing team. Teams can still be
    added through the access picker below; sub-projects use the same model.
@@ -583,10 +588,11 @@ function NewProjectModal({
 }) {
   const creatorName = P.user(P.CURRENT_USER)?.name ?? ''
   const [name, setName] = useStateM('')
-  const [lead, setLead] = useStateM({ id: P.CURRENT_USER, name: creatorName })
+  const [lead, setLead] = useStateM<LeadPick>({ id: P.CURRENT_USER, name: creatorName })
   const [desc, setDesc] = useStateM('')
   const [teamAccess, setTeamAccess] = useStateM<Record<string, TeamAccessLevel>>({})
   const [draft, setDraft] = useStateM<AccessDraft>({ access: {}, self: 'none' })
+  const [people, setPeople] = useStateM(new Map<string, PickedPerson>())
   const access = draft.access
   const nameRef = useRefM(null)
   useEffectM(() => {
@@ -594,7 +600,7 @@ function NewProjectModal({
   }, [])
 
   const creator = { id: P.CURRENT_USER, admin: P.isAdmin() }
-  const changeLead = (next: { id: string; name: string }) => {
+  const changeLead = (next: LeadPick) => {
     setLead(next)
     setDraft((current) => afterLeadChange(current, next.id, creator))
   }
@@ -615,11 +621,16 @@ function NewProjectModal({
 
   const submit = () => {
     if (!canSave) return
+    const expectedRecipients = leadRecipient(lead, creator.id)
+    for (const id of Object.keys(access)) {
+      if (id !== creator.id) expectedRecipients[id] = people.get(id)?.invitation_revision ?? null
+    }
     onCreate({
       key: firstKey(name),
       name: name.trim(),
       type: 'meta',
       lead: lead.id || undefined,
+      expectedRecipients,
       description: desc.trim() || undefined,
       teamAccess,
       access: requestedAccess(draft, creator),
@@ -665,6 +676,7 @@ function NewProjectModal({
           on={{ org_id: P.homeOrg, lead_id: lead.id }}
           teamAccess={teamAccess}
           access={access}
+          people={people}
           you={P.CURRENT_USER}
           youName={creatorName}
           onTeamChange={(teamId, level) => {
@@ -675,7 +687,8 @@ function NewProjectModal({
               return updated
             })
           }}
-          onUserChange={(userId, level) => {
+          onUserChange={(userId, level, picked) => {
+            if (picked) setPeople((current) => new Map(current).set(userId, picked))
             setDraft((current) => afterAccessChange(current, userId, level, creator))
           }}
         />
@@ -776,7 +789,7 @@ function NewSubProjectModal({
 }) {
   const [name, setName] = useStateM('')
   const [parent, setParent] = useStateM<ParentPick | null>(init.parent ? { id: init.parent } : null)
-  const [picked, setPicked] = useStateM<{ id: string; name: string; org: string } | null>(null)
+  const [picked, setPicked] = useStateM<(LeadPick & { org: string }) | null>(null)
   const nameRef = useRefM(null)
   useEffectM(() => {
     nameRef.current?.focus()
@@ -838,6 +851,7 @@ function NewSubProjectModal({
         type: 'project',
         parent: parent.id,
         lead: lead.id,
+        expectedRecipients: leadRecipient(lead, seat),
       },
       {
         shown: { orgId: answer.project.org_id },

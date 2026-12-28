@@ -694,7 +694,13 @@ describe("a team's page", () => {
     await click(leader('leo'))
     expect(requests.at(-1)).toMatchObject({
       name: 'teams:setLeader',
-      args: { org_id: org, team_id: 'crew', profile_id: 'leo', is_leader: true },
+      args: {
+        org_id: org,
+        team_id: 'crew',
+        profile_id: 'leo',
+        is_leader: true,
+        expected_recipient: null,
+      },
     })
     await answer('teams:setLeader', 'accept')
     // Add member sends to the page's organization
@@ -703,7 +709,7 @@ describe("a team's page", () => {
     await click(find('[data-team-member-add]'))
     expect(requests.at(-1)).toMatchObject({
       name: 'teams:addMember',
-      args: { org_id: org, team_id: 'crew', profile_id: 'off' },
+      args: { org_id: org, team_id: 'crew', profile_id: 'off', expected_recipient: null },
     })
     expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
       'Added',
@@ -760,6 +766,52 @@ describe("a team's page", () => {
     expect(bot.hasAttribute('data-team-member-waiting')).toBe(false)
     expect(bot.textContent).toContain('Relay')
     expect(bot.querySelector('[data-plannable-unbounded]')).not.toBeNull()
+  })
+
+  it('keeps the invitation picked for Add and checks the roster recipient for Leader', async () => {
+    await load()
+    const invited = server.snap.profiles.find((p) => p.id === 'inv')
+    if (!invited) throw new Error('missing invitation')
+    invited.invitation_revision = 'first'
+    await teamPage()
+    await click(find('[data-team-member-picker]'))
+    await click(find('[data-team-member-choice="inv"]'))
+    invited.invitation_revision = 'second'
+    await rerun()
+    await click(find('[data-team-member-add]'))
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:addMember',
+      args: { profile_id: 'inv', expected_recipient: 'first' },
+    })
+    await answer('teams:addMember', 'refuse')
+    expect(find<HTMLButtonElement>('[data-team-member-add]').disabled).toBe(true)
+    server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+    await rerun()
+    await act(async () => leader('inv').dispatchEvent(new Event('pointerdown', { bubbles: true })))
+    invited.invitation_revision = 'third'
+    await rerun()
+    await click(leader('inv'))
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:setLeader',
+      args: { profile_id: 'inv', is_leader: true, expected_recipient: 'second' },
+    })
+  })
+
+  it('keeps the same recipient when reversing a Leader change while its answer is pending', async () => {
+    await load((snap) => {
+      snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+    })
+    await teamPage()
+    await click(leader('inv'))
+    const invited = server.snap.profiles.find((p) => p.id === 'inv')
+    if (!invited) throw new Error('missing invitation')
+    invited.invitation_revision = 'second'
+    await rerun()
+    await click(leader('inv'))
+    expect(requests.map((r) => r.args)).toMatchObject([
+      { profile_id: 'inv', is_leader: true, expected_recipient: null },
+      { profile_id: 'inv', is_leader: false, expected_recipient: null },
+    ])
   })
 
   it('locks Leader for a Viewer and an agent, and shows a change at once while it is on its way', async () => {

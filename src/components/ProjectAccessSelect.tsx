@@ -33,12 +33,13 @@ type GrantLevel = 'user' | 'viewer'
     the lead the dialog has chosen, whom the server leaves out. */
 type AccessOn = { org_id: string; lead_id: string }
 
-/** What the picker keeps of a checked choice, so it names it and offers
-    its roles through later searches, batches and closes: a team's name, a
-    person's name and the levels they may be given. */
+export type PickedPerson = Pick<PersonChoice, 'name' | 'invitation_revision'> & {
+  levels: readonly GrantLevel[]
+}
+
 type KeptNames = {
   teams: ReadonlyMap<string, string>
-  people: ReadonlyMap<string, { name: string; levels: readonly GrantLevel[] }>
+  people: ReadonlyMap<string, PickedPerson>
 }
 
 /* The levels the creator may be given, an organization admin's or a
@@ -65,7 +66,7 @@ const checkedOf = (
  * lead. Creation keeps its selection in the draft (`teamAccess` and
  * `access`); opening, searching and closing the picker never changes it,
  * and each checkbox applies at once. A checked choice keeps its name and
- * roles here, apart for teams and people since their ids can be equal, so
+ * roles, apart for teams and people since their ids can be equal, so
  * it stays checked and named outside the loaded rows. While the search is
  * empty, Selected lists the choices checked when the popover opened or the
  * search last changed, before the server's rows. `you` (the signed-in
@@ -77,6 +78,7 @@ export function ProjectAccessSelect({
   on,
   teamAccess,
   access,
+  people,
   you,
   youName,
   onTeamChange,
@@ -85,15 +87,16 @@ export function ProjectAccessSelect({
   on: AccessOn
   teamAccess: Record<string, TeamAccessLevel>
   access: Record<string, AccessLevel>
+  people: KeptNames['people']
   you: string
   youName: string
   onTeamChange: (id: string, level: TeamAccessLevel | null) => void
-  onUserChange: (id: string, level: AccessLevel | null) => void
+  onUserChange: (id: string, level: AccessLevel | null, picked?: PickedPerson) => void
 }) {
   const [open, setOpen] = useState(false)
   const placement = usePickerPlacement(open, 12, MAX_LIST_HEIGHT)
   const [search, setSearch] = useState('')
-  const [names, setNames] = useState<KeptNames>({ teams: new Map(), people: new Map() })
+  const [teams, setTeams] = useState<KeptNames['teams']>(new Map())
   // the Selected group's members, taken as the popover opens and as the
   // search changes, so a check never moves the rows under the pointer
   const [members, setMembers] = useState(() => checkedOf(teamAccess, access))
@@ -101,7 +104,7 @@ export function ProjectAccessSelect({
   const userIds = Object.keys(access)
   const selectionCount = teamIds.length + userIds.length
   const nameOf = (kind: 'team' | 'user', id: string) =>
-    kind === 'team' ? names.teams.get(id) : id === you ? youName : names.people.get(id)?.name
+    kind === 'team' ? teams.get(id) : id === you ? youName : people.get(id)?.name
   const summary =
     you && access[you]
       ? selectionCount === 1
@@ -117,12 +120,12 @@ export function ProjectAccessSelect({
     setMembers(checkedOf(teamAccess, access))
   }
   const checkTeam = (id: string, name: string, on: boolean) => {
-    if (on) setNames((was) => ({ ...was, teams: new Map(was.teams).set(id, name) }))
+    if (on) setTeams((was) => new Map(was).set(id, name))
     onTeamChange(id, on ? 'user' : null)
   }
-  const checkPerson = (id: string, name: string, levels: readonly GrantLevel[], on: boolean) => {
-    if (on) setNames((was) => ({ ...was, people: new Map(was.people).set(id, { name, levels }) }))
-    onUserChange(id, on ? (levels.includes('user') ? 'user' : 'viewer') : null)
+  const checkPerson = (id: string, person: PickedPerson, on: boolean) => {
+    if (on) onUserChange(id, person.levels.includes('user') ? 'user' : 'viewer', person)
+    else onUserChange(id, null)
   }
 
   return (
@@ -185,7 +188,7 @@ export function ProjectAccessSelect({
           access={access}
           you={you}
           youName={youName}
-          names={names}
+          names={{ teams, people }}
           members={members}
           onTeam={checkTeam}
           onPerson={checkPerson}
@@ -226,7 +229,7 @@ function AccessChoiceList({
   names: KeptNames
   members: { teams: string[]; people: string[] }
   onTeam: (id: string, name: string, on: boolean) => void
-  onPerson: (id: string, name: string, levels: readonly GrantLevel[], on: boolean) => void
+  onPerson: (id: string, person: PickedPerson, on: boolean) => void
   onTeamLevel: (id: string, level: TeamAccessLevel) => void
   onPersonLevel: (id: string, level: AccessLevel) => void
 }) {
@@ -315,11 +318,11 @@ function AccessChoiceList({
     )
   }
   const personRow = (
-    person: { id: string; name: string; levels: readonly GrantLevel[]; mark?: string },
+    person: PickedPerson & { id: string; mark?: string },
     hook: Record<string, string>,
     roleHook: string,
   ) => {
-    const { id, name, levels } = person
+    const { id, name, levels, invitation_revision } = person
     const level = access[id]
     const viewerOnly = !levels.includes('user')
     const box = `${inputId}-${hook['data-project-access-selected-option'] ? 'selected-' : ''}user-${id}`
@@ -331,7 +334,9 @@ function AccessChoiceList({
             {...hook}
             aria-label={id === you ? `${name} (you)` : name}
             checked={!!level}
-            onCheckedChange={(checked) => onPerson(id, name, levels, checked === true)}
+            onCheckedChange={(checked) =>
+              onPerson(id, { name, levels, invitation_revision }, checked === true)
+            }
           />
           <Avatar id={id} size={28} />
           <span className="min-w-0 truncate text-sm">
@@ -395,6 +400,7 @@ function AccessChoiceList({
                   name: (id === you ? youName : names.people.get(id)?.name) ?? 'Someone',
                   levels:
                     id === you ? CREATOR_LEVELS : (names.people.get(id)?.levels ?? ['viewer']),
+                  invitation_revision: names.people.get(id)?.invitation_revision,
                 },
                 { 'data-project-access-selected-option': `user:${id}` },
                 'data-project-access-selected-role',
@@ -428,7 +434,7 @@ function AccessChoiceList({
             {legend('Users')}
             {people.map((row) =>
               personRow(
-                { id: row.id, name: row.name, levels: row.levels, mark: markOf(row) },
+                { ...row, mark: markOf(row) },
                 { 'data-project-access-user-option': row.id },
                 'data-project-role',
               ),
