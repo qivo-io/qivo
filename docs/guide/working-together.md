@@ -49,10 +49,15 @@ method otherwise. To allow passwords on a work invitation, choose
 **Any method** and confirm with **Allow any method**. Qivo sends one new
 invitation with the updated address and method.
 
+Save the address before you change the role or sign-in method, activate
+the seat, grant **Can create projects** or resend the invitation. If Qivo
+keeps an unsaved address, correct it or clear the field and leave it to
+restore the saved address. You can still choose **Inactive** or take away
+the right to create projects.
+
 If another admin changes the recipient, role or sign-in requirement while
-you edit an invitation, check those details again before saving. This
-prevents sending an invitation with a different level of access than you
-intended.
+you edit an invitation, Qivo stops the change. Check those details again
+before you retry, even if you keep the same address.
 
 An organization can send up to 50 invitation emails an hour.
 An invitation held back by that limit says so on the seat, with

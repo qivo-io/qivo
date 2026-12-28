@@ -2674,6 +2674,147 @@ describe("An invitation's address", () => {
     return field
   }
   const choice = () => find<HTMLSelectElement>('select', dialog())
+  const invitation = () => {
+    const anna = snap.profiles.find((p) => p.id === 'anna')
+    if (!anna) throw new Error('Missing invitation')
+    return anna
+  }
+  const refuse = async () => {
+    await act(async () =>
+      pending.at(-1)?.reject(new ConvexError({ code: 'rule', message: 'Address in use' })),
+    )
+  }
+  const retry = async (field: HTMLInputElement) => {
+    await act(async () => {
+      field.focus()
+      field.blur()
+    })
+  }
+
+  it('checks a refused correction against the role it began with and each change since review', async () => {
+    await load()
+    invitation().org_role = 'viewer'
+    await show()
+    const field = await edit(false, 'taken@example.test')
+    await refuse()
+    expect(field.value).toBe('taken@example.test')
+    await act(async () => field.focus())
+    await type(field, 'corrected@example.test')
+    invitation().org_role = 'admin'
+    await act(async () => server.rerun())
+    await act(async () => field.blur())
+    expect(pending).toHaveLength(1)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    invitation().org_role = 'viewer'
+    await act(async () => server.rerun())
+    await retry(field)
+    expect(pending).toHaveLength(1)
+    expect(field.value).toBe('corrected@example.test')
+    await retry(field)
+    expect(pending[1].args).toMatchObject({
+      patch: { email: 'corrected@example.test' },
+      expected_invitation: { org_role: 'viewer' },
+    })
+  })
+
+  it('keeps checking the destination policy after a wait for sign-in settings', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    await show()
+    const domains = network.onUpdate.mock.calls.find(
+      ([ref]) => getFunctionName(ref) === 'signIn:domains',
+    )
+    await act(async () => domains![3](new Error('Offline')))
+    expect(find<HTMLButtonElement>('[data-can-create-projects="anna"]').disabled).toBe(true)
+    const field = await edit()
+    expect(pending).toHaveLength(0)
+    await act(async () => publishDomains([{ domain: 'example.test', method: 'google' }]))
+    await retry(field)
+    expect(pending).toHaveLength(0)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    await retry(field)
+    expect(pending[0].args.expected_invitation).toMatchObject({ new_domain_method: 'google' })
+  })
+
+  it('keeps grants and resends off until the row shows the accepted address', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    extra.deliveries.push({
+      profile_id: 'anna',
+      email: 'anna@xn--bcher-kva.de',
+      state: 'held',
+      since: '2026-10-01T10:00:00.000Z',
+      free_at: null,
+    })
+    await show()
+    const blocked = () => [
+      find<HTMLOptionElement>('[data-user-role="anna"] option[value="admin"]').disabled,
+      find<HTMLSelectElement>('[aria-label="Sign-in method for Anna Berg"]').disabled,
+      find<HTMLButtonElement>('[data-can-create-projects="anna"]').disabled,
+      find<HTMLButtonElement>('[data-invite-again="anna"]').disabled,
+    ]
+    const field = await edit()
+    expect(blocked()).toEqual([true, true, true, true])
+    await act(async () => pending[0].resolve(null))
+    expect(field.value).toBe('anna@example.test')
+    expect(blocked()).toEqual([true, true, true, true])
+    invitation().email = 'anna@example.test'
+    await act(async () => server.rerun())
+    expect(blocked()).toEqual([false, false, false, false])
+    await act(async () => publishDomains([{ domain: 'example.test', method: 'google' }]))
+    await click(find('[data-can-create-projects="anna"]'))
+    expect(pending[1].args.expected_invitation).toMatchObject({
+      email: 'anna@example.test',
+      original_domain_method: 'google',
+    })
+  })
+
+  it('allows deactivation but no promotion or reactivation until a refused draft is discarded', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    invitation().can_create_projects = true
+    await show()
+    const field = await edit(false, 'taken@example.test')
+    await refuse()
+    const role = find<HTMLSelectElement>('[data-user-role="anna"]')
+    const method = find<HTMLSelectElement>('[aria-label="Sign-in method for Anna Berg"]')
+    expect(method.disabled).toBe(true)
+    const name = find<HTMLInputElement>('input[data-user-name="anna"]')
+    await click(find('[data-can-create-projects="anna"]'))
+    expect(pending[1].args.patch).toEqual({ can_create_projects: false })
+    expect(pending[1].args).not.toHaveProperty('expected_invitation')
+    expect(document.activeElement).toBe(name)
+    expect(find<HTMLOptionElement>('[value="admin"]', role).disabled).toBe(true)
+    expect(role.disabled).toBe(false)
+    expect(find<HTMLOptionElement>('[value="inactive"]', role).disabled).toBe(false)
+    await act(async () => {
+      role.focus()
+      role.value = 'inactive'
+      role.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(pending[2]).toMatchObject({ name: 'profiles:deactivate', args: { id: 'anna' } })
+    invitation().active = false
+    await act(async () => server.rerun())
+    await act(async () => pending[2].resolve(null))
+    expect(role.disabled).toBe(true)
+    expect(document.activeElement).toBe(name)
+    expect(field.value).toBe('taken@example.test')
+    await act(async () => field.focus())
+    await type(field, '')
+    await act(async () => field.blur())
+    expect(field.value).toBe('anna@xn--bcher-kva.de')
+    expect(role.disabled).toBe(false)
+    expect(method.disabled).toBe(false)
+  })
 
   it('checks the recipient and sign-in policy when promoting an invited person', async () => {
     await load()
@@ -2701,12 +2842,18 @@ describe("An invitation's address", () => {
     await load()
     await show()
     const field = find<HTMLSelectElement>(selector)
-    await act(async () => field.focus())
-    const anna = snap.profiles.find((p) => p.id === 'anna')
-    if (!anna) throw new Error('Missing invitation')
-    anna.email = 'other@example.test'
+    const label = field.closest('label')
+    await act(async () => {
+      if (label) label.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      else field.focus()
+    })
+    invitation().email = 'other@example.test'
     await act(async () => server.rerun())
     await act(async () => {
+      const option = find(`option[value="${value}"]`, field)
+      option.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      option.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: field }))
+      field.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: option }))
       field.value = value
       field.dispatchEvent(new Event('change', { bubbles: true }))
     })
@@ -2715,6 +2862,12 @@ describe("An invitation's address", () => {
       expect.stringMatching(/invitation.*changed/i),
       'error',
     )
+    await act(async () => {
+      field.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      field.value = value
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(pending[0].args.expected_invitation).toMatchObject({ email: 'other@example.test' })
   })
 
   it('blocks an address correction when the invitation is promoted during confirmation', async () => {

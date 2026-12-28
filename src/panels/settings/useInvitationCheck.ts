@@ -1,26 +1,45 @@
-import { useRef } from 'react'
-import type { WorkMethod } from '@/lib/workSignIn'
+import { type FocusEvent, type PointerEvent, useRef } from 'react'
+import type { useInviteDomains } from '@/lib/inviteMethods'
 import type { PersonShown } from '../../store/planner'
 
-export type RequiredMethod = (email: string) => WorkMethod | undefined
+export type InviteDomains = ReturnType<typeof useInviteDomains>
 
-export function useInvitationCheck(user: PersonShown, requiredMethod: RequiredMethod) {
-  const began = useRef<{ user: PersonShown; requiredMethod: RequiredMethod } | null>(null)
+export function useInvitationCheck(user: PersonShown, domains: InviteDomains) {
+  const began = useRef<{ user: PersonShown; domains: InviteDomains } | null>(null)
   function begin() {
-    began.current = user.pending ? { user, requiredMethod } : null
+    began.current = user.pending ? { user, domains } : null
+  }
+  function beginIfNeeded() {
+    if (!began.current) begin()
+  }
+  const menu = {
+    onPointerDown(event: PointerEvent) {
+      if (event.target instanceof Element && !event.target.closest('option, optgroup')) begin()
+    },
+    onFocus: beginIfNeeded,
+    onKeyDown: beginIfNeeded,
+    onBlur({ relatedTarget, currentTarget }: FocusEvent) {
+      if (relatedTarget instanceof Node && !currentTarget.contains(relatedTarget))
+        began.current = null
+    },
   }
   function current(destination?: string) {
     const seen = began.current
-    began.current = null
+    if (!destination) began.current = null
+    if (user.pending && !domains.ready) {
+      window.showToast?.('Wait for current sign-in settings and try again.', 'error')
+      return false
+    }
     if (
       seen &&
       (!user.pending ||
         (!destination && seen.user.email !== user.email) ||
         seen.user.orgRole !== user.orgRole ||
         seen.user.signInMethod !== user.signInMethod ||
-        seen.requiredMethod(seen.user.email ?? '') !== requiredMethod(user.email ?? '') ||
-        (destination && seen.requiredMethod(destination) !== requiredMethod(destination)))
+        seen.domains.required(seen.user.email ?? '') !== domains.required(user.email ?? '') ||
+        (destination && seen.domains.required(destination) !== domains.required(destination)))
     ) {
+      if (destination) begin()
       window.showToast?.(
         'The invitation or sign-in settings changed. Check the invitation and try again.',
         'error',
@@ -29,5 +48,5 @@ export function useInvitationCheck(user: PersonShown, requiredMethod: RequiredMe
     }
     return true
   }
-  return { begin, current }
+  return { begin, menu, current }
 }

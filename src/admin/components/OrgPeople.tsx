@@ -220,7 +220,7 @@ function PersonRow({
     const target = returnFocus.current
     if (busy !== '' || !target) return
     returnFocus.current = null
-    if (focusLost()) restoreFocus(target)
+    if (focusLost()) restoreFocus(target.isConnected ? target : fallbackFocus.current())
   }, [busy])
   useEffect(
     () => () => {
@@ -236,7 +236,8 @@ function PersonRow({
     returnFocus.current = active instanceof HTMLElement && row?.contains(active) ? active : null
     const neighbor = row?.nextElementSibling ?? row?.previousElementSibling
     const card = row?.closest('[data-org-people]')
-    fallbackFocus.current = () => firstControl(neighbor) ?? firstControl(card)
+    fallbackFocus.current = () =>
+      firstControl(rowRef.current) ?? firstControl(neighbor) ?? firstControl(card)
     const release = beginUpdateBlock()
     setBusy(label)
     onError('')

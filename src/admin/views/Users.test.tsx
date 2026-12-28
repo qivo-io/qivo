@@ -236,6 +236,14 @@ describe('the Users page', () => {
     ])
   })
 
+  it('returns focus to search when a promotion clears the table for reload', async () => {
+    const promote = row('Ada').querySelector('button')!
+    await act(async () => promote.focus())
+    await click('Ada', 'Make org admin')
+    expect(names()).toEqual([])
+    expect(document.activeElement).toBe(host.querySelector('[aria-label="Search users"]'))
+  })
+
   it('names the login of a row with no organization, and the seat of a seat row', async () => {
     await click('Loose', 'Recovery link')
     await click('Loose', 'Unban')

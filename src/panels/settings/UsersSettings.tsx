@@ -102,7 +102,7 @@ import {
   WAITING,
 } from './UserControls'
 import { agentEditAccess, useAgentAccess } from './useAgentAccess'
-import { useInvitationCheck } from './useInvitationCheck'
+import { type InviteDomains, useInvitationCheck } from './useInvitationCheck'
 import type { PersonSettingsRead } from './usePersonSettings'
 
 /* How long typing pauses before the Add row says why an address is refused. */
@@ -437,7 +437,7 @@ function AgentKeyPanel({
 
 /** What the page tells a row, and what a row tells the page. */
 type RowContext = {
-  domains: ReturnType<typeof useInviteDomains>
+  domains: InviteDomains
   pictures: {
     open?: string
     edit: (edit: PictureEdit) => void
@@ -457,6 +457,7 @@ type RowContext = {
   setOpenKeys: (id: string | null) => void
   onKeysChanged: () => void
   onUnsaved: (field: string) => (id: string, unsaved: boolean) => void
+  addressHeld: (id: string) => boolean
   /** Hides person `id`'s row while their removal `removal` is on its way
       and once the server accepted it, then runs `done`; a refused one
       shows the row again. */
@@ -494,7 +495,9 @@ function PersonSignIn({
   const current = user.pending ? user.signInMethod : answer?.sign_in_method
   const email = user.email ?? answer?.email ?? ''
   const required = ctx.domains.required(email)
-  const invitation = useInvitationCheck(user, ctx.domains.required)
+  const addressHeld = ctx.addressHeld(user.id)
+  const methodDisabled = waiting || saving || addressHeld || !ctx.domains.ready
+  const invitation = useInvitationCheck(user, ctx.domains)
   const self = user.id === P.CURRENT_USER
   const stale =
     change &&
@@ -522,7 +525,7 @@ function PersonSignIn({
   const question = shown.change
 
   function beforeSave(address: AddressChange) {
-    if (!ctx.domains.ready || !current) {
+    if (!current) {
       window.showToast?.('Wait for current sign-in settings and try again.', 'error')
       return
     }
@@ -542,7 +545,7 @@ function PersonSignIn({
   const emailField = user.orgRole !== 'guest' && (
     <UserEmail
       user={user}
-      requiredMethod={ctx.domains.required}
+      domains={ctx.domains}
       waiting={waiting}
       beforeSave={beforeSave}
       onUnsaved={ctx.onUnsaved('email')}
@@ -552,8 +555,7 @@ function PersonSignIn({
   if (!current || DEMO_MODE || !P.isAdmin()) return emailField
 
   function choose(method: SignInMethod) {
-    if (!current || method === current || required || waiting || saving || !ctx.domains.ready)
-      return
+    if (!current || method === current || required || methodDisabled) return
     if (!invitation.current()) return
     if (!user.pending || method === 'any') {
       setError('')
@@ -637,8 +639,7 @@ function PersonSignIn({
       {emailField}
       <label
         htmlFor={methodId}
-        onFocus={invitation.begin}
-        onPointerDown={invitation.begin}
+        {...invitation.menu}
         className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-xs text-text-2"
       >
         Sign-in method
@@ -647,7 +648,7 @@ function PersonSignIn({
           label={`Sign-in method for ${user.name}`}
           value={required ?? current}
           locked={required && 'Required by the email domain.'}
-          disabled={waiting || saving || !ctx.domains.ready}
+          disabled={methodDisabled}
           className="h-control-sm w-36 max-w-full"
           onChange={choose}
         />
@@ -830,11 +831,19 @@ function UserRow({
           </Button>
         )}
         {ctx.rightColumn && (
-          <ProjectRightCell user={u} labelled={labelled} waiting={waiting} onAccepted={learn} />
+          <ProjectRightCell
+            user={u}
+            domains={ctx.domains}
+            addressHeld={ctx.addressHeld(id)}
+            labelled={labelled}
+            waiting={waiting}
+            onAccepted={learn}
+          />
         )}
         <UserRoleSelect
           user={u}
           domains={ctx.domains}
+          addressHeld={ctx.addressHeld(id)}
           isSelf={isSelf}
           lastAdmin={lastAdmin}
           waiting={waiting}
@@ -1183,8 +1192,8 @@ export function OrgUsersPage({
     () => new Map(),
   )
   const [adding, setAdding] = useStateS(false)
-  // the fields that hold their row, with unsaved text or a save the server
-  // has not answered (UserControls.tsx useHeldRow), by person
+  // the fields that hold their row until a draft is resolved or the row
+  // shows its accepted address (UserControls.tsx useHeldRow), by person
   const [drafts, setDrafts] = useStateS<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map())
   // the people removed here, hidden while the removal is on its way and
   // once the server accepted it; a refused one comes back
@@ -1401,6 +1410,7 @@ export function OrgUsersPage({
     setOpenKeys,
     onKeysChanged,
     onUnsaved,
+    addressHeld: (id) => drafts.get(id)?.has('email') ?? false,
     onRemove: (id, removal, done) => {
       setRemoved((was) => new Set(was).add(id))
       void removal.then((accepted) => {

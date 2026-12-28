@@ -94,9 +94,9 @@ vi.mock('../convex', () => ({
   runAction: async (ref: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(ref)
     if (name === 'adminStats:listOrgs') return [ORG]
-    if (name === 'adminPeople:orgDetail') return DETAIL
     if (server.held.has(name))
       return new Promise((resolve, reject) => server.held.set(name, { resolve, reject }))
+    if (name === 'adminPeople:orgDetail') return DETAIL
     throw new Error(`unexpected action ${name}`)
   },
 }))
@@ -178,6 +178,30 @@ describe("an organization's page", () => {
     })
     expect(role.value).toBe('user')
     expect(people().querySelector('[role="alert"]')?.textContent).toBe('Recipient changed.')
+  })
+
+  it('focuses the locked role after promoting the only active admin', async () => {
+    const role = people().querySelector<HTMLSelectElement>('[aria-label="Role for Sam"]')!
+    server.mutate.mockResolvedValueOnce(null)
+    hold('adminPeople:orgDetail')
+    await act(async () => {
+      role.focus()
+      role.value = 'admin'
+      role.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await answer('adminPeople:orgDetail', (held) =>
+      held.resolve({
+        ...DETAIL,
+        members: DETAIL.members.map((member) => {
+          if (member.name === 'Sam') return { ...member, org_role: 'admin' }
+          if (member.name === 'Ada') return { ...member, active: false }
+          return member
+        }),
+      }),
+    )
+    const locked = people().querySelector('[data-locked-role]')
+    expect(locked?.closest('tr')?.textContent).toContain('Sam')
+    expect(document.activeElement).toBe(locked)
   })
 
   it('copies the failed invitation for the displayed recipient and never shows the link on failure', async () => {

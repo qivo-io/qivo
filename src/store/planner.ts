@@ -16711,7 +16711,11 @@ const PLANNER = {
       if (
         shown.pending &&
         !shown.isAgent &&
-        (wire.email !== undefined || wire.sign_in_method || wire.org_role || wire.active)
+        (wire.email !== undefined ||
+          wire.sign_in_method ||
+          wire.org_role ||
+          wire.active ||
+          wire.can_create_projects)
       ) {
         args.expected_invitation = {
           email: shown.email ?? null,

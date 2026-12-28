@@ -26,6 +26,7 @@ import { LimitedInput } from '../../components/LimitedField'
 import { fmtTime } from '../../lib/dates'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { cleanName, limitSentence, overLimit, wholeIn } from '../../lib/fieldLimits'
+import { restoreFocus } from '../../lib/focusVisibility'
 import {
   INVITE_UNCHECKED,
   type InviteDelivery,
@@ -41,7 +42,7 @@ import { DEFAULT_PLANNABLE_HOURS } from '../../lib/workload'
 import type { FieldSave, PersonShown, SettingsPersonRow, UserPatch } from '../../store/planner'
 import { P } from '../../store/planner'
 import { DraftConflictLine } from './controls'
-import { type RequiredMethod, useInvitationCheck } from './useInvitationCheck'
+import { type InviteDomains, useInvitationCheck } from './useInvitationCheck'
 
 /** What a control says while its page's read of the person is not
     current. */
@@ -75,23 +76,23 @@ const learning = (
 /** Tells `onUnsaved` whether a field holds its row, as that changes, and
     false when the field goes, so a list can keep the row on screen while a
     search or a page move would hide it. A field holds its row while its
-    draft is unsaved and while a save it sent waits for the server. The
+    draft is unresolved and while a save it sent waits for the server. The
     store paints a sent save at once, which reads as saved, so without the
     wait a refusal would find no field to bring the typed text and its
-    conflict back in. Answers `send`, which makes a save through `write`
+    conflict back in. Its `send` makes a save through `write`
     with `save` and counts it until the server answers it (FieldSave
     onSettled), or at once when the store refused it before sending. */
 function useHeldRow(
   id: string,
-  unsaved: boolean,
+  unresolved: boolean,
   onUnsaved: ((id: string, unsaved: boolean) => void) | undefined,
 ) {
   // the saves sent and not answered yet
   const [sending, setSending] = useStateS(0)
-  const held = unsaved || sending > 0
-  useEffectS(() => onUnsaved?.(id, held), [id, held])
-  useEffectS(() => () => onUnsaved?.(id, false), [id])
-  return (save: FieldSave, write: (save: FieldSave) => boolean): boolean => {
+  const held = unresolved || sending > 0
+  React.useLayoutEffect(() => onUnsaved?.(id, held), [id, held])
+  React.useLayoutEffect(() => () => onUnsaved?.(id, false), [id])
+  const send = (save: FieldSave, write: (save: FieldSave) => boolean): boolean => {
     let open = true
     const settle = () => {
       if (!open) return
@@ -103,6 +104,7 @@ function useHeldRow(
     if (!sent) settle()
     return sent
   }
+  return { send, held, sending: sending > 0 }
 }
 
 // Roster renames commit on blur and affect this organization only. Account
@@ -129,7 +131,7 @@ export function UserName({
 }) {
   const canEdit = P.isAdmin() && !waiting
   const draft = useSavedDraft(`${user.id}:name`, user.name, PERSON_NAME, 'name', !canEdit)
-  const send = useHeldRow(user.id, draft.unsaved, onUnsaved)
+  const { send } = useHeldRow(user.id, draft.unsaved, onUnsaved)
   const v = draft.text
   // Measure the proportional text so adjacent identity chips stay close.
   const mirror = React.useRef<HTMLSpanElement>(null)
@@ -253,10 +255,12 @@ export function InviteLabel({
   user,
   className,
   waiting = false,
+  addressHeld = false,
 }: {
   user: Pick<ShownPerson, 'id' | 'orgId'>
   className?: string
   waiting?: boolean
+  addressHeld?: boolean
 }) {
   const reads = useInviteRows()
   const row = reads?.rows.get(user.id)
@@ -279,7 +283,13 @@ export function InviteLabel({
           {label.text}
         </span>
       </HoverTooltip>
-      <SendAgain orgId={user.orgId} seat={user.id} row={row} waiting={waiting} />
+      <SendAgain
+        orgId={user.orgId}
+        seat={user.id}
+        row={row}
+        waiting={waiting}
+        addressHeld={addressHeld}
+      />
     </>
   )
 }
@@ -296,11 +306,13 @@ function SendAgain({
   seat,
   row,
   waiting = false,
+  addressHeld = false,
 }: {
   orgId: string
   seat: string
   row: InviteDeliveryRow | undefined
   waiting?: boolean
+  addressHeld?: boolean
 }) {
   const state = row?.state
   // a failed send waits for the hour too, since it counts against the same cap
@@ -314,9 +326,11 @@ function SendAgain({
       content={
         waiting
           ? WAITING
-          : capped
-            ? `Available after ${fmtTime(new Date(freeAt))}`
-            : 'Email the invitation again'
+          : addressHeld
+            ? 'Check the invitation address first.'
+            : capped
+              ? `Available after ${fmtTime(new Date(freeAt))}`
+              : 'Email the invitation again'
       }
     >
       <Button
@@ -324,9 +338,9 @@ function SendAgain({
         variant="unstyled"
         data-invite-again={seat}
         {...(waiting ? { 'data-user-waiting': '' } : {})}
-        disabled={waiting || capped || sending}
+        disabled={waiting || addressHeld || capped || sending}
         onClick={() => {
-          if (waiting) return
+          if (waiting || addressHeld) return
           setSending(true)
           void P.sendInvitationAgain(orgId, seat).finally(() => setSending(false))
         }}
@@ -416,18 +430,18 @@ export type AddressChange = {
 // and an address changed elsewhere while it is typed shows under it, and
 // nothing saves until Use saved or Keep mine. `waiting` shows the address
 // read-only while the page's read is not current; `onUnsaved` hears whether
-// the field holds its row, with a typed address unsaved or a change the
-// server has not answered (useHeldRow).
+// the field holds its row until the address on screen matches the row
+// and the server has answered the save (useHeldRow).
 export function UserEmail({
   user,
-  requiredMethod,
+  domains,
   waiting = false,
   beforeSave,
   onUnsaved,
   onAccepted,
 }: {
   user: ShownPerson
-  requiredMethod: RequiredMethod
+  domains: InviteDomains
   waiting?: boolean
   beforeSave: (change: AddressChange) => void
   onUnsaved?: (id: string, unsaved: boolean) => void
@@ -435,8 +449,10 @@ export function UserEmail({
 }) {
   const canEdit = !DEMO_MODE && P.isAdmin() && user.pending && !waiting
   const draft = useSavedDraft(`${user.id}:email`, user.email, EMAIL, 'email', !canEdit)
-  const invitation = useInvitationCheck(user, requiredMethod)
-  const send = useHeldRow(user.id, draft.unsaved, onUnsaved)
+  const invitation = useInvitationCheck(user, domains)
+  const unresolved = draft.unsaved || !draft.isSaved(draft.text)
+  const { send, held, sending } = useHeldRow(user.id, unresolved, onUnsaved)
+  const hintId = React.useId()
   const write = (next: string, email: string | null, choice?: AddressMethod) => {
     const save = draft.save(next).as('email')
     const patch: UserPatch = { email: next }
@@ -450,7 +466,7 @@ export function UserEmail({
     }
     if (
       !send(save, (sent) =>
-        P.updateUser(user.id, patch, learning(sent, fields, onAccepted), user, requiredMethod),
+        P.updateUser(user.id, patch, learning(sent, fields, onAccepted), user, domains.required),
       )
     )
       draft.discard()
@@ -458,7 +474,7 @@ export function UserEmail({
   const commit = (event: React.FocusEvent<HTMLInputElement>) => {
     const next = draft.text.trim()
     if (next === '' || draft.isSaved(next)) return draft.showSaved()
-    if (draft.conflict || P.refusePausedEdit()) return
+    if (!draft.unsaved || draft.conflict || P.refusePausedEdit()) return
     const email = cleanEmail(next)
     if (!email) return write(next, null)
     if (!invitation.current(email)) return
@@ -492,17 +508,17 @@ export function UserEmail({
   }
   return (
     <div className="min-w-0">
-      <div className="[display:flex] [align-items:center] [gap:6px]">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
         <Input
           value={draft.text}
           onChange={(e) => {
-            if (!draft.unsaved) invitation.begin()
+            if (!unresolved) invitation.begin()
             draft.edit(e.target.value)
           }}
           onBlur={commit}
           data-user-email={user.id}
           aria-label={`Email address for ${user.name}`}
-          aria-describedby={draft.conflict ? draft.conflictId : undefined}
+          aria-describedby={draft.conflict ? draft.conflictId : held ? hintId : undefined}
           type="email"
           spellCheck={false}
           autoCapitalize="off"
@@ -518,12 +534,19 @@ export function UserEmail({
               e.currentTarget.blur()
             }
           }}
-          className="h-control-xs min-w-0 flex-1 border-transparent bg-transparent px-[5px] py-0 font-sans text-sm text-text-1 hover:border-border focus:bg-hover"
+          className="h-control-xs min-w-0 flex-[1_1_10rem] border-transparent bg-transparent px-[5px] py-0 font-sans text-sm text-text-1 hover:border-border focus:bg-hover"
         />
-        <InviteLabel user={user} className="[flex-shrink:0]" />
+        <InviteLabel user={user} addressHeld={held} className="min-w-0 pl-1.5 wrap-anywhere" />
       </div>
       <div className="pl-[5px]">
         <DraftConflictLine draft={draft} text={EMAIL.text} compact />
+        {held && !draft.conflict && (
+          <p id={hintId} className="mt-1 text-xs text-text-2">
+            {sending || !draft.unsaved
+              ? 'Saving address…'
+              : 'Save the address or clear the field to restore the saved address.'}
+          </p>
+        )}
       </div>
     </div>
   )
@@ -569,7 +592,7 @@ export function PlannableHoursInput({
     'plannable hours',
     !canEdit || user.isAgent,
   )
-  const send = useHeldRow(user.id, draft.unsaved, onUnsaved)
+  const { send } = useHeldRow(user.id, draft.unsaved, onUnsaved)
   // a number refused on blur stays typed and marked until it changes, or
   // its draft goes (Use saved, Discard)
   const [refused, setRefused] = useStateS(false)
@@ -653,6 +676,27 @@ export function PlannableHoursInput({
   )
 }
 
+function useAccessFocus(disabled: boolean) {
+  const focused = useRefS<HTMLElement | null>(null)
+  React.useLayoutEffect(() => {
+    const control = focused.current
+    if (!disabled || !control) return
+    focused.current = null
+    const active = document.activeElement
+    if (active !== document.body && !control.contains(active)) return
+    const row = control.closest('[data-user-row]')
+    restoreFocus(row?.querySelector<HTMLInputElement>('input[data-user-name]'))
+  }, [disabled])
+  return {
+    onFocusCapture(event: React.FocusEvent<HTMLElement>) {
+      focused.current = event.currentTarget
+    },
+    onBlurCapture(event: React.FocusEvent<HTMLElement>) {
+      if (!event.currentTarget.matches(':disabled')) focused.current = null
+    },
+  }
+}
+
 /* The roster's "Can create projects" column, shown only while the org's
    setting is Selected users. Every desktop row gets a cell of the same width
    right before the role select, so the column lines up under its one header
@@ -666,11 +710,15 @@ export function PlannableHoursInput({
    checked against the earlier write's value. */
 export function ProjectRightCell({
   user,
+  domains,
+  addressHeld,
   labelled,
   waiting = false,
   onAccepted,
 }: {
   user: ShownPerson
+  domains: InviteDomains
+  addressHeld: boolean
   labelled: boolean
   waiting?: boolean
   onAccepted?: OnAccepted
@@ -682,9 +730,12 @@ export function ProjectRightCell({
   // an accepted change before the write answers
   const [sent, setSent] = useStateS<{ on: boolean; write: number } | null>(null)
   const writes = React.useRef(0)
-  if (labelled && box === null) return null
   const inputId = `can-create-projects-${user.id}`
-  const locked = box === 'locked' || waiting
+  const checked = box === 'locked' || (sent?.on ?? !!user.canCreateProjects)
+  const grantBlocked = user.pending && (addressHeld || !domains.ready)
+  const locked = box === 'locked' || waiting || (!checked && grantBlocked)
+  const focus = useAccessFocus(!checked && grantBlocked)
+  if (labelled && box === null) return null
   return (
     <div
       data-project-right-cell={user.id}
@@ -700,14 +751,15 @@ export function ProjectRightCell({
         >
           <Checkbox
             id={inputId}
+            {...focus}
             data-can-create-projects={user.id}
             aria-label={`${user.name} can create projects`}
-            checked={box === 'locked' || (sent?.on ?? !!user.canCreateProjects)}
+            checked={checked}
             disabled={locked}
             title={waiting ? WAITING : undefined}
-            onCheckedChange={(checked) => {
-              const on = checked === true
-              if (waiting || P.refusePausedEdit()) return
+            onCheckedChange={(next) => {
+              const on = next === true
+              if (waiting || (on && grantBlocked) || P.refusePausedEdit()) return
               // the person as the box showed them, with an earlier write's
               // value while it waits
               const shown = { ...user, canCreateProjects: sent?.on ?? user.canCreateProjects }
@@ -717,7 +769,8 @@ export function ProjectRightCell({
               // an older write's answer leaves the newer one's value
               const settle = () => setSent((was) => (was?.write === write ? null : was))
               const save = learning({ onSettled: settle }, { can_create_projects: on }, onAccepted)
-              if (!P.updateUser(user.id, { canCreateProjects: on }, save, shown)) settle()
+              const required = on && user.pending ? domains.required : undefined
+              if (!P.updateUser(user.id, { canCreateProjects: on }, save, shown, required)) settle()
               window.showToast?.(
                 on
                   ? `${user.name} can create projects`
@@ -765,19 +818,21 @@ export function ProjectRightHeader() {
 export function UserRoleSelect({
   user,
   domains,
+  addressHeld,
   isSelf,
   lastAdmin,
   waiting = false,
   onAccepted,
 }: {
   user: ShownPerson
-  domains: { ready: boolean; required: RequiredMethod }
+  domains: InviteDomains
+  addressHeld: boolean
   isSelf: boolean
   lastAdmin: boolean
   waiting?: boolean
   onAccepted?: OnAccepted
 }) {
-  const invitation = useInvitationCheck(user, domains.required)
+  const invitation = useInvitationCheck(user, domains)
   const value = !user.active
     ? 'inactive'
     : user.orgRole === 'admin'
@@ -788,6 +843,8 @@ export function UserRoleSelect({
   // Agents can be viewers, but admin access would bypass project grants and
   // is refused by the server.
   const canBeAdmin = !user.isAgent
+  const disabled = lastAdmin || waiting || (addressHeld && !user.active)
+  const focus = useAccessFocus(addressHeld && !user.active)
   const title = waiting
     ? WAITING
     : lastAdmin
@@ -802,10 +859,10 @@ export function UserRoleSelect({
       data-user-role={user.id}
       aria-label={`Organization role for ${user.name}`}
       value={value}
-      disabled={lastAdmin || waiting}
+      disabled={disabled}
       title={title}
-      onPointerDown={invitation.begin}
-      onFocus={invitation.begin}
+      {...focus}
+      {...invitation.menu}
       onChange={(e) => {
         if (lastAdmin || waiting) return
         const v = e.target.value as UserPatch['orgRole'] | 'inactive'
@@ -820,11 +877,7 @@ export function UserRoleSelect({
             user,
           )
         else {
-          if (user.pending && !domains.ready) {
-            window.showToast?.('Wait for current sign-in settings and try again.', 'error')
-            return
-          }
-          if (!invitation.current()) return
+          if (addressHeld || !invitation.current()) return
           const patch: UserPatch = {}
           const fields: Partial<SettingsPersonRow> = {}
           if (v !== user.orgRole) {
@@ -843,12 +896,20 @@ export function UserRoleSelect({
           P.updateUser(user.id, patch, learning({}, fields, onAccepted), user, domains.required)
         }
       }}
-      style={{ opacity: lastAdmin || waiting ? 0.55 : 1 }}
+      style={{ opacity: disabled ? 0.55 : 1 }}
       className="h-control-sm w-[132px] shrink-0 bg-surface-1 text-sm font-sans"
     >
-      {canBeAdmin && <option value="admin">{ORG_ROLE_LABELS.admin}</option>}
-      <option value="user">{ORG_ROLE_LABELS.user}</option>
-      <option value="viewer">{ORG_ROLE_LABELS.viewer}</option>
+      {canBeAdmin && (
+        <option value="admin" disabled={addressHeld && value !== 'admin'}>
+          {ORG_ROLE_LABELS.admin}
+        </option>
+      )}
+      <option value="user" disabled={addressHeld && value !== 'user'}>
+        {ORG_ROLE_LABELS.user}
+      </option>
+      <option value="viewer" disabled={addressHeld && value !== 'viewer'}>
+        {ORG_ROLE_LABELS.viewer}
+      </option>
       {/* never offered on your own row: it takes effect at once and there is
           nobody left signed in to undo it */}
       {!isSelf && <option value="inactive">Inactive</option>}
