@@ -61,7 +61,7 @@ import { nameKey } from '../lib/nameKey'
 import { allWordsMatcher } from '../lib/search'
 import { NO_WRITE_ACCESS } from './issues'
 import { nameKeysReady, profileRoleIndex } from './nameKeys'
-import { organizationSeat } from './people'
+import { assertRecipient, organizationSeat, vRecipientRevision } from './people'
 import {
   type AccessSubject,
   assertManagesAccess,
@@ -93,9 +93,19 @@ import {
  * grant on a project (projects.removeAccess), a member leaving a team
  * (teams.removeMember), or a team being deleted (teams.deleteDeep). */
 export const vRemovalChange = v.union(
-  v.object({ kind: v.literal('user_grant'), project_id: v.string(), user_id: v.string() }),
+  v.object({
+    kind: v.literal('user_grant'),
+    project_id: v.string(),
+    user_id: v.string(),
+    expected_recipient: v.optional(vRecipientRevision),
+  }),
   v.object({ kind: v.literal('team_grant'), project_id: v.string(), team_id: v.string() }),
-  v.object({ kind: v.literal('team_member'), team_id: v.string(), user_id: v.string() }),
+  v.object({
+    kind: v.literal('team_member'),
+    team_id: v.string(),
+    user_id: v.string(),
+    expected_recipient: v.optional(vRecipientRevision),
+  }),
   v.object({ kind: v.literal('delete_team'), team_id: v.string() }),
 )
 
@@ -274,6 +284,8 @@ async function planOf(
     await assertNotLead(ctx, project, subject)
     const row = await grantOf(ctx, project, subject)
     if (row === null) return null
+    if (change.kind === 'user_grant' && 'profile' in subject)
+      assertRecipient(subject.profile, change.expected_recipient)
     return {
       people: await withinRoom(() => peopleOf(ctx, subject)),
       projects: await reachedProjects(ctx, project),
@@ -292,7 +304,10 @@ async function planOf(
     if (row === null) return null
     const member = await organizationSeat(ctx, change.user_id)
     const people = new Map<string, Doc<'profiles'>>()
-    if (member !== null && member.org_id === team.org_id) people.set(member.id, member)
+    if (member !== null && member.org_id === team.org_id) {
+      assertRecipient(member, change.expected_recipient)
+      people.set(member.id, member)
+    }
     const reach = await withinRoom(() => teamReach(ctx, team))
     return {
       people,

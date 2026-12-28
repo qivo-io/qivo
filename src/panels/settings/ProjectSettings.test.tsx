@@ -928,6 +928,22 @@ describe('changing access', () => {
     ])
   })
 
+  it('saves a return to Viewer after another admin changes a focused role to User', async () => {
+    await open()
+    expect(roleOf('ada').value).toBe('viewer')
+    await act(async () => roleOf('ada').focus())
+    await elsewhere((snap) => {
+      const grant = snap.access.find((a) => a.profile_id === 'ada')
+      if (!grant) throw new Error('missing access for Ada')
+      grant.level = 'user'
+    })
+    expect(roleOf('ada').value).toBe('user')
+    await select(roleOf('ada'), 'viewer')
+    expect(sent('projects:setAccess')).toMatchObject([
+      { user_id: 'ada', level: 'viewer', expected: { level: 'user' } },
+    ])
+  })
+
   it('uses the recipient from when the role menu opened, even if the row refreshed', async () => {
     const ada = server.snap.profiles.find((p) => p.id === 'ada')
     if (!ada) throw new Error('missing Ada')
@@ -1224,7 +1240,44 @@ describe('changing access', () => {
     expect(grant).not.toHaveProperty('sign_in_method')
   })
 
-  it('looks the address up at the press and sends the level it found as expected', async () => {
+  it('blocks a corrected Viewer confirmation and allows a fresh invitation after clearing', async () => {
+    const val = server.snap.profiles.find((p) => p.id === 'val')
+    if (!val) throw new Error('missing Val')
+    val.auth_user_id = undefined
+    await open()
+    const email = find<HTMLInputElement>('[data-invite-email]')
+    await type(email, 'val@example.test')
+    await click(find('[data-invite-send]'))
+    expect(text('[data-invite-note]')).toContain('Val Viewer')
+    val.email = 'corrected@example.test'
+    await click(find('[data-invite-send]'))
+    expect(sent('projects:inviteGuest')).toEqual([])
+    expect(toasts().at(-1)).toMatch(/recipient changed/i)
+    await type(email, '')
+    await type(email, 'val@example.test')
+    await click(find('[data-invite-send]'))
+    expect(sent('projects:inviteGuest')).toMatchObject([
+      { email: 'val@example.test', level: 'user', expected_target: null },
+    ])
+  })
+
+  it('refuses a Viewer confirmation after a correction back to the same address', async () => {
+    const val = server.snap.profiles.find((p) => p.id === 'val')
+    if (!val) throw new Error('missing Val')
+    val.auth_user_id = undefined
+    await open()
+    await type(find<HTMLInputElement>('[data-invite-email]'), 'val@example.test')
+    await click(find('[data-invite-send]'))
+    val.invitation_revision = 'corrected'
+    await click(find('[data-invite-send]'))
+    expect(sent('projects:inviteGuest')).toEqual([])
+    expect(toasts().at(-1)).toMatch(/recipient changed/i)
+  })
+
+  it('looks the address up at the press and sends the person and level it found as expected', async () => {
+    const leo = server.snap.profiles.find((p) => p.id === 'leo')
+    if (!leo) throw new Error('missing Leo')
+    leo.invitation_revision = 'corrected'
     await open()
     const email = find<HTMLInputElement>('[data-invite-email]')
     await type(email, 'leo@example.test')
@@ -1235,6 +1288,7 @@ describe('changing access', () => {
         email: 'leo@example.test',
         level: 'user',
         expected: { level: 'user' },
+        expected_target: { profile_id: 'leo', invitation_revision: 'corrected' },
       }),
     ])
     expect(find<HTMLButtonElement>('[data-invite-send]').textContent).toBe('Inviting…')
@@ -1244,7 +1298,10 @@ describe('changing access', () => {
     // a new address sends none found
     await type(email, 'new@example.test')
     await click(find('[data-invite-send]'))
-    expect(sent('projects:inviteGuest').at(-1)).toMatchObject({ expected: { level: null } })
+    expect(sent('projects:inviteGuest').at(-1)).toMatchObject({
+      expected: { level: null },
+      expected_target: null,
+    })
     await answer('projects:inviteGuest', undefined, { id: 'new', emailed: true })
     // an organization Viewer can be given Viewer alone, which it says first
     await type(email, 'val@example.test')
@@ -1260,6 +1317,7 @@ describe('changing access', () => {
     expect(sent('projects:inviteGuest').at(-1)).toMatchObject({
       level: 'viewer',
       expected: { level: null },
+      expected_target: { profile_id: 'val', invitation_revision: null },
     })
     await answer('projects:inviteGuest', undefined, { id: 'val', emailed: false })
     // a lookup that fails sends nothing
@@ -1335,7 +1393,12 @@ describe('changing access', () => {
     expect(reads('accessRemovals:preview')).toEqual([
       expect.objectContaining({
         org_id: server.snap.orgs[0].id,
-        change: { kind: 'user_grant', project_id: 'plan', user_id: 'leo' },
+        change: {
+          kind: 'user_grant',
+          project_id: 'plan',
+          user_id: 'leo',
+          expected_recipient: null,
+        },
       }),
     ])
     expect(sent('projects:removeAccess')).toEqual([

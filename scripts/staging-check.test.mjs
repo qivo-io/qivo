@@ -7,9 +7,11 @@ import { LIMITS } from '../convex/lib/limits'
 import { CURSOR_REFUSAL, offsetRefusal } from '../convex/lib/listCursor'
 import { FOCUS_STATUSES } from '../convex/lib/viewReads'
 import {
-  ACCESS_PUT_FIELDS,
-  HELD_TASKS_FIELDS,
   MEMBER_PUT_FIELDS,
+  TEAM_ACCESS_DELETE_FIELDS,
+  TEAM_ACCESS_PUT_FIELDS,
+  USER_ACCESS_DELETE_FIELDS,
+  USER_ACCESS_PUT_FIELDS,
 } from '../convex/machine/bodyFields'
 import { COMMENT_PAGE_MAX } from '../convex/model/comments'
 import { parseExpected } from '../convex/model/expected'
@@ -269,8 +271,10 @@ const beforeArchive = (name) => BODY_PLAN.some((step) => step.name === name)
 describe('staging check REST contract', () => {
   it('expects the body fields the access and member routes take', () => {
     expect(REST_BODY_FIELDS).toEqual({
-      accessPut: [...ACCESS_PUT_FIELDS],
-      heldTasks: [...HELD_TASKS_FIELDS],
+      teamAccessPut: [...TEAM_ACCESS_PUT_FIELDS],
+      userAccessPut: [...USER_ACCESS_PUT_FIELDS],
+      teamAccessDelete: [...TEAM_ACCESS_DELETE_FIELDS],
+      userAccessDelete: [...USER_ACCESS_DELETE_FIELDS],
       memberPut: [...MEMBER_PUT_FIELDS],
     })
   })

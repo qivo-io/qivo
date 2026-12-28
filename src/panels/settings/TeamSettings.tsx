@@ -522,28 +522,32 @@ function TeamFields({
     setAdded((m) => without(m, (gone) => gone === id))
     setDrafts((s) => toggled(s, id, false))
   }
-  const row = (id: string, member: MemberRowAnswer | null, note: string | null) => (
-    <MemberRow
-      key={id}
-      org={org}
-      teamId={teamId}
-      id={id}
-      answer={member}
-      added={added.get(id)}
-      note={note}
-      canManage={canManage}
-      canManageMembers={canManageMembers}
-      blocked={blocked}
-      armed={confirm.armed === `m:${id}`}
-      checking={removal.checking(teamRemoval(teamId, id, org, ''))}
-      onRemove={(shownName, at) =>
-        confirm.press(`m:${id}`, () =>
-          removal.press(teamRemoval(teamId, id, org, shownName, name), at, () => left(id)),
-        )
-      }
-      onUnsaved={onUnsaved}
-    />
-  )
+  const row = (id: string, member: MemberRowAnswer | null, note: string | null) => {
+    const addition = added.get(id)
+    const revision = (member ?? addition)?.invitation_revision ?? null
+    const key = JSON.stringify([id, revision])
+    const change = (label: string) => teamRemoval(teamId, id, org, label, name, revision)
+    return (
+      <MemberRow
+        key={id}
+        org={org}
+        teamId={teamId}
+        id={id}
+        answer={member}
+        added={addition}
+        note={note}
+        canManage={canManage}
+        canManageMembers={canManageMembers}
+        blocked={blocked}
+        armed={confirm.armed === key}
+        checking={removal.checking(change(''))}
+        onRemove={(shownName, at) =>
+          confirm.press(key, () => removal.press(change(shownName), at, () => left(id)))
+        }
+        onUnsaved={onUnsaved}
+      />
+    )
+  }
   const items: ReactNode[] = kept.map((id) =>
     row(id, known.current.get(id) ?? null, added.has(id) ? 'Added' : 'Not in this list'),
   )

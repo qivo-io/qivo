@@ -980,6 +980,7 @@ export async function removeTeamMemberCore(
     team: Doc<'teams'>
     profileId: string
     held: HeldTasks
+    expectedRecipient?: string | null
     now: string
     provenance?: string
   },
@@ -991,7 +992,10 @@ export async function removeTeamMemberCore(
   if (row === null) return { removed: false, stranded: [], kept_as_viewer: [], reassigned: [] }
   const member = await organizationSeat(ctx, a.profileId)
   const people = new Map<string, Doc<'profiles'>>()
-  if (member !== null && member.org_id === team.org_id) people.set(member.id, member)
+  if (member !== null && member.org_id === team.org_id) {
+    assertRecipient(member, a.expectedRecipient)
+    people.set(member.id, member)
+  }
   // a removed person's membership that waits for its cleanup counts
   // through the removal (model/teamCounts.ts)
   const countedIn = member === null ? await countingOrgOf(ctx, a.profileId) : countingOrg(member)

@@ -269,14 +269,24 @@ describe('removing access through the server preview', () => {
           'accessRemovals:preview',
           JSON.stringify({
             org_id: org,
-            change: { kind: 'user_grant', project_id: work, user_id: 'leo' },
+            change: {
+              kind: 'user_grant',
+              project_id: work,
+              user_id: 'leo',
+              expected_recipient: null,
+            },
           }),
         ],
         [
           'accessRemovals:preview',
           JSON.stringify({
             org_id: org,
-            change: { kind: 'team_member', team_id: 'crew', user_id: 'ann' },
+            change: {
+              kind: 'team_member',
+              team_id: 'crew',
+              user_id: 'ann',
+              expected_recipient: null,
+            },
           }),
         ],
         [
@@ -539,7 +549,13 @@ describe('removing access through the server preview', () => {
       expect(requests).toEqual([
         {
           name: 'projects:removeAccess',
-          args: { org_id: org, id: work, user_id: 'leo', on_held_tasks: 'keep_as_viewer' },
+          args: {
+            org_id: org,
+            id: work,
+            user_id: 'leo',
+            expected_recipient: null,
+            on_held_tasks: 'keep_as_viewer',
+          },
         },
       ])
     })
@@ -678,6 +694,7 @@ describe('removing access through the server preview', () => {
             org_id: org,
             team_id: 'crew',
             profile_id: 'ann',
+            expected_recipient: null,
             on_held_tasks: 'keep_as_viewer',
           },
         },
@@ -975,7 +992,11 @@ describe('removing access through the server preview', () => {
     // the server's lookup finds a seat by its stored address, also one that
     // predates the address rule (projectSettings.inviteTarget)
     expect(
-      await P.inviteToProject(work, ' Jørn@Example.no ', 'viewer', { orgId: org, level: 'user' }),
+      await P.inviteToProject(work, ' Jørn@Example.no ', 'viewer', {
+        orgId: org,
+        level: 'user',
+        person: { id: 'leo' },
+      }),
     ).toEqual({ emailed: null })
     // the store holds nobody else to look the address up in
     expect(await P.inviteToProject(work, 'leo@example.test', 'viewer')).toEqual({ emailed: null })

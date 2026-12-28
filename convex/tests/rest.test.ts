@@ -572,6 +572,22 @@ describe('/v1/users', () => {
     expect(person?.plannable_hours).toBe(40)
   })
 
+  it('lets REST and MCP check the selected invitation without disclosing its email', async () => {
+    const t = newT()
+    const f = await machineOrg(t)
+    await keyOrg(t, f.org.id)
+    const revision = uuid()
+    await t.run((ctx) => ctx.db.patch(f.user._id, { invitation_revision: revision }))
+    const reader = { callerId: f.agent.id, access: 'read' } as const
+    const user = await t.query(internal.machine.rest.getUser, { ...reader, ref: f.user.id })
+    expect(user).toMatchObject({ id: f.user.id, invitation_revision: revision })
+    expect(user).not.toHaveProperty('email')
+    const roster = await t.query(internal.machine.rest.listUsers, reader)
+    expect(roster.users).toContainEqual(user)
+    expect(roster.users.find((u) => u.id === f.admin.id)).not.toHaveProperty('invitation_revision')
+    expect(JSON.parse(await t.query(internal.machine.mcp.listUsers, reader))).toEqual(roster)
+  })
+
   it('not gated on a project grant — a grantless agent still reads the roster', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)

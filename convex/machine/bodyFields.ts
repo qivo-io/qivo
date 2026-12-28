@@ -4,12 +4,13 @@
  * holds them equal to these, so the end-to-end check cannot drift from the
  * contract. */
 
-/** PUT /v1/projects/{ref}/access/{users|teams}/{id}. */
-export const ACCESS_PUT_FIELDS = ['level', 'expected'] as const
+export const TEAM_ACCESS_PUT_FIELDS = ['level', 'expected'] as const
+export const USER_ACCESS_PUT_FIELDS = [...TEAM_ACCESS_PUT_FIELDS, 'expected_recipient'] as const
 
-/** DELETE /v1/projects/{ref}/access/{users|teams}/{id} and DELETE
- * /v1/teams/{ref}/members/{user}. */
-export const HELD_TASKS_FIELDS = ['on_held_tasks'] as const
+export const TEAM_ACCESS_DELETE_FIELDS = ['on_held_tasks'] as const
+export const USER_ACCESS_DELETE_FIELDS = [
+  ...TEAM_ACCESS_DELETE_FIELDS,
+  'expected_recipient',
+] as const
 
-/** PUT /v1/teams/{ref}/members/{user}. */
-export const MEMBER_PUT_FIELDS = ['leader'] as const
+export const MEMBER_PUT_FIELDS = ['leader', 'expected_recipient'] as const

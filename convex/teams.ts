@@ -266,13 +266,19 @@ export const addMember = orgMutation({
  * wrapper does for a team leader who is not an admin. Adding members stays
  * behind the gate. */
 export const removeMember = accessRemovalMutation({
-  args: { team_id: v.string(), profile_id: v.string(), on_held_tasks: v.optional(vHeldTasks) },
-  handler: async (ctx, { team_id, profile_id, on_held_tasks }) => {
+  args: {
+    team_id: v.string(),
+    profile_id: v.string(),
+    on_held_tasks: v.optional(vHeldTasks),
+    expected_recipient: v.optional(vRecipientRevision),
+  },
+  handler: async (ctx, { team_id, profile_id, on_held_tasks, expected_recipient }) => {
     await removeTeamMemberCore(ctx, {
       me: ctx.me,
       team: await myTeam(ctx, team_id),
       profileId: profile_id,
       held: on_held_tasks ?? 'leave',
+      expectedRecipient: expected_recipient,
       now: new Date().toISOString(),
     })
     return null

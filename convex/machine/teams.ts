@@ -49,6 +49,7 @@ import {
   vExpected,
 } from '../model/expected'
 import { newUuid } from '../model/orgs'
+import { vRecipientRevision } from '../model/people'
 import {
   type AccessRemoval,
   type HeldTasks,
@@ -70,7 +71,7 @@ import {
   teamSummary,
   updateTeamCore,
 } from '../model/teams'
-import { HELD_TASKS_FIELDS, MEMBER_PUT_FIELDS } from './bodyFields'
+import { MEMBER_PUT_FIELDS, USER_ACCESS_DELETE_FIELDS } from './bodyFields'
 import type { TOOLS } from './mcp'
 import { orgProfile, orgTeam, removalJson } from './projects'
 import { vPrincipal } from './registry'
@@ -80,6 +81,8 @@ import {
   namedPaging,
   needJson,
   optionalJson,
+  parseRecipient,
+  recipientSchema,
   refuseUnknownFields,
   restProvenance,
   toolText,
@@ -198,6 +201,7 @@ export const mcpSetTeamMember = internalMutation({
     member: v.boolean(),
     leader: v.optional(v.boolean()),
     on_held_tasks: v.optional(vHeldTasks),
+    expected_recipient: v.optional(vRecipientRevision),
   },
   handler: async (ctx, a): Promise<string> => {
     const write = a.member ? 'change' : 'access_removal'
@@ -210,7 +214,7 @@ export const mcpSetTeamMember = internalMutation({
     }
     const team = await orgTeam(ctx, me, a.team_id)
     if (team === null) throw mcpTeamMissing(a.team_id)
-    const member = await orgProfile(ctx, me, a.user_id)
+    const member = await orgProfile(ctx, me, a.user_id, a.expected_recipient)
     if (member === null) throw mcpUserMissing(a.user_id)
     const base = { team: named(team), user: named(member) }
     if (a.member) {
@@ -250,8 +254,13 @@ async function restTeam(ctx: QueryCtx, me: Caller, ref: string): Promise<Doc<'te
 }
 
 /* A REST member path ref in the caller's organization, else the one 404. */
-async function restUser(ctx: QueryCtx, me: Caller, ref: string): Promise<Doc<'profiles'>> {
-  const profile = await orgProfile(ctx, me, ref)
+async function restUser(
+  ctx: QueryCtx,
+  me: Caller,
+  ref: string,
+  expectedRecipient: string | null | undefined,
+): Promise<Doc<'profiles'>> {
+  const profile = await orgProfile(ctx, me, ref, expectedRecipient)
   if (profile === null) throw notFound('user not found')
   return profile
 }
@@ -356,9 +365,7 @@ export const restUpdateTeam = internalMutation({
   },
 })
 
-/* PUT /v1/teams/{ref}/members/{user}, with an optional body {leader}. Any
- * other body field is refused (refuseUnknownFields). The body is checked
- * before the path, as on DELETE. */
+/* The body is checked before the path, as on DELETE. */
 export const restPutMember = internalMutation({
   args: {
     ...vPrincipal,
@@ -371,11 +378,12 @@ export const restPutMember = internalMutation({
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const b = optionalJson(a.body)
     refuseUnknownFields(b, MEMBER_PUT_FIELDS)
+    const recipient = parseRecipient(b.expected_recipient)
     if ('leader' in b && typeof b.leader !== 'boolean') {
       throw badRequest('leader must be a boolean')
     }
     const team = await restTeam(ctx, me, a.ref)
-    const member = await restUser(ctx, me, a.user)
+    const member = await restUser(ctx, me, a.user, recipient)
     const put = await putMember(ctx, {
       me,
       team,
@@ -387,10 +395,7 @@ export const restPutMember = internalMutation({
   },
 })
 
-/* DELETE /v1/teams/{ref}/members/{user}, with an optional body
- * {on_held_tasks}. Any other body field is refused (refuseUnknownFields),
- * so a misspelled choice never falls back to `leave`. An access removal for
- * the read-only gate (asMachineCaller), as in the app. */
+/* An access removal for the read-only gate (asMachineCaller), as in the app. */
 export const restDeleteMember = internalMutation({
   args: {
     ...vPrincipal,
@@ -402,10 +407,11 @@ export const restDeleteMember = internalMutation({
   handler: async (ctx, a) => {
     const me = await asMachineCaller(ctx, a.callerId, a.access, 'access_removal')
     const b = optionalJson(a.body)
-    refuseUnknownFields(b, HELD_TASKS_FIELDS)
+    refuseUnknownFields(b, USER_ACCESS_DELETE_FIELDS)
+    const recipient = parseRecipient(b.expected_recipient)
     const held = parseHeldTasks(b.on_held_tasks)
     const team = await restTeam(ctx, me, a.ref)
-    const member = await restUser(ctx, me, a.user)
+    const member = await restUser(ctx, me, a.user, recipient)
     const removal = await removeMember(ctx, {
       me,
       team,
@@ -490,6 +496,7 @@ export const TEAM_TOOLS: McpTool[] = [
             type: 'boolean',
           },
           on_held_tasks: ON_HELD_TASKS_SCHEMA,
+          expected_recipient: recipientSchema('user_id'),
         },
         required: ['team_id', 'user_id', 'member'],
       },
@@ -502,6 +509,7 @@ export const TEAM_TOOLS: McpTool[] = [
         member: boolean
         leader?: boolean
         on_held_tasks?: unknown
+        expected_recipient?: string | null
       }
       return r.runMutation(internal.machine.teams.mcpSetTeamMember, {
         callerId,

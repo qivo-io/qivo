@@ -1065,10 +1065,10 @@ export type InviteTarget =
  * projectSettings.inviteTarget for `me`: the seat the project's invite form
  * would reach with `email`, found as projects.inviteGuest finds it, by the
  * address's stored form (lib/email.ts asciiEmail), and its grant on the
- * project, the level the form sends as `expected`. settingsGate first, then
- * refused unless `me` may invite (SettingsRights can_invite), with the
- * demo's sentence or the write's. Refuses an address longer than
- * LIMITS.email with that limit's sentence. Two index ranges past the gate.
+ * project. The form sends the person and level back with the invitation.
+ * After the project check, refuses unless `me` may invite, with the demo's
+ * sentence or the write's. Refuses an address longer than LIMITS.email
+ * with that limit's sentence. Two index ranges past the gate.
  */
 export async function inviteTargetOf(
   ctx: QueryCtx,
@@ -1087,5 +1087,5 @@ export async function inviteTargetOf(
     .first()
   if (seat === null) return { state: 'ready', person: null, level: null }
   const grant = await grantOn(ctx, gate.project.id, seat.id)
-  return { state: 'ready', person: personRow(seat), level: grant?.level ?? null }
+  return { state: 'ready', person: accessPersonRow(seat), level: grant?.level ?? null }
 }

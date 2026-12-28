@@ -917,10 +917,12 @@ is the same fact as a boolean.
 
 ```
 POST /v1/projects  {"name": "Luma Mount", "parent": "SENS", "lead_id": "…uuid…",
-                    "description": "Housing and optics"}
+                    "description": "Housing and optics", "expected_recipient": null}
 ```
 
-Only `name` is required. Without `parent` the request creates a top-level
+Only `name` is required. With an explicit `lead_id`, you can
+[check the recipient](#checking-the-invitation-recipient) with `expected_recipient`.
+Without `parent` the request creates a top-level
 project, and with `parent` (a project number, key or uuid) a sub-project
 under it. Qivo picks the id, the number, the key (from the name, as in the
 app) and the position in the list. The answer is the `201` single-project
@@ -970,7 +972,8 @@ refusal of a stopped access check described above, the request is that
 ```
 PATCH /v1/projects/{ref}  {"name": "…", "description": "…", "review_hours": 3,
                            "track_delay": false, "lead_id": "…uuid…",
-                           "archived": true, "expected": {"name": "…"}}
+                           "archived": true, "expected": {"name": "…"},
+                           "expected_recipient": null}
 ```
 
 Every field is optional, and the answer is the single-project read. Where
@@ -1006,6 +1009,8 @@ project`.
   archiving a task asks for one. A body with `archive_reason` is a `400`
   (`only tasks take an archive reason; archive a project with archived
   alone`), and nothing changes.
+- With `lead_id`, you can [check the recipient](#checking-the-invitation-recipient)
+  with `expected_recipient`.
 - `lead_id` hands over the lead. Only a person may do it; an agent is refused
   with `only people can change who has access, not agents`. The outgoing lead
   keeps User access, and the new lead's own grant goes, because the lead role
@@ -1039,8 +1044,9 @@ GET    /v1/projects/{ref}/access/users?limit=&cursor=
 GET    /v1/projects/{ref}/access/teams?limit=&cursor=
                                                → one page of its team grants
 PUT    /v1/projects/{ref}/access/users/{user}  {"level": "user" | "viewer",
+                                                "expected_recipient"?: …,
                                                 "expected"?: {"level": …}}
-DELETE /v1/projects/{ref}/access/users/{user}  [{"on_held_tasks": …}]
+DELETE /v1/projects/{ref}/access/users/{user}  [{"on_held_tasks"?: …, "expected_recipient"?: …}]
 PUT    /v1/projects/{ref}/access/teams/{team}  {"level": "user" | "viewer",
                                                 "expected"?: {"level": …}}
 DELETE /v1/projects/{ref}/access/teams/{team}  [{"on_held_tasks": …}]
@@ -1098,10 +1104,11 @@ what happens to them:
   unassigned. The new holder must be able to work on each task once the
   access is gone, by the usual assignee rules.
 
-`PUT` takes only `level` and `expected`, and `DELETE` only `on_held_tasks`.
-Any other field is refused with `400`, such as `unknown field
-"on_held_task"; this request takes on_held_tasks`, so a misspelled choice
-never falls back to `leave`.
+`PUT` takes `level` and `expected`. `DELETE` takes `on_held_tasks`.
+For a user grant, both also accept
+[`expected_recipient`](#checking-the-invitation-recipient). Omit it for a team
+grant. Any other field is refused with `400`, so a misspelled choice never
+falls back to `leave`.
 Both check the body before the path, so a bad body is a `400` even when the
 project, user or team is unknown.
 
@@ -1215,8 +1222,8 @@ GET    /v1/teams/{id}                                 → one team
 GET    /v1/teams/{id}/members?search=&limit=&cursor=  → one page of the team's members
 POST   /v1/teams                                      {"name": "…"}
 PATCH  /v1/teams/{id}                                 {"name": "…", "expected"?: {"name": "…"}}
-PUT    /v1/teams/{id}/members/{user}                  [{"leader": true | false}]
-DELETE /v1/teams/{id}/members/{user}                  [{"on_held_tasks": …}]
+PUT    /v1/teams/{id}/members/{user}                  [{"leader"?: true | false, "expected_recipient"?: …}]
+DELETE /v1/teams/{id}/members/{user}                  [{"on_held_tasks"?: …, "expected_recipient"?: …}]
 ```
 
 A team is `{"id", "name", "member_count"}` in the list, in `GET
@@ -1329,9 +1336,9 @@ access](#project-access):
 - `{"reassign_to": "<user uuid>"}` or `{"reassign_to": null}` hands the tasks
   over, by the usual assignee rules.
 
-`PUT` takes only `leader` and `DELETE` only `on_held_tasks`, as for project
-access. Any other field is refused with `400`, such as `unknown field
-"leadr"; this request takes leader`, and the request changes nothing. As for
+`PUT` takes `leader` and `DELETE` takes `on_held_tasks`. Both also accept
+[`expected_recipient`](#checking-the-invitation-recipient).
+Any other field is refused with `400` and the request changes nothing. As for
 project access, the body is checked before the team and user.
 
 The removal and its choice land together or not at all. One removal
@@ -3313,6 +3320,27 @@ at https://qivo.io/app.
 - Images inside task descriptions. Attach other files through REST or MCP.
 - The **Last sync** time on the Team sync page. Changes over REST and MCP do
   not update it.
+
+## Checking the invitation recipient
+
+An admin can correct an invitation's email address without changing its
+user ID. When selecting a user from `GET /v1/users`, `GET /v1/users/{id}`
+or a project's user list, keep the optional `invitation_revision` string
+with the ID. It contains no email address.
+
+Send that string as `expected_recipient` in the request body, or send
+`null` if the user row had no revision. For example, to grant Viewer
+access to a user who had no revision and no grant, send
+`{"level":"viewer","expected":{"level":null},"expected_recipient":null}`.
+The recipient check works independently of `expected`. It applies when
+you specify a project lead, change or remove an individual project grant,
+or change team membership or leadership. Omitting `expected_recipient`
+skips the check, so existing clients keep working.
+
+If the address changed after selection, Qivo saves nothing and returns
+`400` with `The invitation recipient changed. Select the person again before saving.`
+Ask the user to confirm the intended person before retrying. Fetching a new
+revision and retrying automatically could give access to someone else.
 
 ## Refusing a change when a field changed since you read it
 

@@ -12,7 +12,7 @@
  * access (grants, sharing, the lead) takes a person (lib/access.ts
  * canChangeAccess). */
 
-import { type ConvexError, v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import {
@@ -421,6 +421,15 @@ async function nextSiblingPlace(
   return place
 }
 
+function assertCreateRecipient(profile: Doc<'profiles'>, project: NewProject) {
+  try {
+    assertRecipient(profile, project.expected_recipients?.[profile.id])
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error
+    throw new ConvexError({ ...(error.data as Refusal), changed_recipient: profile.id })
+  }
+}
+
 /**
  * Creates a project or, with `parent_id`, a sub-project, and narrates it. A
  * top-level project follows the organization's project_creators setting
@@ -481,7 +490,7 @@ export async function createProjectCore(
   )
   const description = projectDescription(p.description)
   const lead = await assertLeadAllowed(ctx, me, lead_id)
-  assertRecipient(lead, p.expected_recipients?.[lead_id])
+  assertCreateRecipient(lead, p)
   const num = await nextProjectNum(ctx, org)
   const parent_id = p.type === 'meta' ? undefined : p.parent_id
   const sort_order = p.sort_order ?? (await nextSiblingPlace(ctx, me.org_id, parent_id))
@@ -541,7 +550,7 @@ export async function createProjectCore(
   for (const [uid, level] of grants) {
     const profile = uid === lead.id ? lead : await organizationSeat(ctx, uid)
     const grantee = assertGrantee(project, profile, level)
-    assertRecipient(grantee, p.expected_recipients?.[uid])
+    assertCreateRecipient(grantee, p)
     await given.grant(project, {
       project_id: project.id,
       profile_id: uid,

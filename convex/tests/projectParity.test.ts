@@ -228,6 +228,66 @@ async function mcpCall(fx: Fx, bearer: string, name: string, args: Json) {
 /* ---------------------------------------------------- 1. creating projects */
 
 describe('creating projects and sub-projects', () => {
+  it('guards the selected lead on creation and handover over REST and MCP', async () => {
+    const fx = await setup()
+    const token = await mintToken(fx, fx.user)
+    const revision = uuid()
+    await fx.t.run((ctx) => ctx.db.patch(fx.pia._id, { invitation_revision: revision }))
+    const lead = { lead_id: fx.pia.id, expected_recipient: null }
+    const create = { name: 'Board', ...lead }
+    const update = { project: 'TBED', ...lead }
+    const changed = 'The invitation recipient changed. Select the person again before saving.'
+    const post = (body: Json) =>
+      fx.t.mutation(internal.machine.projects.restCreateProject, {
+        ...rest(fx.user),
+        body: JSON.stringify(body),
+      })
+    const patch = (body: Json) =>
+      fx.t.mutation(internal.machine.projects.restUpdateProject, {
+        ...rest(fx.user),
+        ref: 'TBED',
+        body: JSON.stringify(body),
+      })
+    await refused(post(create), 'rule', changed)
+    await refused(patch(lead), 'rule', changed)
+    expect(await mcpCall(fx, token, 'create_project', create)).toEqual({
+      isError: true,
+      text: changed,
+    })
+    expect(await mcpCall(fx, token, 'update_project', update)).toEqual({
+      isError: true,
+      text: changed,
+    })
+    expect(await activityFor(fx.t, fx.org.id)).toEqual([])
+    expect(await post({ ...create, expected_recipient: revision })).toMatchObject({
+      lead_id: fx.pia.id,
+    })
+    const handed = await mcpCall(fx, token, 'update_project', {
+      ...update,
+      expected_recipient: revision,
+    })
+    expect(JSON.parse(handed.text)).toMatchObject({ lead_id: fx.pia.id })
+  })
+
+  it('requires an explicit lead when checking the recipient', async () => {
+    const fx = await setup()
+    const token = await mintToken(fx, fx.user)
+    const body = { name: 'Board', expected_recipient: null }
+    const message = 'expected_recipient requires lead_id'
+    await refused(
+      fx.t.mutation(internal.machine.projects.restCreateProject, {
+        ...rest(fx.user),
+        body: JSON.stringify(body),
+      }),
+      'bad_request',
+      message,
+    )
+    expect(await mcpCall(fx, token, 'update_project', { project: 'TBED', ...body })).toEqual({
+      isError: true,
+      text: message,
+    })
+  })
+
   it('creates a project led by its creator, keyed from its name, signed via MCP', async () => {
     const fx = await setup()
     const out = await parsed(
@@ -969,7 +1029,7 @@ describe('changing a project', () => {
     await refused(
       patch(fx.user, { name: 'Testbed', unknown: 1 }),
       'bad_request',
-      'unknown field "unknown"; this request takes name, description, review_hours, track_delay, lead_id, archived, expected',
+      'unknown field "unknown"; this request takes name, description, review_hours, track_delay, lead_id, archived, expected, expected_recipient',
     )
     await refused(patch(fx.user, { name: ' ' }), 'rule', 'a project name cannot be blank')
     // review hours outside 0 to 999, or not a number, are refused alike
@@ -1214,6 +1274,45 @@ describe('project access, one user or team at a time', () => {
         ...args,
       } as never),
     )
+
+  it('guards direct project grants and removals over REST and MCP', async () => {
+    const fx = await setup()
+    const token = await mintToken(fx, fx.user)
+    const revision = uuid()
+    await fx.t.run((ctx) => ctx.db.patch(fx.pia._id, { invitation_revision: revision }))
+    const target = { ...rest(fx.user), ref: 'FW', subject: fx.pia.id }
+    const stale = { expected_recipient: null }
+    const changed = 'The invitation recipient changed. Select the person again before saving.'
+    const put = (expected_recipient: string | null) =>
+      fx.t.mutation(internal.machine.projects.restSetUserAccess, {
+        ...target,
+        body: JSON.stringify({ level: 'viewer', expected_recipient }),
+      })
+    const access = (level: string | null, expected_recipient: string | null) =>
+      mcpCall(fx, token, 'set_project_access', {
+        project: 'FW',
+        user_id: fx.pia.id,
+        level,
+        expected_recipient,
+      })
+    await refused(put(null), 'rule', changed)
+    await refused(
+      fx.t.mutation(internal.machine.projects.restRemoveUserAccess, {
+        ...target,
+        body: JSON.stringify(stale),
+      }),
+      'rule',
+      changed,
+    )
+    expect(await access('viewer', null)).toEqual({ isError: true, text: changed })
+    expect(await access(null, uuid())).toEqual({ isError: true, text: changed })
+    expect((await grants(fx.t, fx.sub.id))[fx.pia.id]).toBe('user')
+    expect(await put(revision)).toMatchObject({ changed: true, level: 'viewer' })
+    expect(JSON.parse((await access(null, revision)).text)).toMatchObject({
+      changed: true,
+      level: null,
+    })
+  })
 
   it('gives and changes a grant; refuses the lead, viewers above Viewer, non-leads and agents', async () => {
     const fx = await setup()
@@ -1673,13 +1772,29 @@ describe('project access, one user or team at a time', () => {
     const path = `/v1/projects/FW/access/users/${fx.pia.id}`
     expect(await call('DELETE', path, { on_held_task: 'keep_as_viewer' })).toEqual({
       status: 400,
-      body: { error: 'unknown field "on_held_task"; this request takes on_held_tasks' },
+      body: {
+        error: 'unknown field "on_held_task"; this request takes on_held_tasks, expected_recipient',
+      },
     })
     expect(await call('PUT', path, { level: 'viewer', levle: 'user' })).toEqual({
       status: 400,
-      body: { error: 'unknown field "levle"; this request takes level, expected' },
+      body: {
+        error: 'unknown field "levle"; this request takes level, expected, expected_recipient',
+      },
     })
     const team = `/v1/projects/FW/access/teams/${fx.team.id}`
+    expect(await call('DELETE', team, { expected_recipient: null })).toEqual({
+      status: 400,
+      body: { error: 'unknown field "expected_recipient"; this request takes on_held_tasks' },
+    })
+    expect(
+      await mcpCall(fx, token, 'set_project_access', {
+        project: 'FW',
+        team_id: fx.team.id,
+        level: 'viewer',
+        expected_recipient: null,
+      }),
+    ).toEqual({ isError: true, text: 'expected_recipient requires user_id' })
     expect(await call('PUT', team, { level: 'viewer', on_held_tasks: 'leave' })).toEqual({
       status: 400,
       body: { error: 'unknown field "on_held_tasks"; this request takes level, expected' },
@@ -1693,7 +1808,9 @@ describe('project access, one user or team at a time', () => {
     const unknown = `/v1/projects/NOPE/access/users/${uuid()}`
     expect(await call('PUT', unknown, { levle: 'user' })).toEqual({
       status: 400,
-      body: { error: 'unknown field "levle"; this request takes level, expected' },
+      body: {
+        error: 'unknown field "levle"; this request takes level, expected, expected_recipient',
+      },
     })
     expect(await call('PUT', unknown, { level: 'lead' })).toEqual({
       status: 400,
@@ -1701,7 +1818,9 @@ describe('project access, one user or team at a time', () => {
     })
     expect(await call('DELETE', unknown, { on_held_task: 'leave' })).toEqual({
       status: 400,
-      body: { error: 'unknown field "on_held_task"; this request takes on_held_tasks' },
+      body: {
+        error: 'unknown field "on_held_task"; this request takes on_held_tasks, expected_recipient',
+      },
     })
     // an array is no body, so it is no field list either
     for (const method of ['PUT', 'DELETE']) {

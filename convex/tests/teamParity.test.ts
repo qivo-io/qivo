@@ -1333,6 +1333,74 @@ async function httpAs(fx: Fx, person: Doc<'profiles'>) {
 }
 
 describe('team routes over HTTP', () => {
+  it('keeps accepting older clients that omit the guard after a recipient change', async () => {
+    const fx = await setup()
+    const { call, tool } = await httpAs(fx, fx.user)
+    const path = `/v1/teams/${fx.team.id}/members/${fx.pia.id}`
+    await fx.t.run((ctx) => ctx.db.patch(fx.pia._id, { invitation_revision: uuid() }))
+    expect(await call('PUT', path)).toMatchObject({ status: 200, body: { changed: true } })
+    const removed = await tool('set_team_member', {
+      team_id: fx.team.id,
+      user_id: fx.pia.id,
+      member: false,
+    })
+    expect(JSON.parse(removed.text)).toMatchObject({ member: false, changed: true })
+  })
+
+  it('guards adding, promoting and removing the selected team member over REST and MCP', async () => {
+    const fx = await setup()
+    const { call, tool } = await httpAs(fx, fx.user)
+    const path = `/v1/teams/${fx.team.id}/members/${fx.pia.id}`
+    const revision = uuid()
+    await fx.t.run((ctx) => ctx.db.patch(fx.pia._id, { invitation_revision: revision }))
+    const member = { team_id: fx.team.id, user_id: fx.pia.id, expected_recipient: null }
+    const changed = 'The invitation recipient changed. Select the person again before saving.'
+    const stale = { status: 400, body: { error: changed } }
+    expect(await call('PUT', path, { expected_recipient: null })).toEqual(stale)
+    expect(await call('PUT', path, { expected_recipient: revision })).toMatchObject({
+      status: 200,
+      body: { leader: false, changed: true },
+    })
+    expect(await tool('set_team_member', { ...member, member: true, leader: true })).toEqual({
+      isError: true,
+      text: changed,
+    })
+    expect(await tool('set_team_member', { ...member, member: false })).toEqual({
+      isError: true,
+      text: changed,
+    })
+    expect(await call('DELETE', path, { expected_recipient: uuid() })).toEqual(stale)
+    expect(await membership(fx.t, fx.team.id, fx.pia.id)).toMatchObject({ is_leader: false })
+    const removed = await tool('set_team_member', {
+      ...member,
+      member: false,
+      expected_recipient: revision,
+    })
+    expect(JSON.parse(removed.text)).toMatchObject({ member: false, changed: true })
+  })
+
+  it('rejects malformed recipient guards before removing a member', async () => {
+    const fx = await setup()
+    const { call, tool } = await httpAs(fx, fx.user)
+    const path = `/v1/teams/${fx.team.id}/members/${fx.emil.id}`
+    expect(await call('DELETE', path, { expected_recipient: false })).toEqual({
+      status: 400,
+      body: { error: 'expected_recipient must be a string or null' },
+    })
+    expect(
+      await tool('set_team_member', {
+        team_id: fx.team.id,
+        user_id: fx.emil.id,
+        member: false,
+        expected_recipient: false,
+      }),
+    ).toEqual({
+      isError: true,
+      text: 'Input validation error: Invalid arguments for tool set_team_member: expected_recipient: Invalid input: expected string, received boolean',
+    })
+    expect(await membership(fx.t, fx.team.id, fx.emil.id)).toMatchObject({ is_leader: false })
+  })
+
   it('serves the list, PUT and DELETE with their bodies to a personal token', async () => {
     const fx = await setup()
     const { call } = await httpAs(fx, fx.user)
@@ -1425,20 +1493,22 @@ describe('team routes over HTTP', () => {
       await call('DELETE', `${members}/${fx.emil.id}`, { on_held_task: 'keep_as_viewer' }),
     ).toEqual({
       status: 400,
-      body: { error: 'unknown field "on_held_task"; this request takes on_held_tasks' },
+      body: {
+        error: 'unknown field "on_held_task"; this request takes on_held_tasks, expected_recipient',
+      },
     })
     expect(await membership(fx.t, fx.team.id, fx.emil.id)).not.toBeNull()
     expect(
       await call('PUT', `${members}/${fx.pia.id}`, { leader: true, leadr: false, x: 1 }),
     ).toEqual({
       status: 400,
-      body: { error: 'unknown fields "leadr", "x"; this request takes leader' },
+      body: { error: 'unknown fields "leadr", "x"; this request takes leader, expected_recipient' },
     })
     expect(await membership(fx.t, fx.team.id, fx.pia.id)).toBeNull()
     // the body is checked before the team and user, as on DELETE
     expect(await call('PUT', `/v1/teams/${uuid()}/members/${uuid()}`, { leadr: true })).toEqual({
       status: 400,
-      body: { error: 'unknown field "leadr"; this request takes leader' },
+      body: { error: 'unknown field "leadr"; this request takes leader, expected_recipient' },
     })
     expect(await call('PUT', `/v1/teams/${uuid()}/members/${uuid()}`, { leader: 'yes' })).toEqual({
       status: 400,

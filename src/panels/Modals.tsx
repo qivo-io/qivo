@@ -120,6 +120,7 @@ function ModalShell({
   keepOnOutsideClick = false,
   savesAsYouGo = false,
   busy = false,
+  submitting = false,
   unsent = [],
   children,
 }: {
@@ -157,6 +158,7 @@ function ModalShell({
   /** refuses every close without asking, for a dialog waiting for the
    * server; a phone keeps its Back step */
   busy?: boolean
+  submitting?: boolean
   /** names of the text the dialog's own fields hold unsent, such as "title",
    * with false for a field that holds none. Fields in the children hold
    * their own leases (useUnsaved) */
@@ -196,6 +198,10 @@ function ModalShell({
     cancelling.current = true
     closeLayer()
   }
+  const cancelRef = useRefM<HTMLButtonElement>(null)
+  useEffectM(() => {
+    if (submitting) cancelRef.current?.focus()
+  }, [submitting])
   const returnFocusRef = useRefM<HTMLElement | null>(
     typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null),
   )
@@ -277,9 +283,9 @@ function ModalShell({
         {/* the 24px bottom is INSIDE the scroller on purpose: with no rule and
             no band under it, a body scrolled to its end has to come to rest
             clear of the buttons rather than butting into them */}
-        <div data-modal-scroll className="overflow-y-auto px-5 pt-6 pb-6">
+        <div data-modal-scroll inert={submitting} className="overflow-y-auto px-5 pt-6 pb-6">
           <UnsentScopeContext.Provider value={scope}>
-            {unsent.map((what) => what && <HoldUnsent key={what} what={what} />)}
+            {!submitting && unsent.map((what) => what && <HoldUnsent key={what} what={what} />)}
             {children}
           </UnsentScopeContext.Provider>
         </div>
@@ -302,8 +308,14 @@ function ModalShell({
               >
                 {footerLeft}
               </div>
-              <Button type="button" variant="ghost" onClick={cancel} className="text-text-1">
-                Cancel
+              <Button
+                ref={cancelRef}
+                type="button"
+                variant="ghost"
+                onClick={cancel}
+                className="text-text-1"
+              >
+                {submitting ? 'Close' : 'Cancel'}
               </Button>
               <Button
                 type="button"
@@ -559,6 +571,30 @@ function NameRow({ nameRef, name, setName, submit }) {
 
 type LeadPick = { id: string; name: string; invitation_revision?: string }
 
+type ProjectCreationState = {
+  creating?: boolean
+  changedRecipient?: { id: string; revision: string | null }
+}
+
+function leadChanged(lead: LeadPick, changed: ProjectCreationState['changedRecipient']) {
+  return changed?.id === lead.id && changed.revision === (lead.invitation_revision ?? null)
+}
+
+function RecipientNote({ name, lead = false }: { name: string; lead?: boolean }) {
+  const note = useRefM<HTMLParagraphElement>(null)
+  useEffectM(() => {
+    note.current?.parentElement?.querySelector<HTMLElement>('[data-field-trigger]')?.focus()
+  }, [])
+  return (
+    <p ref={note} role="alert" className="mt-2 wrap-anywhere text-sm text-danger">
+      The invitation recipient for {name} changed.{' '}
+      {lead
+        ? 'Choose the lead again.'
+        : 'Select them again under Users or remove them from Selected.'}
+    </p>
+  )
+}
+
 const leadRecipient = (lead: LeadPick, creator: string): Record<string, string | null> =>
   lead.id === creator ? {} : { [lead.id]: lead.invitation_revision ?? null }
 
@@ -579,9 +615,11 @@ const leadRecipient = (lead: LeadPick, creator: string): Record<string, string |
    (firstKey). */
 function NewProjectModal({
   init: _init = {},
+  creating,
+  changedRecipient,
   onClose,
   onCreate,
-}: {
+}: ProjectCreationState & {
   init?: { team?: string }
   onClose: () => void
   onCreate: (p: NewProjectInput) => void
@@ -604,7 +642,17 @@ function NewProjectModal({
     setLead(next)
     setDraft((current) => afterLeadChange(current, next.id, creator))
   }
+  const checkLead = leadChanged(lead, changedRecipient)
+  const checkAccess =
+    changedRecipient &&
+    access[changedRecipient.id] &&
+    changedRecipient.revision === (people.get(changedRecipient.id)?.invitation_revision ?? null)
+      ? changedRecipient.id
+      : undefined
   const canSave =
+    !creating &&
+    !checkLead &&
+    !checkAccess &&
     name.trim().length > 0 &&
     !overLimit(LIMITS.projectName, name) &&
     !overLimit(LIMITS.projectDescription, desc) &&
@@ -645,7 +693,8 @@ function NewProjectModal({
       unsent={[!!name.trim() && 'name', !!desc.trim() && 'description']}
       onSubmit={submit}
       canSubmit={canSave}
-      submitLabel="Create project"
+      submitting={creating}
+      submitLabel={creating ? 'Creating…' : 'Create project'}
       width={480}
       footerLeft={<CreatorNote note={note} leadName={lead.name} />}
     >
@@ -661,6 +710,7 @@ function NewProjectModal({
           modal
           onPick={changeLead}
         />
+        {checkLead && <RecipientNote lead name={lead.name} />}
       </MField>
       <MField label="Description">
         <LimitedInput
@@ -677,6 +727,7 @@ function NewProjectModal({
           teamAccess={teamAccess}
           access={access}
           people={people}
+          changedRecipient={checkAccess}
           you={P.CURRENT_USER}
           youName={creatorName}
           onTeamChange={(teamId, level) => {
@@ -692,6 +743,7 @@ function NewProjectModal({
             setDraft((current) => afterAccessChange(current, userId, level, creator))
           }}
         />
+        {checkAccess && <RecipientNote name={people.get(checkAccess)?.name ?? 'this person'} />}
         <p className="mt-2 text-sm leading-normal text-text-2">
           Team access includes future members. Add each team that should see this project.
         </p>
@@ -778,10 +830,12 @@ export type SubProjectOptions = {
    name's first candidate (firstKey). */
 function NewSubProjectModal({
   init = {},
+  creating,
+  changedRecipient,
   onClose,
   onCreate,
   focusAfterClose,
-}: {
+}: ProjectCreationState & {
   init?: { parent?: string }
   onClose: () => void
   onCreate: (p: NewProjectInput, opts: SubProjectOptions) => void
@@ -825,7 +879,10 @@ function NewSubProjectModal({
     !!answer &&
     answer.project.id === parent.id &&
     answer.can_create_sub_project
+  const checkLead = leadChanged(lead, changedRecipient)
   const canSave =
+    !creating &&
+    !checkLead &&
     name.trim().length > 0 &&
     !overLimit(LIMITS.projectName, name) &&
     mayCreate &&
@@ -869,7 +926,8 @@ function NewSubProjectModal({
       unsent={[!!name.trim() && 'name']}
       onSubmit={submit}
       canSubmit={canSave}
-      submitLabel="Create sub-project"
+      submitting={creating}
+      submitLabel={creating ? 'Creating…' : 'Create sub-project'}
       width={480}
       footerLeft={
         <CreatorNote
@@ -903,6 +961,7 @@ function NewSubProjectModal({
             modal
             onPick={(person) => setPicked({ ...person, org })}
           />
+          {checkLead && <RecipientNote lead name={lead.name} />}
         </MField>
       </div>
       {note && (

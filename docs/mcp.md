@@ -642,6 +642,12 @@ comments from their own personal agents separately from comments by
 others. See [Comments, inbox and following](#comments-inbox-and-following)
 for notification defaults.
 
+Refresh the tool list to use the optional
+[`expected_recipient` argument](#checking-the-invitation-recipient) on
+`create_project`, `update_project`, `set_project_access` and
+`set_team_member`. Existing calls still work. User rows can now include
+`invitation_revision`.
+
 ## Access model: the credential is a user
 
 Each connection acts as **one user** in one organization. Prefer **OAuth**
@@ -1955,7 +1961,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `delete_milestone` | Delete a `milestone` of a `project`. `expected` holds the `name` and `date` you last read, either or both. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_team` | Without `team_id`, create a team called `name` (at most 80 characters, organization admins only); with `team_id`, rename it (an organization admin or a leader of the team), and then `expected` holds the `name` you last read. Answers the team as `list_teams` lists it, `{id, name, member_count}`, with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_team_member` | Add (`member: true`) or remove (`member: false`) one `user_id` in a team, and with `member: true` make or unmake them a leader (`leader`). People only, as an organization admin or a leader of the team. A removal settles the user's open tasks by `on_held_tasks` |
-| `list_users` | One page of people and organization agents, for general roster discovery, as `{next_cursor, users}` in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). The row is `id`, `name`, `org_role`, `kind`, `active` and `plannable_hours`, with no email address and no profile picture. Presence here does **not** prove access to a destination project; use `list_project_users` to check eligibility and `get_me` for [delegation](#personal-agent-delegation). `plannable_hours` is the **whole** hours a week that user has for **planned project work** (the work week minus meetings and other overhead). It is what the planner divides by, so plan someone at most that many hours in a week, shared across every project they work on (0092). For an organization agent it is `null`, meaning no weekly limit. A user missing from the pages you have read is not gone until `next_cursor` is `null` |
+| `list_users` | One page of people and organization agents, for general roster discovery, as `{next_cursor, users}` in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). The row is `id`, `name`, `org_role`, `kind`, `active`, `plannable_hours` and an optional [`invitation_revision`](#checking-the-invitation-recipient), with no email address and no profile picture. Presence here does **not** prove access to a destination project; use `list_project_users` to check eligibility and `get_me` for [delegation](#personal-agent-delegation). `plannable_hours` is the **whole** hours a week that user has for **planned project work** (the work week minus meetings and other overhead). It is what the planner divides by, so plan someone at most that many hours in a week, shared across every project they work on (0092). For an organization agent it is `null`, meaning no weekly limit. A user missing from the pages you have read is not gone until `next_cursor` is `null` |
 | `list_project_users` | One page of people and organization agents with access to `project` (number/key/uuid), and therefore valid non-null `reporter_id` values, as `{next_cursor, users}` in name order, with `limit` (50 by default, at most 200) and `cursor`; a user missing from the pages you have read is not ineligible until `next_cursor` is `null`. On a parent project these are the people with access to the parent itself (its lead and the people its individual or team grants reach, an organization admin only through these); someone who reaches the parent only through one of its sub-projects is listed under that sub-project. It returns the `list_users` shape plus `assignable`: only active users with effective User or Lead access to the project have `assignable: true` and are valid new `assignee_id` or `reviewer_id` selections. An eligible person can also [delegate either role](#personal-agent-delegation). Inactive users and users with only Viewer access remain valid reporters when they can see the project, because reporter is attribution rather than work or permission |
 | `get_task` | One task with full description and reporter, assignee and reviewer, `progress` for a group, `delay` and `last_comment_at`, plus its `labels`, whether you follow it (`following`), the first 50 of each of its `subtasks`, `links`, `followers` and `attachments` (with download links), each with its cursor before it (`subtasks_next_cursor` and so on, `null` when the list ends there, and `has_more_subtasks` when the subtasks go on), and, for a group, `group_remaining_hours` (see [Task results](#task-results)); `ref` is `QN-482`, `482`, or a uuid. It resolves archived tasks too (`archived_at` is non-null on them) |
 | `list_task_related` | One page of one of a task's lists, `list` being `subtasks`, `links`, `followers` or `attachments`, as `{next_cursor, <list>}` with the rows of `get_task`'s same list, in its order, `limit` of them (50 by default, at most 200). Pass `get_task`'s `<list>_next_cursor`, or the page's `next_cursor`, as `cursor` with the same `ref` and `list` until it is `null`. An archived group's subtask page can hold fewer rows than `limit`, or none, while `next_cursor` is set. `offset` is refused unless `0`. Download links are minted for the page's files alone. See [Task results](#task-results) |
@@ -2024,6 +2030,24 @@ They change nothing about what a credential may do.
   whose `all: true` changes one more batch on each call.
 - `openWorldHint` is `false` on every tool, because each acts on Qivo's own
   data alone.
+
+### Checking the invitation recipient
+
+An admin can correct an invitation's email address without changing its
+user ID. When selecting a person in `list_users` or `list_project_users`,
+keep the optional `invitation_revision` string with their ID. Send that
+string as `expected_recipient`, or send `null` if the row had no revision.
+Omitting the argument skips this check.
+
+Use it with an explicit `lead_id` on `create_project` or `update_project`,
+with a `user_id` on `set_project_access` (including removal), and on
+`set_team_member` for membership and leadership changes. Omit it for a
+team grant. The check is independent of `expected`, which checks fields
+such as the grant level.
+
+If Qivo says `The invitation recipient changed. Select the person again before saving.`,
+nothing changed. Ask the user to confirm the intended person before
+retrying. Never retry automatically with a new revision.
 
 ### Refusing a change when a field changed since you read it
 

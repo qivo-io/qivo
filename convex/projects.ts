@@ -67,7 +67,13 @@ import {
   vMilestoneExpected,
 } from './model/milestones'
 import { newUuid } from './model/orgs'
-import { cleanName, invitationMethod, organizationSeat, vRecipientRevision } from './model/people'
+import {
+  assertRecipient,
+  cleanName,
+  invitationMethod,
+  organizationSeat,
+  vRecipientRevision,
+} from './model/people'
 import {
   type AccessSubject,
   assertGrantExpected,
@@ -238,6 +244,7 @@ export const removeAccess = accessRemovalMutation({
     user_id: v.optional(v.string()),
     team_id: v.optional(v.string()),
     on_held_tasks: vHeldTasks,
+    expected_recipient: v.optional(vRecipientRevision),
   },
   handler: async (ctx, a) => {
     const project = await myProject(ctx, a.id)
@@ -246,6 +253,7 @@ export const removeAccess = accessRemovalMutation({
       project,
       subject: await accessSubject(ctx, a),
       held: a.on_held_tasks,
+      expectedRecipient: a.expected_recipient,
       now: new Date().toISOString(),
     })
     return { removed: result.removed, stranded: result.stranded.length }
@@ -371,10 +379,15 @@ export const inviteGuest = orgMutation({
     email: v.string(),
     sign_in_method: v.optional(vSignInMethod),
     level: v.string(),
-    // the level the inviter saw for a person the address already names
     expected: v.optional(vGrantExpected),
+    expected_target: v.optional(
+      v.union(
+        v.null(),
+        v.object({ profile_id: v.string(), invitation_revision: vRecipientRevision }),
+      ),
+    ),
   },
-  handler: async (ctx, { project_id, email, level, expected, sign_in_method }) => {
+  handler: async (ctx, { project_id, email, level, expected, expected_target, sign_in_method }) => {
     refuseDemoFeature()
     const now = new Date().toISOString()
     const project = await myProject(ctx, project_id)
@@ -394,6 +407,10 @@ export const inviteGuest = orgMutation({
       .query('profiles')
       .withIndex('by_org_email', (q) => q.eq('org_id', ctx.me.org_id).eq('email', typed))
       .first()
+    if (expected_target !== undefined && expected_target?.profile_id !== existing?.id) {
+      throw rule('The invitation recipient changed. Check the email address before inviting again.')
+    }
+    if (existing && expected_target) assertRecipient(existing, expected_target.invitation_revision)
     const em =
       existing === null ? limitedEmail(email, 'that does not look like an email address') : typed
     // A seat the address named when the inviter looked, gone since, holds no

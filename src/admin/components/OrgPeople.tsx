@@ -211,6 +211,19 @@ function PersonRow({
   }, [profile_id, email, at])
   const { copy, copied } = useLinkCopy(getLink)
   const rowRef = useRef<HTMLTableRowElement>(null)
+  const targetKey = JSON.stringify(roleTarget(m))
+  const roleHadFocus = useRef(false)
+  const roleCell = useCallback((cell: HTMLTableCellElement | null) => {
+    if (!cell) return
+    if (roleHadFocus.current && focusLost()) {
+      restoreFocus(
+        firstControl(cell.parentElement) ?? firstControl(cell.closest('[data-org-people]')),
+      )
+    }
+    return () => {
+      roleHadFocus.current = cell.contains(document.activeElement)
+    }
+  }, [])
   /* A write disables the row's controls, which drops keyboard focus. These
      remember the focused control to return to afterwards, and where to go
      when a cancelled invite takes the row away. */
@@ -262,7 +275,7 @@ function PersonRow({
     <TableRow ref={rowRef} data-person={m.email ?? m.profile_id}>
       <TableCell className="font-semibold">{m.name}</TableCell>
       <TableCell className="text-sm text-text-1">{m.email}</TableCell>
-      <TableCell>
+      <TableCell key={targetKey} ref={roleCell}>
         {m.org_role === 'guest' ? (
           <Badge kind="muted">{ORG_ROLE_LABELS.guest}</Badge>
         ) : soleAdmin ? (
@@ -337,7 +350,7 @@ function PersonRow({
                 </Button>
               )}
               <ConfirmAction
-                confirmKey={JSON.stringify(roleTarget(m))}
+                confirmKey={targetKey}
                 label="Cancel invite"
                 confirmLabel="Click again to cancel"
                 busyLabel="Cancelling…"

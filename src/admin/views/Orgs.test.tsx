@@ -232,6 +232,45 @@ describe("an organization's page", () => {
     },
   )
 
+  it('discards an open role choice when another row reloads a replacement invitee', async () => {
+    const roleFor = (name: string) =>
+      people().querySelector<HTMLSelectElement>(`[aria-label="Role for ${name}"]`)!
+    const choose = (select: HTMLSelectElement, value: string) =>
+      act(async () => {
+        select.value = value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    server.mutate.mockResolvedValue(null)
+    hold('adminPeople:orgDetail')
+    await choose(roleFor('Relay'), 'viewer')
+    const original = roleFor('Sam')
+    original.focus()
+    await answer('adminPeople:orgDetail', (held) =>
+      held.resolve({
+        ...DETAIL,
+        members: [
+          { ...DETAIL.members[0], email: 'alex@pine.test' },
+          DETAIL.members[1],
+          { ...DETAIL.members[2], org_role: 'viewer' },
+        ],
+      }),
+    )
+    await choose(original, 'admin')
+    expect(server.mutate).toHaveBeenCalledTimes(1)
+    const current = roleFor('Sam')
+    expect(current.closest('tr')?.textContent).toContain('alex@pine.test')
+    expect(current.value).toBe('user')
+    expect(document.activeElement).toBe(current)
+    await choose(current, 'admin')
+    const [ref, args] = server.mutate.mock.calls[1]
+    expect(getFunctionName(ref)).toBe('adminOrgs:setMemberRole')
+    expect(args).toMatchObject({
+      profile_id: 'p-sam',
+      role: 'admin',
+      expected: { email: 'alex@pine.test' },
+    })
+  })
+
   it('sends the displayed invitation with a role change and rolls back a refusal', async () => {
     const role = people().querySelector<HTMLSelectElement>('[aria-label="Role for Sam"]')
     if (!role) throw new Error('Missing role control')

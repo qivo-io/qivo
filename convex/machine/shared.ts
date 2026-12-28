@@ -88,6 +88,16 @@ export const WRITE_CONFLICT_RETRY_AFTER = 1
 /** The provenance an MCP write's activity row carries. */
 export const MCP_PROVENANCE = 'via MCP'
 
+export const recipientSchema = (target: 'lead_id' | 'user_id') => ({
+  description: `Only with \`${target}\`. Pass the selected user's \`invitation_revision\` from list_users, or null if absent, to reject a change of recipient.`,
+  anyOf: [{ type: 'string' }, { type: 'null' }],
+})
+
+export function parseRecipient(value: unknown) {
+  if (value === undefined || value === null || typeof value === 'string') return value
+  throw badRequest('expected_recipient must be a string or null')
+}
+
 /** The MCP annotation hints of a tool whose `access` is 'read'. Every tool acts
  * on Qivo's own data alone, so none is open-world. A webhook delivery that
  * follows a write goes to a receiver the organization subscribed, as for a

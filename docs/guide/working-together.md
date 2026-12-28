@@ -58,8 +58,9 @@ from **Deleted items**. If the access changes before you save, Qivo stops
 the transfer so you can review it again.
 
 If an admin corrects an address after you select someone for a team or
-project, Qivo asks you to select the person again. Check with the admin
-that the invitation now goes to the right person.
+project, Qivo asks you to select the person again. This also applies when
+you remove access. Check with the admin that the invitation now goes to
+the right person before you try again.
 
 Save the address before you change the role or sign-in method, activate
 the seat, grant **Can create projects**, resend or cancel the invitation. If Qivo

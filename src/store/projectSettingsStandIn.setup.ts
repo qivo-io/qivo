@@ -697,8 +697,7 @@ function inviteTargetStandIn(
   const seat = ws.profiles.find((p) => p.org_id === me.org_id && p.email === email)
   if (!seat) return { state: 'ready', person: null, level: null }
   const grant = ws.access.find((a) => a.project_id === gate.project.id && a.profile_id === seat.id)
-  const { invitation_revision: _revision, ...person } = personRow(seat)
-  return { state: 'ready', person, level: grant?.level ?? null }
+  return { state: 'ready', person: personRow(seat), level: grant?.level ?? null }
 }
 
 /**

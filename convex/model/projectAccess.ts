@@ -771,6 +771,7 @@ export async function removeProjectGrantCore(
     project: Doc<'projects'>
     subject: AccessSubject
     held: HeldTasks
+    expectedRecipient?: string | null
     now: string
     provenance?: string
   },
@@ -781,6 +782,7 @@ export async function removeProjectGrantCore(
   await assertNotLead(ctx, project, subject)
   const row = await grantOf(ctx, project, subject)
   if (row === null) return { removed: false, stranded: [], kept_as_viewer: [], reassigned: [] }
+  if ('profile' in subject) assertRecipient(subject.profile, a.expectedRecipient)
   const settled = await removeAndSettle(ctx, {
     me,
     people: await withinRoom(() => peopleOf(ctx, subject)),

@@ -2620,6 +2620,7 @@ export const userJson = (
   active: boolean
   plannable_hours: number | null
   personal_owner_id?: string
+  invitation_revision?: string
 } => ({
   id: m.id,
   name: m.name,
@@ -2628,6 +2629,7 @@ export const userJson = (
   active: m.active,
   plannable_hours: m.plannable_hours ?? null,
   ...(m.personal_owner_id === undefined ? {} : { personal_owner_id: m.personal_owner_id }),
+  ...(m.invitation_revision === undefined ? {} : { invitation_revision: m.invitation_revision }),
 })
 
 type CommentOutCommon = {

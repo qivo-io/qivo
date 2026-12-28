@@ -367,8 +367,8 @@ export function ProjectAccessEditor({
     level: AccessLevel,
     shown: GrantLevel | null,
   ) => Promise<boolean>
-  onRemove: (kind: Kind, id: string, name: string) => void
-  checking: (kind: Kind, id: string) => boolean
+  onRemove: (kind: Kind, target: GrantTarget & { name: string }) => void
+  checking: (kind: Kind, target: GrantTarget) => boolean
   removing: (kind: Kind, id: string) => boolean
 }) {
   const teams = useAccessList(api.projectSettings.teams, project, (answer: TeamsAnswer) =>
@@ -386,7 +386,8 @@ export function ProjectAccessEditor({
   const [pending, setPending] = useState<ReadonlyMap<string, AccessLevel>>(() => new Map())
   const [kept, setKept] = useState<readonly Kept[]>([])
   const [target, setTarget] = useState<AccessTarget | null>(null)
-  const editingRole = useRef<UserRow | null>(null)
+  const editingRecipient = useRef<GrantTarget | null>(null)
+  const pressedRemoval = useRef<UserRow | null>(null)
   // the people the editor shows, named while it shows: the lead, the kept
   // people, the users list's loaded rows and the person chosen in Add team
   // or user, whom its button shows after the picker closes, in that order
@@ -422,10 +423,10 @@ export function ProjectAccessEditor({
   })
 
   const writable = current && !adding
-  const change = (kind: Kind, row: TeamRow | UserRow, level: AccessLevel) => {
-    const key = `${kind}:${row.id}`
+  const change = (kind: Kind, recipient: GrantTarget, level: AccessLevel, shown: GrantLevel) => {
+    const key = `${kind}:${recipient.id}`
     setPending((m) => new Map(m).set(key, level))
-    void onLevel(kind, row, level, row.level).then(() =>
+    void onLevel(kind, recipient, level, shown).then(() =>
       setPending((m) => {
         const next = new Map(m)
         next.delete(key)
@@ -464,7 +465,7 @@ export function ProjectAccessEditor({
 
   const teamRow = (row: TeamRow) => {
     const busy = pending.get(`team:${row.id}`)
-    const check = checking('team', row.id)
+    const check = checking('team', row)
     return (
       <div
         key={row.id}
@@ -478,7 +479,7 @@ export function ProjectAccessEditor({
           aria-busy={busy !== undefined || undefined}
           disabled={!canManageTeams || !writable || busy !== undefined}
           value={busy ?? row.level}
-          onChange={(event) => change('team', row, event.target.value as GrantLevel)}
+          onChange={(event) => change('team', row, event.target.value as GrantLevel, row.level)}
           className="h-control-sm w-28 shrink-0 bg-surface-1 text-sm font-sans"
         >
           <option value="user">User</option>
@@ -494,7 +495,7 @@ export function ProjectAccessEditor({
           aria-busy={check || undefined}
           title={check ? REMOVAL_CHECKING : `Remove ${row.name} team access`}
           disabled={!canManageTeams || !writable || check || busy !== undefined}
-          onClick={() => onRemove('team', row.id, row.name)}
+          onClick={() => onRemove('team', row)}
         >
           <Icon name="close" size={16} />
         </Button>
@@ -562,10 +563,10 @@ export function ProjectAccessEditor({
 
   const userRow = (row: UserRow) => {
     const busy = pending.get(`user:${row.id}`)
-    const check = checking('user', row.id)
+    const check = checking('user', row)
     const off = !canManageUsers || !writable || busy !== undefined
     const beginEdit = () => {
-      if (editingRole.current?.id !== row.id) editingRole.current = row
+      if (editingRecipient.current?.id !== row.id) editingRecipient.current = row
     }
     return (
       <div
@@ -588,12 +589,13 @@ export function ProjectAccessEditor({
           onPointerDown={beginEdit}
           onBlur={(event) => {
             if (event.currentTarget.contains(event.relatedTarget)) return
-            if (editingRole.current?.id === row.id) editingRole.current = null
+            if (editingRecipient.current?.id === row.id) editingRecipient.current = null
           }}
           onChange={(event) => {
-            const shown = editingRole.current?.id === row.id ? editingRole.current : row
-            editingRole.current = null
-            change('user', shown, event.target.value as AccessLevel)
+            const recipient =
+              editingRecipient.current?.id === row.id ? editingRecipient.current : row
+            editingRecipient.current = null
+            change('user', recipient, event.target.value as AccessLevel, row.level)
           }}
           className="h-control-sm w-28 shrink-0 bg-surface-1 text-sm font-sans"
           title={
@@ -619,7 +621,21 @@ export function ProjectAccessEditor({
           aria-busy={check || undefined}
           title={check ? REMOVAL_CHECKING : `Remove ${row.name} direct access`}
           disabled={off || check}
-          onClick={() => onRemove('user', row.id, row.name)}
+          onPointerDown={() => {
+            pressedRemoval.current = row
+          }}
+          onKeyDown={(event) => {
+            if (!event.repeat && (event.key === 'Enter' || event.key === ' '))
+              pressedRemoval.current = row
+          }}
+          onBlur={() => {
+            if (pressedRemoval.current?.id === row.id) pressedRemoval.current = null
+          }}
+          onClick={() => {
+            const shown = pressedRemoval.current?.id === row.id ? pressedRemoval.current : row
+            pressedRemoval.current = null
+            onRemove('user', shown)
+          }}
         >
           <Icon name="close" size={16} />
         </Button>

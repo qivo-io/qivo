@@ -6106,6 +6106,7 @@ type ErrData = {
   code?: string
   message?: string
   reason?: string
+  changed_recipient?: string
   changes?: FieldChange[]
   task_id?: string
 }
@@ -8690,9 +8691,22 @@ const cleanTitle = (t: unknown) => String(t ?? '').trim()
     Build a grant's change with grantRemoval, so a press and its `checking`
     name it alike. */
 export type AccessRemoval = (
-  | { kind: 'userGrant'; projectId: string; userId: string; orgId?: string; topLevel?: boolean }
+  | {
+      kind: 'userGrant'
+      projectId: string
+      userId: string
+      orgId?: string
+      topLevel?: boolean
+      expectedRecipient?: string | null
+    }
   | { kind: 'teamGrant'; projectId: string; teamId: string; orgId?: string; topLevel?: boolean }
-  | { kind: 'teamMember'; teamId: string; userId: string; orgId?: string }
+  | {
+      kind: 'teamMember'
+      teamId: string
+      userId: string
+      orgId?: string
+      expectedRecipient?: string | null
+    }
   | { kind: 'deleteTeam'; teamId: string; orgId?: string }
 ) & {
   /** the person's or team's name as the page showed it, which the removal
@@ -8718,11 +8732,12 @@ export function grantRemoval(
   orgId: string,
   topLevel: boolean,
   label?: string,
+  expectedRecipient: string | null = null,
 ): Extract<AccessRemoval, { kind: 'userGrant' | 'teamGrant' }> {
   const named = label === undefined ? {} : { label }
   return kind === 'team'
     ? { kind: 'teamGrant', projectId, teamId: id, orgId, topLevel, ...named }
-    : { kind: 'userGrant', projectId, userId: id, orgId, topLevel, ...named }
+    : { kind: 'userGrant', projectId, userId: id, orgId, topLevel, expectedRecipient, ...named }
 }
 
 /** The removal of member `userId` from team `teamId`, or with no member the
@@ -8736,10 +8751,19 @@ export function teamRemoval(
   orgId: string,
   label: string,
   team?: string,
+  expectedRecipient: string | null = null,
 ): Extract<AccessRemoval, { kind: 'teamMember' | 'deleteTeam' }> {
   return userId === null
     ? { kind: 'deleteTeam', teamId, orgId, label }
-    : { kind: 'teamMember', teamId, userId, orgId, label, ...(team === undefined ? {} : { team }) }
+    : {
+        kind: 'teamMember',
+        teamId,
+        userId,
+        orgId,
+        expectedRecipient,
+        label,
+        ...(team === undefined ? {} : { team }),
+      }
 }
 
 /** The server's preview of a removal (accessRemovals.preview,
@@ -8877,11 +8901,21 @@ function removalChange(
 ): FunctionArgs<typeof api.accessRemovals.preview>['change'] {
   switch (change.kind) {
     case 'userGrant':
-      return { kind: 'user_grant', project_id: change.projectId, user_id: change.userId }
+      return {
+        kind: 'user_grant',
+        project_id: change.projectId,
+        user_id: change.userId,
+        expected_recipient: change.expectedRecipient ?? null,
+      }
     case 'teamGrant':
       return { kind: 'team_grant', project_id: change.projectId, team_id: change.teamId }
     case 'teamMember':
-      return { kind: 'team_member', team_id: change.teamId, user_id: change.userId }
+      return {
+        kind: 'team_member',
+        team_id: change.teamId,
+        user_id: change.userId,
+        expected_recipient: change.expectedRecipient ?? null,
+      }
     case 'deleteTeam':
       return { kind: 'delete_team', team_id: change.teamId }
   }
@@ -9066,6 +9100,7 @@ function sendRemoval(
           org_id: orgId,
           team_id: change.teamId,
           profile_id: change.userId,
+          expected_recipient: change.expectedRecipient ?? null,
           on_held_tasks: held,
         },
         view,
@@ -9077,7 +9112,7 @@ function sendRemoval(
           org_id: orgId,
           id: change.projectId,
           ...(change.kind === 'userGrant'
-            ? { user_id: change.userId }
+            ? { user_id: change.userId, expected_recipient: change.expectedRecipient ?? null }
             : { team_id: change.teamId }),
           on_held_tasks: held,
         },
@@ -11666,7 +11701,7 @@ const PLANNER = {
 
   /** The seat `email` names in organization `orgId` and its grant on
       project `projectId` (projectSettings.inviteTarget), which the invite
-      form sends as its `expected`. Read once, at the press. A rule the
+      form checks again on write. Read once per press. A rule the
       read refuses with, such as an address past LIMITS.email, answers as
       `refused` with the server's sentence; null when the read failed. */
   projectInviteTarget: async (
@@ -11945,23 +11980,28 @@ const PLANNER = {
      `emailed` is the new seat that an invitation email goes to, or null when
      the server found a seat for the address and mailed nothing. `shown`
      is a page's lookup of the address on the server
-     (P.projectInviteTarget): the project's organization and the level the
-     address's seat holds there, null for none or no seat, which always goes
-     out as `expected`, so a seat or grant made since refuses. Without it,
+     (P.projectInviteTarget): the project's organization, the person at
+     that address and their grant, with null for no person or grant. Without it,
      as the write recipes call it, nothing is expected. */
   inviteToProject: async (
     metaId: string,
     email: string,
     level = 'user',
-    shown?: Omit<GrantShown, 'leadId'>,
+    shown?: ProjectShown & {
+      level: GrantLevel | null
+      person: Pick<PersonRow, 'id' | 'invitation_revision'> | null
+    },
     signInMethod?: SignInMethod,
   ): Promise<{ emailed: string | null } | null> => {
     const org = shown?.orgId ?? orgOfProject(metaId)
     if (!org) return null
-    // the level the page's lookup found for the address's seat, so a change
-    // made meanwhile is not overwritten unseen; the store holds nobody else
-    // to look the address up in, so without a lookup nothing is expected
-    const expected = shown ? { expected: { level: shown.level } } : {}
+    const expected = shown && {
+      expected: { level: shown.level },
+      expected_target: shown.person && {
+        profile_id: shown.person.id,
+        invitation_revision: shown.person.invitation_revision ?? null,
+      },
+    }
     let invited: { id: string; emailed: boolean }
     try {
       invited = await sendAwaited(
@@ -15976,8 +16016,9 @@ const PLANNER = {
       the server has stored it, with the create's answer (its id, number
       and key: the server keeps `p.key` while it is free, else the first
       free candidate of the name, model/projects.ts allocateKey) and the
-      organization the create went to. `onRefused`
-      runs after the refusal toast. `shown` is the organization the dialog
+      organization the create went to. `onRefused` runs after the refusal
+      toast with the id of a changed recipient, if any.
+      `shown` is the organization the dialog
       that read the parent from the server showed it in (ProjectShown), or
       for a top-level project the home organization's; without it a
       sub-project's organization is the project cache's parent's, else the
@@ -15989,7 +16030,7 @@ const PLANNER = {
   addProject: (
     p: NewProjectInput,
     onSaved?: (created: ProjectCreated) => void,
-    onRefused?: () => void,
+    onRefused?: (changedRecipient?: string) => void,
     shown?: ProjectShown,
   ) => {
     const what = `${p.type === 'meta' ? 'project' : 'sub-project'} “${p.name}”`
@@ -16031,7 +16072,7 @@ const PLANNER = {
         },
         onError: (error) => {
           toastCreateProjectError(error, what)
-          onRefused?.()
+          onRefused?.(errData(error).changed_recipient)
         },
       },
     )

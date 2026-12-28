@@ -51,7 +51,7 @@ let container: HTMLDivElement
 let root: Root
 // answers the held projects.create, or refuses it
 let saved: () => void
-let refused: () => void
+let refused: (recipient?: string) => void
 // every write App sent, by name and arguments
 let sent: { name: string; args: Record<string, unknown> }[]
 /** A subscription of a navigation read, open until App drops it. */
@@ -246,6 +246,7 @@ async function boot(
   // a new sub-project (P.resolveProject), answers from the server
   network.query.mockImplementation((ref, args) => {
     const name = getFunctionName(ref)
+    if (isProjectSettingsRead(name)) return settings.query(name, args)
     return isProjectNavRead(name) ? queryProjectNav(snap, name, args) : Promise.resolve(null)
   })
   sent = []
@@ -290,7 +291,19 @@ async function boot(
               answerProjectNav(snap, read.name as never, read.args, read.next, read.fail)
           resolve({ num: 2, key: 'DOCS' })
         }
-        refused = () => reject(new ConvexError({ message: 'Qivo cannot save changes right now.' }))
+        refused = (recipient) =>
+          reject(
+            new ConvexError(
+              recipient
+                ? {
+                    code: 'rule',
+                    message:
+                      'The invitation recipient changed. Select the person again before saving.',
+                    changed_recipient: recipient,
+                  }
+                : { message: 'Qivo cannot save changes right now.' },
+            ),
+          )
       })
     return Promise.resolve(null)
   })
@@ -326,7 +339,7 @@ async function openOnPhone(view: string) {
 /** Names the new project or sub-project Docs in the open dialog and
     creates it with `submit`, once the dialog turns it on (New
     sub-project's parent check answered), or cancels it. */
-async function finish(create: boolean, submit = 'Create sub-project') {
+async function finish(create: boolean, submit = 'Create sub-project', checksRecipient = false) {
   const name = await waitFor(
     () => document.querySelector<HTMLInputElement>('[data-modal-shell] input[aria-label="Name"]'),
     'the Name field',
@@ -344,7 +357,8 @@ async function finish(create: boolean, submit = 'Create sub-project') {
       }, `${submit} turned on`)
     : await find('Cancel', shell)
   await press(action)
-  expect(document.querySelector('[data-modal-shell]')).toBeNull()
+  if (checksRecipient) expect(named('Creating…', shell)?.disabled).toBe(true)
+  else expect(document.querySelector('[data-modal-shell]')).toBeNull()
 }
 /** Answers the create, after which App moves into the new sub-project. */
 async function save() {
@@ -604,12 +618,13 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     )
     const shell = await waitFor(() => document.querySelector('[data-modal-shell]'), 'the dialog')
     expect(shell.textContent).not.toContain("You won't see this sub-project.")
-    await finish(true)
+    await finish(true, 'Create sub-project', true)
     const create = sent.find((w) => w.name === 'projects:create')
     expect(create?.args).toMatchObject({ parent_id: 'ops', lead_id: 'leo', name: 'Docs' })
     const id = String(create?.args.id)
     const saves = vi.spyOn(P, 'saveUINow')
     await save()
+    expect(document.querySelector('[data-modal-shell]')).toBeNull()
     // App asked the server whether the creator sees Docs, by one read of
     // its id
     expect(
@@ -712,10 +727,11 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     // she will see Docs, as a Viewer
     const shell = await waitFor(() => document.querySelector('[data-modal-shell]'), 'the dialog')
     expect(shell.textContent).not.toContain("You won't see this sub-project.")
-    await finish(true)
+    await finish(true, 'Create sub-project', true)
     const create = sent.find((w) => w.name === 'projects:create')
     expect(create?.args).toMatchObject({ parent_id: 'ops', lead_id: 'leo', name: 'Docs' })
     await save()
+    expect(document.querySelector('[data-modal-shell]')).toBeNull()
     expect(document.body.textContent).toContain('Sub-project “Docs” created')
     expect(document.body.textContent).not.toContain("You don't have access to it.")
     expect(sent.some((w) => w.name.startsWith('issues:'))).toBe(false)
@@ -751,6 +767,114 @@ describe('New sub-project', { timeout: 30_000 }, () => {
         await finish(create)
       }
       expect(document.activeElement).toBe(trigger)
+    },
+  )
+})
+
+describe('Project creation after an invitation changes', () => {
+  const control = (selector: string) =>
+    waitFor(() => document.querySelector<HTMLElement>(selector), selector)
+  const field = (label: string) =>
+    document.querySelector<HTMLInputElement>(`[data-modal-shell] input[aria-label="${label}"]`)
+  async function fill(label: string, value: string) {
+    const input = field(label)!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  const creates = () => sent.filter((write) => write.name === 'projects:create')
+
+  it.each(['project', 'sub-project'])(
+    'keeps the %s draft and focuses the changed selection until the creator picks again',
+    async (kind) => {
+      const project = kind === 'project'
+      if (project) history.replaceState(null, '', '/app/testbed/projects')
+      await boot((snap) => {
+        const me = snap.profiles[0]
+        for (const [id, name] of [
+          ['leo', 'Leo Martins'],
+          ['vic', 'Vic Larsen'],
+          ['nora', 'Nora Berg'],
+        ]) {
+          snap.profiles.push({
+            ...me,
+            id,
+            name,
+            auth_user_id: undefined,
+            invitation_revision: 'picked',
+            org_role: 'user',
+          })
+        }
+        snap.teams.push({
+          id: 'crew',
+          org_id: me.org_id,
+          name: 'Crew',
+          created_at: AT,
+          track_delay_default: false,
+        })
+      })
+      await press(project ? await control('[data-new-project]') : await find('Add sub-project'))
+      const lead = '[data-project-lead-picker]'
+      const access = '[data-new-project-access]'
+      const pick = '[data-lead-choice="leo"]'
+      const vic = '[data-project-access-user-option="vic"]'
+      await press(await control(lead))
+      await press(await control(pick))
+      await fill('Name', 'Docs')
+      if (project) {
+        await fill('Description', 'Write the manual')
+        await press(await control(access))
+        await press(await control('[data-project-access-team-option="crew"]'))
+        await press(await control('[data-project-access-user-option="nora"]'))
+        await press(await control(vic))
+        const role = document.querySelector<HTMLSelectElement>('[data-project-role="vic"]')!
+        await act(async () => {
+          role.value = 'viewer'
+          role.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await press(await control(access))
+      }
+      const changed = project ? 'vic' : 'leo'
+      server.profiles.find((p) => p.id === changed)!.invitation_revision = 'corrected'
+      const submit = `Create ${kind}`
+      await press(await find(submit))
+      expect(creates()[0].args.expected_recipients).toMatchObject({ [changed]: 'picked' })
+      await act(async () => refused(changed))
+      await settle()
+      expect(field('Name')?.value).toBe('Docs')
+      const picker = project ? access : lead
+      expect(document.activeElement).toBe(await control(picker))
+      expect(document.querySelector('[data-modal-shell] [role="alert"]')?.textContent).toContain(
+        project ? 'Vic Larsen' : 'Leo Martins',
+      )
+      expect((await find(submit)).disabled).toBe(true)
+      if (project) expect(field('Description')?.value).toBe('Write the manual')
+      await press(await control(picker))
+      if (project) {
+        expect((await control(vic)).getAttribute('aria-checked')).toBe('false')
+        await press(await control(vic))
+        await press(await control(access))
+      } else {
+        await press(await control(pick))
+      }
+      expect(creates()).toHaveLength(1)
+      await press(await find(submit))
+      expect(creates()).toHaveLength(2)
+      expect(creates()[1].args).toMatchObject({
+        name: 'Docs',
+        lead_id: 'leo',
+        ...(project
+          ? {
+              description: 'Write the manual',
+              team_access: { crew: 'user' },
+              access: { nora: 'user', vic: 'viewer' },
+              expected_recipients: { leo: 'picked', nora: 'picked', vic: 'corrected' },
+            }
+          : { parent_id: 'plan', expected_recipients: { leo: 'corrected' } }),
+      })
+      await save()
+      expect(document.querySelector('[data-modal-shell]')).toBeNull()
     },
   )
 })

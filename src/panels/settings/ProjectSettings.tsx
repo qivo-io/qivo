@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { useInviteDomains } from '@/lib/inviteMethods'
+import { asciiEmail } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
 import { roundReviewHours } from '../../../convex/lib/review'
 import type { SignInMethod } from '../../../convex/lib/signInPolicy'
@@ -347,8 +348,8 @@ function ProjectSettingsFields({
   )
   const trackDelay = delayChosen ?? project.track_delay
   const lead = leadChosen ?? (answer.lead ? { id: answer.lead.id, name: answer.lead.name } : null)
-  const grant = (kind: 'team' | 'user', id: string, label?: string) =>
-    grantRemoval(kind, project.id, id, project.org_id, isMeta, label)
+  const grant = (kind: 'team' | 'user', id: string, label?: string, revision?: string) =>
+    grantRemoval(kind, project.id, id, project.org_id, isMeta, label, revision)
   return (
     <>
       {read.afterFailure && !gone && (
@@ -558,10 +559,15 @@ function ProjectSettingsFields({
                     leadId: project.lead_id,
                   })
             }
-            onRemove={(kind, id, name) =>
-              removal.press(grant(kind, id, name), focusAfterAccessRemoval(kind, id))
+            onRemove={(kind, { id, name, invitation_revision }) =>
+              removal.press(
+                grant(kind, id, name, invitation_revision),
+                focusAfterAccessRemoval(kind, id),
+              )
             }
-            checking={(kind, id) => removal.checking(grant(kind, id))}
+            checking={(kind, { id, invitation_revision }) =>
+              removal.checking(grant(kind, id, undefined, invitation_revision))
+            }
             removing={(kind, id) => P.removingAccess(grant(kind, id))}
           />
           {removal.window}
@@ -749,16 +755,8 @@ function ReviewTimeField({
   )
 }
 
-/* Invite by email. The press asks the server which seat the address names
-   and the level that seat holds on the project (P.projectInviteTarget),
-   then sends the invitation with that level as its `expected`, so a seat or
-   grant made in between refuses it. Inviting… covers both calls, and the
-   field, the level and the button stay off until both answer. The form's
-   own level is User or Viewer; once the lookup finds an organization
-   viewer for the address, only Viewer for that address, which it says
-   rather than change the level unseen. The chosen level stays as it was,
-   so another address, or the next invitation, goes out with it again. A
-   lookup that fails or refuses sends nothing and toasts why. */
+/* Returning to a Viewer's address confirms the person named at the first
+   press. Clearing the field starts a fresh invitation, even to that address. */
 function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean }) {
   const { project } = answer
   const orgName = P.orgs.find((org) => org.id === project.org_id)?.name
@@ -768,8 +766,11 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
   const domains = useInviteDomains(answer.can_invite && email.trim() ? project.org_id : undefined)
   const required = domains.required(email)
   const [level, setLevel] = useStateS<'user' | 'viewer'>('user')
-  // the address the lookup found an organization viewer for
-  const [viewerAddress, setViewerAddress] = useStateS<string | null>(null)
+  const [viewer, setViewer] = useStateS<{
+    address: string
+    id: string
+    revision?: string
+  } | null>(null)
   const [inviting, setInviting] = useStateS(false)
   const [note, setNote] = useStateS<string | null>(null)
   /* The seats this form's invitations emailed, newest last, for
@@ -779,11 +780,12 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
   useUpdateBlocker(!!email || inviting || method !== 'any')
   useUnsaved(!!email.trim(), 'email')
   const typed = email.trim()
-  const viewerOnly = viewerAddress !== null && viewerAddress === typed.toLowerCase()
+  const viewerOnly = viewer !== null && viewer.address === asciiEmail(typed)
   const sending = viewerOnly ? 'viewer' : level
   const canInvite = answer.can_invite && !blocked
   const change = (value: string) => {
     setEmail(value)
+    if (!value.trim()) setViewer(null)
     setNote(null)
   }
   const invite = async () => {
@@ -805,9 +807,24 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
       )
       return
     }
+    if (
+      viewerOnly &&
+      (found.person?.id !== viewer.id || found.person.invitation_revision !== viewer.revision)
+    ) {
+      setInviting(false)
+      window.showToast?.(
+        'The invitation recipient changed. Nothing was sent. Clear the address and enter it again.',
+        'error',
+      )
+      return
+    }
     if (found.person?.org_role === 'viewer' && sending !== 'viewer') {
       setInviting(false)
-      setViewerAddress(typed.toLowerCase())
+      setViewer({
+        address: asciiEmail(typed),
+        id: found.person.id,
+        revision: found.person.invitation_revision,
+      })
       setNote(
         `${found.person.name} is an organization viewer, so they can only be given Viewer. Invite again to give them Viewer.`,
       )
@@ -817,7 +834,7 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
       project.id,
       typed,
       sending,
-      { orgId: project.org_id, level: found.level },
+      { orgId: project.org_id, level: found.level, person: found.person },
       found.person || required || method === 'any' ? undefined : method,
     )
     setInviting(false)
@@ -825,7 +842,7 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
     window.showToast?.(`${typed} was added to “${project.name}”`)
     const seat = invited.emailed
     if (seat) setEmailed((all) => [...all.filter((e) => e.seat !== seat), { seat, email: typed }])
-    setEmail('')
+    change('')
     setMethod('any')
   }
   return (

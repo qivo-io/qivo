@@ -2646,6 +2646,17 @@ function App() {
     // Projects and sub-projects are led by people and shared through explicit grants.
     if (p.type === 'meta') p.access = p.access || {}
     const placeAtCreate = placeRef.current
+    const waiting = Object.keys(p.expectedRecipients ?? {}).length
+      ? { ...modal, creating: true }
+      : null
+    if (waiting) setModal(waiting)
+    const finish = (id?: string) => {
+      if (!waiting) return
+      const changedRecipient = id && { id, revision: p.expectedRecipients?.[id] }
+      setModal((current) =>
+        current === waiting ? (changedRecipient ? { ...modal, changedRecipient } : null) : current,
+      )
+    }
     // the create's answer once the server stored it, null for a refusal,
     // for the dialog's opener (onCreated)
     let answered: (stored: { num: number } | null) => void = () => {}
@@ -2655,6 +2666,7 @@ function App() {
     const id = P.addProject(
       p,
       (created: ProjectCreated) => {
+        finish()
         answered({ num: created.num })
         const follow = (seen: boolean | null, writes = false) => {
           // A top-level project's visibility comes from the draft by the
@@ -2708,8 +2720,10 @@ function App() {
           })
         }
       },
-      () => {
+      (changedRecipient) => {
+        finish(changedRecipient)
         answered(null)
+        if (changedRecipient) return
         // a refusal leaves the dialog's opener in place, which keeps focus;
         // where the opener went, focus that is nowhere goes to the parent's
         // row
@@ -2723,7 +2737,7 @@ function App() {
     )
     createdProject.current = id ?? null
     if (id) modal?.onCreated?.(id, saved, p.name)
-    setModal(null)
+    if (!waiting || !id) setModal(null)
   }
 
   const setTweak = (patch) => {
@@ -2801,6 +2815,8 @@ function App() {
       {modal.kind === 'program' && (
         <NewProjectModal
           init={modal.init}
+          creating={modal.creating}
+          changedRecipient={modal.changedRecipient}
           onClose={() => setModal(null)}
           onCreate={createProject}
         />
@@ -2808,6 +2824,8 @@ function App() {
       {modal.kind === 'subproject' && (
         <NewSubProjectModal
           init={modal.init}
+          creating={modal.creating}
+          changedRecipient={modal.changedRecipient}
           onClose={() => setModal(null)}
           onCreate={createProject}
           focusAfterClose={() => modal.focusAfterClose?.() ?? afterNewSubProject()}

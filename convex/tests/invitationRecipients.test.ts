@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
-import { as, expectRefusal, newT, plantSeat, uuid, withOrg } from './helpers.setup'
+import { as, expectRefusal, newT, plantIssue, plantSeat, uuid, withOrg } from './helpers.setup'
 import { keyOrg } from './nameKeys.setup'
 import { sectionRows } from './orgExport.setup'
 
@@ -115,6 +115,81 @@ it('rejects a stale grant and preserves a fresh choice across a case-only email 
   })
 })
 
+it('does not invite a guest at a corrected-away address until a fresh lookup finds no one', async () => {
+  const { admin, project, org_id, change, seat } = await fixture()
+  const args = { org_id, project_id: project.id, email: 'original@example.test' }
+  const lookup = () => admin.query(api.projectSettings.inviteTarget, args)
+  expect(await lookup()).toMatchObject({ state: 'ready', person: { id: seat.id }, level: null })
+  await change('corrected@example.test')
+  const invite = { ...args, level: 'viewer', expected: { level: null } }
+  await stale(
+    admin.mutation(api.projects.inviteGuest, {
+      ...invite,
+      expected_target: { profile_id: seat.id, invitation_revision: null },
+    }),
+  )
+  expect(await lookup()).toEqual({ state: 'ready', person: null, level: null })
+  expect(
+    await admin.mutation(api.projects.inviteGuest, { ...invite, expected_target: null }),
+  ).toMatchObject({ emailed: true })
+})
+
+it('does not grant access to a new holder of the address after a guest lookup', async () => {
+  const { admin, project, org_id, change, seat } = await fixture()
+  const args = { org_id, project_id: project.id, email: 'corrected@example.test' }
+  const lookup = () => admin.query(api.projectSettings.inviteTarget, args)
+  expect(await lookup()).toEqual({ state: 'ready', person: null, level: null })
+  await change(args.email)
+  const invite = { ...args, level: 'user', expected: { level: null } }
+  await stale(admin.mutation(api.projects.inviteGuest, { ...invite, expected_target: null }))
+  const found = await lookup()
+  if (found.state !== 'ready' || !found.person) throw new Error('Expected the corrected invitation')
+  expect(found).toMatchObject({
+    person: { id: seat.id, invitation_revision: expect.any(String) },
+    level: null,
+  })
+  const expected_target = {
+    profile_id: found.person.id,
+    invitation_revision: found.person.invitation_revision ?? null,
+  }
+  expect(await admin.mutation(api.projects.inviteGuest, { ...invite, expected_target })).toEqual({
+    id: seat.id,
+    emailed: false,
+  })
+})
+
+it.each(['a replacement profile', 'the corrected profile'])(
+  'does not grant access after the same address returns to %s',
+  async (holder) => {
+    const { t, admin, project, org_id, change, seat } = await fixture()
+    const email = 'original@example.test'
+    await change('corrected@example.test')
+    if (holder === 'a replacement profile') await plantSeat(t, { org_id, email })
+    else {
+      await t.mutation(internal.adminOrgs.updateInvite, {
+        profile_id: seat.id,
+        name: seat.name,
+        email,
+        actor: { auth_user_id: uuid(), email: 'operator@example.test' },
+      })
+    }
+    const args = { org_id, project_id: project.id, email }
+    await stale(
+      admin.mutation(api.projects.inviteGuest, {
+        ...args,
+        level: 'viewer',
+        expected: { level: null },
+        expected_target: { profile_id: seat.id, invitation_revision: null },
+      }),
+    )
+    expect(await admin.query(api.projectSettings.inviteTarget, args)).toMatchObject({
+      state: 'ready',
+      person: { id: expect.any(String) },
+      level: null,
+    })
+  },
+)
+
 it('refuses a lead chosen before a second correction in Qivo Admin', async () => {
   const { t, admin, org_id, project, seat, change } = await fixture()
   const lead = async () => {
@@ -169,12 +244,89 @@ it.each(['project lead', 'sub-project lead', 'direct grant'])(
           : { lead_id: seat.id }),
         expected_recipients: { [seat.id]: expected_recipient, [uuid()]: 'unused' },
       })
-    await stale(create(null))
+    const refusal = await stale(create(null))
+    expect(refusal.data).toEqual({
+      code: 'rule',
+      message: 'The invitation recipient changed. Select the person again before saving.',
+      changed_recipient: seat.id,
+    })
     const rows = await admin.query(api.projectSettings.leadCandidates, { org_id })
     const choice = selected(rows, seat.id)
     expect(await create(choice.invitation_revision ?? null)).toMatchObject({ id })
   },
 )
+
+it('refuses to remove a transferred team membership until the corrected recipient is selected', async () => {
+  const { admin, org_id, team, member, seat, change } = await fixture()
+  await admin.mutation(api.teams.addMember, { ...member, expected_recipient: null })
+  const preview = (expected_recipient: string | null) =>
+    admin.query(api.accessRemovals.preview, {
+      org_id,
+      change: { kind: 'team_member', team_id: team.team_id, user_id: seat.id, expected_recipient },
+    })
+  const remove = (expected_recipient: string | null) =>
+    admin.mutation(api.teams.removeMember, {
+      ...member,
+      expected_recipient,
+      on_held_tasks: 'leave',
+    })
+  expect(await preview(null)).toMatchObject({ state: 'ok', pending: true, tasks: 0 })
+  await change('replacement@example.test')
+  await stale(remove(null))
+  expect(await preview(null)).toMatchObject({
+    state: 'refused',
+    message: expect.stringMatching(/recipient changed/),
+  })
+  const row = selected(await admin.query(api.teams.members, team), seat.id)
+  await remove(row.invitation_revision ?? null)
+  expect(await preview(row.invitation_revision ?? null)).toMatchObject({
+    state: 'ok',
+    pending: false,
+  })
+})
+
+it('refuses to turn a transferred grant into Viewer access from a stale task review', async () => {
+  const { t, f, admin, org_id, project, seat, change } = await fixture()
+  const grant = { ...project, user_id: seat.id }
+  await admin.mutation(api.projects.setAccess, {
+    ...grant,
+    expected_recipient: null,
+    level: 'user',
+  })
+  await plantIssue(t, { org_id, project_id: f.sub.id, assignee_id: seat.id })
+  const preview = () =>
+    admin.query(api.accessRemovals.preview, {
+      org_id,
+      change: {
+        kind: 'user_grant',
+        project_id: project.id,
+        user_id: seat.id,
+        expected_recipient: null,
+      },
+    })
+  const remove = (expected_recipient: string | null) =>
+    admin.mutation(api.projects.removeAccess, {
+      ...grant,
+      expected_recipient,
+      on_held_tasks: 'keep_as_viewer',
+    })
+  expect(await preview()).toMatchObject({ state: 'ok', tasks: 1, keep: { allowed: true } })
+  await change('replacement@example.test')
+  await stale(remove(null))
+  expect(await preview()).toMatchObject({
+    state: 'refused',
+    message: expect.stringMatching(/recipient changed/),
+  })
+  const read = async () =>
+    selected(
+      await admin.query(api.projectSettings.users, { org_id, project_id: project.id }),
+      seat.id,
+    )
+  const row = await read()
+  expect(row.level).toBe('user')
+  await remove(row.invitation_revision ?? null)
+  expect((await read()).level).toBe('viewer')
+})
 
 it('keeps the recipient revision out of exported profile data', async () => {
   const { t, seat, org_id } = await fixture()

@@ -113,7 +113,7 @@ const batch = (names: string[], next: string | null = null, stopped = false): Re
 /* `viaTeam` gives Leo his access through the Crew team, one of two teams,
    instead of a grant. With `ada`, Ada Berg, who holds no task, has a User
    grant of her own. */
-async function load({ viaTeam = false, ada = false, lead = true } = {}) {
+async function load({ viaTeam = false, ada = false, lead = true, invited = false } = {}) {
   vi.resetModules()
   snap = plannerFixture()
   const org = snap.orgs[0].id
@@ -125,7 +125,8 @@ async function load({ viaTeam = false, ada = false, lead = true } = {}) {
   snap.profiles.push({
     ...snap.profiles[0],
     id: 'leo',
-    auth_user_id: 'account-leo',
+    auth_user_id: invited ? undefined : 'account-leo',
+    ...(invited && { invitation_revision: 'shown' }),
     name: 'Leo Berg',
     org_role: 'user',
   })
@@ -709,7 +710,10 @@ describe('the Reassign picker', () => {
     expect(reads('accessRemovals:reassignChoices')).toEqual([])
     await click(pickerButton())
     expect(reads('accessRemovals:reassignChoices')).toEqual([
-      { org_id: snap.orgs[0].id, change: { kind: 'user_grant', project_id: work, user_id: 'leo' } },
+      {
+        org_id: snap.orgs[0].id,
+        change: { kind: 'user_grant', project_id: work, user_id: 'leo', expected_recipient: null },
+      },
     ])
     expect(pickerNames()).toEqual(['Unassigned', 'Ada Berg', 'Dan Berg'])
     await click(find('[data-reassign-choice=""]'))
@@ -939,6 +943,59 @@ describe('the press on the Settings pages', () => {
     const settings = await import('./settings/ProjectSettings')
     await show(() => <settings.ProjectPage project={work} setPage={vi.fn()} />)
   }
+
+  it('keeps the recipient from the project removal press through the task review and write', async () => {
+    await load({ invited: true })
+    const leo = snap.profiles.find((p) => p.id === 'leo')
+    if (!leo) throw new Error('missing Leo')
+    await projectPage()
+    await act(async () => {
+      remove('leo')?.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    })
+    leo.invitation_revision = 'corrected'
+    await act(async () => deliver({ ...snap, delivered_at: '2026-09-15T09:00:00.000Z' }))
+    await press(remove('leo'))
+    await click(shellButton('Change to Viewer'))
+    expect(reads('accessRemovals:preview')).toMatchObject([
+      { change: { user_id: 'leo', expected_recipient: 'shown' } },
+      { change: { user_id: 'leo', expected_recipient: 'shown' } },
+    ])
+    expect(network.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+      user_id: 'leo',
+      expected_recipient: 'shown',
+      on_held_tasks: 'keep_as_viewer',
+    })
+  })
+
+  it('requires a new confirmation when a team member’s invitation changes between presses', async () => {
+    await load({ viaTeam: true, invited: true })
+    const leo = snap.profiles.find((p) => p.id === 'leo')
+    if (!leo) throw new Error('missing Leo')
+    const settings = await import('./settings/TeamSettings')
+    await show(() => <settings.TeamPage teamId="crew" setPage={vi.fn()} />)
+    const button = () => find<HTMLButtonElement>('[data-team-member-remove]')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    preview = async () => answer({ tasks: 0, items: [], items_total: 0, people: [] })
+    await press(button())
+    leo.invitation_revision = 'corrected'
+    await act(async () => deliver({ ...snap, delivered_at: '2026-09-15T09:00:00.000Z' }))
+    vi.setSystemTime(Date.now() + CONFIRM_IGNORE_MS)
+    await press(button())
+    expect(reads('accessRemovals:preview')).toEqual([])
+    vi.setSystemTime(Date.now() + CONFIRM_IGNORE_MS)
+    await press(button())
+    expect(reads('accessRemovals:preview')).toMatchObject([
+      { change: { user_id: 'leo', expected_recipient: 'corrected' } },
+    ])
+    expect(network.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+      profile_id: 'leo',
+      expected_recipient: 'corrected',
+      on_held_tasks: 'leave',
+    })
+  })
 
   it.each([
     [
