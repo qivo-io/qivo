@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Input } from '@/components/ui/input'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { UserVM } from '../../store/planner'
 
@@ -41,9 +42,9 @@ function Label({ user, guest = false }: { user: UserVM; guest?: boolean }) {
   return (
     <invites.InviteRows.Provider value={rows}>
       <div data-user-row={user.id}>
-        {!guest && <input data-user-email={user.id} type="email" defaultValue={user.email} />}
+        {!guest && <Input data-user-email={user.id} type="email" defaultValue={user.email} />}
         <InviteLabel user={{ id: user.id, orgId: user.org, email: user.email }} />
-        <input data-plannable-for={user.id} type="number" defaultValue="30" />
+        <Input data-plannable-for={user.id} type="number" defaultValue="30" />
       </div>
     </invites.InviteRows.Provider>
   )

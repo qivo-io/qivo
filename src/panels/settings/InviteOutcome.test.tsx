@@ -2,6 +2,7 @@
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Input } from '@/components/ui/input'
 import { TooltipProvider } from '@/components/ui/tooltip'
 
 /* What the project invite form says about the invitation email to the seat
@@ -86,7 +87,7 @@ async function mount(typed = email) {
     root.render(
       <TooltipProvider>
         <fieldset className="settings-project-invite">
-          <input type="email" data-invite-email />
+          <Input type="email" data-invite-email />
           <InviteOutcome orgId="org-1" seat={seat} email={typed} />
         </fieldset>
       </TooltipProvider>,
