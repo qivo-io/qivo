@@ -48,6 +48,7 @@ import {
   requestedAccess,
 } from '../lib/newProjectAccess'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
+import { boardControlReturn } from '../lib/taskFocus'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { useConfirmArm } from '../lib/useConfirmArm'
 import { useLatest } from '../lib/useLatest'
@@ -406,6 +407,7 @@ function NewIssueModal({
      the place says why. Moving an existing task to another sub-project is
      the task window's Move window. */
   const projId = init.project
+  const [returnToBoard] = useStateM(() => boardControlReturn(document.activeElement))
   const created = useRefM(false)
   const [title, setTitle] = useStateM('')
   const retryTarget = useProjects([projId])
@@ -442,7 +444,7 @@ function NewIssueModal({
       focusAfterClose={() =>
         created.current
           ? document.querySelector<HTMLElement>('[data-task-scrim] [aria-label="Status"]')
-          : null
+          : (returnToBoard?.() ?? null)
       }
     >
       <MField label="Sub-project">

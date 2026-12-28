@@ -773,6 +773,18 @@ describe('the Board from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(document.activeElement?.textContent).toBe('To Do')
   })
 
+  it('moves focus from the empty column to Try again when the refresh fails', async () => {
+    const board = await loadBoard(network, () => {})
+    await board.render(root)
+    const add = document.querySelector<HTMLButtonElement>('[data-status-add="todo"]')
+    await act(async () => add?.focus())
+    await setVisibility('hidden')
+    board.server.fail = new Error('the read failed')
+    await setVisibility('visible')
+    expect(state()).toBe('error')
+    expect(document.activeElement?.textContent).toBe('Try again')
+  })
+
   it('pauses while the tab is hidden and says it refreshes until a fresh answer arrives', async () => {
     const board = await loadBoard(network, three)
     await board.render(root)

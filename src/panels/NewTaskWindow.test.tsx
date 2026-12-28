@@ -270,6 +270,28 @@ async function hintOf(element: Element | null | undefined) {
 }
 
 describe('the window of a task just created', { timeout: 30_000 }, () => {
+  it('returns to the current column button when New task is cancelled after switching tabs', async () => {
+    await app('/app/testbed/board/p/2')
+    const add = () => document.querySelector<HTMLButtonElement>('[data-status-add="todo"]')
+    const opener = await waitFor(add, 'New task in To Do')
+    await act(async () => {
+      opener.focus()
+      opener.click()
+    })
+    const cancel = await waitFor(() => buttonNamed('Cancel'), 'Cancel')
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    for (const state of ['hidden', 'visible'] as const) {
+      visibility.mockReturnValue(state)
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    }
+    await waitFor(add, 'the refreshed To Do button')
+    expect(document.querySelector('[role="dialog"]')?.contains(document.activeElement)).toBe(true)
+    await act(async () => cancel.click())
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('New task in To Do'),
+    )
+  })
+
   it('opens by its reference with focus in it, toasts its key and shows its card, asking for no task', async () => {
     await app('/app/testbed/board/p/2')
     await createTask('Run the soak test')

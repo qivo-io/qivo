@@ -16,14 +16,13 @@ import {
   sideEagerCounts,
 } from '@/lib/boardGroups'
 import { dateFormatInUse } from '@/lib/dates'
-import { useFocusWhenGone } from '@/lib/focusWhenGone'
 import { createMountScheduler, useMountGuards } from '@/lib/mountScheduler'
 import { type RevealRequest, useReveal } from '@/lib/reveal'
 import { NoProjects } from '../components/NoProjects'
 import { Avatar, EmptyState, Icon, ProjectName, StatusDot } from '../components/qivo'
 import { useHolds } from '../components/useHolds'
 import { personLabel, sortName, usePeople } from '../components/usePeople'
-import { headingTarget, registerTaskMount, useFollowTaskFocus } from '../lib/taskFocus'
+import { registerTaskMount, useBoardControlFocus, useFollowTaskFocus } from '../lib/taskFocus'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { useLatest } from '../lib/useLatest'
 import {
@@ -612,12 +611,6 @@ function ColHeaderRow({
   counted: boolean
   onAdd: ((statusId: string) => void) | null
 }) {
-  const focusedTitle = React.useRef<HTMLElement | null>(null)
-  useFocusWhenGone(onAdd !== null, () => {
-    const title = focusedTitle.current
-    focusedTitle.current = null
-    return headingTarget(title) ?? null
-  })
   return (
     <div className="[display:contents]">
       {statuses.map((s, i) => (
@@ -654,14 +647,6 @@ function ColHeaderRow({
               // where a task window gives focus once it took the last card
               // of a cell in this column (taskFocus.ts)
               data-status-add={s.id}
-              onFocus={(e) => {
-                const column = e.currentTarget.parentElement
-                focusedTitle.current =
-                  column?.querySelector<HTMLElement>('[data-status-title]') ?? null
-              }}
-              onBlur={(e) => {
-                if (document.activeElement !== e.target) focusedTitle.current = null
-              }}
               aria-label={`New task in ${s.name}`}
               title={`New task in ${s.name}`}
               onClick={() => onAdd(s.id)}
@@ -709,8 +694,9 @@ type KanbanProps = {
     store's tasks (board/useBoardView.ts), in the layout `tweaks` chooses. */
 function Kanban(props: KanbanProps) {
   const view = useBoardView(props.info, props.filters, 'desktop')
+  const focus = useBoardControlFocus()
   return (
-    <BoardFrame view={view} grow>
+    <BoardFrame view={view} grow focus={focus}>
       <KanbanBoard {...props} view={view} />
     </BoardFrame>
   )

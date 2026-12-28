@@ -890,14 +890,19 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
-  it('keeps focus on the Board when an empty sub-project opens from its heading', async () => {
+  async function emptyProjectBoard(several: boolean) {
     const org = await boot((snap) => {
       snap.issues = []
       underProgram(snap)
-      snap.projects.push({ ...snap.projects[0], id: 'other', key: 'OTH', num: 2, name: 'Other' })
+      if (several)
+        snap.projects.push({ ...snap.projects[0], id: 'other', key: 'OTH', num: 2, name: 'Other' })
     })
     await go(`/app/${org}/board/p/99`)
-    const board = await shownPage('kanban')
+    return { org, board: await shownPage('kanban') }
+  }
+
+  it('keeps focus on the Board when an empty sub-project opens from its heading', async () => {
+    const { org, board } = await emptyProjectBoard(true)
     const heading = await waitFor(
       () => board.querySelector<HTMLElement>('[data-lane-open="other"]'),
       'the empty sub-project heading',
@@ -909,6 +914,26 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(location.pathname).toBe(`/app/${org}/board/p/2`)
     expect(document.activeElement?.textContent?.trim()).toBe('Board')
   })
+
+  it.each([
+    ['a sub-project’s +', '[data-lane-add="other"]', true],
+    ['New task', '[data-empty-state] button', false],
+  ] as const)(
+    'keeps focus when switching tabs from %s on an empty project',
+    async (_, selector, several) => {
+      const { board } = await emptyProjectBoard(several)
+      const add = await waitFor(() => board.querySelector<HTMLElement>(selector), 'New task')
+      await act(async () => add.focus())
+      const visibility = vi.spyOn(document, 'visibilityState', 'get')
+      for (const state of ['hidden', 'visible'] as const) {
+        visibility.mockReturnValue(state)
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      }
+      await waitFor(() => board.querySelector(selector), 'New task after the refresh')
+      if (several) expect(document.activeElement?.getAttribute('aria-label')).toBe('Filter tasks…')
+      else expect(document.activeElement?.textContent).toBe('No tasks yet')
+    },
+  )
 
   it('focuses the Board after discarding a draft from the Inbox project link', async () => {
     const org = await boot()

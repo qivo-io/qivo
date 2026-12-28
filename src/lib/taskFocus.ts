@@ -1,5 +1,5 @@
 import { type FocusEvent, type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
-import { lastInputWasPointer } from './focusVisibility'
+import { lastInputWasPointer, restoreFocus } from './focusVisibility'
 import { OUT_OF_USE } from './viewHidden'
 
 /* Focus that follows a task's card. A card that moves to another cell (its
@@ -230,6 +230,50 @@ function columnAdd(view: ParentNode, status: string | null) {
   return [...view.querySelectorAll<HTMLElement>('[data-status-add]')].find(
     (button) => button.dataset.statusAdd === status && usable(button),
   )
+}
+
+export function boardControlReturn(control: Element | null) {
+  if (!(control instanceof HTMLElement)) return null
+  const status = control.dataset.statusAdd
+  const lane = control.dataset.laneAdd
+  if (!status && !lane && !control.matches('[data-status-title], [data-empty-state] *')) return null
+  const board = control.closest<HTMLElement>('[data-board-root]')
+  if (!board) return null
+  const title = status
+    ? control.parentElement?.querySelector<HTMLElement>('[data-status-title]')
+    : null
+  return () => {
+    if (control.isConnected || !usable(board)) return null
+    if (status) {
+      const target = columnAdd(board, status) ?? headingTarget(title)
+      if (target) return target
+    }
+    if (lane) {
+      const add = [...board.querySelectorAll<HTMLElement>('[data-lane-add]')].find(
+        (button) => button.dataset.laneAdd === lane,
+      )
+      if (add) return add
+    }
+    return emptyState(board) ?? filterControl() ?? null
+  }
+}
+
+export function useBoardControlFocus() {
+  const fallback = useRef<ReturnType<typeof boardControlReturn>>(null)
+  useLayoutEffect(() => {
+    if (!fallback.current || document.activeElement !== document.body) return
+    const target = fallback.current()
+    fallback.current = null
+    restoreFocus(target)
+  })
+  return {
+    onFocus: (e: FocusEvent) => {
+      fallback.current = boardControlReturn(e.target)
+    },
+    onBlur: (e: FocusEvent) => {
+      if (document.activeElement !== e.target) fallback.current = null
+    },
+  }
 }
 
 /** What `pick` finds in the first Board cell of the column `status` names
