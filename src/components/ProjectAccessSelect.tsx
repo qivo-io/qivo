@@ -80,6 +80,7 @@ export function ProjectAccessSelect({
   access,
   people,
   changedRecipient,
+  onReselect,
   you,
   youName,
   onTeamChange,
@@ -89,7 +90,8 @@ export function ProjectAccessSelect({
   teamAccess: Record<string, TeamAccessLevel>
   access: Record<string, AccessLevel>
   people: KeptNames['people']
-  changedRecipient?: string
+  changedRecipient?: { id: string; unavailable: boolean }
+  onReselect?: (id: string) => void
   you: string
   youName: string
   onTeamChange: (id: string, level: TeamAccessLevel | null) => void
@@ -125,8 +127,9 @@ export function ProjectAccessSelect({
     if (on) setTeams((was) => new Map(was).set(id, name))
     onTeamChange(id, on ? 'user' : null)
   }
-  const checkPerson = (id: string, person: PickedPerson, on: boolean) => {
+  const checkPerson = (id: string, person: PickedPerson, on: boolean, fresh: boolean) => {
     if (!on) return onUserChange(id, null)
+    if (fresh) onReselect?.(id)
     const level = person.levels.includes('user') && access[id] !== 'viewer' ? 'user' : 'viewer'
     onUserChange(id, level, person)
   }
@@ -232,10 +235,10 @@ function AccessChoiceList({
   you: string
   youName: string
   names: KeptNames
-  changedRecipient?: string
+  changedRecipient?: { id: string; unavailable: boolean }
   members: { teams: string[]; people: string[] }
   onTeam: (id: string, name: string, on: boolean) => void
-  onPerson: (id: string, person: PickedPerson, on: boolean) => void
+  onPerson: (id: string, person: PickedPerson, on: boolean, fresh: boolean) => void
   onTeamLevel: (id: string, level: TeamAccessLevel) => void
   onPersonLevel: (id: string, level: AccessLevel) => void
 }) {
@@ -329,9 +332,11 @@ function AccessChoiceList({
     roleHook: string,
   ) => {
     const { id, name, levels, invitation_revision } = person
-    const changed = id === changedRecipient
+    const changed = id === changedRecipient?.id
+    const fresh = !!hook['data-project-access-user-option']
+    const warning = changedRecipient?.unavailable ? 'Role unavailable' : 'Recipient changed'
     const label = id === you ? `${name} (you)` : name
-    const level = changed && hook['data-project-access-user-option'] ? undefined : access[id]
+    const level = changed && fresh ? undefined : access[id]
     const viewerOnly = !levels.includes('user')
     const box = `${inputId}-${hook['data-project-access-selected-option'] ? 'selected-' : ''}user-${id}`
     return (
@@ -340,10 +345,10 @@ function AccessChoiceList({
           <Checkbox
             id={box}
             {...hook}
-            aria-label={changed ? `${label}, recipient changed` : label}
+            aria-label={changed && !fresh ? `${label}, ${warning.toLowerCase()}` : label}
             checked={!!level}
             onCheckedChange={(checked) =>
-              onPerson(id, { name, levels, invitation_revision }, checked === true)
+              onPerson(id, { name, levels, invitation_revision }, checked === true, fresh)
             }
           />
           <Avatar id={id} size={28} />
@@ -352,7 +357,7 @@ function AccessChoiceList({
               {name}
               {id === you && <span className="text-text-2"> (you)</span>}
             </span>
-            {changed && <span className="block text-xs text-danger">Recipient changed</span>}
+            {changed && !fresh && <span className="block text-xs text-danger">{warning}</span>}
           </span>
           {person.mark && <span className="ml-auto text-xs text-text-2">{person.mark}</span>}
         </label>
@@ -361,7 +366,7 @@ function AccessChoiceList({
             {...{ [roleHook]: hook['data-project-access-selected-option'] ?? id }}
             aria-label={`Project role for ${name}`}
             value={level}
-            disabled={viewerOnly}
+            disabled={viewerOnly || changed}
             title={viewerOnly ? 'Organization Viewers can only have Viewer access' : undefined}
             onChange={(event) => onPersonLevel(id, event.target.value as AccessLevel)}
             className="h-control-sm w-24 shrink-0 bg-surface-1 text-sm"

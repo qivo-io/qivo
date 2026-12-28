@@ -413,8 +413,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const REST_BODY_FIELDS = {
   teamAccessPut: ['level', 'expected'],
   userAccessPut: ['level', 'expected', 'expected_recipient'],
-  teamAccessDelete: ['on_held_tasks'],
-  userAccessDelete: ['on_held_tasks', 'expected_recipient'],
+  teamAccessDelete: ['on_held_tasks', 'expected_recipients'],
+  userAccessDelete: ['on_held_tasks', 'expected_recipients', 'expected_recipient'],
   memberPut: ['leader', 'expected_recipient'],
 }
 const ORG_SLUG = 'northstar-labs'

@@ -78,7 +78,7 @@ import {
   reassignTooLarge,
   withinRoom,
 } from './projectAccess'
-import { listAsk, type PersonRow, personRow } from './projectSettings'
+import { accessPersonRow, listAsk, type PersonRow } from './projectSettings'
 import {
   assertDeletesTeam,
   assertManagesMembers,
@@ -186,6 +186,7 @@ type RemovalEffect = {
     name: string
     kind: Doc<'profiles'>['kind']
     org_role: Doc<'profiles'>['org_role']
+    invitation_revision?: string
   }[]
   tasks: number
   items: {
@@ -212,6 +213,7 @@ type RemovalEffect = {
     refusal: string | null
     permitted: boolean
     holder_eligible?: boolean
+    holder_revision?: string
   }
 }
 
@@ -428,13 +430,17 @@ export async function previewRemoval(
     if (taken.state !== 'taken') return taken
     const { effect } = taken
     if (reassignTo === undefined) return { state: 'ok', ...effect }
-    let eligible = false
+    const reassign: RemovalEffect['reassign'] = { ...effect.reassign, holder_eligible: false }
     if (effect.reassign.allowed) {
       const person = await organizationSeat(ctx, reassignTo)
-      if (person !== null && person.org_id === me.org_id)
-        eligible = (await withinRoom(() => takerRule(ctx, me, taken)))(person)
+      if (person !== null && person.org_id === me.org_id) {
+        reassign.holder_eligible = (await withinRoom(() => takerRule(ctx, me, taken)))(person)
+        if (reassign.holder_eligible && person.invitation_revision !== undefined)
+          reassign.holder_revision = person.invitation_revision
+      }
     }
-    return { state: 'ok', ...effect, reassign: { ...effect.reassign, holder_eligible: eligible } }
+    if (!fits({ ...effect, reassign })) return { state: 'too_large', message: REMOVAL_FULL }
+    return { state: 'ok', ...effect, reassign }
   })
 }
 
@@ -595,7 +601,13 @@ async function effectOf(
   const effect: RemovalEffect = {
     pending: true,
     leave_only: readOnly !== null,
-    people: people.map((p) => ({ id: p.id, name: p.name, kind: p.kind, org_role: p.org_role })),
+    people: people.map((p) => ({
+      id: p.id,
+      name: p.name,
+      kind: p.kind,
+      org_role: p.org_role,
+      ...(p.invitation_revision !== undefined && { invitation_revision: p.invitation_revision }),
+    })),
     tasks,
     items: rows.map((h) => ({
       task_id: h.task.id,
@@ -788,7 +800,7 @@ export async function reassignChoicesOf(
   const batch = await listBatch(ctx, ask, {
     stream: (reads) => mergeNamed(streams.map((stream) => stream(reads))),
     keep: async (profile: Doc<'profiles'>) =>
-      canTake(profile) && matches(nameKey(profile.name)) ? personRow(profile) : null,
+      canTake(profile) && matches(nameKey(profile.name)) ? accessPersonRow(profile) : null,
     limit: LIST_BATCH,
     ceiling: await namedCeiling(ctx),
   })

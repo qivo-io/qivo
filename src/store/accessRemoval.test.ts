@@ -554,6 +554,7 @@ describe('removing access through the server preview', () => {
             id: work,
             user_id: 'leo',
             expected_recipient: null,
+            expected_recipients: { leo: null },
             on_held_tasks: 'keep_as_viewer',
           },
         },
@@ -573,6 +574,7 @@ describe('removing access through the server preview', () => {
       expect(await P.removeAccess(crewGrant(), { to: null }, annAnswer())).toBe(true)
       expect(requests.at(-1)?.args).toMatchObject({
         team_id: 'crew',
+        expected_recipients: { ann: null },
         on_held_tasks: { reassign_to: null },
       })
     })
@@ -661,7 +663,13 @@ describe('removing access through the server preview', () => {
       expect(requests).toEqual([
         {
           name: 'projects:removeAccess',
-          args: { org_id: org, id: work, team_id: 'crew', on_held_tasks: 'keep_as_viewer' },
+          args: {
+            org_id: org,
+            id: work,
+            team_id: 'crew',
+            expected_recipients: { ann: null },
+            on_held_tasks: 'keep_as_viewer',
+          },
         },
       ])
       await load()
@@ -695,6 +703,7 @@ describe('removing access through the server preview', () => {
             team_id: 'crew',
             profile_id: 'ann',
             expected_recipient: null,
+            expected_recipients: { ann: null },
             on_held_tasks: 'keep_as_viewer',
           },
         },
@@ -755,6 +764,7 @@ describe('removing access through the server preview', () => {
       expect(requests.map((r) => [r.name, r.args.on_held_tasks])).toEqual([
         ['teams:deleteDeep', { reassign_to: 'dan' }],
       ])
+      expect(requests[0].args.expected_recipients).toEqual({ ann: null, dan: null })
       expect(window.showToast).toHaveBeenLastCalledWith('Team “Crew” deleted', 'success')
       await load(inCrew)
       refused.add('crew')

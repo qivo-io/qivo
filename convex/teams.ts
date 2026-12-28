@@ -215,13 +215,15 @@ export const deleteDeep = orgMutation({
   args: {
     id: v.string(),
     on_held_tasks: v.optional(vHeldTasks),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
     expected: v.optional(vTeamExpected),
   },
-  handler: async (ctx, { id, on_held_tasks, expected }) => {
+  handler: async (ctx, { id, on_held_tasks, expected_recipients, expected }) => {
     await deleteTeamCore(ctx, {
       me: ctx.me,
       team: await myTeam(ctx, id),
       held: on_held_tasks ?? 'leave',
+      expectedRecipients: expected_recipients,
       expected,
       now: new Date().toISOString(),
     })
@@ -270,15 +272,17 @@ export const removeMember = accessRemovalMutation({
     team_id: v.string(),
     profile_id: v.string(),
     on_held_tasks: v.optional(vHeldTasks),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
     expected_recipient: v.optional(vRecipientRevision),
   },
-  handler: async (ctx, { team_id, profile_id, on_held_tasks, expected_recipient }) => {
+  handler: async (ctx, a) => {
     await removeTeamMemberCore(ctx, {
       me: ctx.me,
-      team: await myTeam(ctx, team_id),
-      profileId: profile_id,
-      held: on_held_tasks ?? 'leave',
-      expectedRecipient: expected_recipient,
+      team: await myTeam(ctx, a.team_id),
+      profileId: a.profile_id,
+      held: a.on_held_tasks ?? 'leave',
+      expectedRecipients: a.expected_recipients,
+      expectedRecipient: a.expected_recipient,
       now: new Date().toISOString(),
     })
     return null

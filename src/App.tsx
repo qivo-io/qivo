@@ -2650,9 +2650,12 @@ function App() {
       ? { ...modal, creating: true }
       : null
     if (waiting) setModal(waiting)
-    const finish = (id?: string) => {
+    const finish = (refused?: { id: string; unavailable: boolean }) => {
       if (!waiting) return
-      const changedRecipient = id && { id, revision: p.expectedRecipients?.[id] }
+      const changedRecipient = refused && {
+        ...refused,
+        revision: p.expectedRecipients?.[refused.id],
+      }
       setModal((current) =>
         current === waiting ? (changedRecipient ? { ...modal, changedRecipient } : null) : current,
       )
@@ -2803,6 +2806,13 @@ function App() {
     )
   }
 
+  const reselectRecipient = (id: string) => {
+    if (modal?.changedRecipient?.unavailable && modal.changedRecipient.id === id && !modal.creating)
+      setModal((current) =>
+        current === modal ? { ...modal, changedRecipient: undefined } : current,
+      )
+  }
+
   /* The create and Milestones dialogs, rendered in the same place whichever
      page is open, so a move between Settings and the workspace (Back, for
      example) keeps an open dialog and what was typed into it. Settings opens
@@ -2817,6 +2827,7 @@ function App() {
           init={modal.init}
           creating={modal.creating}
           changedRecipient={modal.changedRecipient}
+          onReselect={reselectRecipient}
           onClose={() => setModal(null)}
           onCreate={createProject}
         />
@@ -2826,6 +2837,7 @@ function App() {
           init={modal.init}
           creating={modal.creating}
           changedRecipient={modal.changedRecipient}
+          onReselect={reselectRecipient}
           onClose={() => setModal(null)}
           onCreate={createProject}
           focusAfterClose={() => modal.focusAfterClose?.() ?? afterNewSubProject()}

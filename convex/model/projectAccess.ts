@@ -49,7 +49,7 @@ import { logActivity, signedDetail } from './activity'
 import { assertExpected, exact, type Fields, oneOf } from './expected'
 import { assertAssigneeRule, hasSubtasks, holderKey, updateIssueCore } from './issues'
 import { newNotifyPreload } from './messages'
-import { assertRecipient, organizationSeats } from './people'
+import { assertRecipient, organizationSeat, organizationSeats, RECIPIENT_CHANGED } from './people'
 import { deleteGrant, deleteShare, grantBatch, insertGrant, insertShare } from './projectNav'
 import { assertGrantee, assertTeamGrantee } from './projects'
 
@@ -591,6 +591,14 @@ async function settling(step: () => Promise<void>): Promise<void> {
  * narration. */
 type Settlement = Omit<AccessRemoval, 'removed'> & { viewer_grants: Doc<'projects'>[] }
 
+function assertReviewedRecipient(
+  profile: Doc<'profiles'> | null | undefined,
+  expected: Record<string, string | null>,
+) {
+  if (!profile || !Object.hasOwn(expected, profile.id)) throw rule(RECIPIENT_CHANGED)
+  assertRecipient(profile, expected[profile.id])
+}
+
 /**
  * Takes access away with `remove` and settles, by `held`, the open tasks in
  * `projects` that someone in `people` worked on and could see before and
@@ -628,19 +636,25 @@ export async function removeAndSettle(
     projects: readonly Doc<'projects'>[]
     remove: () => Promise<void>
     held: HeldTasks
+    expectedRecipients?: Record<string, string | null>
     viewerOn: (project: Doc<'projects'>) => Promise<Doc<'projects'>>
     keepRefusal?: string
     now: string
     provenance?: string
   },
 ): Promise<Settlement> {
-  const { me, held, now } = a
+  const { me, held, now, expectedRecipients } = a
   const { lost, orgProjects } = await findLost(ctx, {
     projects: a.projects,
     people: a.people,
     held,
     after: { remove: a.remove },
   })
+  if (held !== 'leave' && expectedRecipients !== undefined) {
+    for (const id of new Set(lost.map((h) => h.profile_id))) {
+      assertReviewedRecipient(a.people.get(id), expectedRecipients)
+    }
+  }
   const stranded = lost.map(({ project: _where, ...h }) => h)
   const result: Settlement = { stranded, kept_as_viewer: [], reassigned: [], viewer_grants: [] }
   // Each Viewer grant and each reassigned task first checks the room left
@@ -721,6 +735,10 @@ export async function removeAndSettle(
     }
     if (to !== null) await settling(() => assertCanTakeOver(ctx, lost, to, bulk.checked))
     try {
+      if (to !== null && expectedRecipients !== undefined) {
+        await full()
+        assertReviewedRecipient(await organizationSeat(ctx, to), expectedRecipients)
+      }
       for (const holdings of byTask.values()) {
         await full()
         const patch: { assignee_id?: string | null; reviewer_id?: string | null } = {}
@@ -771,6 +789,7 @@ export async function removeProjectGrantCore(
     project: Doc<'projects'>
     subject: AccessSubject
     held: HeldTasks
+    expectedRecipients?: Record<string, string | null>
     expectedRecipient?: string | null
     now: string
     provenance?: string
@@ -790,6 +809,7 @@ export async function removeProjectGrantCore(
     // the grant or share goes with its reach rows (model/projectNav.ts)
     remove: () => ('team_id' in row ? deleteShare(ctx, row) : deleteGrant(ctx, row)),
     held: a.held,
+    expectedRecipients: a.expectedRecipients,
     viewerOn: async () => project,
     keepRefusal: grantKeepRefusal(subject, row),
     now: a.now,

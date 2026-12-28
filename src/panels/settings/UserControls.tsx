@@ -47,7 +47,7 @@ import type { FieldSave, PersonShown, SettingsPersonRow, UserPatch } from '../..
 import { P } from '../../store/planner'
 import { DraftConflictLine } from './controls'
 import { useAccessFocus } from './useAccessFocus'
-import { type InviteDomains, useInvitationCheck } from './useInvitationCheck'
+import { type InviteDomains, sameRecipient, useInvitationCheck } from './useInvitationCheck'
 
 /** What a control says while its page's read of the person is not
     current. */
@@ -809,6 +809,7 @@ export function ProjectRightCell({
   const grantBlocked = user.pending && (addressHeld || !domains.ready)
   const locked = box === 'locked' || waiting || (!checked && grantBlocked)
   const focus = useAccessFocus(!checked && grantBlocked)
+  const invitation = useInvitationCheck(user, domains)
   if (labelled && box === null) return null
   return (
     <div
@@ -818,6 +819,7 @@ export function ProjectRightCell({
       {box && (
         <label
           htmlFor={inputId}
+          {...invitation.menu}
           className={cn(
             'flex items-center gap-1.5 text-sm text-text-2',
             !locked && 'cursor-pointer',
@@ -834,6 +836,7 @@ export function ProjectRightCell({
             onCheckedChange={(next) => {
               const on = next === true
               if (waiting || (on && grantBlocked) || P.refusePausedEdit()) return
+              if (on ? !invitation.current() : !invitation.currentRecipient()) return
               const settle = sending(on)
               const save = learning({ onSettled: settle }, { can_create_projects: on }, onAccepted)
               const required = on && user.pending ? domains.required : undefined
@@ -900,7 +903,7 @@ export function UserRoleSelect({
   onAccepted?: OnAccepted
 }) {
   const invitation = useInvitationCheck(user, domains)
-  const deactivating = useRefS(0)
+  const deactivating = useRefS<{ user: ShownPerson; count: number } | null>(null)
   const value = !user.active
     ? 'inactive'
     : user.orgRole === 'admin'
@@ -938,9 +941,15 @@ export function UserRoleSelect({
         // the toast names what to hand over first. Reactivation contributes
         // to the billable user count at the next monthly renewal.
         if (v === 'inactive') {
-          deactivating.current++
+          if (!invitation.currentRecipient()) return
+          if (!deactivating.current || !sameRecipient(deactivating.current.user, user)) {
+            deactivating.current = { user, count: 0 }
+          }
+          const sent = deactivating.current
+          sent.count++
           const settle = () => {
-            deactivating.current--
+            sent.count--
+            if (!sent.count && deactivating.current === sent) deactivating.current = null
           }
           const save = learning({ onSettled: settle }, { active: false }, onAccepted)
           if (!P.updateUser(user.id, { active: false }, save, user)) settle()
@@ -961,7 +970,10 @@ export function UserRoleSelect({
             patch.active = true
             fields.active = true
           }
-          const expected = deactivating.current ? { ...user, active: false } : user
+          const expected =
+            deactivating.current && sameRecipient(deactivating.current.user, user)
+              ? { ...user, active: false }
+              : user
           P.updateUser(user.id, patch, learning({}, fields, onAccepted), expected, domains.required)
         }
       }}

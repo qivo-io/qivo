@@ -18,7 +18,9 @@ import { limitedText, limitedWhole } from '../lib/limitRules'
 import { cutText, DEFAULT_PAGE_SIZE, LIMITS, type Limit, MIB } from '../lib/limits'
 import { offsetRefusal } from '../lib/listCursor'
 import { readLimitedBody } from '../lib/requestBody'
+import { UUID } from '../lib/taskRefs'
 import { plainText } from '../model/activity'
+import type { HeldTasks } from '../model/projectAccess'
 import { REST_AUTH_401, REST_PERSON_AUTH_401 } from './auth'
 
 /** MCP's refusal for a readable project the caller cannot write, which
@@ -98,6 +100,40 @@ export function parseRecipient(value: unknown): string | null | undefined {
   if (value === null) return null
   if (typeof value === 'string') return value
   throw badRequest('expected_recipient must be a string or null')
+}
+
+export const EXPECTED_RECIPIENTS_SCHEMA = {
+  type: 'object',
+  description:
+    'Only with `keep_as_viewer` or `reassign_to`, including null to unassign. Map each user losing sight of an open task and the new holder, if any, to their `invitation_revision` from list_users or null if absent. Extra IDs are ignored.',
+  propertyNames: { format: 'uuid' },
+  additionalProperties: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+}
+
+export function parseExpectedRecipients(value: unknown): Record<string, string | null> | undefined {
+  if (value === undefined) return undefined
+  const malformed = 'expected_recipients must map user IDs to strings or null'
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw badRequest(malformed)
+  }
+  const recipients: Record<string, string | null> = {}
+  for (const [key, revision] of Object.entries(value)) {
+    const id = key.toLowerCase()
+    if (!UUID.test(key) || Object.hasOwn(recipients, id)) throw badRequest(malformed)
+    if (revision !== null && typeof revision !== 'string') throw badRequest(malformed)
+    recipients[id] = revision
+  }
+  return recipients
+}
+
+export function settlement(
+  held: HeldTasks = 'leave',
+  expectedRecipients?: Record<string, string | null>,
+) {
+  if (held === 'leave' && expectedRecipients !== undefined) {
+    throw badRequest('expected_recipients requires keep_as_viewer or reassign_to')
+  }
+  return { held, expectedRecipients }
 }
 
 /** The MCP annotation hints of a tool whose `access` is 'read'. Every tool acts

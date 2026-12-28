@@ -1590,6 +1590,35 @@ describe('project access, one user or team at a time', () => {
     expect(seen.filter((d) => d.archived_at !== undefined)).toEqual([])
   })
 
+  it('checks the holder separately from the grant recipient before unassigning tasks', async () => {
+    const fx = await setup()
+    const { open } = await held(fx)
+    const token = await mintToken(fx, fx.user)
+    const changed = 'The invitation recipient changed. Select the person again before saving.'
+    const unassign = { on_held_tasks: { reassign_to: null }, expected_recipient: null }
+    const remove = (expected_recipients: Json) =>
+      fx.t.mutation(internal.machine.projects.restRemoveUserAccess, {
+        ...rest(fx.user),
+        ref: 'FW',
+        subject: fx.pia.id,
+        body: JSON.stringify({ ...unassign, expected_recipients }),
+      })
+    await refused(remove({}), 'rule', changed)
+    expect(
+      await mcpCall(fx, token, 'set_project_access', {
+        project: 'FW',
+        user_id: fx.pia.id,
+        level: null,
+        ...unassign,
+        expected_recipients: { [fx.pia.id]: uuid() },
+      }),
+    ).toEqual({ isError: true, text: changed })
+    expect((await grants(fx.t, fx.sub.id))[fx.pia.id]).toBe('user')
+    expect((await taskRow(fx.t, open.id))?.assignee_id).toBe(fx.pia.id)
+    expect(await remove({ [fx.pia.id]: null })).toMatchObject({ removed: true })
+    expect((await taskRow(fx.t, open.id))?.assignee_id).toBeUndefined()
+  })
+
   it('keep_as_viewer keeps the people as Viewers; a Viewer grant cannot be kept', async () => {
     const fx = await setup()
     await held(fx)
@@ -1773,7 +1802,8 @@ describe('project access, one user or team at a time', () => {
     expect(await call('DELETE', path, { on_held_task: 'keep_as_viewer' })).toEqual({
       status: 400,
       body: {
-        error: 'unknown field "on_held_task"; this request takes on_held_tasks, expected_recipient',
+        error:
+          'unknown field "on_held_task"; this request takes on_held_tasks, expected_recipients, expected_recipient',
       },
     })
     expect(await call('PUT', path, { level: 'viewer', levle: 'user' })).toEqual({
@@ -1785,7 +1815,10 @@ describe('project access, one user or team at a time', () => {
     const team = `/v1/projects/FW/access/teams/${fx.team.id}`
     expect(await call('DELETE', team, { expected_recipient: null })).toEqual({
       status: 400,
-      body: { error: 'unknown field "expected_recipient"; this request takes on_held_tasks' },
+      body: {
+        error:
+          'unknown field "expected_recipient"; this request takes on_held_tasks, expected_recipients',
+      },
     })
     expect(
       await mcpCall(fx, token, 'set_project_access', {
@@ -1801,7 +1834,9 @@ describe('project access, one user or team at a time', () => {
     })
     expect(await call('DELETE', team, { level: null })).toEqual({
       status: 400,
-      body: { error: 'unknown field "level"; this request takes on_held_tasks' },
+      body: {
+        error: 'unknown field "level"; this request takes on_held_tasks, expected_recipients',
+      },
     })
     // both routes check the body before the path, so a bad body and an
     // unknown project or user answer the body's 400 on either
@@ -1819,7 +1854,8 @@ describe('project access, one user or team at a time', () => {
     expect(await call('DELETE', unknown, { on_held_task: 'leave' })).toEqual({
       status: 400,
       body: {
-        error: 'unknown field "on_held_task"; this request takes on_held_tasks, expected_recipient',
+        error:
+          'unknown field "on_held_task"; this request takes on_held_tasks, expected_recipients, expected_recipient',
       },
     })
     // an array is no body, so it is no field list either

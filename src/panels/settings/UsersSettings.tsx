@@ -106,6 +106,7 @@ import { agentEditAccess, useAgentAccess } from './useAgentAccess'
 import {
   type InviteDomains,
   invitationAccessChanged,
+  sameRecipient,
   useInvitationCheck,
 } from './useInvitationCheck'
 import type { PersonSettingsRead } from './usePersonSettings'
@@ -867,11 +868,14 @@ function UserRow({
 }) {
   const u = rowShown(id, answer)
   const addressCheck = useInvitationCheck(u, ctx.domains)
-  const [projectRight, setProjectRight] = useStateS<{ on: boolean } | null>(null)
+  const [projectRight, setProjectRight] = useStateS<{ on: boolean; user: ShownPerson } | null>(null)
   if (!u) return null
-  const access = projectRight ? { ...u, canCreateProjects: projectRight.on } : u
+  const access =
+    projectRight && sameRecipient(projectRight.user, u)
+      ? { ...u, canCreateProjects: projectRight.on }
+      : u
   const sendingRight = (on: boolean) => {
-    const sent = { on }
+    const sent = { on, user: u }
     setProjectRight(sent)
     return () => setProjectRight((latest) => (latest === sent ? null : latest))
   }

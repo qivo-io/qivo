@@ -645,8 +645,9 @@ for notification defaults.
 Refresh the tool list to use the optional
 [`expected_recipient` argument](#checking-the-invitation-recipient) on
 `create_project`, `update_project`, `set_project_access` and
-`set_team_member`. Existing calls still work. User rows can now include
-`invitation_revision`.
+`set_team_member`. The two removal tools also accept `expected_recipients`
+when keeping people as Viewers, reassigning tasks or leaving them unassigned.
+Existing calls still work. User rows can now include `invitation_revision`.
 
 ## Access model: the credential is a user
 
@@ -2045,6 +2046,16 @@ with a `user_id` on `set_project_access` (including removal), and on
 team grant. The check is independent of `expected`, which checks fields
 such as the grant level.
 
+For `set_project_access` or `set_team_member`, you can also check who
+keeps access or hands over work. When removing access with `on_held_tasks`
+set to `"keep_as_viewer"` or a `reassign_to` choice, pass
+`expected_recipients` alongside it. Map each affected user's ID to the
+`invitation_revision` you reviewed or `null` if absent. Include everyone
+losing sight of an open task and the person taking over, if any. You can
+include all reviewed team members. Qivo ignores extra entries and stops
+the whole removal if a required entry is missing or stale. Omit the map
+for `"leave"`. When unassigning tasks, include the current holders only.
+
 If Qivo says `The invitation recipient changed. Select the person again before saving.`,
 nothing changed. Ask the user to confirm the intended person before
 retrying. Never retry automatically with a new revision.
@@ -2607,7 +2618,9 @@ without subtasks) and can no longer see afterwards are settled by
   `{"reassign_to": null}` unassigns them; the new holder must be able to work
   on each task once the access is gone.
 
-The removal and its choice land together or not at all. One removal reassigns
+When keeping people as Viewers or handing over tasks, you can
+[check the recipients](#checking-the-invitation-recipient) with
+`expected_recipients`. The removal and its choice land together or not at all. One removal reassigns
 at most 120 tasks, and fewer when the change is too large for one call. Their
 followers' inbox messages arrive moments after the removal. A larger handover,
 or Viewer grants too many for one call, is refused and nothing changes. A
@@ -2794,7 +2807,9 @@ person who is an organization admin or a leader of the team; an agent gets
   `"keep_as_viewer"` gives the user a Viewer grant on the project the team
   shared that showed each task (the task's own sub-project when the team
   shares it, else its top-level project), and `{"reassign_to": user id or
-  null}` hands them over. Keeping someone as a Viewer needs the right to
+  null}` hands them over. For these choices you can
+  [check the recipients](#checking-the-invitation-recipient) with
+  `expected_recipients`. Keeping someone as a Viewer needs the right to
   manage that project's users, so a team leader without it is refused with
   `no permission to manage users on this project` and can still leave the
   tasks. The removal and its choice land together or not at all. One removal

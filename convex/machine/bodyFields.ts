@@ -7,7 +7,7 @@
 export const TEAM_ACCESS_PUT_FIELDS = ['level', 'expected'] as const
 export const USER_ACCESS_PUT_FIELDS = [...TEAM_ACCESS_PUT_FIELDS, 'expected_recipient'] as const
 
-export const TEAM_ACCESS_DELETE_FIELDS = ['on_held_tasks'] as const
+export const TEAM_ACCESS_DELETE_FIELDS = ['on_held_tasks', 'expected_recipients'] as const
 export const USER_ACCESS_DELETE_FIELDS = [
   ...TEAM_ACCESS_DELETE_FIELDS,
   'expected_recipient',

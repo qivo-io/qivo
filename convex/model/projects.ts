@@ -209,12 +209,7 @@ async function assertManages(
 /* project_lead_same_org (0102:311-329), on create and on an actual CHANGE of
  * lead. Only reachable for a profile in the caller's own organization, so the
  * viewer sentence says nothing a stranger could not already see. */
-async function assertLeadAllowed(
-  ctx: QueryCtx,
-  me: Doc<'profiles'>,
-  leadId: string,
-): Promise<Doc<'profiles'>> {
-  const p = await organizationSeat(ctx, leadId)
+function assertLeadAllowed(me: Doc<'profiles'>, p: Doc<'profiles'> | null): Doc<'profiles'> {
   if (p === null || p.org_id !== me.org_id) {
     throw rule("the lead must be a member of the project's organization")
   }
@@ -421,13 +416,33 @@ async function nextSiblingPlace(
   return place
 }
 
-function assertCreateRecipient(profile: Doc<'profiles'>, project: NewProject) {
+function createRecipient(project: NewProject, id: string, eligible: () => Doc<'profiles'>) {
+  const expected = project.expected_recipients
+  if (!expected || !Object.hasOwn(expected, id)) return eligible()
+  const unavailable = () =>
+    new ConvexError({
+      code: 'rule',
+      reason: 'recipient_unavailable',
+      changed_recipient: id,
+      message: 'A selected person is no longer available for that role.',
+    })
+  let profile: Doc<'profiles'>
   try {
-    assertRecipient(profile, project.expected_recipients?.[profile.id])
+    profile = eligible()
   } catch (error) {
     if (!(error instanceof ConvexError)) throw error
-    throw new ConvexError({ ...(error.data as Refusal), changed_recipient: profile.id })
+    throw unavailable()
   }
+  if (!profile.active || (project.type === 'meta' && profile.org_role === 'guest')) {
+    throw unavailable()
+  }
+  try {
+    assertRecipient(profile, expected[id])
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error
+    throw new ConvexError({ ...(error.data as Refusal), changed_recipient: id })
+  }
+  return profile
 }
 
 /**
@@ -489,8 +504,8 @@ export async function createProjectCore(
     name,
   )
   const description = projectDescription(p.description)
-  const lead = await assertLeadAllowed(ctx, me, lead_id)
-  assertCreateRecipient(lead, p)
+  const chosenLead = await organizationSeat(ctx, lead_id)
+  const lead = createRecipient(p, lead_id, () => assertLeadAllowed(me, chosenLead))
   const num = await nextProjectNum(ctx, org)
   const parent_id = p.type === 'meta' ? undefined : p.parent_id
   const sort_order = p.sort_order ?? (await nextSiblingPlace(ctx, me.org_id, parent_id))
@@ -549,8 +564,7 @@ export async function createProjectCore(
   const given = grantBatch(ctx)
   for (const [uid, level] of grants) {
     const profile = uid === lead.id ? lead : await organizationSeat(ctx, uid)
-    const grantee = assertGrantee(project, profile, level)
-    assertCreateRecipient(grantee, p)
+    const grantee = createRecipient(p, uid, () => assertGrantee(project, profile, level))
     await given.grant(project, {
       project_id: project.id,
       profile_id: uid,
@@ -723,7 +737,7 @@ export async function updateProjectCore(
     if (nextLead === undefined) throw badRequest('a project must have a lead')
     // the 0102 trigger revalidates only an actual CHANGE to a non-null lead
     if (leadChanged) {
-      newLead = await assertLeadAllowed(ctx, me, nextLead)
+      newLead = assertLeadAllowed(me, await organizationSeat(ctx, nextLead))
       assertRecipient(newLead, a.expectedRecipient)
     }
     db.lead_id = nextLead

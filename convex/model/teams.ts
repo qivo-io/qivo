@@ -980,6 +980,7 @@ export async function removeTeamMemberCore(
     team: Doc<'teams'>
     profileId: string
     held: HeldTasks
+    expectedRecipients?: Record<string, string | null>
     expectedRecipient?: string | null
     now: string
     provenance?: string
@@ -1009,6 +1010,7 @@ export async function removeTeamMemberCore(
       await countMemberRemoved(ctx, row, countedIn)
     },
     held: a.held,
+    expectedRecipients: a.expectedRecipients,
     viewerOn: (project) => viewerProjectFor(ctx, reach.shared, project),
     now,
     provenance: a.provenance,
@@ -1068,6 +1070,7 @@ export async function deleteTeamCore(
     me: Doc<'profiles'>
     team: Doc<'teams'>
     held: HeldTasks
+    expectedRecipients?: Record<string, string | null>
     expected?: Readonly<Record<string, unknown>>
     now: string
   },
@@ -1087,6 +1090,7 @@ export async function deleteTeamCore(
     projects: reach.projects,
     remove,
     held: a.held,
+    expectedRecipients: a.expectedRecipients,
     viewerOn: (project) => viewerProjectFor(ctx, reach.shared, project),
     now,
   })

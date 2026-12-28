@@ -638,6 +638,110 @@ describe('saving the removal window', () => {
     expect(writes()).toEqual([])
   })
 
+  it.each([
+    ['teamGrant', 'Change to Viewer', 'keep_as_viewer'],
+    ['deleteTeam', 'Reassign and delete', { reassign_to: null }],
+  ] as const)('rechecks an unlisted holder’s invitation for %s', async (kind, save, held) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    await load({ viaTeam: true })
+    const change = { teamId: 'crew', label: 'Crew', orgId: snap.orgs[0].id }
+    const shown = (revision: string) =>
+      answer({
+        people: [
+          ...answer().people,
+          { ...answer().people[0], id: 'ada', name: 'Ada Berg', invitation_revision: revision },
+        ],
+        tasks: 2,
+        hidden: 1,
+      })
+    const onClose = await open(
+      shown('original'),
+      kind === 'teamGrant' ? { ...change, kind, projectId: work } : { ...change, kind },
+    )
+    if (kind === 'deleteTeam') {
+      await click(pickerButton())
+      await click(find('[data-reassign-choice=""]'))
+    }
+    preview = async () => shown('corrected')
+    await click(shellButton(save))
+    expect(writes()).toEqual([])
+    expect(onClose).not.toHaveBeenCalled()
+    const notice = find('[data-access-removal-notice]')
+    expect(notice.textContent).toContain('The invitation recipient for Ada Berg changed.')
+    expect(document.activeElement).toBe(notice)
+    await click(shellButton(save))
+    expect(writes()).toEqual([])
+    vi.setSystemTime(Date.now() + 1000)
+    await click(shellButton(save))
+    expect(network.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+      on_held_tasks: held,
+      expected_recipients: { leo: null, ada: 'corrected' },
+    })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it.each(['before saving', 'during the write'])(
+    'requires a fresh Reassign choice when the invitation changes %s',
+    async (when) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      onTestFinished(() => {
+        vi.useRealTimers()
+      })
+      await load({ ada: true })
+      const onClose = await open()
+      let revision = 'original'
+      choices = async () => {
+        const page = batch(['Ada Berg'])
+        if (page.state !== 'ready') throw new Error('Missing Ada')
+        return {
+          ...page,
+          rows: [{ ...page.rows[0], pending: true, invitation_revision: revision }],
+        }
+      }
+      const pick = async () => {
+        await click(pickerButton())
+        await click(find('[data-reassign-choice="ada-berg"]'))
+      }
+      await pick()
+      const refused = when === 'during the write'
+      if (refused) {
+        refusal = new ConvexError({ code: 'rule', message: 'The invitation recipient changed.' })
+      }
+      revision = 'corrected'
+      preview = async (args) =>
+        answer({
+          reassign: {
+            holder_eligible: args.reassign_to === 'ada-berg',
+            holder_revision: refused && !writes().length ? 'original' : revision,
+          },
+        })
+      await click(shellButton('Reassign and remove'))
+      expect(writes()).toHaveLength(refused ? 1 : 0)
+      if (refused)
+        expect(network.mutation.mock.calls.at(-1)?.[1].expected_recipients).toEqual({
+          leo: null,
+          'ada-berg': 'original',
+        })
+      expect(onClose).not.toHaveBeenCalled()
+      expect(windowText()).toContain('The invitation recipient for Ada Berg changed.')
+      expect(windowText()).not.toContain('can no longer take')
+      expect(pickerButton().getAttribute('aria-label')).toBe('New assignee: Unassigned')
+      expect(shellButton('Reassign and remove')?.disabled).toBe(true)
+      refusal = null
+      vi.setSystemTime(Date.now() + 1000)
+      await pick()
+      await click(shellButton('Reassign and remove'))
+      expect(network.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+        expected_recipients: { leo: null, 'ada-berg': 'corrected' },
+        on_held_tasks: { reassign_to: 'ada-berg' },
+      })
+      expect(onClose).toHaveBeenCalled()
+    },
+  )
+
   it('asks the server whether the chosen person can still take the tasks, and names them and waits for a new choice when not', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     onTestFinished(() => {
@@ -681,6 +785,25 @@ describe('saving the removal window', () => {
     await click(shellButton('Reassign and remove'))
     expect(writes()).toEqual([['projects:removeAccess', { reassign_to: 'ada-berg' }]])
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('restores focus when a refused write cannot be checked again', async () => {
+    const onClose = await open()
+    refusal = new ConvexError({ code: 'rule', message: 'The invitation recipient changed.' })
+    let fail = (_: unknown) => {}
+    preview = async () => (writes().length ? new Promise((_, reject) => (fail = reject)) : answer())
+    const button = shellButton('Change to Viewer')
+    button?.focus()
+    await act(async () => {
+      button?.click()
+      button?.blur()
+    })
+    expect(shellButton('Saving…')?.disabled).toBe(true)
+    expect(document.activeElement).toBe(document.body)
+    await act(async () => fail(new Error('offline')))
+    expect(onClose).not.toHaveBeenCalled()
+    expect(shellButton('Change to Viewer')?.disabled).toBe(false)
+    expect(document.activeElement).toBe(button)
   })
 
   it('reads the preview again after a refused write: stays with a new answer, closes on a refusal', async () => {

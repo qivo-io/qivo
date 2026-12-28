@@ -9004,9 +9004,29 @@ const removalKey = (change: AccessRemoval): string =>
     'teamId' in change ? change.teamId : '',
     'userId' in change ? change.userId : '',
   ])
+
+type RemovalChoice = { keep: true } | { to: string | null; expectedRecipient?: string | null }
+type RemovalSettlement = Pick<
+  FunctionArgs<typeof api.projects.removeAccess>,
+  'on_held_tasks' | 'expected_recipients'
+>
+
+function removalSettlement(choice: RemovalChoice, shown?: RemovalAnswer): RemovalSettlement {
+  if (!shown || ('keep' in choice ? !shown.people.length : !shown.tasks))
+    return { on_held_tasks: 'leave' }
+  const expected = Object.fromEntries(
+    shown.people.map((person) => [person.id, person.invitation_revision ?? null]),
+  )
+  if ('to' in choice && choice.to !== null) expected[choice.to] = choice.expectedRecipient ?? null
+  return {
+    on_held_tasks: 'keep' in choice ? 'keep_as_viewer' : { reassign_to: choice.to },
+    expected_recipients: expected,
+  }
+}
+
 /* Removes a person's or a team's grant on one project, a member from a team,
    or a whole team, in one server write that settles the tasks it hides by
-   `held` (projects.removeAccess, teams.removeMember, teams.deleteDeep), and
+   `settlement` (projects.removeAccess, teams.removeMember, teams.deleteDeep), and
    paints the outcome at once; a refusal takes the paint away again. The
    server works out at commit which tasks leave their holders' sight
    (convex/model/projectAccess.ts findLost). The paint takes a member who
@@ -9020,14 +9040,14 @@ const removalKey = (change: AccessRemoval): string =>
    whether the server accepted it. */
 function removeAtOnce(
   change: AccessRemoval,
-  held: 'leave' | 'keep_as_viewer' | { reassign_to: string | null },
+  settlement: RemovalSettlement,
   stays: string,
 ): Promise<boolean> {
   const orgId = removalOrg(change)
   if (!orgId) return Promise.resolve(false)
   const key = removalKey(change)
   removing.add(key)
-  const sent = sendRemoval(change, held, stays, orgId)
+  const sent = sendRemoval(change, settlement, stays, orgId)
   emit()
   // a write's results reach the lists before its answer (lib/liveQueries.ts),
   // so an accepted removal's row has left them by now
@@ -9041,7 +9061,7 @@ function removeAtOnce(
 /* removeAtOnce's paint and write, for organization `orgId`. */
 function sendRemoval(
   change: AccessRemoval,
-  held: 'leave' | 'keep_as_viewer' | { reassign_to: string | null },
+  settlement: RemovalSettlement,
   stays: string,
   orgId: string,
 ): Promise<boolean> {
@@ -9067,6 +9087,7 @@ function sendRemoval(
     // HELD_TASKS_REFUSED) blames the tasks; a refused removal, a billing
     // pause or a lost connection says so itself
     const settling = errData(error).reason === 'held_tasks'
+    const held = settlement.on_held_tasks
     if (settling && typeof held === 'object') {
       toast(`${stays}, because not every task could be reassigned.`, 'error')
     } else if (
@@ -9082,16 +9103,11 @@ function sendRemoval(
     // store's team's; with neither nothing is sent
     const name = change.label ?? rows.teams.get(change.teamId)?.name
     if (name === undefined) return Promise.resolve(false)
-    return send(
-      api.teams.deleteDeep,
-      { org_id: orgId, id: change.teamId, on_held_tasks: held },
-      view,
-      {
-        onError,
-        over: overOf('teams', { id: change.teamId }, ['name'], { name }),
-        notice: { deletes: true },
-      },
-    )
+    return send(api.teams.deleteDeep, { org_id: orgId, id: change.teamId, ...settlement }, view, {
+      onError,
+      over: overOf('teams', { id: change.teamId }, ['name'], { name }),
+      notice: { deletes: true },
+    })
   }
   return change.kind === 'teamMember'
     ? send(
@@ -9101,7 +9117,7 @@ function sendRemoval(
           team_id: change.teamId,
           profile_id: change.userId,
           expected_recipient: change.expectedRecipient ?? null,
-          on_held_tasks: held,
+          ...settlement,
         },
         view,
         { onError },
@@ -9114,7 +9130,7 @@ function sendRemoval(
           ...(change.kind === 'userGrant'
             ? { user_id: change.userId, expected_recipient: change.expectedRecipient ?? null }
             : { team_id: change.teamId }),
-          on_held_tasks: held,
+          ...settlement,
         },
         view,
         { onError },
@@ -11904,7 +11920,7 @@ const PLANNER = {
       server accepted the removal. */
   removeAccess: async (
     change: AccessRemoval,
-    choice: { keep: true } | { to: string | null },
+    choice: RemovalChoice,
     shown?: RemovalAnswer,
   ): Promise<boolean> => {
     if (refusePausedEdit()) return false
@@ -11923,17 +11939,7 @@ const PLANNER = {
     // the server refuses to delete the last team: Settings › Teams turns
     // Delete off from the server's count, and the preview refuses the last
     // team over the whole organization (assertNotLastTeam)
-    const held =
-      shown === undefined
-        ? ('leave' as const)
-        : 'keep' in choice
-          ? shown.people.length > 0
-            ? ('keep_as_viewer' as const)
-            : ('leave' as const)
-          : shown.tasks > 0
-            ? { reassign_to: choice.to }
-            : ('leave' as const)
-    const removed = await removeAtOnce(change, held, stays)
+    const removed = await removeAtOnce(change, removalSettlement(choice, shown), stays)
     if (removed && change.kind === 'deleteTeam' && teamName)
       toast(`Team “${teamName}” deleted`, 'success')
     return removed
@@ -16017,7 +16023,7 @@ const PLANNER = {
       and key: the server keeps `p.key` while it is free, else the first
       free candidate of the name, model/projects.ts allocateKey) and the
       organization the create went to. `onRefused` runs after the refusal
-      toast with the id of a changed recipient, if any.
+      toast with the changed or unavailable selection, if any.
       `shown` is the organization the dialog
       that read the parent from the server showed it in (ProjectShown), or
       for a top-level project the home organization's; without it a
@@ -16030,7 +16036,7 @@ const PLANNER = {
   addProject: (
     p: NewProjectInput,
     onSaved?: (created: ProjectCreated) => void,
-    onRefused?: (changedRecipient?: string) => void,
+    onRefused?: (changedRecipient?: { id: string; unavailable: boolean }) => void,
     shown?: ProjectShown,
   ) => {
     const what = `${p.type === 'meta' ? 'project' : 'sub-project'} “${p.name}”`
@@ -16072,7 +16078,8 @@ const PLANNER = {
         },
         onError: (error) => {
           toastCreateProjectError(error, what)
-          onRefused?.(errData(error).changed_recipient)
+          const { changed_recipient: id, reason } = errData(error)
+          onRefused?.(id ? { id, unavailable: reason === 'recipient_unavailable' } : undefined)
         },
       },
     )
@@ -16764,19 +16771,24 @@ const PLANNER = {
       wire.sign_in_method = patch.signInMethod
     }
     const deactivateOnly = wire.active === false && Object.keys(wire).length === 1
-    if (deactivateOnly)
-      void send(api.profiles.deactivate, { org_id: shown.orgId, id }, view, fieldSendOptions(save))
-    else if (Object.keys(wire).length) {
+    const pending = shown.pending && !shown.isAgent
+    const target = { org_id: shown.orgId, id }
+    if (deactivateOnly) {
+      void send(
+        api.profiles.deactivate,
+        pending ? { ...target, expected_invitation_email: shown.email ?? null } : target,
+        view,
+        fieldSendOptions(save),
+      )
+    } else if (Object.keys(wire).length) {
       // teams is a list the server diffs, not a field the check compares
       const checked = Object.keys(wire).filter((key) => key !== 'teams')
       const args: FunctionArgs<typeof api.profiles.update> = {
-        org_id: shown.orgId,
-        id,
+        ...target,
         patch: wire,
       }
       if (
-        shown.pending &&
-        !shown.isAgent &&
+        pending &&
         (wire.email !== undefined ||
           wire.sign_in_method ||
           wire.org_role ||
@@ -16794,6 +16806,8 @@ const PLANNER = {
         }
         if (wire.email && accessConfirmation !== undefined)
           args.access_confirmation = accessConfirmation
+      } else if (pending && (wire.can_create_projects === false || wire.active === false)) {
+        args.expected_invitation_email = shown.email ?? null
       }
       void send(api.profiles.update, args, view, {
         ...(checked.length

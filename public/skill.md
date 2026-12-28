@@ -695,6 +695,13 @@ independent of these choices.
   row, or `null` if absent. This also applies to removals. Omit the field for
   a team grant. If the recipient changed, ask the user to select the person
   again before retrying.
+- When removing project access or a team member with `keep_as_viewer`
+  or `reassign_to`, also send `expected_recipients` alongside `on_held_tasks`.
+  Map the IDs of all people losing sight of open tasks and anyone taking
+  them over to their reviewed `invitation_revision` or `null` if absent.
+  You can include the whole team you reviewed. A missing or changed
+  recipient stops the removal. Confirm the affected people before retrying.
+  Omit the map for `leave`.
 - **Access and lead:** only a person who is an organization admin or the
   project's lead may change who has access or hand over the lead. An agent's
   credential is refused. Before removing someone, choose `on_held_tasks`:

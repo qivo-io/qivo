@@ -46,9 +46,10 @@ their own listed tasks. **Reassign** hands every listed task, reviewer roles inc
 to one person, or to **Unassigned**, and removes the access. It lists 25 people
 at a time in name order, with a search and **Load more**. They are the people
 who keep User or Lead access to every listed task's project once the access is
-gone, never the people who lose sight of these tasks. When
-you save, the window checks the chosen person again and asks again if they can
-no longer take the tasks or the tasks changed. Every removal, deleting a team
+gone, never the people who lose sight of these tasks. When you save, Qivo
+checks the tasks, the people losing access and the person taking over.
+If an admin corrected an invitation in the meantime, review who should
+keep access or take over the tasks before trying again. Every removal, deleting a team
 included, saves the removal and the choice together. If a task cannot be
 reassigned or a Viewer grant cannot be given, nothing changes, the team stays
 when you were deleting it, and the window lists the tasks again. Such a
@@ -197,6 +198,10 @@ Qivo removes the entry unless you changed it. A changed entry stays alongside
 the lead role, and the higher access wins. Once the project exists, its
 settings show you only as **Lead**. If someone else later becomes lead, you
 keep **User** access.
+
+If someone you selected can no longer lead the project or receive the
+access you chose, Qivo keeps your draft. Check the selection and choose
+an eligible person or remove the grant before creating the project.
 
 The dialog footer warns you before you create the project:
 

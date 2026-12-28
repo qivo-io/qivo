@@ -245,6 +245,7 @@ describe('settings edits through the client store', () => {
         original_domain_method: 'google',
       })
       expect(requests[1].args.expected_invitation).toBeUndefined()
+      expect(requests[1].args.expected_invitation_email).toBe('ana@example.test')
     })
 
     it('clears the painted right on a role change but keeps it on deactivation or an unchanged role', async () => {
@@ -294,7 +295,10 @@ describe('settings edits through the client store', () => {
       // the role is unchanged, so only the reactivation goes out, over the
       // deactivation still on screen
       expect(requests.map((r) => [r.name, r.args])).toEqual([
-        ['profiles:deactivate', { org_id: snap.orgs[0].id, id: 'u-ana' }],
+        [
+          'profiles:deactivate',
+          { org_id: snap.orgs[0].id, id: 'u-ana', expected_invitation_email: 'ana@example.test' },
+        ],
         [
           'profiles:update',
           {

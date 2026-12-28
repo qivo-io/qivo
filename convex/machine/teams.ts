@@ -77,14 +77,17 @@ import { orgProfile, orgTeam, removalJson } from './projects'
 import { vPrincipal } from './registry'
 import type { ROUTES, route as restRoute } from './rest'
 import {
+  EXPECTED_RECIPIENTS_SCHEMA,
   MCP_PROVENANCE,
   namedPaging,
   needJson,
   optionalJson,
+  parseExpectedRecipients,
   parseRecipient,
   recipientSchema,
   refuseUnknownFields,
   restProvenance,
+  settlement,
   toolText,
   vKeyName,
   writes,
@@ -133,6 +136,7 @@ const removeMember = (
     team: Doc<'teams'>
     member: Doc<'profiles'>
     held: HeldTasks
+    expectedRecipients?: Record<string, string | null>
     provenance: string
   },
 ): Promise<AccessRemoval> =>
@@ -141,6 +145,7 @@ const removeMember = (
     team: a.team,
     profileId: a.member.id,
     held: a.held,
+    expectedRecipients: a.expectedRecipients,
     now: new Date().toISOString(),
     provenance: a.provenance,
   })
@@ -201,6 +206,7 @@ export const mcpSetTeamMember = internalMutation({
     member: v.boolean(),
     leader: v.optional(v.boolean()),
     on_held_tasks: v.optional(vHeldTasks),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
     expected_recipient: v.optional(vRecipientRevision),
   },
   handler: async (ctx, a): Promise<string> => {
@@ -212,6 +218,7 @@ export const mcpSetTeamMember = internalMutation({
     if (a.member && a.on_held_tasks !== undefined) {
       throw badRequest('on_held_tasks applies only when member is false')
     }
+    const tasks = settlement(a.on_held_tasks, a.expected_recipients)
     const team = await orgTeam(ctx, me, a.team_id)
     if (team === null) throw mcpTeamMissing(a.team_id)
     const member = await orgProfile(ctx, me, a.user_id, a.expected_recipient)
@@ -231,7 +238,7 @@ export const mcpSetTeamMember = internalMutation({
       me,
       team,
       member,
-      held: a.on_held_tasks ?? 'leave',
+      ...tasks,
       provenance: MCP_PROVENANCE,
     })
     return toolText({
@@ -409,14 +416,17 @@ export const restDeleteMember = internalMutation({
     const b = optionalJson(a.body)
     refuseUnknownFields(b, USER_ACCESS_DELETE_FIELDS)
     const recipient = parseRecipient(b.expected_recipient)
-    const held = parseHeldTasks(b.on_held_tasks)
+    const tasks = settlement(
+      parseHeldTasks(b.on_held_tasks),
+      parseExpectedRecipients(b.expected_recipients),
+    )
     const team = await restTeam(ctx, me, a.ref)
     const member = await restUser(ctx, me, a.user, recipient)
     const removal = await removeMember(ctx, {
       me,
       team,
       member,
-      held,
+      ...tasks,
       provenance: restProvenance(a.keyName),
     })
     return {
@@ -496,6 +506,7 @@ export const TEAM_TOOLS: McpTool[] = [
             type: 'boolean',
           },
           on_held_tasks: ON_HELD_TASKS_SCHEMA,
+          expected_recipients: EXPECTED_RECIPIENTS_SCHEMA,
           expected_recipient: recipientSchema('user_id'),
         },
         required: ['team_id', 'user_id', 'member'],
@@ -503,12 +514,13 @@ export const TEAM_TOOLS: McpTool[] = [
       annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
-      const { on_held_tasks, ...rest } = args as {
+      const { on_held_tasks, expected_recipients, ...rest } = args as {
         team_id: string
         user_id: string
         member: boolean
         leader?: boolean
         on_held_tasks?: unknown
+        expected_recipients?: unknown
         expected_recipient?: string | null
       }
       return r.runMutation(internal.machine.teams.mcpSetTeamMember, {
@@ -516,6 +528,7 @@ export const TEAM_TOOLS: McpTool[] = [
         access,
         ...rest,
         ...(on_held_tasks === undefined ? {} : { on_held_tasks: parseHeldTasks(on_held_tasks) }),
+        expected_recipients: parseExpectedRecipients(expected_recipients),
       })
     },
   },

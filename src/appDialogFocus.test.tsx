@@ -51,7 +51,7 @@ let container: HTMLDivElement
 let root: Root
 // answers the held projects.create, or refuses it
 let saved: () => void
-let refused: (recipient?: string) => void
+let refused: (recipient?: string, reason?: 'recipient_unavailable') => void
 // every write App sent, by name and arguments
 let sent: { name: string; args: Record<string, unknown> }[]
 /** A subscription of a navigation read, open until App drops it. */
@@ -291,14 +291,16 @@ async function boot(
               answerProjectNav(snap, read.name as never, read.args, read.next, read.fail)
           resolve({ num: 2, key: 'DOCS' })
         }
-        refused = (recipient) =>
+        refused = (recipient, reason) =>
           reject(
             new ConvexError(
               recipient
                 ? {
                     code: 'rule',
-                    message:
-                      'The invitation recipient changed. Select the person again before saving.',
+                    ...(reason && { reason }),
+                    message: reason
+                      ? 'A selected person is no longer available for that role.'
+                      : 'The invitation recipient changed. Select the person again before saving.',
                     changed_recipient: recipient,
                   }
                 : { message: 'Qivo cannot save changes right now.' },
@@ -325,6 +327,7 @@ async function boot(
       </Appearance>,
     ),
   )
+  return () => publish?.(snap)
 }
 
 /** Opens Plan from the phone's Projects page, in `view`. */
@@ -784,6 +787,61 @@ describe('Project creation after an invitation changes', () => {
     })
   }
   const creates = () => sent.filter((write) => write.name === 'projects:create')
+
+  it.each(['cancelled grant', 'Viewer grant', 'cancelled lead'])(
+    'keeps the draft and lets the creator resolve a %s without an address change',
+    async (change) => {
+      const lead = change === 'cancelled lead'
+      const viewer = change === 'Viewer grant'
+      if (!lead) history.replaceState(null, '', '/app/testbed/projects')
+      const publish = await boot((snap) => {
+        snap.profiles.push({
+          ...snap.profiles[0],
+          id: 'sam',
+          name: 'Sam Ellis',
+          auth_user_id: undefined,
+          org_role: 'user',
+        })
+      })
+      await press(lead ? await find('Add sub-project') : await control('[data-new-project]'))
+      const picker = lead ? '[data-project-lead-picker]' : '[data-new-project-access]'
+      const grant = '[data-project-access-user-option="sam"]'
+      await press(await control(picker))
+      await press(await control(lead ? '[data-lead-choice="sam"]' : grant))
+      if (!lead) await press(await control(picker))
+      await fill('Name', 'Docs')
+      const submit = lead ? 'Create sub-project' : 'Create project'
+      if (viewer) server.profiles.find((p) => p.id === 'sam')!.org_role = 'viewer'
+      else server.profiles = server.profiles.filter((p) => p.id !== 'sam')
+      if (change === 'cancelled grant') await act(async () => publish())
+      await press(await find(submit))
+      expect(creates()[0].args.expected_recipients).toEqual({ sam: null })
+      await act(async () => refused('sam', 'recipient_unavailable'))
+      await settle()
+      expect(field('Name')?.value).toBe('Docs')
+      expect(document.activeElement).toBe(await control(picker))
+      expect(document.querySelector('[data-modal-shell] [role="alert"]')?.textContent).toContain(
+        lead ? 'Sam Ellis can no longer lead' : 'Sam Ellis can no longer receive this access',
+      )
+      expect((await find(submit)).disabled).toBe(true)
+      await press(await control(picker))
+      if (lead) {
+        await press(await control(`[data-lead-choice="${server.profiles[0].id}"]`))
+      } else {
+        const selected = await control('[data-project-access-selected-option="user:sam"]')
+        expect(selected.getAttribute('aria-label')).toContain('role unavailable')
+        if (!viewer) expect(document.querySelector(grant)).toBeNull()
+        await press(viewer ? await control(grant) : selected)
+        await press(await control(picker))
+      }
+      await press(await find(submit))
+      expect(creates()[1].args).toMatchObject({ name: 'Docs', lead_id: server.profiles[0].id })
+      expect(creates()[1].args.access).toEqual(viewer ? { sam: 'viewer' } : {})
+      expect(creates()[1].args.expected_recipients).toEqual(viewer ? { sam: null } : {})
+      await save()
+      expect(document.querySelector('[data-modal-shell]')).toBeNull()
+    },
+  )
 
   it.each(['project', 'sub-project'])(
     'keeps the %s draft and focuses the changed selection until the creator picks again',

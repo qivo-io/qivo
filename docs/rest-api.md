@@ -1046,10 +1046,11 @@ GET    /v1/projects/{ref}/access/teams?limit=&cursor=
 PUT    /v1/projects/{ref}/access/users/{user}  {"level": "user" | "viewer",
                                                 "expected_recipient"?: …,
                                                 "expected"?: {"level": …}}
-DELETE /v1/projects/{ref}/access/users/{user}  [{"on_held_tasks"?: …, "expected_recipient"?: …}]
+DELETE /v1/projects/{ref}/access/users/{user}  [{"on_held_tasks"?: …, "expected_recipient"?: …,
+                                                "expected_recipients"?: …}]
 PUT    /v1/projects/{ref}/access/teams/{team}  {"level": "user" | "viewer",
                                                 "expected"?: {"level": …}}
-DELETE /v1/projects/{ref}/access/teams/{team}  [{"on_held_tasks": …}]
+DELETE /v1/projects/{ref}/access/teams/{team}  [{"on_held_tasks": …, "expected_recipients"?: …}]
 ```
 
 The two lists answer `{next_cursor, user_grants}` and `{next_cursor,
@@ -1107,7 +1108,10 @@ what happens to them:
 `PUT` takes `level` and `expected`. `DELETE` takes `on_held_tasks`.
 For a user grant, both also accept
 [`expected_recipient`](#checking-the-invitation-recipient). Omit it for a team
-grant. Any other field is refused with `400`, so a misspelled choice never
+grant. For either kind of grant, `DELETE` also accepts
+[`expected_recipients`](#checking-the-invitation-recipient) when keeping
+people as Viewers, reassigning tasks or leaving them unassigned.
+Any other field is refused with `400`, so a misspelled choice never
 falls back to `leave`.
 Both check the body before the path, so a bad body is a `400` even when the
 project, user or team is unknown.
@@ -1223,7 +1227,8 @@ GET    /v1/teams/{id}/members?search=&limit=&cursor=  → one page of the team's
 POST   /v1/teams                                      {"name": "…"}
 PATCH  /v1/teams/{id}                                 {"name": "…", "expected"?: {"name": "…"}}
 PUT    /v1/teams/{id}/members/{user}                  [{"leader"?: true | false, "expected_recipient"?: …}]
-DELETE /v1/teams/{id}/members/{user}                  [{"on_held_tasks"?: …, "expected_recipient"?: …}]
+DELETE /v1/teams/{id}/members/{user}                  [{"on_held_tasks"?: …, "expected_recipient"?: …,
+                                                       "expected_recipients"?: …}]
 ```
 
 A team is `{"id", "name", "member_count"}` in the list, in `GET
@@ -1338,6 +1343,8 @@ access](#project-access):
 
 `PUT` takes `leader` and `DELETE` takes `on_held_tasks`. Both also accept
 [`expected_recipient`](#checking-the-invitation-recipient).
+`DELETE` also accepts [`expected_recipients`](#checking-the-invitation-recipient)
+when keeping the person as a Viewer, reassigning tasks or leaving them unassigned.
 Any other field is refused with `400` and the request changes nothing. As for
 project access, the body is checked before the team and user.
 
@@ -1450,7 +1457,12 @@ own identity. `org_role` is the
 a project role. What someone holds on a given project is that project's
 `access` flags.
 
-That is the whole shape. It carries **no email address**, no auth id, and no
+User rows can also include [`invitation_revision`](#checking-the-invitation-recipient),
+a string that changes when an admin corrects an invitation's email address.
+Keep this value with the ID when selecting someone. If the field is absent,
+use `null` for the recipient check.
+
+The row carries **no email address**, no auth id, and no
 profile picture, deliberately: a roster of addresses is exactly the sort of
 thing a key holder should not be handed in bulk. (`job_role`, a free-text profession, was
 part of this payload until migration 0096 dropped the column — nothing read
@@ -3336,6 +3348,24 @@ The recipient check works independently of `expected`. It applies when
 you specify a project lead, change or remove an individual project grant,
 or change team membership or leadership. Omitting `expected_recipient`
 skips the check, so existing clients keep working.
+
+When removing access or a team membership, you can separately check the
+people affected by `on_held_tasks`. Send `expected_recipients` alongside
+`"keep_as_viewer"` or a `reassign_to` choice, including `null` to unassign.
+Use an object mapping user IDs to their revisions or `null`. Include everyone
+who will lose sight of an open task and the person taking over, if any.
+For example, to move work from one person to another, send
+
+```json
+{
+  "on_held_tasks": {"reassign_to": "<new holder ID>"},
+  "expected_recipients": {"<current holder ID>": null, "<new holder ID>": "<revision>"}
+}
+```
+
+For a team grant you can include the entire team you reviewed. Extra IDs
+are ignored. A missing or mismatched entry for an affected person stops the
+removal and leaves the tasks unchanged. Omit the map for `"leave"`.
 
 If the address changed after selection, Qivo saves nothing and returns
 `400` with `The invitation recipient changed. Select the person again before saving.`

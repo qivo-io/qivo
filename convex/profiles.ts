@@ -292,16 +292,30 @@ const vProfilePatch = v.object({
   can_create_projects: v.optional(v.boolean()),
 })
 
+const vInvitationEmail = v.optional(v.union(v.string(), v.null()))
+
+function invitationRecipientMatches(
+  row: Doc<'profiles'>,
+  expected: Infer<typeof vInvitationEmail>,
+) {
+  return (
+    expected === undefined ||
+    (row.kind === 'person' && row.auth_user_id === undefined && (row.email ?? null) === expected)
+  )
+}
+
+const vProfileUpdate = v.object({
+  id: v.string(),
+  patch: vProfilePatch,
+  expected: v.optional(vProfileExpected),
+  expected_invitation: v.optional(vExpectedInvitation),
+  expected_invitation_email: vInvitationEmail,
+  access_confirmation: v.optional(v.string()),
+})
+
 export const update = adminMutation({
-  args: {
-    id: v.string(),
-    patch: vProfilePatch,
-    expected: v.optional(vProfileExpected),
-    expected_invitation: v.optional(vExpectedInvitation),
-    access_confirmation: v.optional(v.string()),
-  },
-  handler: (ctx, { id, patch, expected, expected_invitation, access_confirmation }) =>
-    updateProfile(ctx, id, patch, expected, expected_invitation, access_confirmation),
+  args: vProfileUpdate.fields,
+  handler: (ctx, args) => updateProfile(ctx, args),
 })
 
 /* ------------------------------------------------------------- deactivate
@@ -311,10 +325,10 @@ export const update = adminMutation({
  * organization read-only. Reactivation goes through update and stays behind
  * the gate. */
 export const deactivate = accessRemovalMutation({
-  args: { id: v.string() },
-  handler: async (ctx, { id }) => {
+  args: { id: v.string(), expected_invitation_email: vInvitationEmail },
+  handler: async (ctx, args) => {
     if (ctx.me.org_role !== 'admin') throw forbidden('admin only')
-    return await updateProfile(ctx, id, { active: false })
+    return await updateProfile(ctx, { ...args, patch: { active: false } })
   },
 })
 
@@ -322,15 +336,15 @@ export const deactivate = accessRemovalMutation({
  * an organization admin. */
 async function updateProfile(
   ctx: MutationCtx & { me: Doc<'profiles'> },
-  id: string,
-  patch: Infer<typeof vProfilePatch>,
-  expected?: Infer<typeof vProfileExpected>,
-  invitation?: Infer<typeof vExpectedInvitation>,
-  accessConfirmation?: string,
+  args: Infer<typeof vProfileUpdate>,
 ): Promise<null> {
+  const { id, patch, expected, expected_invitation: invitation } = args
   const now = new Date().toISOString()
   const row = await organizationSeat(ctx, id)
   if (row === null || row.org_id !== ctx.me.org_id) throw notFound('user not found')
+  if (!invitationRecipientMatches(row, args.expected_invitation_email)) {
+    throw rule('The invitation changed. Check the recipient and try again.')
+  }
   const org = await byId(ctx, 'organizations', ctx.me.org_id)
   require(org !== null, notFound('organization not found'))
   // teams is a list the server diffs, not a field the check compares
@@ -430,7 +444,7 @@ async function updateProfile(
     if (method !== row.sign_in_method) upd.sign_in_method = method
   }
   if (upd.email !== undefined) {
-    await assertInvitationAccess(ctx, row, upd.email, accessConfirmation)
+    await assertInvitationAccess(ctx, row, upd.email, args.access_confirmation)
   }
 
   // teams diff — untouched memberships keep their is_leader; adds arrive
@@ -535,7 +549,7 @@ async function updateProfile(
  * (profileRemovals.ts). The 'removed' narration is the caller's, after the
  * cascade. */
 export const remove = accessRemovalMutation({
-  args: { id: v.string(), expected_invitation_email: v.optional(v.union(v.string(), v.null())) },
+  args: { id: v.string(), expected_invitation_email: vInvitationEmail },
   handler: async (ctx, { id, expected_invitation_email }) => {
     const now = new Date().toISOString()
     const target = await organizationSeat(ctx, id)
@@ -543,12 +557,7 @@ export const remove = accessRemovalMutation({
       throw rule('user not found')
     }
     if (target.id === ctx.me.id) throw rule('you cannot remove yourself')
-    if (
-      expected_invitation_email !== undefined &&
-      (target.kind !== 'person' ||
-        target.auth_user_id !== undefined ||
-        (target.email ?? null) !== expected_invitation_email)
-    ) {
+    if (!invitationRecipientMatches(target, expected_invitation_email)) {
       throw rule('The invitation changed. Check the recipient before removing them.')
     }
     if (target.org_role === 'admin' && target.active)

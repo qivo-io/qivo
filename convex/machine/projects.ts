@@ -139,7 +139,6 @@ import {
   type AccessRemoval,
   type AccessSubject,
   GRANT_FIELDS,
-  type HeldTasks,
   type Holding,
   ON_HELD_TASKS_SCHEMA,
   parseHeldTasks,
@@ -175,14 +174,17 @@ import { vPrincipal } from './registry'
 import type { ROUTES, route as restRoute } from './rest'
 import {
   cursorPaging,
+  EXPECTED_RECIPIENTS_SCHEMA,
   MCP_PROVENANCE,
   needJson,
   optionalJson,
+  parseExpectedRecipients,
   parseRecipient,
   READS,
   recipientSchema,
   refuseUnknownFields,
   restProvenance,
+  settlement,
   toolText,
   vKeyName,
   writes,
@@ -1325,6 +1327,7 @@ export const mcpSetProjectAccess = internalMutation({
     team_id: v.optional(v.string()),
     level: v.union(vGrantLevel, v.null()),
     on_held_tasks: v.optional(vHeldTasks),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
     expected: v.optional(vExpected),
     expected_recipient: v.optional(vRecipientRevision),
   },
@@ -1337,6 +1340,7 @@ export const mcpSetProjectAccess = internalMutation({
     if (a.level === null && a.expected !== undefined) {
       throw badRequest('expected applies only when level is not null')
     }
+    const tasks = settlement(a.on_held_tasks, a.expected_recipients)
     const project = await mcpManaged(ctx, me, a.project)
     const subject = await mcpSubject(ctx, me, a)
     const now = new Date().toISOString()
@@ -1357,7 +1361,7 @@ export const mcpSetProjectAccess = internalMutation({
       me,
       project,
       subject,
-      held: a.on_held_tasks ?? 'leave',
+      ...tasks,
       now,
       provenance: MCP_PROVENANCE,
     })
@@ -1715,14 +1719,17 @@ async function restRemoveAccess(ctx: MutationCtx, a: RestAccessArgs, kind: 'user
   const b = optionalJson(a.body)
   refuseUnknownFields(b, kind === 'users' ? USER_ACCESS_DELETE_FIELDS : TEAM_ACCESS_DELETE_FIELDS)
   const recipient = parseRecipient(b.expected_recipient)
-  const held: HeldTasks = parseHeldTasks(b.on_held_tasks)
+  const tasks = settlement(
+    parseHeldTasks(b.on_held_tasks),
+    parseExpectedRecipients(b.expected_recipients),
+  )
   const project = await restManaged(ctx, me, a.ref)
   const subject = await restSubject(ctx, me, kind, a.subject, recipient)
   const removal = await removeProjectGrantCore(ctx, {
     me,
     project,
     subject,
-    held,
+    ...tasks,
     now: new Date().toISOString(),
     provenance: restProvenance(a.keyName),
   })
@@ -2098,6 +2105,7 @@ export const PROJECT_TOOLS: McpTool[] = [
             anyOf: [{ type: 'string', enum: ['user', 'viewer'] }, { type: 'null' }],
           },
           on_held_tasks: ON_HELD_TASKS_SCHEMA,
+          expected_recipients: EXPECTED_RECIPIENTS_SCHEMA,
           expected: expectedSchema(GRANT_FIELDS),
           expected_recipient: recipientSchema('user_id'),
         },
@@ -2106,12 +2114,13 @@ export const PROJECT_TOOLS: McpTool[] = [
       annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
-      const { on_held_tasks, expected, ...rest } = args as {
+      const { on_held_tasks, expected_recipients, expected, ...rest } = args as {
         project: string
         user_id?: string
         team_id?: string
         level: GrantLevel | null
         on_held_tasks?: unknown
+        expected_recipients?: unknown
         expected?: unknown
         expected_recipient?: string | null
       }
@@ -2123,6 +2132,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         access,
         ...rest,
         ...(on_held_tasks === undefined ? {} : { on_held_tasks: parseHeldTasks(on_held_tasks) }),
+        expected_recipients: parseExpectedRecipients(expected_recipients),
         expected: parseExpected(GRANT_FIELDS, expected, ['level']),
       })
     },

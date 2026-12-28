@@ -1379,6 +1379,94 @@ describe('team routes over HTTP', () => {
     expect(JSON.parse(removed.text)).toMatchObject({ member: false, changed: true })
   })
 
+  it('checks the people who would get Viewer grants when removing a team share', async () => {
+    const fx = await setup()
+    const { call, tool } = await httpAs(fx, fx.user)
+    const revision = uuid()
+    await fx.t.run((ctx) => ctx.db.patch(fx.emil._id, { invitation_revision: revision }))
+    const changed = 'The invitation recipient changed. Select the person again before saving.'
+    const path = `/v1/projects/TBED/access/teams/${fx.team.id}`
+    const keep = (expected_recipients: Json) => ({
+      on_held_tasks: 'keep_as_viewer',
+      expected_recipients,
+    })
+    const remove = (recipients: Json) =>
+      tool('set_project_access', {
+        project: 'TBED',
+        team_id: fx.team.id,
+        level: null,
+        ...keep(recipients),
+      })
+    expect(await call('DELETE', path, keep({ [fx.emil.id]: null }))).toEqual({
+      status: 400,
+      body: { error: changed },
+    })
+    expect(await remove({ [fx.user.id]: null })).toEqual({ isError: true, text: changed })
+    expect(await grantsOf(fx.t, fx.emil.id)).toEqual([])
+    const removed = await remove({ [fx.emil.id.toUpperCase()]: revision, [uuid()]: uuid() })
+    expect(JSON.parse(removed.text)).toMatchObject({ changed: true, kept_as_viewer: [fx.emil.id] })
+  })
+
+  it('checks the replacement before handing over a departing member’s tasks', async () => {
+    const fx = await setup()
+    const { call, tool } = await httpAs(fx, fx.user)
+    const revision = uuid()
+    await fx.t.run((ctx) => ctx.db.patch(fx.pia._id, { invitation_revision: revision }))
+    const changed = 'The invitation recipient changed. Select the person again before saving.'
+    const path = `/v1/teams/${fx.team.id}/members/${fx.emil.id}`
+    const handover = {
+      expected_recipient: null,
+      on_held_tasks: { reassign_to: fx.pia.id },
+      expected_recipients: { [fx.emil.id]: null, [fx.pia.id]: revision },
+    }
+    expect(
+      await call('DELETE', path, { ...handover, expected_recipients: { [fx.emil.id]: null } }),
+    ).toEqual({ status: 400, body: { error: changed } })
+    expect(
+      await tool('set_team_member', {
+        team_id: fx.team.id,
+        user_id: fx.emil.id,
+        member: false,
+        ...handover,
+        expected_recipients: { [fx.emil.id]: null, [fx.pia.id]: null },
+      }),
+    ).toEqual({ isError: true, text: changed })
+    expect((await taskRow(fx.t, fx.open.id))?.assignee_id).toBe(fx.emil.id)
+    expect(await call('DELETE', path, handover)).toMatchObject({
+      status: 200,
+      body: { removed: true },
+    })
+    expect((await taskRow(fx.t, fx.open.id))?.assignee_id).toBe(fx.pia.id)
+  })
+
+  it('rejects malformed or unused recipient maps without changing membership', async () => {
+    const fx = await setup()
+    const { call, tool } = await httpAs(fx, fx.user)
+    const path = `/v1/teams/${fx.team.id}/members/${fx.emil.id}`
+    const member = { team_id: fx.team.id, user_id: fx.emil.id, member: false }
+    const malformed = 'expected_recipients must map user IDs to strings or null'
+    const unused = 'expected_recipients requires keep_as_viewer or reassign_to'
+    for (const expected_recipients of [null, [], { bad: null }, { [fx.emil.id]: false }]) {
+      const body = { on_held_tasks: 'keep_as_viewer', expected_recipients }
+      expect(await call('DELETE', path, body)).toEqual({ status: 400, body: { error: malformed } })
+      expect(await tool('set_team_member', { ...member, ...body })).toEqual({
+        isError: true,
+        text: malformed,
+      })
+    }
+    const guard = { expected_recipients: { [fx.emil.id]: null } }
+    expect(await call('DELETE', path, guard)).toEqual({ status: 400, body: { error: unused } })
+    expect(await tool('set_team_member', { ...member, ...guard, on_held_tasks: 'leave' })).toEqual({
+      isError: true,
+      text: unused,
+    })
+    expect(await tool('set_team_member', { ...member, ...guard, member: true })).toEqual({
+      isError: true,
+      text: unused,
+    })
+    expect(await membership(fx.t, fx.team.id, fx.emil.id)).toMatchObject({ is_leader: false })
+  })
+
   it('rejects malformed recipient guards before removing a member', async () => {
     const fx = await setup()
     const { call, tool } = await httpAs(fx, fx.user)
@@ -1494,7 +1582,8 @@ describe('team routes over HTTP', () => {
     ).toEqual({
       status: 400,
       body: {
-        error: 'unknown field "on_held_task"; this request takes on_held_tasks, expected_recipient',
+        error:
+          'unknown field "on_held_task"; this request takes on_held_tasks, expected_recipients, expected_recipient',
       },
     })
     expect(await membership(fx.t, fx.team.id, fx.emil.id)).not.toBeNull()

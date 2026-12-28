@@ -3287,6 +3287,70 @@ describe("An invitation's address", () => {
     expect(method.disabled).toBe(false)
   })
 
+  it.each(['deactivate', 'revoke'] as const)(
+    'keeps focus and refuses to %s when a correction arrives during the choice',
+    async (action) => {
+      await load((s) => {
+        s.orgs[0].project_creators = 'selected'
+      })
+      invitation().can_create_projects = true
+      await show()
+      const role = find<HTMLSelectElement>('[data-user-role="anna"]')
+      const box = find('[data-can-create-projects="anna"]')
+      const field = action === 'deactivate' ? role : box
+      const reduce = () => (action === 'deactivate' ? choose(role, 'inactive') : click(box))
+      await act(async () => field.focus())
+      invitation().email = 'other@example.test'
+      await act(async () => server.rerun())
+      expect(document.activeElement).toBe(field)
+      await reduce()
+      expect(pending).toHaveLength(0)
+      expect(window.showToast).toHaveBeenLastCalledWith(
+        expect.stringMatching(/invitation.*changed/i),
+        'error',
+      )
+      expect(document.activeElement).toBe(field)
+      await reduce()
+      expect(pending[0].args.expected_invitation_email).toBe('other@example.test')
+    },
+  )
+
+  it('checks a fresh role choice against the corrected invitation while deactivation waits', async () => {
+    await load()
+    await show()
+    const role = find<HTMLSelectElement>('[data-user-role="anna"]')
+    await choose(role, 'inactive')
+    invitation().email = 'other@example.test'
+    await act(async () => server.rerun())
+    await choose(role, 'viewer')
+    expect(pending).toHaveLength(1)
+    await choose(role, 'viewer')
+    expect(pending[1].args.expected_invitation).toMatchObject({
+      email: 'other@example.test',
+      active: true,
+    })
+  })
+
+  it('does not show a pending project grant on the corrected invitation', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    await show()
+    const box = find('[data-can-create-projects="anna"]')
+    await click(box)
+    expect(box.getAttribute('aria-checked')).toBe('true')
+    invitation().email = 'other@example.test'
+    await act(async () => server.rerun())
+    expect(document.activeElement).toBe(box)
+    expect(box.getAttribute('aria-checked')).toBe('false')
+    await click(box)
+    expect(pending).toHaveLength(1)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+  })
+
   it('checks the recipient and sign-in policy when promoting an invited person', async () => {
     await load()
     extra.methods.set('anna', 'microsoft')
