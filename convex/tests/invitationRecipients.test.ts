@@ -20,7 +20,7 @@ async function fixture() {
   const team = { org_id, team_id: f.team.id }
   const member = { ...team, profile_id: seat.id }
   const project = { org_id, id: f.meta.id }
-  const change = async (new_email: string) => {
+  const change = async (new_email: string, org_role?: 'viewer' | 'guest') => {
     const confirmation = await admin.query(api.profiles.invitationAccess, {
       org_id,
       profile_id: seat.id,
@@ -30,7 +30,7 @@ async function fixture() {
     await admin.mutation(api.profiles.update, {
       org_id,
       id: seat.id,
-      patch: { email: new_email },
+      patch: { email: new_email, org_role },
       access_confirmation: confirmation ?? undefined,
     })
   }
@@ -44,6 +44,43 @@ function selected<R extends { id: string }>(result: { state: string; rows?: R[] 
 }
 
 const stale = (call: Promise<unknown>) => expectRefusal(call, 'rule', /recipient changed/)
+
+it.each(['project lead', 'User grant', 'team leader', 'team membership'])(
+  'reports a changed recipient when the new role also prevents the selected %s',
+  async (role) => {
+    const { admin, member, seat, project, change } = await fixture()
+    if (role === 'team leader') await admin.mutation(api.teams.addMember, member)
+    await change('replacement@example.test', role === 'team membership' ? 'guest' : 'viewer')
+    const save = (expected_recipient?: string | null) => {
+      if (role === 'project lead')
+        return admin.mutation(api.projects.update, {
+          ...project,
+          patch: { lead_id: seat.id },
+          expected_recipient,
+        })
+      if (role === 'User grant')
+        return admin.mutation(api.projects.setAccess, {
+          ...project,
+          user_id: seat.id,
+          level: 'user',
+          expected_recipient,
+        })
+      if (role === 'team leader')
+        return admin.mutation(api.teams.setLeader, {
+          ...member,
+          is_leader: true,
+          expected_recipient,
+        })
+      return admin.mutation(api.teams.addMember, { ...member, expected_recipient })
+    }
+    await stale(save(null))
+    await expectRefusal(
+      save(),
+      role === 'project lead' ? 'rule' : 'forbidden',
+      role === 'team membership' ? /guest/ : /viewer/,
+    )
+  },
+)
 
 it('keeps a team selection tied to its recipient through a correction and claim', async () => {
   const { t, admin, team, member, seat, change } = await fixture()

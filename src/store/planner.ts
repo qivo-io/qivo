@@ -11556,6 +11556,7 @@ const PLANNER = {
   previewRemoval: async (
     change: AccessRemoval,
     reassignTo?: string,
+    expectedHolderRevision: string | null = null,
   ): Promise<RemovalPreview | null> => {
     const orgId = removalOrg(change)
     if (!orgId) return null
@@ -11563,7 +11564,9 @@ const PLANNER = {
       const answer = await convex.query(api.accessRemovals.preview, {
         org_id: orgId,
         change: removalChange(change),
-        ...(reassignTo === undefined ? {} : { reassign_to: reassignTo }),
+        ...(reassignTo === undefined
+          ? {}
+          : { reassign_to: reassignTo, expected_holder_revision: expectedHolderRevision }),
       })
       return readablePreview(answer, reassignTo !== undefined)
     } catch (e) {

@@ -42,7 +42,7 @@ async function fixture(kind: 'user_grant' | 'team_grant' | 'team_member' | 'dele
     assignee_id: holder.id,
     reviewer_id: both ? f.agent.id : undefined,
   })
-  const correct = async (person: typeof holder) => {
+  const correct = async (person: typeof holder, org_role?: 'viewer') => {
     const new_email = 'replacement@example.test'
     const confirmation = await admin.query(api.profiles.invitationAccess, {
       org_id,
@@ -53,7 +53,7 @@ async function fixture(kind: 'user_grant' | 'team_grant' | 'team_member' | 'dele
     await admin.mutation(api.profiles.update, {
       org_id,
       id: person.id,
-      patch: { email: new_email },
+      patch: { email: new_email, org_role },
       access_confirmation: confirmation ?? undefined,
     })
   }
@@ -146,6 +146,69 @@ it.each(['user_grant', 'team_member'] as const)(
     expect(await t.run((ctx) => ctx.db.get(task._id))).toMatchObject({ assignee_id: taker.id })
   },
 )
+
+it('distinguishes a changed Viewer from an unchanged or unavailable taker without revealing a revision', async () => {
+  const { t, f, admin, org_id, holder, taker, correct } = await fixture('user_grant')
+  const change = { kind: 'user_grant' as const, project_id: f.meta.id, user_id: holder.id }
+  const preview = async (reassign_to: string, expected_holder_revision?: string | null) => {
+    const result = await admin.query(api.accessRemovals.preview, {
+      org_id,
+      change,
+      reassign_to,
+      expected_holder_revision,
+    })
+    if (result.state !== 'ok') throw new Error(result.state)
+    return result.reassign
+  }
+  const unavailable = { allowed: true, permitted: true, refusal: null, holder_eligible: false }
+  const personal = await plantSeat(t, { org_id, kind: 'agent', personal_owner_id: f.admin.id })
+  for (const id of [uuid(), f.otherAdmin.id, personal.id]) {
+    expect(await preview(id, 'picked')).toEqual(unavailable)
+  }
+  expect(await preview(f.viewer.id, null)).toEqual(unavailable)
+  await correct(taker, 'viewer')
+  expect(await preview(taker.id, null)).toEqual({ ...unavailable, holder_changed: true })
+  expect(await preview(taker.id)).toEqual(unavailable)
+  await admin.mutation(api.profiles.update, { org_id, id: taker.id, patch: { org_role: 'user' } })
+  const eligible = await preview(taker.id, null)
+  expect(eligible).toMatchObject({
+    holder_eligible: true,
+    holder_changed: true,
+    holder_revision: expect.any(String),
+  })
+  expect(await preview(taker.id, eligible.holder_revision)).toEqual({
+    ...unavailable,
+    holder_eligible: true,
+    holder_revision: eligible.holder_revision,
+  })
+})
+
+it('refuses a stale handover before checking the new Viewer’s eligibility and rolls back removal', async () => {
+  const { t, f, admin, org_id, holder, taker, task, correct } = await fixture('user_grant')
+  const transfer = (reassign_to: string, revision: string | null) =>
+    admin.mutation(api.projects.removeAccess, {
+      org_id,
+      id: f.meta.id,
+      user_id: holder.id,
+      on_held_tasks: { reassign_to },
+      expected_recipients: { [holder.id]: null, [reassign_to]: revision },
+    })
+  const personal = await plantSeat(t, { org_id, kind: 'agent', personal_owner_id: f.admin.id })
+  for (const id of [uuid(), f.otherAdmin.id, personal.id]) {
+    await expectRefusal(transfer(id, 'picked'), 'rule', /only be assigned/)
+  }
+  await correct(taker, 'viewer')
+  await expectRefusal(transfer(taker.id, null), 'rule', /recipient changed/)
+  const rows = await admin.query(api.projectSettings.users, { org_id, project_id: f.meta.id })
+  if (rows.state !== 'ready') throw new Error(rows.state)
+  const revision = rows.rows.find((row) => row.id === taker.id)?.invitation_revision
+  if (!revision) throw new Error('Missing recipient revision')
+  await expectRefusal(transfer(taker.id, revision), 'rule', /only be assigned/)
+  expect(await t.run((ctx) => ctx.db.get(task._id))).toMatchObject({ assignee_id: holder.id })
+  await admin.mutation(api.profiles.update, { org_id, id: taker.id, patch: { org_role: 'user' } })
+  expect(await transfer(taker.id, revision)).toEqual({ removed: true, stranded: 0 })
+  expect(await t.run((ctx) => ctx.db.get(task._id))).toMatchObject({ assignee_id: taker.id })
+})
 
 it('checks the losing holder even when the task will be unassigned', async () => {
   const { t, f, admin, org_id, holder, task, correct } = await fixture('user_grant')

@@ -70,10 +70,12 @@ export const vRecipientRevision = v.union(v.string(), v.null())
 export const RECIPIENT_CHANGED =
   'The invitation recipient changed. Select the person again before saving.'
 
+export function recipientChanged(profile: Doc<'profiles'>, expected: string | null | undefined) {
+  return expected !== undefined && expected !== (profile.invitation_revision ?? null)
+}
+
 export function assertRecipient(profile: Doc<'profiles'>, expected: string | null | undefined) {
-  if (expected !== undefined && expected !== (profile.invitation_revision ?? null)) {
-    throw rule(RECIPIENT_CHANGED)
-  }
+  if (recipientChanged(profile, expected)) throw rule(RECIPIENT_CHANGED)
 }
 
 export const vExpectedMember = v.optional(

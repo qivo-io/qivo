@@ -683,7 +683,7 @@ describe('saving the removal window', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('names every changed invitation recipient before keeping holders of hidden tasks as Viewers', async () => {
+  it('names all holders of hidden tasks and warns only about changed invitation recipients', async () => {
     await load({ viaTeam: true, lead: false })
     const leo = answer().people[0]
     const names = ['Ada Berg', 'Ben Holm', 'Cara Lee', 'Dan Park']
@@ -710,14 +710,32 @@ describe('saving the removal window', () => {
       label: 'Crew',
       orgId: snap.orgs[0].id,
     })
+    const checkHolders = () => {
+      expect(windowText()).toContain('5 people are assigned to or reviewing 5 tasks in Work.')
+      const details = find('[aria-label="Affected people and tasks"]')
+      for (const name of [...names, 'Leo Berg']) expect(details.textContent).toContain(name)
+      expect(details.textContent).toContain("5 tasks in projects you can't see")
+      expect(windowText()).not.toContain('Ship it')
+    }
+    checkHolders()
     preview = async () => shown('corrected')
     await click(shellButton('Keep as Viewers and delete'))
     expect(writes()).toEqual([])
+    checkHolders()
     const notice = find('[data-access-removal-notice]')
     expect(document.activeElement).toBe(notice)
     for (const name of names) expect(notice.textContent).toContain(name)
     expect(notice.textContent).not.toContain('Leo Berg')
   })
+
+  const invitedAda = (revision: string) => {
+    const page = batch(['Ada Berg'])
+    if (page.state !== 'ready') throw new Error('Missing Ada')
+    return {
+      ...page,
+      rows: [{ ...page.rows[0], pending: true, invitation_revision: revision }],
+    }
+  }
 
   it.each(['before saving', 'during the write'])(
     'requires a fresh Reassign choice when the invitation changes %s',
@@ -729,14 +747,7 @@ describe('saving the removal window', () => {
       await load({ ada: true })
       const onClose = await open()
       let revision = 'original'
-      choices = async () => {
-        const page = batch(['Ada Berg'])
-        if (page.state !== 'ready') throw new Error('Missing Ada')
-        return {
-          ...page,
-          rows: [{ ...page.rows[0], pending: true, invitation_revision: revision }],
-        }
-      }
+      choices = async () => invitedAda(revision)
       const pick = async () => {
         await click(pickerButton())
         await click(find('[data-reassign-choice="ada-berg"]'))
@@ -756,6 +767,13 @@ describe('saving the removal window', () => {
         })
       await click(shellButton('Reassign and remove'))
       expect(writes()).toHaveLength(refused ? 1 : 0)
+      const checks = reads('accessRemovals:preview')
+      expect(checks).toHaveLength(refused ? 2 : 1)
+      for (const check of checks)
+        expect(check).toMatchObject({
+          reassign_to: 'ada-berg',
+          expected_holder_revision: 'original',
+        })
       if (refused)
         expect(network.mutation.mock.calls.at(-1)?.[1].expected_recipients).toEqual({
           leo: null,
@@ -778,27 +796,37 @@ describe('saving the removal window', () => {
     },
   )
 
-  it('asks the server whether the chosen person can still take the tasks, and names them and waits for a new choice when not', async () => {
+  it.each([false, true])('drops an ineligible choice (recipient changed: %s)', async (changed) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     onTestFinished(() => {
       vi.useRealTimers()
     })
     await load({ ada: true })
     await open()
+    choices = async () => invitedAda('original')
     await click(pickerButton())
     await click(find('[data-reassign-choice="ada-berg"]'))
     expect(pickerButton().getAttribute('aria-label')).toBe('New assignee: Ada Berg')
-    preview = async (args) =>
-      answer({ reassign: { holder_eligible: args.reassign_to !== 'ada-berg' } })
+    preview = async () =>
+      answer({ reassign: { holder_eligible: false, ...(changed && { holder_changed: true }) } })
     await click(shellButton('Reassign and remove'))
-    expect(reads('accessRemovals:preview').at(-1)).toMatchObject({ reassign_to: 'ada-berg' })
     // a live region the window held from the start says who was dropped
     const notice = find('[data-access-removal-notice]')
     expect(notice.getAttribute('role')).toBe('status')
-    expect(notice.textContent).toContain('Access or tasks changed')
+    expect(document.activeElement).toBe(notice)
+    if (changed)
+      expect(notice.textContent).toContain('The invitation recipient for Ada Berg changed.')
+    else {
+      expect(notice.textContent).toContain('Access or tasks changed')
+      expect(notice.textContent).not.toContain('invitation recipient')
+    }
     expect(notice.textContent).toContain(
       'Ada Berg can no longer take the task. Choose someone else or Unassigned.',
     )
+    expect(reads('accessRemovals:preview').at(-1)).toMatchObject({
+      reassign_to: 'ada-berg',
+      expected_holder_revision: 'original',
+    })
     expect(pickerButton().getAttribute('aria-label')).toBe('New assignee: Unassigned')
     // the Unassigned the window fell back to is no choice until made
     vi.setSystemTime(Date.now() + 1000)
@@ -819,6 +847,10 @@ describe('saving the removal window', () => {
     await click(find('[data-reassign-choice="ada-berg"]'))
     preview = async () => answer({ reassign: { holder_eligible: true } })
     await click(shellButton('Reassign and remove'))
+    expect(reads('accessRemovals:preview').at(-1)).toMatchObject({
+      reassign_to: 'ada-berg',
+      expected_holder_revision: null,
+    })
     expect(writes()).toEqual([['projects:removeAccess', { reassign_to: 'ada-berg' }]])
     expect(onClose).toHaveBeenCalled()
   })

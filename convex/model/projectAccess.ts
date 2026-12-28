@@ -248,13 +248,14 @@ export async function setProjectGrantCore(
   const { project, subject, level } = a
   await assertManagesAccess(ctx, a.me, project, subject)
   await assertNotLead(ctx, project, subject)
+  const row = await grantOf(ctx, project, subject)
+  const expectedRecipient = row?.level === level ? undefined : a.expectedRecipient
   // the grant copies its grantee's name key (model/nameKeys.ts)
   const name_key = nameKey(
     'team' in subject
       ? (await assertTeamGrantee(ctx, project, subject.team.id)).name
-      : assertGrantee(project, subject.profile, level).name,
+      : assertGrantee(project, subject.profile, level, expectedRecipient).name,
   )
-  const row = await grantOf(ctx, project, subject)
   await assertGrantExpected(ctx, {
     me: a.me,
     project,
@@ -264,7 +265,6 @@ export async function setProjectGrantCore(
     next: level,
   })
   if (row?.level === level) return { changed: false }
-  if ('profile' in subject) assertRecipient(subject.profile, a.expectedRecipient)
   // a new grant or share writes its reach rows (model/projectNav.ts); a
   // level change leaves them as they are
   if (row !== null) await ctx.db.patch(row._id, { level, name_key })
@@ -733,11 +733,16 @@ export async function removeAndSettle(
       preload: { ...preload, guard: full, deferFollowers: true as const },
       checked: new Set<string>(),
     }
-    if (to !== null) await settling(() => assertCanTakeOver(ctx, lost, to, bulk.checked))
     try {
-      if (to !== null && expectedRecipients !== undefined) {
-        await full()
-        assertReviewedRecipient(await organizationSeat(ctx, to), expectedRecipients)
+      if (to !== null) {
+        const reviewed = expectedRecipients !== undefined && Object.hasOwn(expectedRecipients, to)
+        if (reviewed) {
+          await full()
+          const person = await organizationSeat(ctx, to)
+          if (person?.org_id === me.org_id) assertRecipient(person, expectedRecipients[to])
+        }
+        await settling(() => assertCanTakeOver(ctx, lost, to, bulk.checked))
+        if (expectedRecipients !== undefined && !reviewed) throw rule(RECIPIENT_CHANGED)
       }
       for (const holdings of byTask.values()) {
         await full()

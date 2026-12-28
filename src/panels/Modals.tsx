@@ -1389,10 +1389,15 @@ function AccessRemovalModal({
 }) {
   const [review, setReview] = useStateM<{ answer: RemovalAnswer; message: string } | null>(null)
   const shown = review?.answer ?? answer
+  const names = shown.people.map((p) => p.name || 'Someone')
+  const listPeople = names.length > 3
   const notice = useRefM<HTMLDivElement>(null)
+  const details = useRefM<HTMLElement>(null)
   useEffectM(() => {
-    if (review) notice.current?.focus()
-  }, [review])
+    if (!review) return
+    if (listPeople && details.current) details.current.scrollTop = 0
+    notice.current?.focus()
+  }, [review, listPeople])
   const [saving, setSaving] = useStateM(false)
   const beforeSave = useRefM<HTMLElement | null>(null)
   useFocusWhenGone(saving, () => beforeSave.current)
@@ -1401,6 +1406,7 @@ function AccessRemovalModal({
   const [keep, setKeep] = useStateM(answer.keep.offered && answer.keep.allowed)
   const [to, setTo] = useStateM<Taker>(null)
   const taker = keep ? null : to
+  const preview = () => P.previewRemoval(change, taker?.id, taker?.invitation_revision)
   const [dropped, setDropped] = useStateM<string | null>(null)
   // when the window last asked again: the click right after (a double click,
   // a repeated Enter) must not apply to an answer nobody has read yet
@@ -1413,7 +1419,6 @@ function AccessRemovalModal({
       open.current = false
     }
   }, [])
-  const names = shown.people.map((p) => p.name || 'Someone')
   const count = shown.tasks
   const tasks = `${count} task${count === 1 ? '' : 's'}`
   // "the task" and "this task" read better than "the 1 task"
@@ -1463,7 +1468,9 @@ function AccessRemovalModal({
       .map((p) => p.name || 'Someone')
     const ineligible = taker !== null && !next.reassign.holder_eligible
     const replaced =
-      taker !== null && !ineligible && taker.invitation_revision !== next.reassign.holder_revision
+      taker !== null &&
+      (next.reassign.holder_changed ||
+        (!ineligible && taker.invitation_revision !== next.reassign.holder_revision))
     const otherChanges = removalKey(next) !== removalKey(shown)
     if (!refused && !changed.length && !ineligible && !replaced && !otherChanges) return false
     askedAt.current = Date.now()
@@ -1476,11 +1483,11 @@ function AccessRemovalModal({
     setReview({ answer: next, message })
     if (ineligible || replaced) {
       const name = taker?.name || 'Someone'
-      setDropped(
-        replaced
-          ? `The invitation recipient for ${name} changed. Choose a person again or select Unassigned.`
-          : `${name} can no longer take ${next.tasks === 1 ? 'the task' : 'these tasks'}. Choose someone else or Unassigned.`,
-      )
+      const warning = replaced ? `The invitation recipient for ${name} changed. ` : ''
+      const choice = ineligible
+        ? `${name} can no longer take ${next.tasks === 1 ? 'the task' : 'these tasks'}. Choose someone else or Unassigned.`
+        : 'Choose a person again or select Unassigned.'
+      setDropped(warning + choice)
       setTo(null)
     }
     const nextKeep = next.keep.offered && next.keep.allowed
@@ -1508,7 +1515,7 @@ function AccessRemovalModal({
         onRemoved?.()
         return onClose()
       }
-      const now = await P.previewRemoval(change, taker?.id)
+      const now = await preview()
       if (!open.current) return
       setSaving(false)
       if (now === null || now.state === 'too_large') return
@@ -1529,7 +1536,7 @@ function AccessRemovalModal({
     const active = document.activeElement
     beforeSave.current = active instanceof HTMLElement ? active : null
     setSaving(true)
-    void P.previewRemoval(change, taker?.id).then((now) => {
+    void preview().then((now) => {
       if (!open.current) return
       if (now === null) {
         setSaving(false)
@@ -1605,8 +1612,9 @@ function AccessRemovalModal({
       width={500}
     >
       <div data-access-removal className="flex flex-col gap-3">
-        <p className="[font-size:var(--fs-base)] [color:var(--text-2)] [line-height:1.5]">
-          {andList(names)} {names.length === 1 ? 'is' : 'are'} assigned to or reviewing {tasks}
+        <p className="wrap-anywhere [font-size:var(--fs-base)] [color:var(--text-2)] [line-height:1.5]">
+          {listPeople ? `${names.length} people` : andList(names)}{' '}
+          {names.length === 1 ? 'is' : 'are'} assigned to or reviewing {tasks}
           {placesShown.length > 0 && ' in '}
           {placesShown.map((p, i) => (
             <Fragment key={p.id}>
@@ -1634,7 +1642,20 @@ function AccessRemovalModal({
             </p>
           )}
         </div>
-        <div className="max-h-48 overflow-auto rounded-lg border border-border">
+        <section
+          ref={details}
+          aria-label="Affected people and tasks"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the list must scroll by keyboard
+          tabIndex={0}
+          className="max-h-48 overflow-auto rounded-lg border border-border"
+        >
+          {listPeople && (
+            <ul className="wrap-anywhere px-3 py-2 text-sm text-text-1">
+              {shown.people.map((p) => (
+                <li key={p.id}>{p.name || 'Someone'}</li>
+              ))}
+            </ul>
+          )}
           {shown.items.map((i) => {
             const holder = shown.people.find((p) => p.id === i.holder_id)
             return (
@@ -1667,7 +1688,7 @@ function AccessRemovalModal({
               {shown.hidden} task{shown.hidden === 1 ? '' : 's'} in projects you can't see
             </div>
           )}
-        </div>
+        </section>
         {shown.keep.offered && (
           <div className={option(keep, keepOk)} data-access-removal-keep>
             <Label

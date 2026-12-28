@@ -61,7 +61,7 @@ import { nameKey } from '../lib/nameKey'
 import { allWordsMatcher } from '../lib/search'
 import { NO_WRITE_ACCESS } from './issues'
 import { nameKeysReady, profileRoleIndex } from './nameKeys'
-import { assertRecipient, organizationSeat, vRecipientRevision } from './people'
+import { assertRecipient, organizationSeat, recipientChanged, vRecipientRevision } from './people'
 import {
   type AccessSubject,
   assertManagesAccess,
@@ -214,6 +214,7 @@ type RemovalEffect = {
     permitted: boolean
     holder_eligible?: boolean
     holder_revision?: string
+    holder_changed?: true
   }
 }
 
@@ -424,6 +425,7 @@ export async function previewRemoval(
   me: Doc<'profiles'>,
   change: RemovalChange,
   reassignTo?: string,
+  expectedHolderRevision?: string | null,
 ): Promise<RemovalPreview> {
   return await answering(async (): Promise<RemovalPreview> => {
     const taken = await removalOf(ctx, me, change)
@@ -434,6 +436,7 @@ export async function previewRemoval(
     if (effect.reassign.allowed) {
       const person = await organizationSeat(ctx, reassignTo)
       if (person !== null && person.org_id === me.org_id) {
+        if (recipientChanged(person, expectedHolderRevision)) reassign.holder_changed = true
         reassign.holder_eligible = (await withinRoom(() => takerRule(ctx, me, taken)))(person)
         if (reassign.holder_eligible && person.invitation_revision !== undefined)
           reassign.holder_revision = person.invitation_revision

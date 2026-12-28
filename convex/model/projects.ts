@@ -57,7 +57,7 @@ import {
 import { scheduleArchivedReads } from './messages'
 import { nextProjectNum, tallyRow } from './orgs'
 import { startRegroup } from './overviewCounts'
-import { assertRecipient, organizationSeat, RECIPIENT_CHANGED } from './people'
+import { assertRecipient, organizationSeat, RECIPIENT_CHANGED, recipientChanged } from './people'
 import {
   archiveStateOf,
   childRows,
@@ -209,10 +209,15 @@ async function assertManages(
 /* project_lead_same_org (0102:311-329), on create and on an actual CHANGE of
  * lead. Only reachable for a profile in the caller's own organization, so the
  * viewer sentence says nothing a stranger could not already see. */
-function assertLeadAllowed(me: Doc<'profiles'>, p: Doc<'profiles'> | null): Doc<'profiles'> {
+function assertLeadAllowed(
+  me: Doc<'profiles'>,
+  p: Doc<'profiles'> | null,
+  expectedRecipient?: string | null,
+): Doc<'profiles'> {
   if (p === null || p.org_id !== me.org_id) {
     throw rule("the lead must be a member of the project's organization")
   }
+  assertRecipient(p, expectedRecipient)
   if (!p.active || !canLeadProjects(p)) {
     if (p.org_role === 'viewer') {
       throw rule('a viewer cannot lead a project, so make them a standard user first')
@@ -231,10 +236,12 @@ export function assertGrantee(
   project: Doc<'projects'>,
   p: Doc<'profiles'> | null,
   level: GrantLevel,
+  expectedRecipient?: string | null,
 ): Doc<'profiles'> {
   if (p === null || p.personal_owner_id !== undefined || p.org_id !== project.org_id) {
     throw forbidden('the grantee must hold a profile in this organization')
   }
+  assertRecipient(p, expectedRecipient)
   if (level !== 'viewer' && p.org_role === 'viewer') {
     throw forbidden('a viewer can only receive a viewer grant')
   }
@@ -425,7 +432,7 @@ function createRecipient(
 ) {
   const expected = project.expected_recipients
   if (!expected || !Object.hasOwn(expected, id)) return eligible(seat)
-  const changed = seat?.org_id === orgId && expected[id] !== (seat.invitation_revision ?? null)
+  const changed = seat?.org_id === orgId && recipientChanged(seat, expected[id])
   const unavailable = () =>
     new ConvexError({
       code: 'rule',
@@ -748,8 +755,7 @@ export async function updateProjectCore(
     if (nextLead === undefined) throw badRequest('a project must have a lead')
     // the 0102 trigger revalidates only an actual CHANGE to a non-null lead
     if (leadChanged) {
-      newLead = assertLeadAllowed(me, await organizationSeat(ctx, nextLead))
-      assertRecipient(newLead, a.expectedRecipient)
+      newLead = assertLeadAllowed(me, await organizationSeat(ctx, nextLead), a.expectedRecipient)
     }
     db.lead_id = nextLead
   }

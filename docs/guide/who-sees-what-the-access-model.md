@@ -35,9 +35,10 @@ sub-projects. Removing a member from a team, or deleting a team, asks the same
 way for every project the team shares. Qivo works this out on the server over
 every task, as the app holds no task of its own, so the project and team
 pages open at once. A removal Qivo cannot check
-removes nothing, and the app says so. The window lists up to 120 of those
-tasks, says how many more there are, and counts any in projects you cannot
-see without naming them. It offers two choices. **Keep as Viewer** gives each of those people a Viewer
+removes nothing, and the app says so. The window names everyone who would
+lose sight of open tasks. It lists up to 120 tasks you can see and says how
+many more there are. For tasks you cannot see, it shows only a count.
+It offers two choices. **Keep as Viewer** gives each of those people a Viewer
 grant, so they keep the tasks and can read the project. They can change only
 what another grant of their own still allows, such as a sub-project where they
 have User access, and the window names those projects.
@@ -49,7 +50,9 @@ who keep User or Lead access to every listed task's project once the access is
 gone, never the people who lose sight of these tasks. When you save, Qivo
 checks the tasks, the people losing access and the person taking over.
 If an admin corrected an invitation in the meantime, review who should
-keep access or take over the tasks before trying again. Every removal, deleting a team
+keep access or take over the tasks before trying again. If the person you
+chose to take over has changed or is no longer eligible, choose again or
+select **Unassigned**. Every removal, deleting a team
 included, saves the removal and the choice together. If a task cannot be
 reassigned or a Viewer grant cannot be given, nothing changes, the team stays
 when you were deleting it, and the window lists the tasks again. Such a

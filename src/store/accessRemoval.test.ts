@@ -295,6 +295,7 @@ describe('removing access through the server preview', () => {
             org_id: org,
             change: { kind: 'delete_team', team_id: 'crew' },
             reassign_to: 'dan',
+            expected_holder_revision: null,
           }),
         ],
         [
