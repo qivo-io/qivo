@@ -99,10 +99,15 @@ import {
   UserEmail,
   UserName,
   UserRoleSelect,
+  useAccessFocus,
   WAITING,
 } from './UserControls'
 import { agentEditAccess, useAgentAccess } from './useAgentAccess'
-import { type InviteDomains, useInvitationCheck } from './useInvitationCheck'
+import {
+  type InviteDomains,
+  invitationAccessChanged,
+  useInvitationCheck,
+} from './useInvitationCheck'
 import type { PersonSettingsRead } from './usePersonSettings'
 
 /* How long typing pauses before the Add row says why an address is refused. */
@@ -471,8 +476,7 @@ type MethodChange = {
   method: SignInMethod
   expected: SignInMethod
   email: string
-  pending: boolean
-  orgRole: ShownPerson['orgRole']
+  user: ShownPerson
   address?: AddressChange & { required?: WorkMethod }
 }
 
@@ -497,14 +501,15 @@ function PersonSignIn({
   const required = ctx.domains.required(email)
   const addressHeld = ctx.addressHeld(user.id)
   const methodDisabled = waiting || saving || addressHeld || !ctx.domains.ready
+  const focus = useAccessFocus(methodDisabled || !!required)
   const invitation = useInvitationCheck(user, ctx.domains)
   const self = user.id === P.CURRENT_USER
   const stale =
     change &&
     (current !== change.expected ||
       email !== change.email ||
-      user.pending !== change.pending ||
-      (change.pending && user.orgRole !== change.orgRole) ||
+      user.pending !== change.user.pending ||
+      (change.user.pending && invitationAccessChanged(change.user, user)) ||
       required !== change.address?.required ||
       (change.address && ctx.domains.required(change.address.email)))
   const blocked = !change
@@ -512,7 +517,7 @@ function PersonSignIn({
     : waiting || !ctx.domains.ready
       ? 'Wait for current sign-in settings or cancel and try again.'
       : stale
-        ? change.pending
+        ? change.user.pending
           ? 'The invitation or sign-in settings changed. Cancel and check the invitation again.'
           : 'Sign-in settings changed. Cancel and check the sign-in method again.'
         : self && change.method !== 'any' && !start
@@ -536,8 +541,7 @@ function PersonSignIn({
       method,
       expected: current,
       email,
-      pending: true,
-      orgRole: user.orgRole,
+      user,
       address: { ...address, required },
     })
   }
@@ -559,7 +563,7 @@ function PersonSignIn({
     if (!invitation.current()) return
     if (!user.pending || method === 'any') {
       setError('')
-      setChange({ method, expected: current, email, pending: user.pending, orgRole: user.orgRole })
+      setChange({ method, expected: current, email, user })
       return
     }
     updateInvitation(method)
@@ -596,7 +600,7 @@ function PersonSignIn({
       setChange(undefined)
       return
     }
-    if (change.pending) return updateInvitation(method)
+    if (change.user.pending) return updateInvitation(method)
     setSaving(true)
     setError('')
     let result: FunctionReturnType<typeof api.signIn.setIndividual>
@@ -639,6 +643,7 @@ function PersonSignIn({
       {emailField}
       <label
         htmlFor={methodId}
+        {...focus}
         {...invitation.menu}
         className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-xs text-text-2"
       >
@@ -678,9 +683,9 @@ function PersonSignIn({
                 {question.address?.email || question.email || user.name}?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {question.pending && !allowAny ? (
+                {question.user.pending && !allowAny ? (
                   `Qivo will send a new invitation to this address. The recipient must sign in with a ${workAccount}.`
-                ) : question.pending ? (
+                ) : question.user.pending ? (
                   'Qivo will send a new invitation to this address. The recipient can sign in with a password, even without a work account.'
                 ) : allowAny ? (
                   'This allows sign-in with a password, even without a work account.'

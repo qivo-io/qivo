@@ -464,6 +464,7 @@ type AdminMemberRow = OwnLogin &
     org_role: OrgRole
     kind: ProfileKind
     active: boolean
+    can_create_projects?: boolean
     has_login: boolean
     last_sign_in_at: string | null
     banned_until: string | null
@@ -536,7 +537,7 @@ const seatAudit = (ctx: QueryCtx, profileId: string) =>
     .withIndex('by_target_profile', (q) => q.eq('target_profile_id', profileId))
     .order('desc')
 
-type Member = PersonFields & PendingSignIn & { invite: Invite }
+type Member = PersonFields & PendingSignIn & Pick<AdminMemberRow, 'invite' | 'can_create_projects'>
 
 /** A members page also names the pending seats whose audit rows were too
  * many to read on it. Their invite is null until the action reads them. */
@@ -556,14 +557,15 @@ export const memberPage = internalQuery({
     const members: Member[] = []
     const deferred: string[] = []
     for (const p of page.page) {
-      let invite: Invite = null
+      const member: Member = { ...personFields(p), ...(await pendingSignIn(ctx, p)), invite: null }
       if (p.kind === 'person' && p.auth_user_id === undefined) {
+        member.can_create_projects = p.can_create_projects ?? false
         const rows = await seatAudit(ctx, p.id).take(PEOPLE_PAGE.invites + 1)
         const found = inviteIn(rows.slice(0, PEOPLE_PAGE.invites), p.email)
-        if (found !== undefined) invite = found
+        if (found !== undefined) member.invite = found
         else if (rows.length > PEOPLE_PAGE.invites) deferred.push(p.id)
       }
-      members.push({ ...personFields(p), ...(await pendingSignIn(ctx, p)), invite })
+      members.push(member)
     }
     return { members, deferred, next: nextOf(page) }
   },
@@ -745,6 +747,7 @@ export const orgDetail = platformAction({
         org_role: p.org_role,
         kind: p.kind,
         active: p.active,
+        can_create_projects: p.can_create_projects,
         has_login: p.auth_user_id !== undefined,
         sign_in_method: p.sign_in_method,
         sign_in_locked: p.sign_in_locked,

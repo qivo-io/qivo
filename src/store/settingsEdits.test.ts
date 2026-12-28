@@ -239,6 +239,8 @@ describe('settings edits through the client store', () => {
       expect(requests[0].args.expected_invitation).toEqual({
         email: 'ana@example.test',
         org_role: 'user',
+        active: true,
+        can_create_projects: false,
         sign_in_method: 'any',
         original_domain_method: 'google',
       })
@@ -303,6 +305,8 @@ describe('settings edits through the client store', () => {
             expected_invitation: {
               email: 'ana@example.test',
               org_role: 'user',
+              active: false,
+              can_create_projects: false,
               sign_in_method: 'any',
             },
           },

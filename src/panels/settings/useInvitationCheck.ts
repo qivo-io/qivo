@@ -4,6 +4,14 @@ import type { PersonShown } from '../../store/planner'
 
 export type InviteDomains = ReturnType<typeof useInviteDomains>
 
+export function invitationAccessChanged(before: PersonShown, now: PersonShown) {
+  return (
+    before.orgRole !== now.orgRole ||
+    before.active !== now.active ||
+    before.canCreateProjects !== now.canCreateProjects
+  )
+}
+
 export function useInvitationCheck(user: PersonShown, domains: InviteDomains) {
   const began = useRef<{ user: PersonShown; domains: InviteDomains } | null>(null)
   function begin() {
@@ -34,7 +42,7 @@ export function useInvitationCheck(user: PersonShown, domains: InviteDomains) {
       seen &&
       (!user.pending ||
         (!destination && seen.user.email !== user.email) ||
-        seen.user.orgRole !== user.orgRole ||
+        invitationAccessChanged(seen.user, user) ||
         seen.user.signInMethod !== user.signInMethod ||
         seen.domains.required(seen.user.email ?? '') !== domains.required(user.email ?? '') ||
         (destination && seen.domains.required(destination) !== domains.required(destination)))

@@ -311,6 +311,21 @@ describe('invitations from the app', () => {
       patch: { org_role: 'admin' },
     },
     {
+      changed: 'active status before granting project creation',
+      seen: { active: false, can_create_projects: false },
+      patch: { can_create_projects: true },
+    },
+    {
+      changed: 'active status before an address correction',
+      seen: { active: false },
+      patch: { email: 'new@example.test' },
+    },
+    {
+      changed: 'project creation permission before an address correction',
+      seen: { can_create_projects: true },
+      patch: { email: 'new@example.test' },
+    },
+    {
       changed: 'role before a method change',
       seen: { org_role: 'viewer' },
       patch: { sign_in_method: 'any' },
@@ -354,6 +369,54 @@ describe('invitations from the app', () => {
     )
     await flush(t)
     expect(await admin.query(api.people.get, seat)).toMatchObject({ person: original })
+    expect(letters().map((letter) => letter.to)).toEqual([[added.email]])
+  })
+
+  it('refuses to redirect newly granted rights or promote a deactivated invitation', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const admin = as(t, f.admin)
+    const org_id = f.org.id
+    const added = person(org_id, 'anna@example.se')
+    const seat = { org_id, id: added.id }
+    await admin.mutation(api.profiles.create, added)
+    await flush(t)
+    const expected_invitation = {
+      email: added.email,
+      org_role: added.org_role,
+      sign_in_method: 'any',
+      active: true,
+      can_create_projects: false,
+    } as const
+    await admin.mutation(api.profiles.update, {
+      ...seat,
+      expected_invitation,
+      patch: { can_create_projects: true },
+    })
+    await expectRefusal(
+      admin.mutation(api.profiles.update, {
+        ...seat,
+        expected_invitation,
+        patch: { email: 'new@example.test' },
+      }),
+      'rule',
+      /invitation.*changed/i,
+    )
+    await admin.mutation(api.profiles.update, { ...seat, patch: { can_create_projects: false } })
+    await admin.mutation(api.profiles.deactivate, seat)
+    await expectRefusal(
+      admin.mutation(api.profiles.update, {
+        ...seat,
+        expected_invitation,
+        patch: { org_role: 'admin' },
+      }),
+      'rule',
+      /invitation.*changed/i,
+    )
+    expect(await admin.query(api.people.get, seat)).toMatchObject({
+      person: { email: added.email, org_role: 'user', active: false },
+    })
+    await flush(t)
     expect(letters().map((letter) => letter.to)).toEqual([[added.email]])
   })
 
@@ -814,6 +877,42 @@ describe('invitations from the app', () => {
     expect(await reserve('anna@example.se')).toEqual({ row: null, allowed: false })
   })
 
+  it('skips automatic operator mail if the saved address changed before lookup', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const first = await plantSeat(t, { org_id: f.org.id, email: 'corrected@example.se' })
+    const second = await plantSeat(t, { org_id: f.org.id, email: 'anna@example.se' })
+    const targets = await t.query(internal.invites.targets, {
+      invites: [
+        { profile_id: first.id, email: 'old@example.se' },
+        { profile_id: second.id, email: 'anna@example.se' },
+      ],
+      operator: true,
+      strict: false,
+    })
+    expect(targets.map((target) => target.email)).toEqual(['anna@example.se'])
+  })
+
+  it('refuses an operator resend if the address changes before reservation', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const org_id = f.org.id
+    const seat = await plantSeat(t, { org_id, email: 'corrected@example.se' })
+    await expectRefusal(
+      t.mutation(internal.invites.reserve, {
+        profile_id: seat.id,
+        org_id,
+        email: 'old@example.se',
+        resend: true,
+        actor: { email: 'operator@example.se' },
+        app: false,
+      }),
+      'rule',
+      /address changed/i,
+    )
+    expect(await inviteRows(t)).toEqual([])
+  })
+
   it('skips a seat claimed since it was saved, unless the request is strict', async () => {
     const t = newAuthT()
     const f = await withOrg(t)
@@ -915,6 +1014,30 @@ describe('invitations from the app', () => {
 describe('whoever caused an app invitation sees whether it went out', () => {
   const byId = <R extends { profile_id: string }>(rows: R[]) =>
     [...rows].sort((a, b) => a.profile_id.localeCompare(b.profile_id))
+
+  it('checks resend authority before refusing a stale address and reserving any mail', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const org_id = f.org.id
+    const added = person(org_id, 'corrected@example.se')
+    vi.stubEnv('LETTERMINT_API_KEY', '')
+    await as(t, f.admin).mutation(api.profiles.create, added)
+    await flush(t)
+    vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
+    const stale = { org_id, profile_id: added.id, expected_email: 'old@example.se' }
+    await expectRefusal(as(t, f.user).mutation(api.invites.sendAgain, stale), 'forbidden')
+    await expectRefusal(
+      as(t, f.admin).mutation(api.invites.sendAgain, stale),
+      'rule',
+      /address changed/i,
+    )
+    await flush(t)
+    expect(await inviteRows(t)).toHaveLength(1)
+    expect(letters()).toEqual([])
+    await as(t, f.admin).mutation(api.invites.sendAgain, { ...stale, expected_email: added.email })
+    await flush(t)
+    expect(letters().map((letter) => letter.to)).toEqual([[added.email]])
+  })
 
   it('shows an org admin every pending seat and a project lead only the guests they invited', async () => {
     const t = newAuthT()

@@ -532,9 +532,9 @@ still has a home organization elsewhere can't become an org admin here,
 even when you're restoring admin access.
 
 When you change a role here or choose **Make org admin** in **Users**,
-Qivo checks the name, email address, role and invitation sign-in method.
-If any changed, reload the page and check who will get the role before
-trying again.
+Qivo checks the name, email address, role, invitation sign-in method and
+whether the person is active. If any of these changed, reload the page and
+check who will get the role before trying again.
 
 When you paste a name together with its address, as a mail program copies
 it, into the name or the email field of a person's row, here or when you
@@ -552,8 +552,9 @@ domain rule locks the method. If you move an invitation from a domain with
 a rule to one without, Qivo selects the person's individual work requirement
 or, if they have none, the previous domain's method. Check it before saving.
 To allow passwords on a work invitation, choose **Any method** and confirm
-with **Allow any method**. If the invitation or sign-in settings changed
-while you were editing, reload the page and review the invitation again.
+with **Allow any method**. If the invitation, sign-in settings, active status
+or permission to create projects changed while you were editing, Qivo
+refuses the edit. Reload the page and review the invitation again.
 
 The last org admin cannot be demoted. The only invited org admin can be cancelled only while
 nobody else is in the organization. Qivo Admin does not invite guests.
@@ -566,7 +567,8 @@ never confirmed. Its detail says whether a day of hourly attempts ran out
 Qivo deletes audit entries after 90 days. A pending person whose last
 invitation email is older than that then shows only **Invited**, without
 whether or when it was sent and without **Copy sign-up link**. **Resend
-invite** emails them again.
+invite** sends only to the address shown. If the address has changed,
+reload the page and check the recipient before trying again.
 
 ## Organization usage. Qivo IT administrators
 

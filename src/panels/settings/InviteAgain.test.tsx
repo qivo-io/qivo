@@ -42,7 +42,7 @@ function Label({ user }: { user: UserVM }) {
   const rows = invites.useInviteDeliveries(user.org, [user.id])
   return (
     <invites.InviteRows.Provider value={rows}>
-      <InviteLabel user={{ id: user.id, orgId: user.org }} />
+      <InviteLabel user={{ id: user.id, orgId: user.org, email: user.email }} />
     </invites.InviteRows.Provider>
   )
 }
@@ -67,7 +67,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const user = { id: 'seat-1', org: 'org-1', pending: true } as UserVM
+const user = { id: 'seat-1', org: 'org-1', pending: true, email: 'anna@example.test' } as UserVM
 const control = () => host.querySelector<HTMLButtonElement>('[data-invite-again]')
 
 describe('a held invitation', () => {
@@ -98,7 +98,7 @@ describe('a held invitation', () => {
     expect(control()?.disabled).toBe(false)
     expect(control()?.textContent).toBe('Send invitation')
     await act(async () => control()?.click())
-    expect(again).toHaveBeenCalledWith('org-1', 'seat-1')
+    expect(again).toHaveBeenCalledWith('org-1', 'seat-1', 'anna@example.test')
     // a delivered invitation offers nothing
     act(() => network.push([{ profile_id: user.id, email: 'anna@example.test', state: 'sent' }]))
     expect(control()).toBeNull()

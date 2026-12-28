@@ -39,8 +39,10 @@ bücher.de works. Their seat shows **Invited** until they sign in with that
 address and meet any sign-in requirement, or
 **invitation not sent** or **invitation may not have arrived** when the email
 did not go out; hover it for the reason. When Qivo cannot check whether the
-email went out, the seat says **couldn't check invitation** and the page
-offers **Try again**. While an invitation is pending, an admin can correct
+email went out, the seat says **couldn't check invitation**. If the check
+failed, choose **Try again**. If the address changed, check the saved
+address. Qivo only offers to resend an invitation for the address shown.
+While an invitation is pending, an admin can correct
 the address or change an unlocked sign-in method. If the invitation requires
 a work account and the new address has no domain rule, Qivo asks you to
 choose the sign-in method for the new address. It selects the person's
@@ -55,9 +57,10 @@ keeps an unsaved address, correct it or clear the field and leave it to
 restore the saved address. You can still choose **Inactive** or take away
 the right to create projects.
 
-If another admin changes the recipient, role or sign-in requirement while
-you edit an invitation, Qivo stops the change. Check those details again
-before you retry, even if you keep the same address.
+If another admin changes the recipient, role, sign-in requirement or right
+to create projects while you edit an invitation, Qivo stops the change.
+The same applies if they activate or deactivate the seat. Check those
+details again before you retry, even if you keep the same address.
 
 An organization can send up to 50 invitation emails an hour.
 An invitation held back by that limit says so on the seat, with

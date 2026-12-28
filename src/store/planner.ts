@@ -16525,8 +16525,12 @@ const PLANNER = {
       again (api.invites.sendAgain), which counts against the organization's
       hourly cap. Resolves whether the server took it; a refusal, such as a
       full hour, is toasted. The seat's delivery row then shows the send. */
-  sendInvitationAgain: (orgId: string, profileId: string): Promise<boolean> =>
-    send(api.invites.sendAgain, { org_id: orgId, profile_id: profileId }, 'none'),
+  sendInvitationAgain: (orgId: string, profileId: string, email: string): Promise<boolean> =>
+    send(
+      api.invites.sendAgain,
+      { org_id: orgId, profile_id: profileId, expected_email: email },
+      'none',
+    ),
 
   /** Applies an admin's edit to one seat. Returns false when a client
       rule refused the whole patch (with a toast), so an inline editor can
@@ -16720,6 +16724,8 @@ const PLANNER = {
         args.expected_invitation = {
           email: shown.email ?? null,
           org_role: shown.orgRole,
+          active: shown.active,
+          can_create_projects: shown.canCreateProjects === true,
           sign_in_method: shown.signInMethod ?? 'any',
           original_domain_method: requiredMethod?.(shown.email ?? ''),
           new_domain_method: wire.email ? requiredMethod?.(wire.email) : undefined,

@@ -95,15 +95,16 @@ async function choose(select: HTMLSelectElement | HTMLInputElement | null, value
   })
 }
 
-async function open(email: string, method = 'any', locked = false) {
+async function open(email: string, memberFields: Partial<OrgMember> = {}) {
   const { EditInviteDialog } = await import('./InviteDialogs')
   const member = {
     profile_id: 'seat-1',
     name: 'Jørn Lie',
     org_role: 'admin',
+    active: true,
     email,
-    sign_in_method: method,
-    ...(locked ? { sign_in_locked: true, sign_in_fallback: 'microsoft' } : {}),
+    sign_in_method: 'any',
+    ...memberFields,
   } as OrgMember
   await act(async () =>
     root.render(
@@ -125,20 +126,36 @@ describe('Edit invite', () => {
     name: 'Jørn Lie',
     email: 'jorn@xn--bcher-kva.de',
     org_role: 'admin',
+    active: true,
+    can_create_projects: false,
     sign_in_method: 'any',
     original_domain_method: 'google',
   }
 
-  it('returns focus to Save when the invitation edit is refused', async () => {
-    await open('jorn@example.no')
-    const name = field('Name')
-    await act(async () => type(name, 'Jørn Lien'))
+  it('checks the original project permission and returns focus to Save on refusal', async () => {
+    await open('jorn@example.no', { org_role: 'user', can_create_projects: true })
+    const email = field('Email address')
+    await act(async () => type(email, 'jorn@pine.test'))
     api.editInvite.mockRejectedValueOnce(new Error('Invitation changed.'))
     await act(async () => {
-      name.focus()
-      name.form?.requestSubmit()
+      email.focus()
+      email.form?.requestSubmit()
+    })
+    expect(api.editInvite).toHaveBeenCalledWith({
+      profile_id: 'seat-1',
+      name: 'Jørn Lie',
+      email: 'jorn@pine.test',
+      expected: {
+        name: 'Jørn Lie',
+        email: 'jorn@example.no',
+        org_role: 'user',
+        active: true,
+        can_create_projects: true,
+        sign_in_method: 'any',
+      },
     })
     expect(document.querySelector('[role=alert]')?.textContent).toBe('Invitation changed.')
+    expect(email.value).toBe('jorn@pine.test')
     expect(document.activeElement).toBe(save())
   })
 
@@ -179,7 +196,11 @@ describe('Edit invite', () => {
   })
 
   it('restores a previous personal choice when the corrected address leaves a managed domain', async () => {
-    await open('jorn@xn--bcher-kva.de', 'google', true)
+    await open('jorn@xn--bcher-kva.de', {
+      sign_in_method: 'google',
+      sign_in_locked: true,
+      sign_in_fallback: 'microsoft',
+    })
     const method = field('Sign-in method')
     expect(method.value).toBe('google')
     expect(method.disabled).toBe(true)
@@ -196,7 +217,7 @@ describe('Edit invite', () => {
   })
 
   it('can correct just the pending sign-in method and locks an address covered by a domain', async () => {
-    await open('jorn@example.no', 'microsoft')
+    await open('jorn@example.no', { sign_in_method: 'microsoft' })
     const method = field('Sign-in method')
     expect(method?.value).toBe('microsoft')
     expect(save()?.disabled).toBe(true)
@@ -221,6 +242,8 @@ describe('Edit invite', () => {
         name: 'Jørn Lie',
         email: 'jorn@example.no',
         org_role: 'admin',
+        active: true,
+        can_create_projects: false,
         sign_in_method: 'microsoft',
       },
     })
@@ -239,6 +262,8 @@ describe('Edit invite', () => {
         name: 'Jørn Lie',
         email: 'jørn@example.no',
         org_role: 'admin',
+        active: true,
+        can_create_projects: false,
         sign_in_method: 'any',
       },
     })

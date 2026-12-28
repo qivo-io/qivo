@@ -321,18 +321,20 @@ function PersonRow({
               >
                 Edit
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                className="px-2"
-                disabled={busy !== ''}
-                onClick={() => run('resend', () => resendInvite(m.profile_id))}
-              >
-                <StableLabel
-                  labels={['Resend invite', 'Sending…']}
-                  current={busy === 'resend' ? 'Sending…' : 'Resend invite'}
-                />
-              </Button>
+              {email && (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="px-2"
+                  disabled={busy !== ''}
+                  onClick={() => run('resend', () => resendInvite(profile_id, email))}
+                >
+                  <StableLabel
+                    labels={['Resend invite', 'Sending…']}
+                    current={busy === 'resend' ? 'Sending…' : 'Resend invite'}
+                  />
+                </Button>
+              )}
               <ConfirmAction
                 label="Cancel invite"
                 confirmLabel="Click again to cancel"

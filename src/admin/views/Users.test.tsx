@@ -99,7 +99,10 @@ const sent = server.sent
 vi.mock('../../lib/convex', () => ({ convex: {} }))
 vi.mock('../convex', () => ({
   sendMutation: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
-    server.sent.push([getFunctionName(ref), args])
+    const name = getFunctionName(ref)
+    server.sent.push([name, args])
+    if (server.held.has(name))
+      return new Promise((resolve, reject) => server.held.set(name, { resolve, reject }))
   },
   runAction: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref)
@@ -223,17 +226,31 @@ describe('the Users page', () => {
     expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link'])
   })
 
-  it('promotes only the seat, recipient and role shown in Users', async () => {
+  it('checks the displayed seat before promotion and keeps focus on refusal', async () => {
+    hold('admin:promoteOrgAdmin')
+    const promote = row('Ada').querySelector('button')!
+    promote.focus()
     await click('Ada', 'Make org admin')
+    await act(async () => promote.click())
     expect(sent).toEqual([
       [
         'admin:promoteOrgAdmin',
         {
           profile_id: 'p-ada',
-          expected: { name: 'Ada', email: 'ada@pine.test', org_role: 'user', sign_in_method: null },
+          expected: {
+            name: 'Ada',
+            email: 'ada@pine.test',
+            org_role: 'user',
+            active: true,
+            sign_in_method: null,
+          },
         },
       ],
     ])
+    await answer('admin:promoteOrgAdmin', (held) => held.reject(new Error('Seat changed.')))
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Seat changed.')
+    expect(document.activeElement).toBe(promote)
+    expect(promote.textContent).toBe('Make org admin')
   })
 
   it('returns focus to search when a promotion clears the table for reload', async () => {

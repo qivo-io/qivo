@@ -82,6 +82,7 @@ const DETAIL: OrgDetail = {
 type Answer = { resolve: (value: unknown) => void; reject: (error: Error) => void }
 const server = vi.hoisted(() => ({
   held: new Map<string, Answer | null>(),
+  action: vi.fn(),
   mutate: vi.fn<(ref: Parameters<typeof getFunctionName>[0], args: unknown) => Promise<null>>(),
   query: vi.fn<(ref: Parameters<typeof getFunctionName>[0], args: unknown) => Promise<string>>(
     () => new Promise(() => {}),
@@ -91,8 +92,9 @@ vi.mock('../../lib/convex', () => ({ convex: { query: server.query } }))
 vi.mock('../convex', () => ({
   sendMutation: server.mutate,
   beginChange: vi.fn(),
-  runAction: async (ref: Parameters<typeof getFunctionName>[0]) => {
+  runAction: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref)
+    server.action(name, args)
     if (name === 'adminStats:listOrgs') return [ORG]
     if (server.held.has(name))
       return new Promise((resolve, reject) => server.held.set(name, { resolve, reject }))
@@ -120,6 +122,7 @@ beforeEach(async () => {
   await act(async () => (row as HTMLElement | undefined)?.click())
 })
 afterEach(() => {
+  server.action.mockClear()
   server.mutate.mockReset()
   server.query.mockReset()
   server.held.clear()
@@ -174,10 +177,46 @@ describe("an organization's page", () => {
     expect(args).toEqual({
       profile_id: 'p-sam',
       role: 'admin',
-      expected: { name: 'Sam', email: 'sam@pine.test', org_role: 'user', sign_in_method: 'google' },
+      expected: {
+        name: 'Sam',
+        email: 'sam@pine.test',
+        org_role: 'user',
+        active: true,
+        sign_in_method: 'google',
+      },
     })
     expect(role.value).toBe('user')
     expect(people().querySelector('[role="alert"]')?.textContent).toBe('Recipient changed.')
+  })
+
+  it('resends only to the displayed address and returns focus after a refusal', async () => {
+    const resend = button(people(), 'Resend invite')
+    hold('adminOrgs:resendInvite')
+    resend.focus()
+    await act(async () => resend.click())
+    expect(resend.disabled).toBe(true)
+    await act(async () => resend.click())
+    expect(server.action.mock.calls.filter(([name]) => name === 'adminOrgs:resendInvite')).toEqual([
+      ['adminOrgs:resendInvite', { profile_id: 'p-sam', expected_email: 'sam@pine.test' }],
+    ])
+    await answer('adminOrgs:resendInvite', (held) => held.reject(new Error('Recipient changed.')))
+    expect(people().querySelector('[role="alert"]')?.textContent).toBe('Recipient changed.')
+    expect(resend.disabled).toBe(false)
+    expect(document.activeElement).toBe(resend)
+  })
+
+  it('offers no resend for a pending invitation without a displayed address', async () => {
+    await act(async () => button(host, '← All organizations').click())
+    hold('adminPeople:orgDetail')
+    await act(async () => button(host, ORG.name).click())
+    await answer('adminPeople:orgDetail', (held) =>
+      held.resolve({
+        ...DETAIL,
+        members: [{ ...DETAIL.members[0], email: null, invite: null }],
+      }),
+    )
+    expect(button(people(), 'Edit').disabled).toBe(false)
+    expect(people().textContent).not.toContain('Resend invite')
   })
 
   it('focuses the locked role after promoting the only active admin', async () => {

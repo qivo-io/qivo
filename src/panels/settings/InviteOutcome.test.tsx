@@ -18,6 +18,7 @@ type Row = {
 }
 const network = vi.hoisted(() => ({
   onUpdate: vi.fn(),
+  mutation: vi.fn().mockResolvedValue(null),
   push: (_rows: Row[] | null) => {},
 }))
 vi.mock('../../lib/convex', async () => ({
@@ -138,6 +139,12 @@ describe('the outcome of an invitation from the project form', () => {
     expect(host.querySelector('[role="status"]')).toBe(region)
     expect(host.querySelector('[data-invite-again]')?.textContent).toBe('Send invitation')
     expect(toast).not.toHaveBeenCalled()
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-invite-again]')?.click())
+    expect(network.mutation.mock.calls.at(-1)?.[1]).toEqual({
+      org_id: 'org-1',
+      profile_id: seat,
+      expected_email: 'guest.new@example.test',
+    })
   })
 
   it('toasts a send that went out once, and shows nothing for it', async () => {

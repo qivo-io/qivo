@@ -246,10 +246,9 @@ export function UserName({
 
 /** A pending seat's marker. It says "Invited", or that the invitation email
     did not go out, with the reason on hover (lib/inviteDeliveries), and
-    offers SendAgain when it can go again. It takes the seat's row from the
-    page's reads of its pending rows (InviteRows), and says "Invited"
-    until the seat's read answers or outside such a page, and that it
-    couldn't check while that read failed (INVITE_UNCHECKED). `waiting`
+    offers SendAgain when it can go again. It says "Invited" until the
+    seat's read answers and that it couldn't check if the read failed or
+    returned a delivery for a different address. `waiting`
     turns SendAgain off with WAITING while the page's read is not current. */
 export function InviteLabel({
   user,
@@ -257,20 +256,27 @@ export function InviteLabel({
   waiting = false,
   addressHeld = false,
 }: {
-  user: Pick<ShownPerson, 'id' | 'orgId'>
+  user: Pick<ShownPerson, 'id' | 'orgId' | 'email'>
   className?: string
   waiting?: boolean
   addressHeld?: boolean
 }) {
   const reads = useInviteRows()
-  const row = reads?.rows.get(user.id)
-  const unchecked = reads?.failed.has(user.id) === true
+  const delivery = reads?.rows.get(user.id)
+  const email = asciiEmail(user.email ?? '')
+  const row = email && delivery?.email === email ? delivery : undefined
+  const mismatch = delivery && !row
+  const unchecked = mismatch || reads?.failed.has(user.id) === true
   const state = row?.state
   useRenderAt(row?.free_at ? Date.parse(row.free_at) : 0)
   const label = unchecked ? INVITE_UNCHECKED : inviteLabel(state, row?.free_at)
   return (
     <>
-      <HoverTooltip content={label.detail}>
+      <HoverTooltip
+        content={
+          mismatch ? 'The invitation address changed. Check the saved address.' : label.detail
+        }
+      >
         <span
           data-invite-for={user.id}
           data-invite-state={unchecked ? 'unchecked' : (state ?? 'none')}
@@ -283,13 +289,16 @@ export function InviteLabel({
           {label.text}
         </span>
       </HoverTooltip>
-      <SendAgain
-        orgId={user.orgId}
-        seat={user.id}
-        row={row}
-        waiting={waiting}
-        addressHeld={addressHeld}
-      />
+      {row && (
+        <SendAgain
+          orgId={user.orgId}
+          seat={user.id}
+          email={email}
+          row={row}
+          waiting={waiting}
+          addressHeld={addressHeld}
+        />
+      )}
     </>
   )
 }
@@ -304,19 +313,21 @@ export function InviteLabel({
 function SendAgain({
   orgId,
   seat,
+  email,
   row,
   waiting = false,
   addressHeld = false,
 }: {
   orgId: string
   seat: string
-  row: InviteDeliveryRow | undefined
+  email: string
+  row: InviteDeliveryRow
   waiting?: boolean
   addressHeld?: boolean
 }) {
-  const state = row?.state
+  const state = row.state
   // a failed send waits for the hour too, since it counts against the same cap
-  const freeAt = row?.free_at ? Date.parse(row.free_at) : 0
+  const freeAt = row.free_at ? Date.parse(row.free_at) : 0
   const now = useRenderAt(freeAt)
   const [sending, setSending] = useStateS(false)
   if (state !== 'held' && state !== 'unsent') return null
@@ -342,7 +353,7 @@ function SendAgain({
         onClick={() => {
           if (waiting || addressHeld) return
           setSending(true)
-          void P.sendInvitationAgain(orgId, seat).finally(() => setSending(false))
+          void P.sendInvitationAgain(orgId, seat, email).finally(() => setSending(false))
         }}
         className="[margin-left:6px] [flex-shrink:0] [font-size:var(--fs-xs)] [font-weight:600] [color:var(--primary)] [background:none] [border:none] [padding:0] [cursor:pointer] disabled:[color:var(--text-3)] disabled:[cursor:not-allowed]"
       >
@@ -374,7 +385,8 @@ export function InviteOutcome({
   const row = reads.rows.get(seat)
   // the row holds the address as stored (asciiEmail), so Anna@Bücher.DE
   // matches anna@xn--bcher-kva.de
-  const ours = row?.email === asciiEmail(email) ? row : undefined
+  const address = asciiEmail(email)
+  const ours = row?.email === address ? row : undefined
   const current = ours?.state
   const [last, setLast] = useStateS<InviteDelivery>()
   useEffectS(() => {
@@ -407,7 +419,7 @@ export function InviteOutcome({
       {label && (
         <>
           {`${email}: ${label.detail ?? label.text}`}
-          {current !== undefined && <SendAgain orgId={orgId} seat={seat} row={row} />}
+          {ours && <SendAgain orgId={orgId} seat={seat} email={address} row={ours} />}
         </>
       )}
     </div>
@@ -676,7 +688,7 @@ export function PlannableHoursInput({
   )
 }
 
-function useAccessFocus(disabled: boolean) {
+export function useAccessFocus(disabled: boolean) {
   const focused = useRefS<HTMLElement | null>(null)
   React.useLayoutEffect(() => {
     const control = focused.current
@@ -685,14 +697,18 @@ function useAccessFocus(disabled: boolean) {
     const active = document.activeElement
     if (active !== document.body && !control.contains(active)) return
     const row = control.closest('[data-user-row]')
-    restoreFocus(row?.querySelector<HTMLInputElement>('input[data-user-name]'))
+    restoreFocus(
+      row?.querySelector<HTMLInputElement>(
+        'input[data-user-name]:enabled, input[data-plannable-for]:enabled',
+      ) ?? row?.closest('.settings-shell')?.querySelector<HTMLElement>('[data-settings-back]'),
+    )
   }, [disabled])
   return {
     onFocusCapture(event: React.FocusEvent<HTMLElement>) {
-      focused.current = event.currentTarget
+      focused.current = event.target.closest('select') ?? event.currentTarget
     },
-    onBlurCapture(event: React.FocusEvent<HTMLElement>) {
-      if (!event.currentTarget.matches(':disabled')) focused.current = null
+    onBlurCapture() {
+      if (!focused.current?.matches(':disabled')) focused.current = null
     },
   }
 }

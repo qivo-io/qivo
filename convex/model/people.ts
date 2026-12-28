@@ -71,6 +71,7 @@ export const vExpectedMember = v.optional(
     email: v.union(v.string(), v.null()),
     org_role: vOrgRole,
     sign_in_method: v.union(vSignInMethod, v.null()),
+    active: v.optional(v.boolean()),
   }),
 )
 
@@ -84,6 +85,7 @@ export async function assertExpectedMember(
     expected.name !== seat.name ||
     expected.email !== (seat.email ?? null) ||
     expected.org_role !== seat.org_role ||
+    (expected.active !== undefined && expected.active !== seat.active) ||
     expected.sign_in_method !== ((await pendingSignIn(ctx, seat)).sign_in_method ?? null)
   ) {
     throw rule(
@@ -98,6 +100,8 @@ export const vExpectedInvitation = v.object({
   sign_in_method: vSignInMethod,
   original_domain_method: v.optional(vWorkMethod),
   new_domain_method: v.optional(vWorkMethod),
+  active: v.optional(v.boolean()),
+  can_create_projects: v.optional(v.boolean()),
 })
 
 export async function invitationMatches(
@@ -111,6 +115,9 @@ export async function invitationMatches(
     seat.auth_user_id !== undefined ||
     expected.email !== (seat.email ?? null) ||
     expected.org_role !== seat.org_role ||
+    (expected.active !== undefined && expected.active !== seat.active) ||
+    (expected.can_create_projects !== undefined &&
+      expected.can_create_projects !== (seat.can_create_projects ?? false)) ||
     expected.sign_in_method !== (seat.sign_in_method ?? 'any')
   ) {
     return false

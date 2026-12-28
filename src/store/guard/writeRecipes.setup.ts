@@ -1847,7 +1847,7 @@ export const recipes: Recipe[] = [
     mutator: 'sendInvitationAgain',
     what: 'an invitation email sent again, which paints nothing',
     pause: 'P',
-    act: (P) => P.sendInvitationAgain(ORG, PAT),
+    act: (P) => P.sendInvitationAgain(ORG, PAT, 'pat@example.test'),
   },
   {
     mutation: 'profiles:deactivate',

@@ -119,8 +119,11 @@ export const demoMetrics = (): Promise<DemoMetricsResult> =>
   convex.query(api.adminDemo.metrics, {}).catch(mapError)
 
 function roleTarget(member: OrgMember | SeatRow) {
-  const { profile_id, name, email, org_role, sign_in_method } = member
-  return { profile_id, expected: { name, email, org_role, sign_in_method: sign_in_method ?? null } }
+  const { profile_id, name, email, org_role, active, sign_in_method } = member
+  return {
+    profile_id,
+    expected: { name, email, org_role, active, sign_in_method: sign_in_method ?? null },
+  }
 }
 
 export const promoteOrgAdmin = (seat: SeatRow): Promise<null> =>
@@ -143,8 +146,10 @@ export const createOrganization = (input: NewOrganization) =>
   runAction(api.adminOrgs.createOrganization, input).catch(mapError)
 export const invitePeople = (orgId: string, people: PersonInput[]) =>
   runAction(api.adminOrgs.invitePeople, { org_id: orgId, people }).catch(mapError)
-export const resendInvite = (profileId: string): Promise<InviteResult> =>
-  runAction(api.adminOrgs.resendInvite, { profile_id: profileId }).catch(mapError)
+export const resendInvite = (profileId: string, email: string): Promise<InviteResult> =>
+  runAction(api.adminOrgs.resendInvite, { profile_id: profileId, expected_email: email }).catch(
+    mapError,
+  )
 type InviteEdit = FunctionArgs<typeof api.adminOrgs.editInvite>
 export const editInvite = (input: InviteEdit & { expected: NonNullable<InviteEdit['expected']> }) =>
   runAction(api.adminOrgs.editInvite, input).catch(mapError)

@@ -722,6 +722,21 @@ describe('invitePeople', () => {
 })
 
 describe('resendInvite and orgDetail', () => {
+  it('only resends to the recipient the operator saw', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const f = await withOrg(t)
+    const email = 'elin.strand@brightwater.studio'
+    const { id: profile_id } = await plantSeat(t, { org_id: f.org.id, email })
+    const letters = stubMail()
+    const resend = (expected_email: string) =>
+      op.action(api.adminOrgs.resendInvite, { profile_id, expected_email })
+    await expectRefusal(resend(BRIGHTWATER[0].email), 'rule', /address changed/i)
+    expect(await auditFor(t, 'invite_email')).toEqual([])
+    expect(await resend(email)).toEqual({ profile_id, email, sent: true })
+    expect(letters().map((letter) => letter.to)).toEqual([[email]])
+  })
+
   it('sends another email for a pending seat and shows the newest attempt', async () => {
     const t = newAuthT()
     const op = await withOperator(t)
@@ -838,6 +853,30 @@ describe('cancelInvite', () => {
 })
 
 describe('setMemberRole', () => {
+  it.each(['People', 'Users'])('%s refuses promotion after deactivation', async (page) => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const f = await withOrg(t)
+    const { name, email } = BRIGHTWATER[0]
+    const seat = await plantSeat(t, { org_id: f.org.id, name, email })
+    const args = {
+      profile_id: seat.id,
+      expected: { name, email, org_role: 'user', sign_in_method: 'any', active: true },
+    } as const
+    await as(t, f.admin).mutation(api.profiles.deactivate, { org_id: f.org.id, id: seat.id })
+    await expectRefusal(
+      page === 'People'
+        ? op.mutation(api.adminOrgs.setMemberRole, { ...args, role: 'admin' })
+        : op.mutation(api.admin.promoteOrgAdmin, args),
+      'rule',
+      /Reload the page/,
+    )
+    expect(await t.run((ctx) => ctx.db.get(seat._id))).toMatchObject({
+      org_role: 'user',
+      active: false,
+    })
+  })
+
   it.each(['People', 'Users'])(
     '%s promotes only the recipient the operator saw, including after an address correction',
     async (page) => {
@@ -1078,6 +1117,46 @@ describe('one home organization per login', () => {
 })
 
 describe('editInvite', () => {
+  it('shows the project creation right and refuses to redirect it after a grant', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const f = await withOrg(t)
+    const org_id = f.org.id
+    const { name, email } = BRIGHTWATER[0]
+    const { id: profile_id } = await plantSeat(t, { org_id, name, email })
+    const read = async () =>
+      (await op.action(api.adminPeople.orgDetail, { org_id })).members.find(
+        (member) => member.profile_id === profile_id,
+      )
+    const original = await read()
+    await as(t, f.admin).mutation(api.profiles.update, {
+      org_id,
+      id: profile_id,
+      patch: { can_create_projects: true },
+    })
+    const letters = stubMail()
+    const corrected = 'elin.strand@brightwater.studio'
+    const edit = (can_create_projects: boolean) =>
+      op.action(api.adminOrgs.editInvite, {
+        profile_id,
+        name,
+        email: corrected,
+        expected: {
+          name,
+          email,
+          org_role: 'user',
+          sign_in_method: 'any',
+          active: true,
+          can_create_projects,
+        },
+      })
+    await expectRefusal(edit(false), 'rule', /Reload/)
+    expect(original).toMatchObject({ can_create_projects: false })
+    expect(await read()).toMatchObject({ email, can_create_projects: true })
+    expect(await edit(true)).toEqual({ sent: true })
+    expect(letters().map((letter) => letter.to)).toEqual([[corrected]])
+  })
+
   it('refuses a stale name edit without sending an admin invitation back to the old address', async () => {
     const t = newAuthT()
     const op = await withOperator(t)

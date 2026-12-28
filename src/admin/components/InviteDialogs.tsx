@@ -967,6 +967,8 @@ export function EditInviteDialog({
           name: member.name,
           email: member.email,
           org_role: member.org_role,
+          active: member.active,
+          can_create_projects: member.can_create_projects ?? false,
           sign_in_method: initialMethod,
           original_domain_method: originalRule,
           new_domain_method: required,

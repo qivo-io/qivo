@@ -49,8 +49,8 @@ import { countUsage } from './model/usage'
 
 export type InviteResult = { profile_id: string; email: string; sent: boolean }
 
-/* The app schedules the address and explicit method it saw, so a send that
- * a later correction superseded is skipped. A reactivation sends only if
+/* The app schedules the address and explicit method it saw. Operator sends
+ * also carry the intended address. A reactivation sends only if
  * the audit log, which keeps 90 days, holds no delivered email to that
  * address (unless_sent). `by` is the profile whose change caused an app send,
  * which deliveries() lets see the outcome. `row` is a send sendAgain()
@@ -179,13 +179,9 @@ async function joinTarget(
   }
 }
 
-/* The seats to email. An invitation is an active person seat with an address
- * and no login yet. The operator never emails a guest seat, because org
- * admins and project leads invite guests. With `strict` (an explicit resend
- * or edit) anything else is uniformly not found. Otherwise a seat that stopped
- * being an invitation since it was saved, for example one claimed at once, is
- * skipped. For the app, a seat readdressed before its scheduled send is
- * skipped too. */
+const changedRecipient = () =>
+  rule('The invitation email address changed. Check the recipient before sending again.')
+
 export const targets = internalQuery({
   args: { invites: v.array(vInvite), operator: v.boolean(), strict: v.boolean() },
   handler: async (ctx, { invites, operator, strict }): Promise<InviteTarget[]> => {
@@ -197,13 +193,16 @@ export const targets = internalQuery({
         if (strict) throw notFound('invitation not found')
         continue
       }
+      if (invite.email !== undefined && invite.email !== email) {
+        if (strict) throw changedRecipient()
+        continue
+      }
       const org = await byId(ctx, 'organizations', seat.org_id)
       if (org === null) {
         if (strict) throw notFound('organization not found')
         continue
       }
       if (!operator) {
-        if (invite.email !== undefined && invite.email !== email) continue
         if (invite.method !== undefined && invite.method !== (seat.sign_in_method ?? 'any'))
           continue
         if (invite.unless_sent) {
@@ -243,14 +242,18 @@ const vReserve = v.object({
  * cap. An app send over the cap is recorded as held back, and allowed is
  * false. The seat is read again first, because an edit or cancellation may
  * have committed since targets() read it. A seat that is no longer the same
- * invitation gets no row and no send (row is null). App rows carry channel
+ * invitation gets no row and no send. App rows carry channel
  * 'app', which keeps them out of the operator's audit listing. */
 async function reserveSend(
   ctx: MutationCtx,
   a: Infer<typeof vReserve>,
 ): Promise<{ row: Id<'platform_audit_log'> | null; allowed: boolean }> {
   const seat = await byId(ctx, 'profiles', a.profile_id)
-  if (!isInvitation(seat, !a.app) || seat.org_id !== a.org_id || seat.email !== a.email) {
+  if (!isInvitation(seat, !a.app) || seat.org_id !== a.org_id) {
+    return { row: null, allowed: false }
+  }
+  if (seat.email !== a.email) {
+    if (!a.app && a.resend) throw changedRecipient()
     return { row: null, allowed: false }
   }
   let allowed = true
@@ -607,8 +610,8 @@ async function mayInviteAgain(
  * refuses it, as every other invitation write.
  */
 export const sendAgain = orgMutation({
-  args: { profile_id: v.string() },
-  handler: async (ctx, { profile_id }): Promise<null> => {
+  args: { profile_id: v.string(), expected_email: v.optional(v.string()) },
+  handler: async (ctx, { profile_id, expected_email }): Promise<null> => {
     refuseDemoFeature()
     const seat = await byId(ctx, 'profiles', profile_id)
     if (!isInvitation(seat, false) || seat.org_id !== ctx.me.org_id || seat.email === undefined)
@@ -616,6 +619,7 @@ export const sendAgain = orgMutation({
     const newest = await newestSend(ctx, seat.id, seat.email)
     if (ctx.me.org_role !== 'admin' && !(await mayInviteAgain(ctx, ctx.me, seat, newest)))
       throw forbidden('only an organization admin or the project lead who invited them can send it')
+    if (expected_email !== undefined && seat.email !== expected_email) throw changedRecipient()
     const state = newest === undefined ? undefined : deliveryOf(newest, Date.now())
     // one send at a time: a second click, or another admin's, waits for it
     if (state === 'sending') throw rule(INVITE_SENDING)

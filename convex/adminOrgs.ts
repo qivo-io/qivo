@@ -31,9 +31,9 @@
  * The actions send invitation email after the seat mutation commits, through
  * invites.sendInvites (From is the deployment's MAIL_FROM,
  * no-reply@qivo.io in production), which records every attempt. A failed or
- * unconfigured send keeps the seat. A seat claimed between saving and sending
- * is skipped because the writes already committed. Every write is audited as
- * the operator.
+ * unconfigured send keeps the seat. A seat claimed or readdressed between
+ * saving and sending is skipped because the writes already committed.
+ * Every write is audited as the operator.
  *
  * Nothing here runs on the public demo. The doors refuse demo mode, and so do
  * the internal mutations behind them (insertOrganization, insertPeople and
@@ -300,6 +300,10 @@ export const insertPeople = internalMutation({
 
 /* ------------------------------------------------------------ public doors */
 
+function savedInvites(ids: string[], people: Person[]) {
+  return ids.map((profile_id, i) => ({ profile_id, email: asciiEmail(people[i].email) }))
+}
+
 export const createOrganization = platformAction({
   args: {
     name: v.string(),
@@ -314,11 +318,10 @@ export const createOrganization = platformAction({
       ...args,
       actor: { auth_user_id: ctx.operator.auth_user_id, email: ctx.operator.email },
     })
-    const invites = await sendInvites(
-      ctx,
-      created.profile_ids.map((profile_id) => ({ profile_id })),
-      { resend: false, operator: ctx.operator },
-    )
+    const invites = await sendInvites(ctx, savedInvites(created.profile_ids, args.people), {
+      resend: false,
+      operator: ctx.operator,
+    })
     return { org_id: created.org_id, invites }
   },
 })
@@ -330,11 +333,10 @@ export const invitePeople = platformAction({
       ...args,
       actor: { auth_user_id: ctx.operator.auth_user_id, email: ctx.operator.email },
     })
-    const invites = await sendInvites(
-      ctx,
-      ids.map((profile_id) => ({ profile_id })),
-      { resend: false, operator: ctx.operator },
-    )
+    const invites = await sendInvites(ctx, savedInvites(ids, args.people), {
+      resend: false,
+      operator: ctx.operator,
+    })
     return { invites }
   },
 })
@@ -346,9 +348,9 @@ export const inviteLink = platformQuery({
 })
 
 export const resendInvite = platformAction({
-  args: { profile_id: v.string() },
-  handler: async (ctx, { profile_id }): Promise<InviteResult> => {
-    const [result] = await sendInvites(ctx, [{ profile_id }], {
+  args: { profile_id: v.string(), expected_email: v.optional(v.string()) },
+  handler: async (ctx, { profile_id, expected_email }): Promise<InviteResult> => {
+    const [result] = await sendInvites(ctx, [{ profile_id, email: expected_email }], {
       resend: true,
       operator: ctx.operator,
       strict: true,
@@ -448,11 +450,11 @@ export const editInvite = platformAction({
       actor: { auth_user_id: ctx.operator.auth_user_id, email: ctx.operator.email },
     })
     if (!send) return { sent: null }
-    // The edit is saved. A seat claimed since then needs no email.
-    const [result] = await sendInvites(ctx, [{ profile_id: args.profile_id }], {
-      resend: false,
-      operator: ctx.operator,
-    })
+    const [result] = await sendInvites(
+      ctx,
+      [{ profile_id: args.profile_id, email: asciiEmail(args.email) }],
+      { resend: false, operator: ctx.operator },
+    )
     return { sent: result?.sent ?? false }
   },
 })

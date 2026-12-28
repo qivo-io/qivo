@@ -577,7 +577,10 @@ describe('the list', () => {
     expect(again.disabled).toBe(false)
     expect(again.hasAttribute('data-user-waiting')).toBe(false)
     await click(again)
-    expect(sentNames()).toContain('invites:sendAgain')
+    expect(pending.at(-1)).toMatchObject({
+      name: 'invites:sendAgain',
+      args: { org_id: org, profile_id: 'abby', expected_email: 'abby@example.test' },
+    })
     const right = find<HTMLButtonElement>('[data-can-create-projects="abby"]')
     expect(right.disabled).toBe(false)
     await click(right)
@@ -1368,6 +1371,29 @@ describe('guests', () => {
 /* ---------------------------------------------------------- invitations */
 
 describe('invitation labels', () => {
+  it('only offers a guest a resend for the address shown on the row', async () => {
+    await load((s) =>
+      s.profiles.push(person('gail', 'Gail Guest', { org_role: 'guest', auth_user_id: undefined })),
+    )
+    extra.deliveries.push({
+      profile_id: 'gail',
+      email: 'other@example.test',
+      state: 'unsent',
+      since: '2026-10-01T10:00:00.000Z',
+      free_at: null,
+    })
+    await show()
+    expect(has('[data-invite-again="gail"]')).toBe(false)
+    expect(find('[data-invite-for="gail"]').textContent).toBe("couldn't check invitation")
+    extra.deliveries[0].email = 'gail@example.test'
+    await act(async () => server.rerun())
+    await click(find('[data-invite-again="gail"]'))
+    expect(pending[0]).toMatchObject({
+      name: 'invites:sendAgain',
+      args: { profile_id: 'gail', expected_email: 'gail@example.test' },
+    })
+  })
+
   it('reads one invitation row per pending seat on screen, in one read', async () => {
     await load()
     extra.deliveries.push({
@@ -1412,7 +1438,7 @@ describe('invitation labels', () => {
           {seats.map((seat) => (
             <pages.controls.InviteLabel
               key={seat.id}
-              user={{ id: seat.id, orgId: store.P.homeOrg }}
+              user={{ id: seat.id, orgId: store.P.homeOrg, email: seat.email }}
             />
           ))}
         </pages.invites.InviteRows.Provider>
@@ -2012,6 +2038,38 @@ async function choose(field: HTMLSelectElement, value: SignInMethod) {
 describe('individual sign-in', () => {
   const method = (name: string) =>
     find<HTMLSelectElement>(`[aria-label="Sign-in method for ${name}"]`)
+
+  it('keeps focus in the row while a direct invitation save waits or fails', async () => {
+    await load()
+    await show()
+    const field = method('Anna Berg')
+    const name = find<HTMLInputElement>('input[data-user-name="anna"]')
+    await choose(field, 'microsoft')
+    expect(field.disabled).toBe(true)
+    expect(document.activeElement).toBe(name)
+    await act(async () =>
+      pending[0].reject(new ConvexError({ code: 'rule', message: 'Invitation changed' })),
+    )
+    expect(field.disabled).toBe(false)
+    expect(document.activeElement).toBe(name)
+    await choose(field, 'google')
+    const search = find<HTMLInputElement>('[data-users-search]')
+    await act(async () => search.focus())
+    await act(async () => pending[1].resolve(null))
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('keeps focus in a guest row when the domain locks the focused method', async () => {
+    await load((s) =>
+      s.profiles.push(person('lee', 'Lee Park', { org_role: 'guest', auth_user_id: undefined })),
+    )
+    await show()
+    const field = method('Lee Park')
+    await act(async () => field.focus())
+    await act(async () => publishDomains([{ domain: 'example.test', method: 'google' }]))
+    expect(field.disabled).toBe(true)
+    expect(document.activeElement).toBe(find('[data-plannable-for="lee"]'))
+  })
 
   it('blocks an invitation confirmation if the guest has since joined with the same method', async () => {
     const guest = { org_role: 'guest', auth_user_id: undefined } as const
@@ -2691,6 +2749,96 @@ describe("An invitation's address", () => {
     })
   }
 
+  it.each([true, false])('blocks a stale role choice when active becomes %s', async (active) => {
+    await load()
+    invitation().active = !active
+    await show()
+    const role = find<HTMLSelectElement>('[data-user-role="anna"]')
+    await act(async () => role.focus())
+    invitation().active = active
+    await act(async () => server.rerun())
+    const promote = () =>
+      act(async () => {
+        role.value = 'admin'
+        role.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    await promote()
+    expect(pending).toHaveLength(0)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    await act(async () => role.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true })))
+    await promote()
+    expect(pending[0].args.expected_invitation).toMatchObject({
+      active,
+      can_create_projects: false,
+    })
+    expect(pending[0].args.patch).toEqual(
+      active ? { org_role: 'admin' } : { org_role: 'admin', active: true },
+    )
+  })
+
+  it('rechecks project creation while correcting an address and after a refusal', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    await show()
+    const field = find<HTMLInputElement>('input[data-user-email="anna"]')
+    await act(async () => field.focus())
+    await type(field, 'new@example.test')
+    invitation().can_create_projects = true
+    await act(async () => server.rerun())
+    await act(async () => field.blur())
+    expect(pending).toHaveLength(0)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    await retry(field)
+    expect(pending[0].args.expected_invitation).toMatchObject({
+      active: true,
+      can_create_projects: true,
+    })
+    await refuse()
+    invitation().can_create_projects = undefined
+    await act(async () => server.rerun())
+    await retry(field)
+    expect(pending).toHaveLength(1)
+    expect(field.value).toBe('new@example.test')
+    await retry(field)
+    expect(pending[1].args.expected_invitation).toMatchObject({
+      active: true,
+      can_create_projects: false,
+    })
+  })
+
+  it('blocks an open address confirmation after a project creation grant', async () => {
+    await load()
+    await show()
+    await act(async () => publishDomains([rule]))
+    await edit()
+    invitation().can_create_projects = true
+    await act(async () => server.rerun())
+    expect(action('Require Google').disabled).toBe(true)
+    expect(find('[role="alert"]', dialog()).textContent).toMatch(/invitation.*changed/i)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+  })
+
+  it('blocks an open method confirmation after deactivation', async () => {
+    await load()
+    extra.methods.set('anna', 'google')
+    await show()
+    await choose(find('[aria-label="Sign-in method for Anna Berg"]'), 'any')
+    invitation().active = false
+    await act(async () => server.rerun())
+    expect(action('Allow any method').disabled).toBe(true)
+    expect(find('[role="alert"]', dialog()).textContent).toMatch(/invitation.*changed/i)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+  })
+
   it('checks a refused correction against the role it began with and each change since review', async () => {
     await load()
     invitation().org_role = 'viewer'
@@ -2768,6 +2916,10 @@ describe("An invitation's address", () => {
     expect(blocked()).toEqual([true, true, true, true])
     invitation().email = 'anna@example.test'
     await act(async () => server.rerun())
+    expect(has('[data-invite-again="anna"]')).toBe(false)
+    expect(find('[data-invite-for="anna"]').textContent).toBe("couldn't check invitation")
+    extra.deliveries[0].email = 'anna@example.test'
+    await act(async () => server.rerun())
     expect(blocked()).toEqual([false, false, false, false])
     await act(async () => publishDomains([{ domain: 'example.test', method: 'google' }]))
     await click(find('[data-can-create-projects="anna"]'))
@@ -2830,6 +2982,8 @@ describe("An invitation's address", () => {
     expect(pending[0].args.expected_invitation).toEqual({
       email: 'anna@xn--bcher-kva.de',
       org_role: 'user',
+      active: true,
+      can_create_projects: false,
       sign_in_method: 'microsoft',
       original_domain_method: 'google',
     })
@@ -3019,6 +3173,8 @@ describe("An invitation's address", () => {
     expect(pending[0].args.expected_invitation).toEqual({
       email: 'anna@xn--bcher-kva.de',
       org_role: 'user',
+      active: true,
+      can_create_projects: false,
       sign_in_method: 'any',
       original_domain_method: 'google',
       new_domain_method: 'microsoft',
