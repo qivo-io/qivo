@@ -117,6 +117,7 @@ type Phase =
   | 'signedOut'
   | 'inbox'
   | 'accountChoice'
+  | 'sessionChanged'
   | 'invitationFailed'
   | 'invitationInactive'
   | 'unverified'
@@ -367,7 +368,7 @@ export function AuthGate() {
      session cannot claim anything about the account, and nothing was fetched
      at all. */
   const [bootFailed, setBootFailed] = useState(false)
-  /* Who the session belongs to, read once from getSession. A ref, not state:
+  /* Who the session belongs to, read from getSession. A ref, not state:
      load() consults it in the same tick the mount effect writes it, and a
      setState would still read the old value there. */
   const account = useRef<{ id?: string; email: string; verified: boolean } | null>(null)
@@ -440,6 +441,7 @@ export function AuthGate() {
       !!waiting ||
       phase === 'inbox' ||
       phase === 'accountChoice' ||
+      phase === 'sessionChanged' ||
       phase === 'invitationFailed' ||
       (phase === 'signedOut' && !!(email || password || resetToken)) ||
       (phase === 'noProfile' && !!orgName),
@@ -516,13 +518,26 @@ export function AuthGate() {
      signed out. Any other failure, such as a fault or a rate limit, says
      nothing about the session, so the card says Qivo could not be reached
      and offers no sign-in. */
-  async function openSession(isActive: () => boolean, choice?: CompanyChoice): Promise<void> {
+  async function openSession(
+    isActive: () => boolean,
+    choice?: CompanyChoice,
+    rechecking = false,
+  ): Promise<void> {
     const action = pendingChoice.current
-    const cookie = action === 'switch' ? sessionCookie() : null
+    const cookie =
+      pendingInvite.current !== null || pendingVerification.current || invitation
+        ? sessionCookie()
+        : null
+    function retryChangedSession() {
+      pendingChoice.current = undefined
+      if (rechecking) return setPhase('sessionChanged')
+      return openSession(isActive, choice, true)
+    }
     const sessionResult = await withinRequestBudget((signal) =>
       authClient.getSession({ ...NO_QUERY, fetchOptions: { signal } }),
     )
     if (!isActive()) return
+    if (cookie !== null && sessionCookie() !== cookie) return retryChangedSession()
     const { data, error } = sessionResult
     if (error && !refusesSession(error.status)) {
       console.warn('[auth] could not read the session', error.message || String(error.status))
@@ -548,6 +563,7 @@ export function AuthGate() {
               )
             : null
         if (!isActive()) return
+        if (sessionCookie() !== cookie) return retryChangedSession()
         setHeldLogin(current)
         if (details === undefined) {
           if (same) pendingChoice.current = action
@@ -563,7 +579,7 @@ export function AuthGate() {
         const target = linkEmail ?? invite?.email
         const unresolved = verification && !linkEmail
         if (current && (unresolved || (target && asciiEmail(current.email) !== target))) {
-          if (same && cookie && sessionCookie() === cookie) {
+          if (same && action === 'switch' && cookie) {
             if (!invite) pendingInvite.current = null
             await signOutIfHeld()
             unconfirmedNote.forgetAll()
@@ -1526,6 +1542,24 @@ export function AuthGate() {
         </p>
         {accountButton(unresolved ? 'stay' : 'switch', true)}
         {accountButton(unresolved ? 'switch' : 'stay', false)}
+      </div>,
+    )
+  }
+
+  if (phase === 'sessionChanged') {
+    return shell(
+      <div>
+        <h1 className="mb-2 text-pretty text-md font-semibold">Your sign-in changed</h1>
+        <p className="mb-6 text-base leading-normal text-text-2">
+          Try again to check which account is signed in.
+        </p>
+        <Button
+          variant="primary"
+          className="w-full justify-center"
+          onClick={() => recheckSession()}
+        >
+          Try again
+        </Button>
       </div>,
     )
   }

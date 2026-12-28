@@ -130,6 +130,7 @@ beforeEach(() => {
   localStorage.clear()
   history.replaceState(null, '', '/app')
   auth.session = { data: null, error: null }
+  auth.getCookie.mockReset()
   auth.getSession.mockReset()
   auth.verifyEmail.mockClear()
   auth.signOutIfHeld.mockReset()
@@ -284,6 +285,86 @@ describe('an invitation opened from email', () => {
     auth.signOutIfHeld.mockClear()
     await render()
   }
+
+  it.each(['signed out', 'signed in as the invitee'])(
+    'asks before opening another account that signed in during the lookup, initially %s',
+    async (initial) => {
+      history.replaceState(null, '', `/app#signup?invite=${inviteToken}`)
+      if (initial === 'signed out') auth.getCookie.mockReturnValue('')
+      else signedInAs(invitation.email)
+      backend.answers['invites:landing'] = () => {
+        signedInAs('other@example.com')
+        auth.getCookie.mockReturnValue('better-auth.session_token=other')
+        return invitation
+      }
+      await render()
+      expect(planner.initStore).not.toHaveBeenCalled()
+      expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+      expect(container.querySelector('h1')?.textContent).toContain(invitation.org_name)
+      expect(container.textContent).toContain(invitation.email)
+      expect(container.textContent).toContain('other@example.com')
+      expect(button('Switch accounts').disabled).toBe(false)
+      await act(async () => button('Stay signed in').click())
+      expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(
+        'other@example.com',
+      )
+    },
+  )
+
+  it('asks again if another account replaces the one being switched and keeps the password prompt', async () => {
+    history.replaceState(null, '', `/app#verify?token=link&invite=${inviteToken}`)
+    auth.verifyEmail.mockResolvedValueOnce({
+      data: { status: false, passwordRequired: true, user: { email: invitation.email } },
+      error: null,
+    })
+    signedInAs('other@example.com')
+    backend.answers['invites:landing'] = () => invitation
+    await render()
+    backend.answers['invites:landing'] = () => {
+      signedInAs('changed@example.com')
+      auth.getCookie.mockReturnValue('better-auth.session_token=changed')
+      return invitation
+    }
+    await act(async () => button('Switch accounts').click())
+    expect(container.textContent).toContain('changed@example.com')
+    expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+    expect(planner.initStore).not.toHaveBeenCalled()
+    backend.answers['invites:landing'] = () => invitation
+    auth.signOutIfHeld.mockImplementationOnce(async () => {
+      auth.session = { data: null, error: null }
+      auth.getCookie.mockReturnValue('')
+      return true
+    })
+    await act(async () => button('Switch accounts').click())
+    expect(auth.signOutIfHeld).toHaveBeenCalledOnce()
+    expect(auth.verifyEmail).toHaveBeenCalledOnce()
+    expect(field('auth-email')).toMatchObject({ value: invitation.email, readOnly: true })
+    expect(container.textContent).toContain(invitation.org_name)
+    expect(container.textContent).toContain('Enter your password to verify your email and sign in.')
+  })
+
+  it('offers retry when the session keeps changing while confirming Stay signed in', async () => {
+    await openWithAnotherAccount()
+    const replaceSession = async (email: string) => {
+      const previous = auth.session
+      signedInAs(email)
+      auth.getCookie.mockReturnValue(`better-auth.session_token=${email}`)
+      return previous
+    }
+    auth.getSession
+      .mockImplementationOnce(() => replaceSession('bo@example.com'))
+      .mockImplementationOnce(() => replaceSession('sam@example.com'))
+    await act(async () => button('Stay signed in').click())
+    expect(planner.initStore).not.toHaveBeenCalled()
+    expect(container.querySelector('h1')?.textContent).toBe('Your sign-in changed')
+    expect(container.textContent).toContain('Try again to check which account is signed in.')
+    expect(container.querySelectorAll('button')).toHaveLength(1)
+    await act(async () => button('Try again').click())
+    expect(container.textContent).toContain('sam@example.com')
+    expect(container.textContent).toContain(invitation.email)
+    expect(button('Stay signed in').disabled).toBe(false)
+    expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+  })
 
   it('lets the person stay with the signed-in account after showing both addresses', async () => {
     await openWithAnotherAccount()
