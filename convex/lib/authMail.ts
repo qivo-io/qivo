@@ -9,13 +9,13 @@
  *
  * Account enumeration stays closed because every sign-up and every reset
  * request sends exactly one letter to the typed address, whether or not an
- * account uses it: a confirmation link or an "already has an account" note
+ * account uses it: a verification link or an "already has an account" note
  * for sign-up, a reset link or a "no account uses this address" note for a
  * reset. A failure therefore depends on the address and the provider, never
  * on whether the account exists, and the person who typed the address hears
  * about it either way. Mail that is off for everyone is refused before the
  * endpoint runs, so no account is created that could never be confirmed. A
- * resend of the confirmation link needs a session, because without one Better
+ * resend of the verification link needs a session, because without one Better
  * Auth sends only for an existing unconfirmed account. */
 
 import type { BetterAuthPlugin } from 'better-auth'
@@ -44,23 +44,22 @@ export function recordAuthMail(state: AuthMailState, outcome: AuthMailOutcome): 
 
 /* Each sentence says what happened and what to do next. A sign-up that could
  * not send its letter still created (or already had) the account, and signing
- * in mails a fresh confirmation link, so that is the way forward there. */
+ * in mails a fresh verification link, so that is the way forward there. */
 const REFUSALS: Record<MailPath, Record<Exclude<AuthMailOutcome, 'sent'>, string>> = {
   [SIGN_UP]: {
     unavailable:
-      'Qivo cannot send email right now, so it cannot confirm a new account. Try again later.',
+      'Qivo cannot send email right now, so it cannot verify a new account. Try again later.',
     unsent:
-      'We could not send the confirmation email. Wait a few minutes, then sign in to get a new one.',
+      'We could not send the verification email. Wait a few minutes, then sign in to get a new one.',
     uncertain:
       'We could not confirm that the email was sent. If it does not arrive, wait a few minutes, then sign in to get a new one.',
   },
   [SIGN_IN]: {
     unavailable:
-      'Confirm your email first. Qivo cannot send email right now, so no new link was sent. Try again later.',
-    unsent:
-      'Confirm your email first. We could not send a new link, so try again in a few minutes.',
+      'Verify your email first. Qivo cannot send email right now, so no new link was sent. Try again later.',
+    unsent: 'Verify your email first. We could not send a new link, so try again in a few minutes.',
     uncertain:
-      'Confirm your email first. We could not confirm that a new link was sent. If it does not arrive, try again in a few minutes.',
+      'Verify your email first. We could not confirm that a new link was sent. If it does not arrive, try again in a few minutes.',
   },
   [RESET]: {
     unavailable:
@@ -71,8 +70,8 @@ const REFUSALS: Record<MailPath, Record<Exclude<AuthMailOutcome, 'sent'>, string
   },
   [RESEND]: {
     unavailable:
-      'Qivo cannot send email right now, so it cannot send a confirmation link. Try again later.',
-    unsent: 'We could not send the confirmation email. Try again in a few minutes.',
+      'Qivo cannot send email right now, so it cannot send a verification link. Try again later.',
+    unsent: 'We could not send the verification email. Try again in a few minutes.',
     uncertain:
       'We could not confirm that the email was sent. If it does not arrive, try again in a few minutes.',
   },
@@ -133,7 +132,7 @@ export function authMailPlugin(
               // the callback sent nothing (auth.ts), whoever the address is
               throw APIError.from('UNAUTHORIZED', {
                 code: 'SESSION_REQUIRED',
-                message: 'Sign in to get a new confirmation link.',
+                message: 'Sign in to get a new verification link.',
               })
             }
             if (path === RESET && !refused && state.outcome === null) {
@@ -144,6 +143,19 @@ export function authMailPlugin(
             // is the unconfirmed-address refusal, which this replaces.
             const outcome = state.outcome
             if (outcome !== null && outcome !== 'sent') throw authMailRefusal(path, outcome)
+            // Better Auth's synthetic user has different fields and date types from a stored one.
+            if (
+              path === SIGN_UP &&
+              !refused &&
+              ctx.context.options.emailAndPassword?.requireEmailVerification
+            ) {
+              const { email } = ctx.body as { email: string }
+              return ctx.json({
+                token: null,
+                user: { email: email.toLowerCase(), emailVerified: false },
+              })
+            }
+            return undefined
           }),
         },
       ],

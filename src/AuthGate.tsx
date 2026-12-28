@@ -18,8 +18,8 @@ import { Button } from '@/components/ui/button'
    is being deleted, hears why instead, and gets the form only while the
    server would create the organization.
 
-   A seatless login whose address is UNCONFIRMED stops one screen earlier, on
-   "Confirm your email address": both doors out of the seatless state are shut
+   A seatless login whose address is UNVERIFIED stops one screen earlier, on
+   "Verify your email address": both doors out of the seatless state are shut
    until the address is proven — createOrganization refuses it (identity.ts)
    and claimSeatsForLogin adopts nothing (0085) — so the organization form
    could only ever be filled in and refused. Entra is how people arrive here:
@@ -115,6 +115,11 @@ const COMPANY_GUIDANCE = {
 type Phase =
   | 'loading'
   | 'signedOut'
+  | 'inbox'
+  | 'accountChoice'
+  | 'sessionChanged'
+  | 'invitationFailed'
+  | 'invitationInactive'
   | 'unverified'
   | { company: keyof typeof COMPANY_GUIDANCE }
   | 'noProfile'
@@ -122,9 +127,11 @@ type Phase =
   | 'ready'
 
 type CompanyChoice = 'checkInvitation' | 'createSeparate' | 'refresh'
+type AccountChoice = 'switch' | 'stay'
 
 /** What a screen says when an auth request got no answer. */
 const UNANSWERED_TEXT = 'Check your connection, then try again.'
+const BANNED_TEXT = 'This account is banned. Contact Qivo support.'
 
 /** What an admin of the organization that deactivated a login can do. */
 const REACTIVATE_TEXT =
@@ -143,6 +150,57 @@ const SEATS_DELETING_TEXT: Record<Seatless['create'], string> = {
 }
 
 type SessionResult = Awaited<ReturnType<typeof authClient.getSession>>
+type Invitation = NonNullable<FunctionReturnType<typeof api.invites.landing>> & { token: string }
+type Verification = {
+  email: string | null
+  verificationToken?: string
+  verifiedLinkToken?: string
+  error?: string
+  expired?: boolean
+}
+type PasswordVerification = { email: string; verificationToken: string }
+const EXPIRED_VERIFICATION =
+  'That verification link is invalid or expired. Sign in to get a new link.'
+const INVITE_TOKEN = /^[a-f0-9]{1,2048}$/
+
+function rememberInvite(token: string | null, signup = false) {
+  if (token && INVITE_TOKEN.test(token)) {
+    history.replaceState({ qivoInvite: { token, signup } }, '')
+  } else if (history.state?.qivoInvite) {
+    history.replaceState(null, '')
+  }
+}
+
+function sessionCookie() {
+  return /(?:^|; )[^=;]*\.session_token=([^;]+)/.exec(authClient.getCookie())?.[1]
+}
+
+function emailLink({ hash, pathname, search }: Location) {
+  if (pathname === '/app' && !hash && !search) {
+    const saved = history.state?.qivoInvite
+    if (typeof saved?.token === 'string' && INVITE_TOKEN.test(saved.token)) {
+      return { signup: saved.signup === true, invite: saved.token, takeVerificationToken: null }
+    }
+  }
+  const match = /^#(signup|signin|verify)\?(.*)$/.exec(hash)
+  if (!match) return null
+  const params = new URLSearchParams(match[2])
+  const verify = match[1] === 'verify'
+  const invite = pathname === '/app' ? params.get('invite') : null
+  if (!verify && invite === null) return null
+  if (pathname !== '/app' && pathname !== '/app/~/connect') return null
+  return {
+    signup: match[1] === 'signup',
+    invite,
+    takeVerificationToken: verify
+      ? () => {
+          const token = params.get('token') ?? ''
+          params.delete('token')
+          return token
+        }
+      : null,
+  }
+}
 
 /** The price a new organization subscribes at, or null when creating one
     opens no checkout (convex/billing.ts newOrganizationPrice). */
@@ -267,10 +325,8 @@ function authErrorText(
   ) {
     return 'Wrong email or password.'
   }
-  if (code === 'EMAIL_NOT_VERIFIED') {
-    // sendOnSignIn (convex/auth.ts) mailed a fresh link on this very attempt
-    return 'Confirm your email first. We sent you a new link.'
-  }
+  if (code === 'EMAIL_NOT_VERIFIED') return 'Verify your email first. We sent you a new link.'
+  if (code === 'BANNED_USER') return BANNED_TEXT
   /* Better Auth refuses to attach a provider to an address that already signs
      in another way unless the provider vouches for the address, and Entra
      never does (its email claim is tenant-mutable, so trusting it would let a
@@ -313,28 +369,30 @@ export function AuthGate() {
      session cannot claim anything about the account, and nothing was fetched
      at all. */
   const [bootFailed, setBootFailed] = useState(false)
-  /* Who the session belongs to, read once from getSession. A ref, not state:
+  /* Who the session belongs to, read from getSession. A ref, not state:
      load() consults it in the same tick the mount effect writes it, and a
      setState would still read the old value there. */
   const account = useRef<{ id?: string; email: string; verified: boolean } | null>(null)
-  /* What the screen after the next session read that gets an answer says,
-     such as why a link failed. It outlasts a read that gets none, so Try
-     again still says it. `signedOutOnly` says it only to a signed-out
-     browser. */
+  /* Keep the sign-in notice across a session read that got no answer,
+     so Try again still says why a link failed. */
   const pendingNotice = useRef<{
     message: string
-    at: 'form' | 'oauth'
-    signedOutOnly: boolean
+    at: 'form' | 'oauth' | 'note'
   } | null>(null)
   const autoSent = useRef(false)
-  /* The marketing site now offers Sign in and Create account side by side, and
-     they land on the same screen — the fragment is the only thing that tells
-     them apart, so `/app#signup` opens on the create-account form. Read once,
-     at mount: after that the toggle below owns the mode, and a visitor who
-     changes their mind must not be put back by an address nobody rewrote.
-     The router ignores it for free (a route fragment starts with a slash). */
-  const [mode, setMode] = useState<'in' | 'up' | 'forgot' | 'reset'>(() =>
-    location.hash === '#signup' ? 'up' : 'in',
+  const [link, setLink] = useState(() => emailLink(location))
+  const pendingInvite = useRef<string | null>(null)
+  const pendingVerification = useRef<Verification | null>(null)
+  const connectionProof = useRef<Verification | null>(null)
+  const pendingChoice = useRef<AccountChoice | undefined>(undefined)
+  const [invitation, setInvitation] = useState<Invitation | null>(null)
+  const [heldLogin, setHeldLogin] = useState<{
+    id: string
+    email: string
+    verification: Verification | null
+  } | null>(null)
+  const [mode, setMode] = useState<'in' | 'up' | 'forgot' | 'reset' | PasswordVerification>(() =>
+    location.hash === '#signup' || link?.signup ? 'up' : 'in',
   )
   /* Counts the person's moves between the gate's forms, so that a request
      answered after the person left its form leaves the screen alone. */
@@ -344,7 +402,9 @@ export function AuthGate() {
   useEffect(() => {
     shownMode.current = mode
   }, [mode])
-  const [email, setEmail] = useState('')
+  const [enteredEmail, setEmail] = useState('')
+  const challenge = typeof mode === 'object' ? mode : null
+  const email = challenge?.email ?? invitation?.email ?? enteredEmail
   const [password, setPassword] = useState('')
   /* the reset-password token, lifted off ?reset=1&token=… at mount. Only the
      mount effect sets it; a successful reset clears it. */
@@ -381,6 +441,10 @@ export function AuthGate() {
       busy ||
       !!oauth ||
       !!waiting ||
+      phase === 'inbox' ||
+      phase === 'accountChoice' ||
+      phase === 'sessionChanged' ||
+      phase === 'invitationFailed' ||
       (phase === 'signedOut' && !!(email || password || resetToken)) ||
       (phase === 'noProfile' && !!orgName),
   )
@@ -395,7 +459,7 @@ export function AuthGate() {
   }
 
   /* Every entry point must record the login because load() uses it to
-     decide whether the address still needs confirmation. */
+     decide whether the address still needs verification. */
   type SessionUser = { id?: string; email?: string; emailVerified?: boolean } | null | undefined
   function rememberAccount(user: SessionUser) {
     if (!user) return
@@ -422,6 +486,11 @@ export function AuthGate() {
   // they leave.
   function moveToForm(next: typeof mode) {
     formVisit.current++
+    if (challenge || connectionProof.current) {
+      connectionProof.current = null
+      setPassword('')
+      setShowPw(false)
+    }
     setBusy(false)
     setMode(next)
     clearMessages()
@@ -452,21 +521,130 @@ export function AuthGate() {
      signed out. Any other failure, such as a fault or a rate limit, says
      nothing about the session, so the card says Qivo could not be reached
      and offers no sign-in. */
-  async function openSession(isActive: () => boolean, choice?: CompanyChoice) {
+  async function openSession(
+    isActive: () => boolean,
+    choice?: CompanyChoice,
+    rechecking = false,
+  ): Promise<void> {
+    const action = pendingChoice.current
+    const cookie =
+      pendingInvite.current !== null || pendingVerification.current || invitation
+        ? sessionCookie()
+        : null
+    function retryChangedSession() {
+      pendingChoice.current = undefined
+      if (rechecking) return setPhase('sessionChanged')
+      return openSession(isActive, choice, true)
+    }
     const sessionResult = await withinRequestBudget((signal) =>
-      authClient.getSession({ ...NO_QUERY, fetchOptions: { signal } }),
+      authClient.getSession({
+        query: cookie === null ? NO_QUERY.query : { disableRefresh: true },
+        fetchOptions: {
+          signal,
+          onResponse({ response }) {
+            // Even without refresh, an expired session can clear a newer tab's cookie
+            // before the cross-domain plugin checks which token the request sent.
+            if (cookie === null || !response.headers.has('set-better-auth-cookie')) return
+            const readOnly = new Response(response.body, response)
+            readOnly.headers.delete('set-better-auth-cookie')
+            return readOnly
+          },
+        },
+      }),
     )
     if (!isActive()) return
+    if (cookie !== null && sessionCookie() !== cookie) return retryChangedSession()
     const { data, error } = sessionResult
     if (error && !refusesSession(error.status)) {
       console.warn('[auth] could not read the session', error.message || String(error.status))
       showUnreachable(true)
       return
     }
-    const session = error ? null : data?.session
+    let session = error ? null : data?.session
+    if (session && invitation && asciiEmail(data.user.email) !== invitation.email) {
+      pendingInvite.current ??= invitation.token
+    }
+    const token = pendingInvite.current
+    const verification = pendingVerification.current
+    if (token !== null || verification) {
+      const current = session ? { id: session.id, email: data.user.email, verification } : null
+      const same =
+        current && heldLogin && current.id === heldLogin.id && current.email === heldLogin.email
+      pendingChoice.current = undefined
+      if (!same || action !== 'stay') {
+        const details =
+          token && INVITE_TOKEN.test(token)
+            ? await withinRequestBudget(() => convex.query(api.invites.landing, { token })).catch(
+                () => undefined,
+              )
+            : null
+        if (!isActive()) return
+        if (sessionCookie() !== cookie) return retryChangedSession()
+        setHeldLogin(current)
+        if (details === undefined) {
+          if (same) pendingChoice.current = action
+          setPhase('invitationFailed')
+          return
+        }
+        const linkEmail = verification?.email
+        const invite =
+          details && token && (!linkEmail || linkEmail === details.email)
+            ? { ...details, token }
+            : null
+        setInvitation(invite)
+        const target = linkEmail ?? invite?.email
+        const unresolved = verification && !linkEmail
+        if (current && (unresolved || (target && asciiEmail(current.email) !== target))) {
+          if (same && action === 'switch' && cookie) {
+            if (!invite) pendingInvite.current = null
+            await signOutIfHeld()
+            unconfirmedNote.forgetAll()
+            if (isActive()) await openSession(isActive)
+            return
+          }
+          if (
+            verification?.expired &&
+            !link?.takeVerificationToken &&
+            token === null &&
+            data?.user.emailVerified === false
+          ) {
+            rememberAccount(data.user)
+            await load({ knownSession: sessionResult, confirmIfSeated: true })
+            return
+          }
+          setPhase('accountChoice')
+          return
+        }
+        if (token !== null && !invite && !current && !verification) {
+          setPhase('invitationInactive')
+          return
+        }
+        if (verification?.verificationToken && data?.user.emailVerified === false) session = null
+        if (!session && verification) {
+          connectionProof.current = verification.verifiedLinkToken ? verification : null
+          if (linkEmail) setEmail(linkEmail)
+          if (linkEmail && verification.verificationToken)
+            setMode({ email: linkEmail, verificationToken: verification.verificationToken })
+          else if (verification.error) showError(verification.error, 'form')
+          else setNote('Email verified. Sign in to continue.')
+          if (!invite) rememberInvite(null)
+        }
+      }
+      pendingInvite.current = null
+      pendingVerification.current = null
+      setHeldLogin(null)
+    }
+    if (session) {
+      connectionProof.current = null
+      rememberInvite(null)
+      setInvitation(null)
+    }
     const notice = pendingNotice.current
     pendingNotice.current = null
-    if (notice && (!session || !notice.signedOutOnly)) showError(notice.message, notice.at)
+    if (notice && !session) {
+      if (notice.at === 'note') setNote(notice.message)
+      else showError(notice.message, notice.at)
+    }
     if (!session) {
       account.current = null
       setPhase('signedOut')
@@ -481,13 +659,16 @@ export function AuthGate() {
     await load({ knownSession: sessionResult, companyChoice: sameLogin ? choice : undefined })
   }
 
-  function recheckSession(choice?: CompanyChoice) {
+  function recheckSession(choice?: CompanyChoice, action?: AccountChoice) {
+    if (action) pendingChoice.current = action
     clearMessages()
     setAppearanceAccount(null)
     setBootFailed(false)
     setPhase('loading')
-    void openSession(() => mounted.current, choice).catch((e) => {
-      if (mounted.current) sessionUnread(e)
+    const attempt = loadAttempt.current
+    const active = () => mounted.current && attempt === loadAttempt.current
+    void openSession(active, choice).catch((e) => {
+      if (active()) sessionUnread(e)
     })
   }
 
@@ -503,11 +684,13 @@ export function AuthGate() {
     knownSession,
     landing = 'status',
     companyChoice,
+    confirmIfSeated = false,
   }: {
     createdOrgId?: string
     knownSession?: SessionResult
     landing?: 'status' | 'billing' | 'workspace'
     companyChoice?: CompanyChoice
+    confirmIfSeated?: boolean
   }) {
     if (!mounted.current || signingOut.current) return
     const attempt = ++loadAttempt.current
@@ -544,6 +727,15 @@ export function AuthGate() {
       if (storeResult.status === 'rejected') throw storeResult.reason
       const ok = storeResult.value
       if (attempt !== loadAttempt.current) return
+      if (confirmIfSeated) {
+        if (ok) {
+          setAppearanceAccount(null)
+          setPhase('accountChoice')
+          return
+        }
+        pendingVerification.current = null
+        setHeldLogin(null)
+      }
       opening.current = null
       if (open && open.landing !== 'workspace' && P.org.id === open.orgId && !connection) {
         const billing =
@@ -561,7 +753,7 @@ export function AuthGate() {
           )
         }
       }
-      /* Seatless AND unconfirmed stops at the confirm screen, also on the way
+      /* Seatless AND unverified stops at the verification screen, also on the way
          to an assistant connection: that screen sends a provider login's
          first link, and its link returns to the connection. Checked in this order
          and only here, so a login that DOES hold a seat is never gated on
@@ -620,6 +812,13 @@ export function AuthGate() {
       // is a secret that must not sit in it, and a shared link must not carry
       // an error it did not earn
       const url = new URL(window.location.href)
+      pendingInvite.current = link?.invite ?? null
+      pendingVerification.current = null
+      pendingChoice.current = undefined
+      if (link) {
+        url.hash = ''
+        history.replaceState(history.state, '', url)
+      }
       if (handoffDesktopOAuth(url)) return
       const errorReturned = url.searchParams.has('error')
       const authError = safeCode(url.searchParams.get('error') || '')
@@ -646,6 +845,7 @@ export function AuthGate() {
         url.searchParams.has('token')
       ) {
         url.searchParams.delete('error')
+        url.searchParams.delete('error_description')
         url.searchParams.delete('reset')
         url.searchParams.delete('token')
         url.searchParams.delete('checkout')
@@ -654,21 +854,73 @@ export function AuthGate() {
       if (resetLanding) {
         // the visitor came to set a new password — that outranks any resident
         // session; the machine stays on the gate either way
+        rememberInvite(pendingInvite.current)
         if (resetTok) {
           setResetToken(resetTok)
           setMode('reset')
         } else {
-          showError(
-            authErrorText({ code: authError }, 'That reset link has expired. Request a new one.'),
-            'form',
+          const message = authErrorText(
+            { code: authError },
+            'That reset link has expired. Request a new one.',
           )
+          if (pendingInvite.current !== null) {
+            pendingNotice.current = { message, at: 'form' }
+            await openSession(() => active)
+            return
+          }
+          showError(message, 'form')
         }
         setPhase('signedOut')
         return
       }
       if (authError) console.warn('[auth] sign-in round-trip failed', { code: authError })
-      const returned = await handleOAuthReturn(errorReturned)
+      const redemption = handleOAuthReturn(errorReturned)
+      if (link) rememberInvite(link.invite, link.signup)
+      const returned = await redemption
       if (!active) return
+      const token = link?.takeVerificationToken?.()
+      if (token != null && returned === 'none' && !errorReturned) {
+        const result = token
+          ? await withinRequestBudget((signal) =>
+              authClient.verifyEmail({ query: { token }, fetchOptions: { signal } }),
+            ).catch(() => null)
+          : null
+        if (!active) return
+        const data = result?.data
+        const user = data && 'user' in data ? data.user : null
+        const email =
+          user && typeof user === 'object' && 'email' in user && typeof user.email === 'string'
+            ? asciiEmail(user.email)
+            : null
+        if (data?.status === true && !result.error) {
+          pendingVerification.current = {
+            email,
+            verifiedLinkToken: connection?.oauthQuery && email ? token : undefined,
+          }
+        } else if (
+          data?.status === false &&
+          !result.error &&
+          'passwordRequired' in data &&
+          data.passwordRequired === true &&
+          email
+        ) {
+          pendingVerification.current = { email, verificationToken: token }
+        } else {
+          const code = result?.error?.code
+          const expired = !token || code === 'TOKEN_EXPIRED' || code === 'INVALID_TOKEN'
+          pendingVerification.current = {
+            email: null,
+            expired,
+            error: expired
+              ? EXPIRED_VERIFICATION
+              : code === 'BANNED_USER'
+                ? BANNED_TEXT
+                : result?.error
+                  ? 'Couldn’t check this link. Open it again in a moment.'
+                  : 'Couldn’t check this link. Check your connection and open it again.',
+          }
+        }
+      }
       // The reason a return that another browser started carries is about
       // that browser's account, so it is not repeated here.
       const providerFailed =
@@ -682,27 +934,27 @@ export function AuthGate() {
            sign-in screen says what failed. */
         await signOutIfHeld()
         if (!active) return
+        if (pendingInvite.current !== null) {
+          pendingNotice.current = { message: providerFailed, at: 'oauth' }
+          await openSession(() => active)
+          return
+        }
         showError(providerFailed, 'oauth')
         setPhase('signedOut')
         return
       }
-      /* A dead CONFIRMATION link lands here too, and with a session still in
-         hand: the reset flow was fenced off above by its ?reset=1 marker, so
-         a token code arriving at this point can only be the verification
-         one. It used to be swallowed for anyone holding a session — the
-         visitor was returned to the app with the link silently dead. */
       const deadLink =
         returned === 'none' && (authError === 'TOKEN_EXPIRED' || authError === 'INVALID_TOKEN')
       if (deadLink)
-        pendingNotice.current = {
-          message: 'That confirmation link has expired. Send yourself a new one.',
-          at: 'form',
-          signedOutOnly: false,
+        pendingVerification.current = {
+          email: null,
+          expired: true,
+          error: 'That verification link has expired. Send yourself a new one.',
         }
       // A return this browser did not start signs nobody in, and says so
       // only to a browser that is signed out.
-      else if (authError || returned !== 'none')
-        pendingNotice.current = { message: providerFailed, at: 'oauth', signedOutOnly: true }
+      else if (returned === 'foreign' || (returned === 'none' && authError))
+        pendingNotice.current = { message: providerFailed, at: 'oauth' }
       await openSession(() => active)
     })().catch((e) => {
       if (!active) return
@@ -721,17 +973,43 @@ export function AuthGate() {
       mounted.current = false
       loadAttempt.current++
     }
-  }, [])
+  }, [link])
 
   /* A hash-only navigation does not remount the gate. Follow signup links
      even when the visitor already has the sign-in screen open. */
   useEffect(() => {
     const onHash = () => {
-      if (location.hash === '#signup') moveToForm('up')
+      const next = emailLink(location)
+      if (next || (link && phase !== 'ready' && !appearanceAccount)) {
+        const signup = next?.signup ?? location.hash === '#signup'
+        if (next) history.replaceState(null, '', location.pathname + location.search)
+        else rememberInvite(null)
+        moveToForm(signup ? 'up' : 'in')
+        setEmail('')
+        setPassword('')
+        setShowPw(false)
+        setResetToken('')
+        setInvitation(null)
+        setHeldLogin(null)
+        setAppearanceAccount(null)
+        pendingNotice.current = null
+        setPhase('loading')
+        setLink(next)
+      } else if (location.hash === '#signup') {
+        moveToForm('up')
+        if (phase === 'inbox') setPhase('signedOut')
+      }
+    }
+    const onPop = () => {
+      if (location.pathname === '/app' && !location.hash && !location.search) onHash()
     }
     window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
-  }, [])
+    window.addEventListener('popstate', onPop)
+    return () => {
+      window.removeEventListener('hashchange', onHash)
+      window.removeEventListener('popstate', onPop)
+    }
+  }, [phase, link, appearanceAccount])
 
   /* `oauth` disables BOTH provider buttons, and nothing else can clear it —
      the redirect is supposed to be the last thing that happens on this page.
@@ -781,6 +1059,11 @@ export function AuthGate() {
     // A provider sign-in that is starting signs out first, and that
     // sign-out's answer would clear the session this one stores.
     if (oauth || busy) return
+    clearMessages()
+    if (connection && !connection.oauthQuery) {
+      showError(CONNECTION_REQUEST_INVALID, 'form')
+      return
+    }
     const shown = formStillShown()
     const ended = leaveProviderSignIn()
     // a failed attempt says so, since the person may still finish that one
@@ -793,7 +1076,14 @@ export function AuthGate() {
       setBusy(false)
     }
     setBusy(true)
-    clearMessages()
+    const addr = asciiEmail(email)
+    const callbackURL = `${authReturnURL}#verify${invitation ? `?invite=${invitation.token}` : ''}`
+    function checkInbox() {
+      setEmail(addr)
+      setPassword('')
+      setPhase('inbox')
+      setBusy(false)
+    }
     if (mode === 'up') {
       // Better Auth requires a display name at sign-up; the address's local
       // part is the same fallback createOrganization uses server-side, so the
@@ -801,15 +1091,12 @@ export function AuthGate() {
       // screen would derive anyway. People rename via Settings (0116). The
       // address goes in the form Qivo stores and mails (lib/email.ts), so a
       // Unicode domain signs up as the punycode one an invitation used.
-      const addr = asciiEmail(email)
       const answer = await withinRequestBudget((signal) =>
         authClient.signUp.email({
           email: addr,
           password,
           name: addr.split('@')[0] || addr,
-          // the confirmation link's landing; unset, Better Auth encodes "/" and
-          // the confirmed visitor is dropped on the marketing home instead
-          callbackURL: authReturnURL,
+          callbackURL,
           fetchOptions: { signal },
         }),
       ).catch(() => null)
@@ -818,40 +1105,64 @@ export function AuthGate() {
       if (!answer) return failed(UNANSWERED_TEXT)
       const { data, error } = answer
       if (error) return failed(authErrorText(error, 'Sign-up failed. Try again.'))
-      // email verification is on, so there is no session yet — say so instead
-      // of dropping the user on a blank screen
-      if (!data?.token) {
-        setNote('Check your inbox to confirm the address, then sign in.')
-        setMode('in')
-        setBusy(false)
-        return
-      }
+      if (!data?.token) return checkInbox()
+      setPassword('')
       rememberAccount((data as { user?: SessionUser }).user)
     } else {
-      /* No callbackURL here, deliberately: Better Auth answers a sign-in that
-         carries one with redirect:true, and the client then NAVIGATES — every
-         password sign-in would become a full page load instead of the in-page
-         hand-off to the app. The resend it would have addressed goes out with
-         better-auth's own default landing; the confirm screen's own resend
-         (sendVerification) is the one that carries /app. */
+      const proof =
+        mode === 'in' && connectionProof.current?.email === addr ? connectionProof.current : null
+      const verificationToken = challenge?.verificationToken ?? proof?.verifiedLinkToken
       const answer = await withinRequestBudget((signal) =>
-        authClient.signIn.email({ email: asciiEmail(email), password, fetchOptions: { signal } }),
+        authClient.signIn.email({
+          email: addr,
+          password,
+          callbackURL,
+          ...(verificationToken && { verificationToken }),
+          fetchOptions: { signal },
+        }),
       ).catch(() => null)
       if (!shown()) return
       setShowPw(false)
       if (!answer) return failed(UNANSWERED_TEXT)
       const { data, error } = answer
+      if (verificationToken && error?.status === 403 && error.code === 'ACCOUNT_MISMATCH') {
+        pendingVerification.current = challenge ?? proof
+        pendingInvite.current = invitation?.token ?? null
+        moveToForm('in')
+        recheckSession()
+        return
+      }
+      if (
+        verificationToken &&
+        (error?.code === 'TOKEN_EXPIRED' || error?.code === 'INVALID_TOKEN')
+      ) {
+        moveToForm('in')
+        return failed(
+          proof
+            ? 'That verification link is invalid or expired. Reconnect from your app to sign in.'
+            : EXPIRED_VERIFICATION,
+        )
+      }
       if (error) return failed(authErrorText(error, 'Sign-in failed. Try again.'))
+      connectionProof.current = null
+      if (verificationToken) {
+        setPhase('loading')
+        setMode('in')
+        setPassword('')
+      }
       // The OAuth provider resumes authorization after password login. Its
       // client follows that validated redirect; do not mount the planner meanwhile.
       if (connection && data?.redirect && data.url) return
-      rememberAccount((data as { user?: SessionUser } | null)?.user)
+      const login = data as { token?: string | null; user?: SessionUser } | null
+      if (login?.token === null && login.user?.emailVerified === false) return checkInbox()
+      if (verificationToken) pendingVerification.current = { email: addr }
+      rememberAccount(login?.user)
     }
     // the session read gets the request deadline and ends on the card
-    await openSession(() => mounted.current).catch((e) => {
-      if (mounted.current) sessionUnread(e)
+    await openSession(() => mounted.current && shown()).catch((e) => {
+      if (mounted.current && shown()) sessionUnread(e)
     })
-    setBusy(false)
+    if (shown()) setBusy(false)
   }
 
   /* Social sign-in. On success the client follows the provider redirect and
@@ -871,6 +1182,7 @@ export function AuthGate() {
       return
     }
     leaveProviderSignIn()
+    connectionProof.current = null
     setOauth(provider)
     try {
       // A session the browser holds ends first, so a sign-in that fails on
@@ -887,9 +1199,11 @@ export function AuthGate() {
       const desktop = window.qivoDesktop
       const returnURL = desktop
         ? (await desktop.auth.beginOAuth()).callbackURL
-        : !connection && mode === 'in'
-          ? `${location.origin}${signInPath(location.pathname, location.hash)}`
-          : authReturnURL
+        : invitation
+          ? `${authReturnURL}#${mode === 'up' ? 'signup' : 'signin'}?invite=${invitation.token}`
+          : !connection && mode === 'in'
+            ? `${location.origin}${signInPath(location.pathname, location.hash)}`
+            : authReturnURL
       const callbackURL = startProviderSignIn(returnURL, provider)
       const { data, error } = await withinRequestBudget((signal) =>
         authClient.signIn.social({
@@ -966,6 +1280,7 @@ export function AuthGate() {
     clearMessages()
     const returnURL = new URL(authReturnURL)
     returnURL.searchParams.set('reset', '1')
+    if (invitation) returnURL.hash = `signin?invite=${invitation.token}`
     const answer = await withinRequestBudget((signal) =>
       authClient.requestPasswordReset({
         email: asciiEmail(email),
@@ -1014,16 +1329,23 @@ export function AuthGate() {
       showError(authErrorText(error, "Couldn't set the new password. Try again."), 'form')
       return
     }
-    setPassword('')
-    setResetToken('')
-    setNote('Password updated. Sign in with the new one.')
-    setMode('in')
+    finishReset('Password updated. Sign in with the new one.')
   }
 
-  /* The confirm screen sends the link itself, on arrival and on the button.
+  function finishReset(message?: string) {
+    setPassword('')
+    setResetToken('')
+    moveToForm('in')
+    if (pendingInvite.current !== null) {
+      if (message) pendingNotice.current = { message, at: 'note' }
+      recheckSession()
+    } else if (message) setNote(message)
+  }
+
+  /* The verification screen sends the link itself, on arrival and on the button.
      A provider registration does not mail one (convex/auth.ts), so that a
      failed send is said here, where the person is, and a returning
-     unconfirmed login would otherwise sit in front of a link that has expired
+     unverified login would otherwise sit in front of a link that has expired
      (an hour) with no way to ask for another. */
   async function sendVerification(manual: boolean) {
     const addr = account.current?.email || ''
@@ -1050,10 +1372,10 @@ export function AuthGate() {
     }
     const { error } = answer
     if (error) {
-      showError(authErrorText(error, "Couldn't send the confirmation email. Try again."), 'form')
+      showError(authErrorText(error, "Couldn't send the verification email. Try again."), 'form')
       return
     }
-    setNote('Confirmation email sent. Check your inbox and spam folder.')
+    setNote('Verification email sent. Check your inbox and spam folder.')
   }
 
   useEffect(() => {
@@ -1176,6 +1498,135 @@ export function AuthGate() {
 
   if (phase === 'loading' || phase === 'ready') return <LoadingScreen />
 
+  if (phase === 'inbox') {
+    return shell(
+      <div role="status" className="text-base leading-normal text-text-1">
+        <h1 className="mb-3 text-lg font-semibold">Check your inbox</h1>
+        <p>
+          Look for an email from Qivo at{' '}
+          <strong className="[overflow-wrap:anywhere]">{email}</strong>. Check your spam folder too.
+        </p>
+        <p className="mt-3">
+          For your first sign-in, click <strong>Verify email</strong> in the message. Use this
+          browser to sign in automatically. In another browser, enter your password to verify your
+          email and sign in.
+        </p>
+        {mode === 'up' && (
+          <p className="mt-4 text-sm text-text-2">
+            If you already have an account, you’ll get a reminder instead.
+          </p>
+        )}
+      </div>,
+    )
+  }
+
+  const invitationHeading = invitation && (
+    <h1 className="mb-2 text-pretty text-lg font-semibold leading-snug [overflow-wrap:anywhere]">
+      You’re invited to join <bdi>{invitation.org_name}</bdi>
+    </h1>
+  )
+
+  const accountButton = (action: AccountChoice, primary: boolean) => (
+    <Button
+      variant={primary ? 'primary' : 'ghost'}
+      className={primary ? 'w-full justify-center' : 'mt-2 w-full justify-center'}
+      onClick={() => recheckSession(undefined, action)}
+    >
+      {action === 'stay' ? 'Stay signed in' : 'Switch accounts'}
+    </Button>
+  )
+
+  if (phase === 'accountChoice' && heldLogin) {
+    const verification = heldLogin.verification
+    const unresolved = verification && !verification.email
+    return shell(
+      <div>
+        {invitationHeading ?? (
+          <h1 className="mb-2 text-pretty text-lg font-semibold leading-snug">
+            {verification?.error || verification?.verificationToken
+              ? 'Email verification link'
+              : 'Email verified'}
+          </h1>
+        )}
+        {verification?.error && (
+          <p role="alert" className="mb-3 text-base leading-normal text-danger">
+            {verification.expired
+              ? 'That verification link is invalid or expired.'
+              : verification.error}
+          </p>
+        )}
+        <p className="mb-5 text-base leading-normal text-text-2 [overflow-wrap:anywhere]">
+          {invitation ? (
+            <>
+              This invitation is for <strong className="text-text-1">{invitation.email}</strong>.{' '}
+            </>
+          ) : verification?.email ? (
+            <>
+              {verification.verificationToken ? 'This link is for' : 'You verified'}{' '}
+              <strong className="text-text-1">{verification.email}</strong>.{' '}
+            </>
+          ) : null}
+          You’re signed in as <strong className="text-text-1">{heldLogin.email}</strong>.
+          {verification?.expired
+            ? ' If you need a new link for another address, switch accounts and sign in with that address.'
+            : verification && !verification.email && !verification.error
+              ? ' If you verified another address, switch accounts to sign in with it.'
+              : null}
+        </p>
+        {accountButton(unresolved ? 'stay' : 'switch', true)}
+        {accountButton(unresolved ? 'switch' : 'stay', false)}
+      </div>,
+    )
+  }
+
+  if (phase === 'sessionChanged') {
+    return shell(
+      <div>
+        <h1 className="mb-2 text-pretty text-md font-semibold">Your sign-in changed</h1>
+        <p className="mb-6 text-base leading-normal text-text-2">
+          Try again to check which account is signed in.
+        </p>
+        <Button
+          variant="primary"
+          className="w-full justify-center"
+          onClick={() => recheckSession()}
+        >
+          Try again
+        </Button>
+      </div>,
+    )
+  }
+
+  if (phase === 'invitationFailed' || phase === 'invitationInactive') {
+    const retry = phase === 'invitationFailed'
+    return shell(
+      <div>
+        <h1 className="mb-2 text-pretty text-md font-semibold">
+          {retry ? "Couldn't load your invitation" : 'This invitation is no longer available'}
+        </h1>
+        <p className="mb-6 text-base leading-normal text-text-2">
+          {retry
+            ? UNANSWERED_TEXT
+            : 'If you’ve already joined, sign in. Otherwise, ask your admin for a new invitation.'}
+        </p>
+        <Button
+          variant="primary"
+          className="w-full justify-center"
+          onClick={() => {
+            if (retry) return recheckSession()
+            rememberInvite(null)
+            moveToForm('in')
+            setPhase('loading')
+            setLink(null)
+          }}
+        >
+          {retry ? 'Try again' : 'Go to sign in'}
+        </Button>
+        {heldLogin && accountButton('stay', false)}
+      </div>,
+    )
+  }
+
   // the snapshot failed to load — say THAT, and offer a retry. Never the
   // create-an-organization form: this login may well already have one.
   if (phase === 'loadFailed') {
@@ -1247,7 +1698,7 @@ export function AuthGate() {
     </div>
   )
 
-  /* Signed in, seatless, and unconfirmed. The organization form below is
+  /* Signed in, seatless, and unverified. The organization form below is
      what this used to be, and it could only ever be filled in and refused —
      so it is replaced until the address is proven, rather than dressed with a
      warning. Reload rather than a re-check: the link is usually opened on a
@@ -1256,7 +1707,7 @@ export function AuthGate() {
     return shell(
       <div>
         <div className="[font-size:var(--fs-md)] [font-weight:600] [margin-bottom:8px]">
-          Confirm your email address
+          Verify your email address
         </div>
         {account.current?.email && <SignedInAddress email={account.current.email} />}
         <div className="[color:var(--text-2)] [font-size:var(--fs-base)] [line-height:1.5] [margin-bottom:24px]">
@@ -1276,7 +1727,7 @@ export function AuthGate() {
           disabled={busy || signOutPending}
           onClick={() => void sendVerification(true)}
         >
-          {busy ? 'Sending…' : 'Resend confirmation email'}
+          {busy ? 'Sending…' : 'Resend verification email'}
         </Button>
         <Button
           type="button"
@@ -1296,7 +1747,7 @@ export function AuthGate() {
             onClick={() => reloadPage()}
             variant="unstyled"
           >
-            Already confirmed? Reload
+            Already verified? Reload
           </Button>
         </div>
       </div>,
@@ -1486,6 +1937,7 @@ export function AuthGate() {
   if (mode === 'forgot') {
     return shell(
       <form onSubmit={requestReset}>
+        {invitationHeading}
         <div className="[font-size:var(--fs-md)] [font-weight:600] [margin-bottom:8px]">
           Reset your password
         </div>
@@ -1500,7 +1952,8 @@ export function AuthGate() {
             value={email}
             autoFocus
             data-auth-reset-email
-            onChange={(e) => setEmail(e.target.value)}
+            readOnly={!!invitation}
+            onChange={invitation ? undefined : (e) => setEmail(e.target.value)}
           />
         </div>
         {error && errorLine()}
@@ -1573,11 +2026,7 @@ export function AuthGate() {
           <Button
             type="button"
             className={textLinkClass}
-            onClick={() => {
-              moveToForm('in')
-              setResetToken('')
-              setPassword('')
-            }}
+            onClick={() => finishReset()}
             variant="unstyled"
           >
             Back to sign in
@@ -1587,17 +2036,6 @@ export function AuthGate() {
     )
   }
 
-  /* The card commits to ONE story: the providers lead. Adding them made it
-     tell three at once — position said providers, colour said the accent
-     `Sign in`, and `autoFocus` put the caret past both, so the first control
-     on the screen was reachable only by Shift+Tab. So all three signals agree
-     now: the providers come first, they are the tall control (--ctl-lg against
-     the form's --ctl-md), and `autoFocus` comes OFF the email input while they
-     are rendered. The accent-filled `Sign in` stays the form's own submit, and
-     the mode toggle leaves the button ladder for a text line — it switches
-     between two screens, it is not a fourth action of equal weight, and four
-     full-width buttons of which two differ only by a border is what the ladder
-     had become. */
   const verb = mode === 'up' ? 'Sign up with' : 'Sign in with'
   const providerButton = (
     provider: 'azure' | 'google',
@@ -1626,8 +2064,8 @@ export function AuthGate() {
     </Button>
   )
 
-  return shell(
-    <form onSubmit={submit}>
+  const providers = (
+    <>
       {/* Microsoft first: Entra is the identity most of the people this is
           sold to already sign in with every morning.
           `type="button"` on both, and it is not decoration — a <button> with
@@ -1652,6 +2090,27 @@ export function AuthGate() {
         <span className="text-xs text-text-2">or</span>
         <span className="[flex:1] [height:1px] [background:var(--border)]" />
       </div>
+    </>
+  )
+
+  const fixedEmail = !!(invitation || challenge)
+  return shell(
+    <form onSubmit={submit}>
+      {invitationHeading}
+      {challenge ? (
+        <p className="mb-5 text-base leading-normal text-text-1">
+          Enter your password to verify your email and sign in.
+        </p>
+      ) : (
+        <>
+          {invitation && (
+            <p className="mb-5 text-base leading-normal text-text-2 [overflow-wrap:anywhere]">
+              Use the account for <strong className="font-medium text-text-1">{email}</strong>.
+            </p>
+          )}
+          {providers}
+        </>
+      )}
       <div className="[margin-bottom:24px]">
         <Label htmlFor="auth-email" className={labelClass}>
           Email
@@ -1661,7 +2120,8 @@ export function AuthGate() {
           className={fieldClass}
           type="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          readOnly={fixedEmail}
+          onChange={fixedEmail ? undefined : (e) => setEmail(e.target.value)}
         />
       </div>
       <div className="[margin-bottom:24px]">
@@ -1669,7 +2129,7 @@ export function AuthGate() {
           <Label htmlFor="auth-password" className={labelClass}>
             Password
           </Label>
-          {mode === 'in' && (
+          {(mode === 'in' || challenge) && (
             <Button
               type="button"
               data-auth-forgot
@@ -1686,6 +2146,7 @@ export function AuthGate() {
         <div className="[position:relative]">
           <Input
             id="auth-password"
+            autoFocus={!!challenge}
             className={`${fieldClass} pr-10`}
             type={showPw ? 'text' : 'password'}
             value={password}
@@ -1721,7 +2182,9 @@ export function AuthGate() {
             : 'Signing in…'
           : mode === 'up'
             ? 'Create account'
-            : 'Sign in'}
+            : challenge
+              ? 'Verify email and sign in'
+              : 'Sign in'}
       </Button>
       <p
         data-auth-terms
@@ -1733,11 +2196,13 @@ export function AuthGate() {
       <div className="[margin-top:24px] [text-align:center]">
         <Button
           type="button"
-          data-auth-toggle
+          data-auth-toggle={challenge ? undefined : true}
           disabled={busy || !!oauth}
           onClick={() => {
+            if (challenge) return moveToForm('in')
             const nextMode = mode === 'up' ? 'in' : 'up'
             moveToForm(nextMode)
+            if (invitation) return rememberInvite(invitation.token, nextMode === 'up')
             const url = new URL(location.href)
             url.hash = nextMode === 'up' ? 'signup' : ''
             history.replaceState(null, '', url)
@@ -1745,7 +2210,11 @@ export function AuthGate() {
           className={textLinkClass}
           variant="unstyled"
         >
-          {mode === 'up' ? 'I already have an account' : 'Create an account'}
+          {challenge
+            ? 'Back to sign in'
+            : mode === 'up'
+              ? 'I already have an account'
+              : 'Create an account'}
         </Button>
       </div>
     </form>,

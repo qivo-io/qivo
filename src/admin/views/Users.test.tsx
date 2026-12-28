@@ -211,9 +211,9 @@ describe('the Users page', () => {
     expect(summary()).toBe('6 accounts, 4 with no organization')
     expect(row('Loose').textContent).toContain('No organization')
     expect(row('Loose').textContent).toContain('banned')
-    expect(row('Fresh').textContent).toContain('unconfirmed address')
-    expect(row('Entra').textContent).toContain('unconfirmed address')
-    expect(row('Spare').textContent).not.toContain('unconfirmed address')
+    expect(row('Fresh').textContent).toContain('unverified address')
+    expect(row('Entra').textContent).toContain('unverified address')
+    expect(row('Spare').textContent).not.toContain('unverified address')
     expect(buttons('Loose')).toEqual(['Recovery link', 'Unban'])
     expect(buttons('Fresh')).toEqual(['Recovery link', 'Ban'])
     // Better Auth refuses a self-ban, on either kind of row.
@@ -344,8 +344,8 @@ describe('the Users page', () => {
     expect(names()).toEqual(['Ada'])
     expect(row('Ada').textContent).toContain('Standard user')
     await pick(role, 'all')
-    // Password sign-in refuses an unconfirmed address, and a Microsoft
-    // sign-in gets a session that asks to confirm it.
+    // Microsoft sign-in can reach "Verify your email address" even when
+    // password sign-in refuses the same address.
     await pick(access, 'can-sign-in')
     expect(names()).toEqual(['Ada', 'Entra', 'Spare'])
     await pick(access, 'no-login')

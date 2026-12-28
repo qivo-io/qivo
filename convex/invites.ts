@@ -29,9 +29,19 @@ import type { Doc, Id } from './_generated/dataModel'
 import type { ActionCtx, MutationCtx, QueryCtx } from './_generated/server'
 import { internalAction, internalMutation, internalQuery } from './_generated/server'
 import { canManageProjectUsers } from './lib/access'
+import { openInviteText, sealInviteText } from './lib/archiveCursorSeal'
+import { deletionBegun } from './lib/billingAccess'
 import { byId } from './lib/db'
 import { isDemoDeployment, refuseDemoFeature } from './lib/demo'
-import { badRequest, forbidden, notFound, orgMutation, orgQuery, rule } from './lib/functions'
+import {
+  badRequest,
+  forbidden,
+  inviteLandingQuery,
+  notFound,
+  orgMutation,
+  orgQuery,
+  rule,
+} from './lib/functions'
 import { BY_IDS_MAX, INVITE_NOT_HELD, INVITE_SENDING, LIMITS } from './lib/limits'
 import { sendInviteEmail } from './mail'
 import { audit } from './model/admin'
@@ -67,6 +77,7 @@ type Actor = Infer<typeof vActor>
 const CAP_WINDOW_MS = 3_600_000
 
 type InviteTarget = {
+  seat_id: Id<'profiles'>
   profile_id: string
   org_id: string
   org_name: string
@@ -178,6 +189,7 @@ export const targets = internalQuery({
         where: [{ field: 'email', value: email }],
       })
       out.push({
+        seat_id: seat._id,
         profile_id: seat.id,
         org_id: org.id,
         org_name: org.name,
@@ -270,9 +282,29 @@ export const settle = internalMutation({
   },
 })
 
-/* Sign in for an existing login, create an account otherwise. Both pages
- * offer the other. */
-const joinUrl = (hasAccount: boolean) => `${process.env.SITE_URL}/app${hasAccount ? '' : '#signup'}`
+async function joinUrl(target: InviteTarget) {
+  const page = target.has_account ? 'signin' : 'signup'
+  const token = await sealInviteText([target.seat_id, target.org_id, target.email].join('\n'))
+  return `${process.env.SITE_URL}/app#${page}?invite=${token}`
+}
+
+export const landing = inviteLandingQuery({
+  args: {},
+  returns: v.union(v.null(), v.object({ email: v.string(), org_name: v.string() })),
+  handler: async (ctx) => {
+    if (ctx.inviteToken === null) return null
+    const invitation = await openInviteText(ctx.inviteToken)
+    if (invitation === null) return null
+    const [id, orgId, email] = invitation.split('\n')
+    const seatId = ctx.db.normalizeId('profiles', id)
+    if (seatId === null) return null
+    const seat = await ctx.db.get(seatId)
+    if (!isInvitation(seat, false) || seat.org_id !== orgId || seat.email !== email) return null
+    if (await deletionBegun(ctx, orgId)) return null
+    const org = await byId(ctx, 'organizations', orgId)
+    return org === null ? null : { email, org_name: org.name }
+  },
+})
 
 /* Bounds a batch's wait. Letters still unsent when the budget runs out count
  * as not sent, and the console offers the sign-up link for them. */
@@ -327,7 +359,7 @@ export async function sendInvites(
         to: target.email,
         org_name: target.org_name,
         as_guest: target.as_guest,
-        url: joinUrl(target.has_account),
+        url: await joinUrl(target),
         send_key: `invite:${target.profile_id}:${newUuid()}`,
         deadline,
       })

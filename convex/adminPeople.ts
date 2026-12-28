@@ -343,7 +343,7 @@ export const userPage = platformAction({
 /* -------------------------------------------------------- orphan logins */
 
 /** A Better Auth login that no profile references, so it holds no seat in
- * any organization. It can still create one once its address is confirmed
+ * any organization. It can still create one once its address is verified
  * (`email_verified`); until then identity.ts lets it neither create an
  * organization nor take a seat. */
 type OrphanLogin = { auth_user_id: string; name: string; email: string; email_verified: boolean }
@@ -385,10 +385,9 @@ export const orphanLogins = internalQuery({
   },
 })
 
-/** `sign_in_methods` are the login's ways in (methodsPage). While its
- * address is unconfirmed, password sign-in refuses it, but a Google or
- * Microsoft sign-in still gets a session, which reaches "Confirm your email
- * address". */
+/** The Users filter needs `sign_in_methods` because password sign-in
+ * requires a verified address. Provider sign-in can start a session
+ * that reaches "Verify your email address". */
 type AdminLoginRow = OrphanLogin & AuthColumns & OwnLogin & { sign_in_methods: string[] }
 
 export type AdminLoginPage = { rows: AdminLoginRow[]; next: string | null }

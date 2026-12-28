@@ -235,17 +235,32 @@ organization admins see everything deleted in the organization
 Choose **Create an account** on the pricing or sign-in page to sign up. The
 sign-in page links to the [Terms of service](/terms/) and the
 [Privacy notice](/privacy/), and the terms apply to everyone who uses Qivo.
-Email
-confirmation links expire after one hour; **Confirm your email address** can
-send another, and so does signing in with an unconfirmed address. When Qivo
-cannot send a confirmation or reset email, the page says so and what to do
-instead of saying a link is on its way. Signing up with an address that
+After you create an account with a password, check your inbox and spam
+folder for an email from Qivo. Click **Verify email** in the browser you
+used to create the account to sign in automatically. If you open the link
+in a different browser or on another device, enter your password there
+to verify your address and sign in. Opening the link there leaves the
+account inactive until you enter the correct password. If you close or
+reload the password page, reopen the link in the email.
+
+If another account is signed in, choose **Switch accounts** to continue
+with the address in the email or **Stay signed in** to keep using the
+current account. Ignore verification emails you didn't request.
+
+Verification links expire after one hour. If you need a new link, sign
+in with your email and password. Open the new link in the browser where
+you entered your password to finish signing in automatically. On the
+**Verify your email address** screen, choose **Resend verification email**
+to request another link.
+
+If Qivo cannot send a verification or password reset email, the page
+explains what to do next. Signing up with an address that
 already has an account emails that address a note to sign in, and a password
 reset for an address with no account emails a note saying so, so the answer
 looks the same for every address. Resetting your password keeps you signed
 in on your other devices and browsers, and your connected apps, personal
-tokens and agent keys keep working. Google sign-in supplies a verified email address; Microsoft
-sign-in still requires confirmation. Choosing Google or Microsoft on the
+tokens and agent keys keep working. Google sign-in supplies a verified email address.
+Microsoft sign-in still requires verification. Choosing Google or Microsoft on the
 sign-in page first signs the browser or desktop app out of any account it is
 still signed in to. A Google or Microsoft sign-in completes only in the
 browser or desktop app where you started it, within 10 minutes. When it fails,
@@ -265,8 +280,8 @@ signed in there stays signed in as before, and a signed-out browser shows
 the return of a sign-in started in the desktop app to the desktop app. When
 Qivo cannot check whether you are signed in, because the service cannot be
 reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
-of the sign-in page. **Confirm your email address** shows the address
-you signed in with. A confirmed address claims its pending invitations.
+of the sign-in page. **Verify your email address** shows the address
+you signed in with. A verified address claims its pending invitations.
 
 If you see **Your company already uses Qivo**, check the email address
 under the heading. It's the address you signed in with. This message
@@ -480,8 +495,10 @@ Add each person with a name, email address and role, either **Org admin**,
 **Standard user** or **Viewer**. The first
 person must be an org admin, and no
 other role can be invited until the organization has one. Each person
-receives an invitation email from no-reply@qivo.io and joins by signing in or
-creating an account with that address. People keep the role on their
+receives an invitation email from no-reply@qivo.io. **Accept invitation**
+opens sign-in for an existing account or signup for a new one. Both show
+the organization and fill in the invited address, which the recipient
+cannot edit. People keep the role on their
 invitation, even if they sign in before the org admin.
 
 When you paste a name together with its address, as a mail program copies

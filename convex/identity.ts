@@ -242,7 +242,7 @@ export const createOrganization = authedMutation({
     refuseDemoFeature()
     const user = await requireLiveAuthUser(ctx)
     // 0118: "the gate every other reader of this address already had"
-    require(user.emailVerified, rule('confirm your email address before creating an organization'))
+    require(user.emailVerified, rule('verify your email address before creating an organization'))
     const mine = await seatsOf(ctx, ctx.authUserId)
     require(!mine.some(isHomeSeat), rule('you already belong to an organization'))
     const nm = cleanOrgName(name)

@@ -82,7 +82,7 @@ describe('authentication mail configuration', () => {
         to: [letter.to],
         reply_to: ['support@qivo.io'],
         subject:
-          intent === 'verify' ? 'Confirm your email address on Qivo' : 'Reset your Qivo password',
+          intent === 'verify' ? 'Verify your email address on Qivo' : 'Reset your Qivo password',
       })
       expect(JSON.parse(fetch.mock.calls[0][1].body).text).toContain(letter.url)
       const logs = JSON.stringify(vi.mocked(console.log).mock.calls)

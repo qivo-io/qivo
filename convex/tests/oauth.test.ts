@@ -1109,6 +1109,7 @@ describe('OAuth consent and resource binding', () => {
       ...body({
         email: f.profile.email,
         password: PASSWORD,
+        callbackURL: `${loginResult.url}#verify`,
         oauth_query: loginUrl.search.slice(1),
       }),
       headers: { 'Content-Type': 'application/json', Origin: APP, 'better-auth-cookie': '' },
@@ -4377,6 +4378,80 @@ describe('a connection request that runs out', () => {
       password: newPassword,
     })
     expect(signedIn.status).toBe(200)
+  })
+
+  it('verifies a signup with the password after the connection expires without resuming it', async () => {
+    const f = await fixture()
+    const { signIn } = await connectionPages(f)
+    const email = 'new.person@example.test'
+    const page = `${APP}/app/~/connect?${signIn}`
+    const details = { email, callbackURL: `${page}#verify`, oauth_query: signIn }
+    const signup = await fromConnectPage(f, '/sign-up/email', {
+      ...details,
+      password: PASSWORD,
+      name: 'New Person',
+    })
+    expect(signup.status).toBe(200)
+    const letter = JSON.parse(String(mail.mock.lastCall?.[1]?.body)) as { text: string }
+    const [url, verificationToken] = letter.text.match(/https?:\/\/\S+/)![0].split('#verify?token=')
+    expect(url).toBe(page)
+    await afterTheyRanOut(async () => {
+      const verify = () => http(f.t, `/api/auth/verify-email?token=${verificationToken}`)
+      const complete = (password: string) =>
+        fromConnectPage(f, '/sign-in/email', { ...details, password, verificationToken })
+      expect(await json(await verify())).toMatchObject({ passwordRequired: true, user: { email } })
+      const wrong = await complete('wrong password')
+      expect.soft((await json(wrong)).code).toBe('INVALID_EMAIL_OR_PASSWORD')
+      expect(wrong.headers.get('set-better-auth-cookie')).toBeNull()
+      expect((await json(await verify())).passwordRequired).toBe(true)
+      const signedIn = await complete(PASSWORD)
+      expect(signedIn.status).toBe(200)
+      expect(signedIn.headers.get('set-better-auth-cookie')).toContain('.session_token=')
+      expect(signedIn.headers.get('location')).toBeNull()
+      const result = await json(signedIn)
+      expect(result).toMatchObject({ redirect: false, user: { email, emailVerified: true } })
+      expect(result.url).toBeUndefined()
+      expect(mail).toHaveBeenCalledOnce()
+    })
+  })
+
+  it('resumes the signed connection after verifying a replacement with the password', async () => {
+    const f = await fixture()
+    const { signIn } = await connectionPages(f)
+    await f.t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: 'user',
+        where: [{ field: '_id', value: f.userId }],
+        update: { emailVerified: false },
+      },
+    })
+    const page = `${APP}/app/~/connect?${signIn}`
+    const response = await fromConnectPage(f, '/sign-in/email', {
+      email: f.profile.email,
+      password: PASSWORD,
+      callbackURL: `${page}#verify`,
+      oauth_query: signIn,
+    })
+    expect(response.status).toBe(200)
+    expect(await json(response)).toEqual({
+      token: null,
+      user: { email: f.profile.email, emailVerified: false },
+    })
+    const letter = JSON.parse(String(mail.mock.lastCall?.[1]?.body)) as { text: string }
+    const [url, fragment] = letter.text.match(/https?:\/\/\S+/)![0].split('#')
+    expect(url).toBe(page)
+    expect(fragment).toMatch(/^verify\?token=[\w.-]+$/)
+    const signedIn = await fromConnectPage(f, '/sign-in/email', {
+      email: f.profile.email,
+      password: PASSWORD,
+      callbackURL: `${page}#verify`,
+      oauth_query: signIn,
+      verificationToken: fragment.slice('verify?token='.length),
+    })
+    expect(signedIn.status).toBe(200)
+    expect(signedIn.headers.get('set-better-auth-cookie')).toContain('.session_token=')
+    expect(new URL((await json(signedIn)).url as string).pathname).toBe('/app/~/connect')
+    expect(mail).toHaveBeenCalledOnce()
   })
 
   it('sends a confirmation email asked for on a connection page whose request ran out', async () => {

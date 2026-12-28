@@ -7,7 +7,7 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin } from 'better-auth/plugins'
 import { anonymous } from 'better-auth/plugins/anonymous'
 import { makeFunctionReference } from 'convex/server'
-import { components, internal } from './_generated/api'
+import { api, components, internal } from './_generated/api'
 import type { DataModel } from './_generated/dataModel'
 import authConfig from './auth.config'
 import { authTriggers } from './authTriggers'
@@ -29,6 +29,7 @@ import {
   requireSiteUrl,
   SCHEMA_ONLY_ORIGIN,
 } from './lib/deployment'
+import { firstSignIn } from './lib/firstSignIn'
 import { rekeyMicrosoftAccount } from './lib/microsoftAccounts'
 import { oauthAdapter } from './lib/oauthAdapter'
 import {
@@ -157,7 +158,9 @@ export const createAuthOptions = (
   if (environment === 'demo' && !demo)
     throw new Error('The demo environment requires APP_MODE=demo')
   if (demo) requireDemoDeployment()
+  const origins = appOrigins(opts)
   const mail: AuthMailState = { outcome: null }
+  const firstLogin = firstSignIn(origins, mail)
   const deliver = async (intent: AuthLetterIntent, to: string, url: string) => {
     const outcome = await sendAuthLetter({ intent, to, url })
     recordAuthMail(mail, outcome)
@@ -179,7 +182,7 @@ export const createAuthOptions = (
     baseURL: process.env.CONVEX_SITE_URL,
     /* crossDomain does not feed ctx.trustedOrigins — must be explicit or
      * originCheck rejects OAuth/reset redirects back to the app. */
-    trustedOrigins: appOrigins(opts),
+    trustedOrigins: origins,
     database: oauthAdapter(authComponent.adapter(ctx)),
     hooks: demo ? {} : oauthHooks(ctx),
     session: demo ? { expiresIn: DEMO_TTL_MS / 1_000, disableSessionRefresh: true } : undefined,
@@ -253,11 +256,15 @@ export const createAuthOptions = (
         if (recovery) Object.assign(recovery, { url, user_id: user.id })
         else await deliver('reset', user.email, url)
       },
-      /* A sign-up for an address that already has an account mails that
-       * account a note instead of a link, so every sign-up sends one letter
-       * (lib/authMail.ts). */
+      /* Every sign-up sends one letter so mail failures cannot reveal
+       * whether the address already has an account (lib/authMail.ts). */
       onExistingUserSignUp: async ({ user }) => {
-        await deliver('existing', user.email, `${siteUrl}/app`)
+        const token = firstLogin.invitationToken()
+        const invitation = token
+          ? await ctx.runQuery(api.invites.landing, { token }).catch(() => null)
+          : null
+        const hash = invitation?.email === user.email ? `#signin?invite=${token}` : ''
+        await deliver('existing', user.email, `${siteUrl}/app${hash}`)
       },
     },
     emailVerification: {
@@ -272,12 +279,15 @@ export const createAuthOptions = (
        * on its own. */
       sendOnSignUp: !demo,
       sendOnSignIn: !demo,
-      sendVerificationEmail: async ({ user, url }) => {
+      beforeEmailVerification: firstLogin.beforeEmailVerification,
+      afterEmailVerification: firstLogin.afterEmailVerification,
+      sendVerificationEmail: async ({ user, url, token }) => {
         const endpoint = await currentEndpoint()
         if (registersThroughProvider(endpoint?.path)) return
         // a resend without a session is refused for every address (lib/authMail.ts)
         if (endpoint?.path === RESEND && !endpoint.context.session) return
-        await deliver('verify', user.email, url)
+        const link = endpoint && (await firstLogin.verificationLink(endpoint, user, token))
+        await deliver('verify', user.email, link ?? url)
       },
     },
     /* Each provider joins only once its OAuth app is registered and its env
@@ -336,6 +346,7 @@ export const createAuthOptions = (
         jwt: { definePayload: tokenPayload(ctx, demo) },
       }),
       ...(!demo ? [qivoOAuthProvider(ctx, siteUrl, opts?.schemaOnly)] : []),
+      firstLogin.plugin,
       crossDomain({ siteUrl }),
       ...(recovery
         ? []

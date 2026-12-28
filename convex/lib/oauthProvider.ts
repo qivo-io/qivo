@@ -442,8 +442,8 @@ async function admitClientRegistration(ctx: GenericCtx<DataModel>, body: unknown
 
 /** Whether `body` carries no signed authorization request (`oauth_query`),
  * or one that passes the provider's own check of its signature and time. */
-async function signedRequestHolds(body: Record<string, unknown> | undefined, secret: string) {
-  const query = body?.oauth_query
+async function signedRequestHolds(body: Record<string, unknown>, secret: string) {
+  const query = body.oauth_query
   return !query || (typeof query === 'string' && (await verifyOAuthQueryParams(query, secret)))
 }
 
@@ -451,7 +451,8 @@ async function signedRequestHolds(body: Record<string, unknown> | undefined, sec
  * with the sentence the connection page shows for it. The provider would
  * refuse them with a bare invalid_signature, which the app could only answer
  * with its general failure. A Google or Microsoft sign-in is refused here,
- * before the trip to the provider. */
+ * before the trip to the provider. A password sign-in that completes email
+ * verification can still finish after the connection expires. */
 const REFUSES_STALE_REQUEST = new Set([
   '/sign-in/email',
   '/sign-up/email',
@@ -513,21 +514,24 @@ export function oauthHooks(ctx: GenericCtx<DataModel>) {
       // The app's OAuth client adds the connection page's signed
       // authorization request (oauth_query) to every POST from that page.
       const signed = requestBody(endpoint.body)
-      if (
-        REFUSES_STALE_REQUEST.has(endpoint.path) &&
-        !(await signedRequestHolds(signed, endpoint.context.secret))
-      )
-        throw new APIError('BAD_REQUEST', {
-          error: 'invalid_request',
-          error_description: CONNECTION_REQUEST_INVALID,
-        })
+      const redeeming = endpoint.path === '/cross-domain/one-time-token/verify'
       if (
         signed &&
-        (DROPS_REQUEST.has(endpoint.path) ||
-          (endpoint.path === '/cross-domain/one-time-token/verify' &&
-            !(await signedRequestHolds(signed, endpoint.context.secret))))
-      )
+        (redeeming || REFUSES_STALE_REQUEST.has(endpoint.path)) &&
+        !(await signedRequestHolds(signed, endpoint.context.secret))
+      ) {
+        if (endpoint.path === '/sign-in/email' && typeof signed.verificationToken === 'string') {
+          // Without the signed request, Better Auth would redirect back to #verify.
+          if (typeof signed.callbackURL === 'string') delete signed.callbackURL
+        } else if (!redeeming) {
+          throw new APIError('BAD_REQUEST', {
+            error: 'invalid_request',
+            error_description: CONNECTION_REQUEST_INVALID,
+          })
+        }
         delete signed.oauth_query
+      }
+      if (signed && DROPS_REQUEST.has(endpoint.path)) delete signed.oauth_query
       if (endpoint.path === '/oauth2/authorize') {
         // Provider 1.6 drops `resource` from its parsed authorize schema. Read
         // the actual URL before that loss, including repeated parameters.

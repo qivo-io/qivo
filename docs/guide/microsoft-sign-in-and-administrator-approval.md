@@ -36,7 +36,7 @@ Microsoft approval does not add everyone in your Microsoft organization to
 Qivo, assign Qivo roles or grant access to projects. A Qivo admin still
 [invites people](./working-together.md#who-a-person-is) and manages
 [project access](./who-sees-what-the-access-model.md). Sign in with the email
-address invited to Qivo and complete Qivo's email confirmation when prompted.
+address invited to Qivo and verify it when Qivo asks.
 
 Connecting an AI assistant has a separate approval in Qivo. After Microsoft
 sign-in works, continue the assistant's connection flow and review its Qivo
@@ -57,7 +57,7 @@ or the [agent authentication guide](https://qivo.io/auth.md).
 - **Qivo says Sign-in failed. Try again.** Choose **Sign in with Microsoft**
   again in the browser or desktop app you use Qivo in, and finish within 10
   minutes. Qivo completes a sign-in only where it started.
-- **Qivo asks you to confirm your email.** Complete Qivo's confirmation email.
+- **Qivo asks you to verify your email.** Choose **Verify email** in the message from Qivo.
   Microsoft sign-in still requires this step, even after administrator approval.
 - **You can sign in but cannot see your organization's work.** Ask a Qivo
   organization admin to check your invitation, account email and project
