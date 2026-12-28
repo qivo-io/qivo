@@ -3,10 +3,12 @@ import { type Infer, v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { digestText, sealInvitationAccess } from '../lib/archiveCursorSeal'
+import { byId } from '../lib/db'
 import { refuseDemoFeature } from '../lib/demo'
 import { notFound, rule } from '../lib/functions'
 import { limitedEmail } from '../lib/limitRules'
 import { namedCeiling, readGuard } from '../lib/namedPages'
+import { sameReference } from './deletedItems'
 import { organizationSeat } from './people'
 
 export const vInvitationAccess = v.object({
@@ -51,6 +53,38 @@ async function accessConfirmation(ctx: QueryCtx, seat: Doc<'profiles'>, email: s
     }
   }
 
+  async function lookup<D extends GenericDocument>(read: () => Promise<D | null>) {
+    const doc = await guard.lookup(read)
+    if (guard.full) throw incomplete()
+    return doc
+  }
+
+  const items = new Map<string, Doc<'deleted_items'> | null>()
+  async function retained(itemId: string) {
+    const cached = items.get(itemId)
+    if (cached !== undefined) return cached
+    let item = await lookup(() => byId(ctx, 'deleted_items', itemId))
+    if (
+      !item ||
+      item.org_id !== seat.org_id ||
+      item.kind !== 'project' ||
+      item.state === 'purging' ||
+      item.state === 'stuck'
+    ) {
+      item = null
+    } else if (item.state === 'restoring') {
+      const job = await lookup(() =>
+        ctx.db
+          .query('deleted_item_jobs')
+          .withIndex('by_item', (q) => q.eq('item_id', itemId))
+          .unique(),
+      )
+      if (job?.phase === 'restore_grants' && job.granted) item = null
+    }
+    items.set(itemId, item)
+    return item
+  }
+
   const assignments: (string | boolean)[][] = []
   const grants = ctx.db
     .query('project_access')
@@ -62,6 +96,26 @@ async function accessConfirmation(ctx: QueryCtx, seat: Doc<'profiles'>, email: s
   for await (const project of checked(led)) {
     assignments.push(['lead', project.id])
   }
+  const storedGrants = ctx.db
+    .query('deleted_rows')
+    .withIndex('by_org_table_profile', (q) =>
+      q.eq('org_id', seat.org_id).eq('table', 'project_access').eq('row.doc.profile_id', seat.id),
+    )
+  for await (const { row, item_id } of checked(storedGrants)) {
+    if (row.table !== 'project_access') throw incomplete()
+    const item = await retained(item_id)
+    if (item && sameReference(seat, item)) {
+      assignments.push(['storedGrant', item_id, row.doc.project_id, row.doc.level])
+    }
+  }
+  const storedLeads = ctx.db
+    .query('deleted_rows')
+    .withIndex('by_org_lead', (q) => q.eq('org_id', seat.org_id).eq('lead_id', seat.id))
+  for await (const { row, item_id } of checked(storedLeads)) {
+    if (row.table !== 'projects' || row.doc.lead_id !== seat.id) throw incomplete()
+    const item = await retained(item_id)
+    if (item && sameReference(seat, item)) assignments.push(['storedLead', item_id, row.doc.id])
+  }
   const memberships = ctx.db
     .query('team_members')
     .withIndex('by_profile', (q) => q.eq('profile_id', seat.id))
@@ -72,6 +126,24 @@ async function accessConfirmation(ctx: QueryCtx, seat: Doc<'profiles'>, email: s
       .withIndex('by_team', (q) => q.eq('team_id', member.team_id))
     for await (const share of checked(shares)) {
       assignments.push(['share', member.team_id, share.project_id, share.level])
+    }
+    const storedShares = ctx.db
+      .query('deleted_rows')
+      .withIndex('by_org_table_team', (q) =>
+        q
+          .eq('org_id', seat.org_id)
+          .eq('table', 'project_team_access')
+          .eq('row.doc.team_id', member.team_id),
+      )
+    let team: Doc<'teams'> | null | undefined
+    for await (const { row, item_id } of checked(storedShares)) {
+      if (row.table !== 'project_team_access') throw incomplete()
+      if (team === undefined) team = await lookup(() => byId(ctx, 'teams', member.team_id))
+      const item = await retained(item_id)
+      if (item && sameReference(team, item)) {
+        const { team_id, project_id, level } = row.doc
+        assignments.push(['storedShare', item_id, team_id, project_id, level])
+      }
     }
   }
   if (assignments.length === 0) return null

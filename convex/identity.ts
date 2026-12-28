@@ -6,6 +6,7 @@
 
 import { v } from 'convex/values'
 import { components } from './_generated/api'
+import type { Doc } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { internalMutation } from './_generated/server'
 import { requireLiveAuthUser } from './lib/authUser'
@@ -19,6 +20,7 @@ import { cutText, DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS } from './lib/limits'
 import { named } from './lib/nameKey'
 import { needsCompany, seatAccess } from './lib/signInPolicy'
 import { enrollOrganization } from './model/billing'
+import { sameReference } from './model/deletedItems'
 import {
   cleanOrgName,
   createStarterLabels,
@@ -31,12 +33,80 @@ import {
   newUuid,
 } from './model/orgs'
 import { byClaimOrder, cleanName } from './model/people'
+import { syncLeads } from './model/projectNav'
 
 const seatsOf = (ctx: QueryCtx, authUserId: string) =>
   ctx.db
     .query('profiles')
     .withIndex('by_auth', (q) => q.eq('auth_user_id', authUserId))
     .collect()
+
+/* A Viewer can still have User grants from before the demotion. A guest
+ * has no Viewer ceiling, so enforce it on both copies of a grant while a
+ * restore can hold it in the live table and in Deleted items at once. */
+async function keepViewerAccess(ctx: MutationCtx, seat: Doc<'profiles'>) {
+  const incomplete = () =>
+    rule('Qivo could not finish checking this invitation’s access. Contact support@qivo.io.')
+  let checked = 0
+  async function* bounded<T>(rows: AsyncIterable<T>) {
+    for await (const row of rows) {
+      if (checked++ % 32 === 0 && (await usedMoreThan(ctx, 0.75))) throw incomplete()
+      yield row
+    }
+  }
+  const grants = ctx.db
+    .query('project_access')
+    .withIndex('by_profile', (q) => q.eq('profile_id', seat.id))
+  for await (const grant of bounded(grants)) {
+    if (grant.level === 'user') await ctx.db.patch(grant._id, { level: 'viewer' })
+  }
+
+  const items = new Map<string, Doc<'deleted_items'> | null>()
+  async function retained(id: string) {
+    const cached = items.get(id)
+    if (cached !== undefined) return cached
+    const item = await byId(ctx, 'deleted_items', id)
+    const kept = item && item.state !== 'purging' && sameReference(seat, item) ? item : null
+    items.set(id, kept)
+    return kept
+  }
+  const stored = ctx.db
+    .query('deleted_rows')
+    .withIndex('by_org_table_profile', (q) =>
+      q.eq('org_id', seat.org_id).eq('table', 'project_access').eq('row.doc.profile_id', seat.id),
+    )
+  for await (const { _id, row, item_id } of bounded(stored)) {
+    if (row.table !== 'project_access') throw incomplete()
+    if (row.doc.level === 'user' && (await retained(item_id))) {
+      await ctx.db.patch(_id, { row: { ...row, doc: { ...row.doc, level: 'viewer' } } })
+    }
+  }
+
+  const leads = ctx.db
+    .query('deleted_rows')
+    .withIndex('by_org_lead', (q) => q.eq('org_id', seat.org_id).eq('lead_id', seat.id))
+  for await (const { _id, row, item_id } of bounded(leads)) {
+    if (row.table !== 'projects' || row.doc.lead_id !== seat.id) throw incomplete()
+    const item = await retained(item_id)
+    if (!item) continue
+    const doc = { ...row.doc, lead_id: undefined }
+    await ctx.db.patch(_id, { lead_id: undefined, row: { ...row, doc } })
+    // A restore may already have written the lead's navigation rows. Its
+    // reveal will no longer find this lead to bring those rows in line.
+    if (item.state === 'restoring') {
+      await syncLeads(ctx, doc.id, [seat.id], async (id) => {
+        if (id === doc.id) return doc
+        const parent = await byId(ctx, 'projects', id)
+        if (parent) return parent
+        const root = await ctx.db
+          .query('deleted_rows')
+          .withIndex('by_row', (q) => q.eq('table', 'projects').eq('row_id', id))
+          .unique()
+        return root?.item_id === item_id && root.row.table === 'projects' ? root.row.doc : null
+      })
+    }
+  }
+}
 
 /* Claim in invitation order. A deactivated invitation waits until it is
  * active again, so it cannot give the login a home it cannot open. */
@@ -71,6 +141,7 @@ export async function claimSeatsForLogin(
     // one HOME seat per login: a second non-guest adoption becomes a guest seat
     const hasHome = pendingHome || mine.some((p) => p.org_role !== 'guest')
     const role = seat.org_role !== 'guest' && hasHome ? 'guest' : seat.org_role
+    if (role === 'guest' && seat.org_role === 'viewer') await keepViewerAccess(ctx, seat)
     // A role change clears the project-creation right (profiles.update).
     await ctx.db.patch(seat._id, {
       auth_user_id: userId,

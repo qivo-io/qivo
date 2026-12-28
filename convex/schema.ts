@@ -2511,6 +2511,8 @@ export default defineSchema({
     .index('by_item_table_owner', ['item_id', 'table', 'owner_id'])
     .index('by_item_owner', ['item_id', 'owner_id'])
     .index('by_item_table_grantee', ['item_id', 'table', 'grantee'])
+    .index('by_org_table_profile', ['org_id', 'table', 'row.doc.profile_id'])
+    .index('by_org_table_team', ['org_id', 'table', 'row.doc.team_id'])
     .index('by_row', ['table', 'row_id'])
     // one task's stored rows of a table, whichever item holds them. A
     // project item can store them before the task.
