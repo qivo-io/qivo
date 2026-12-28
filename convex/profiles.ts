@@ -512,14 +512,22 @@ async function updateProfile(
  * (profileRemovals.ts). The 'removed' narration is the caller's, after the
  * cascade. */
 export const remove = accessRemovalMutation({
-  args: { id: v.string() },
-  handler: async (ctx, { id }) => {
+  args: { id: v.string(), expected_invitation_email: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, { id, expected_invitation_email }) => {
     const now = new Date().toISOString()
     const target = await organizationSeat(ctx, id)
     if (target === null || target.org_id !== ctx.me.org_id || ctx.me.org_role !== 'admin') {
       throw rule('user not found')
     }
     if (target.id === ctx.me.id) throw rule('you cannot remove yourself')
+    if (
+      expected_invitation_email !== undefined &&
+      (target.kind !== 'person' ||
+        target.auth_user_id !== undefined ||
+        (target.email ?? null) !== expected_invitation_email)
+    ) {
+      throw rule('The invitation changed. Check the recipient before removing them.')
+    }
     if (target.org_role === 'admin' && target.active)
       await assertNotLastAdmin(ctx, target, 'remove')
     await removeProfile(ctx, { profile: target, now })

@@ -16828,12 +16828,11 @@ const PLANNER = {
      copy names the id until they do. Archived tasks, comments, messages and
      the removed profile's subscriptions are cleared later in the background,
      and this client holds only its own subscriptions. The server also owns
-     the avatar bytes, so there is no client-side reap. `shown` is the
-     person's organization as the page showed it, which the removal goes to
-     whether or not the store holds the person; the store paints only where
-     it does. The server refuses the last admin over the whole organization
+     the avatar bytes, so there is no client-side reap. The page supplies
+     the organization and any pending recipient even when the store does
+     not hold the person. The server refuses the last admin over the whole organization
      (assertNotLastAdmin). Resolves whether the server accepted it. */
-  removeUser: (id: string, shown: { orgId: string }): Promise<boolean> => {
+  removeUser: (id: string, shown: PersonShown): Promise<boolean> => {
     if (id === CURRENT_USER) return Promise.resolve(false)
     // removal only takes access away, so it goes on while edits are paused,
     // unless every seat is gone
@@ -16847,7 +16846,12 @@ const PLANNER = {
     // the server clears the person from tasks, grants and leads in one
     // transaction, so the rows the workspace holds clear at once, though
     // the store holds the person only when they are the signed-in one
-    return send(api.profiles.remove, { org_id: shown.orgId, id }, view)
+    const target = { org_id: shown.orgId, id }
+    return send(
+      api.profiles.remove,
+      shown.pending ? { ...target, expected_invitation_email: shown.email ?? null } : target,
+      view,
+    )
   },
 
   /* Roles are viewer / user / lead; exactly one lead per project (the

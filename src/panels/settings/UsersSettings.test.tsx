@@ -986,6 +986,55 @@ describe('kept rows', () => {
     expect(find('[data-agent-keys="atlas"] [data-fresh-key]').textContent).toBe(secret)
   })
 
+  it.each(['user', 'guest'] as const)(
+    'requires two new presses to remove a corrected %s invitation',
+    async (org_role) => {
+      await load((s) => {
+        s.profiles.push(person('lee', 'Lee Park', { org_role, auth_user_id: undefined }))
+      })
+      await show()
+      const lee = snap.profiles.find((p) => p.id === 'lee')
+      if (!lee) throw new Error('Missing invitation')
+      const remove = find<HTMLButtonElement>('[data-user-row="lee"] button[aria-label^="Remove"]')
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      await act(async () => remove.click())
+      expect(remove.textContent).toContain('Delete?')
+      lee.email = 'lee.park@example.test'
+      await act(async () => server.rerun())
+      vi.advanceTimersByTime(1000)
+      await act(async () => remove.click())
+      expect(pending).toHaveLength(0)
+      expect(remove.textContent).toContain('Delete?')
+      vi.advanceTimersByTime(1000)
+      await act(async () => remove.click())
+      expect(pending).toMatchObject([
+        {
+          name: 'profiles:remove',
+          args: { id: 'lee', expected_invitation_email: 'lee.park@example.test' },
+        },
+      ])
+    },
+  )
+
+  it('disarms removal when an invitation is claimed at the same address', async () => {
+    await load()
+    await show()
+    const anna = snap.profiles.find((p) => p.id === 'anna')
+    if (!anna) throw new Error('Missing invitation')
+    const remove = find<HTMLButtonElement>('[data-user-row="anna"] button[aria-label^="Remove"]')
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    await act(async () => remove.click())
+    anna.auth_user_id = 'joined'
+    await act(async () => server.rerun())
+    vi.advanceTimersByTime(1000)
+    await act(async () => remove.click())
+    expect(pending).toHaveLength(0)
+    expect(remove.textContent).toContain('Delete?')
+    vi.advanceTimersByTime(1000)
+    await act(async () => remove.click())
+    expect(pending[0].args).toEqual({ org_id: anna.org_id, id: 'anna' })
+  })
+
   it('hides a row removed here while its removal is on its way, and shows it again after a refusal', async () => {
     await load((s) => s.profiles.push(...people(3)))
     await show()
@@ -2748,6 +2797,24 @@ describe("An invitation's address", () => {
       field.blur()
     })
   }
+
+  it('blocks removal until a rejected address edit is resolved and requires a fresh press', async () => {
+    await load()
+    await show()
+    const remove = find<HTMLButtonElement>('[data-user-row="anna"] button[aria-label^="Remove"]')
+    await click(remove)
+    const field = await edit()
+    expect(remove.disabled).toBe(true)
+    await refuse()
+    expect(field.value).toBe('anna@example.test')
+    expect(remove.disabled).toBe(true)
+    await act(async () => field.focus())
+    await type(field, '')
+    await act(async () => field.blur())
+    expect(field.value).toBe('anna@xn--bcher-kva.de')
+    expect(remove.disabled).toBe(false)
+    expect(remove.textContent).not.toContain('Delete?')
+  })
 
   it.each([true, false])('blocks a stale role choice when active becomes %s', async (active) => {
     await load()

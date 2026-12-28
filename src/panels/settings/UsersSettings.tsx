@@ -744,6 +744,63 @@ function PersonSignIn({
   )
 }
 
+function RemoveUserButton({
+  user,
+  ctx,
+  blocked,
+}: {
+  user: ShownPerson
+  ctx: RowContext
+  blocked?: string
+}) {
+  const { id, pending, email, name } = user
+  const guest = user.orgRole === 'guest'
+  const { armed, disarm, press } = ctx.confirm
+  const key = JSON.stringify([user.orgId, id, guest, pending, pending ? email : null])
+  const previous = useRefS(key)
+  React.useLayoutEffect(() => {
+    if (armed === previous.current && (armed !== key || blocked)) disarm()
+    previous.current = key
+  }, [armed, blocked, disarm, key])
+  const arm = armed === key && !blocked
+  const label =
+    blocked ??
+    (guest
+      ? arm
+        ? 'Click again to remove this guest'
+        : 'Remove guest. They lose every project shared with them.'
+      : arm
+        ? 'Click again to confirm removal'
+        : 'Remove from the organization, or switch them to Inactive to keep their history intact')
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size={arm ? 'sm' : 'icon-sm'}
+      disabled={!!blocked}
+      style={{ color: arm ? 'var(--danger)' : undefined, opacity: blocked ? 0.35 : 1 }}
+      className="[flex-shrink:0]"
+      aria-label={label}
+      title={label}
+      onClick={() => {
+        if (blocked) return
+        press(key, () =>
+          ctx.onRemove(id, P.removeUser(id, user), () =>
+            window.showToast?.(
+              guest
+                ? `${email || name} no longer has access`
+                : `${name} removed from the organization`,
+            ),
+          ),
+        )
+      }}
+    >
+      <Icon name="trash" size={16} />
+      {arm && 'Delete?'}
+    </Button>
+  )
+}
+
 /* One person or agent of the list, by id. While the store holds the
    profile, the row paints it and every control writes; otherwise it shows
    `answer` read-only and its controls wait (WAITING). `note` marks a kept
@@ -773,8 +830,15 @@ function UserRow({
   const waiting = forceWaiting
   const isSelf = id === P.CURRENT_USER
   const lastAdmin = u.orgRole === 'admin' && u.active && (ctx.admins === null || ctx.admins <= 1)
-  const blocked = isSelf || lastAdmin || waiting
-  const arm = ctx.confirm.armed === `u:${id}`
+  const removeBlocked = waiting
+    ? WAITING
+    : isSelf
+      ? "You can't remove yourself"
+      : lastAdmin
+        ? 'Add another admin first'
+        : ctx.addressHeld(id)
+          ? 'Save or discard the address edit before removing this person.'
+          : undefined
   const open = ctx.openKeys === id
   const learn = (fields: Partial<SettingsPersonRow>) => ctx.learn(id, fields)
   return (
@@ -854,50 +918,7 @@ function UserRow({
           waiting={waiting}
           onAccepted={learn}
         />
-        <Button
-          type="button"
-          variant="ghost"
-          size={arm ? 'sm' : 'icon-sm'}
-          disabled={blocked}
-          style={{
-            opacity: blocked ? 0.35 : 1,
-            color: arm ? 'var(--danger)' : undefined,
-          }}
-          className="[flex-shrink:0]"
-          aria-label={
-            waiting
-              ? WAITING
-              : isSelf
-                ? "You can't remove yourself"
-                : lastAdmin
-                  ? 'Add another admin first'
-                  : arm
-                    ? 'Click again to confirm removal'
-                    : 'Remove from the organization, or switch them to Inactive to keep their history intact'
-          }
-          title={
-            waiting
-              ? WAITING
-              : isSelf
-                ? "You can't remove yourself"
-                : lastAdmin
-                  ? 'Add another admin first'
-                  : arm
-                    ? 'Click again to confirm removal'
-                    : 'Remove from the organization, or switch them to Inactive to keep their history intact'
-          }
-          onClick={() => {
-            if (blocked) return
-            ctx.confirm.press(`u:${id}`, () =>
-              ctx.onRemove(id, P.removeUser(id, { orgId: u.orgId }), () =>
-                window.showToast?.(`${u.name} removed from the organization`),
-              ),
-            )
-          }}
-        >
-          <Icon name="trash" size={16} />
-          {arm && 'Delete?'}
-        </Button>
+        <RemoveUserButton user={u} ctx={ctx} blocked={removeBlocked} />
       </div>
       {u.isAgent && !DEMO_MODE && open && (
         <AgentKeyPanel agent={u} shownAt={ctx.shownAt} onKeysChanged={ctx.onKeysChanged} />
@@ -930,7 +951,6 @@ function GuestRow({
   const u = rowShown(id, answer)
   if (!u) return null
   const waiting = forceWaiting
-  const arm = ctx.confirm.armed === `g:${id}`
   const projects = answer?.guest ?? null
   return (
     <div
@@ -978,41 +998,7 @@ function GuestRow({
         onUnsaved={ctx.onUnsaved('hours')}
         onAccepted={(fields) => ctx.learn(id, fields)}
       />
-      {/* revoking the seat removes every grant with it; the two clicks
-          match every other destructive control */}
-      <Button
-        type="button"
-        variant="ghost"
-        size={arm ? 'sm' : 'icon-sm'}
-        disabled={waiting}
-        style={{ color: arm ? 'var(--danger)' : undefined, opacity: waiting ? 0.35 : 1 }}
-        className="[flex-shrink:0]"
-        aria-label={
-          waiting
-            ? WAITING
-            : arm
-              ? 'Click again to remove this guest'
-              : 'Remove guest. They lose every project shared with them.'
-        }
-        title={
-          waiting
-            ? WAITING
-            : arm
-              ? 'Click again to remove this guest'
-              : 'Remove guest. They lose every project shared with them.'
-        }
-        onClick={() => {
-          if (waiting) return
-          ctx.confirm.press(`g:${id}`, () =>
-            ctx.onRemove(id, P.removeUser(id, { orgId: u.orgId }), () =>
-              window.showToast?.(`${u.email || u.name} no longer has access`),
-            ),
-          )
-        }}
-      >
-        <Icon name="trash" size={16} />
-        {arm && 'Delete?'}
-      </Button>
+      <RemoveUserButton user={u} ctx={ctx} blocked={waiting ? WAITING : undefined} />
     </div>
   )
 }

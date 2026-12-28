@@ -798,6 +798,37 @@ describe('profiles.deactivate', () => {
 })
 
 describe('profiles.remove', () => {
+  it('keeps a corrected invitation until removal names its current recipient', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const org_id = f.org.id
+    const email = 'elin.strand@example.se'
+    const { id } = await plantSeat(t, { org_id, name: 'Elin Strand', email })
+    const remove = (expected_invitation_email: string) =>
+      as(t, f.admin).mutation(api.profiles.remove, { org_id, id, expected_invitation_email })
+    await expectRefusal(remove('elin@example.se'), 'rule', /invitation changed/)
+    expect(await profileById(t, id)).toMatchObject({ email })
+    await remove(email)
+    expect(await profileById(t, id)).toBeNull()
+  })
+
+  it('keeps a guest who claimed the invitation at the same address', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const org_id = f.org.id
+    const { id, email } = f.guest
+    await expectRefusal(
+      as(t, f.admin).mutation(api.profiles.remove, {
+        org_id,
+        id,
+        expected_invitation_email: email,
+      }),
+      'rule',
+      /invitation changed/,
+    )
+    expect(await profileById(t, id)).toMatchObject({ auth_user_id: f.guest.auth_user_id })
+  })
+
   it('folds no-row/foreign/non-admin into ONE sentence; self refused; cascade + removed narration', async () => {
     vi.useFakeTimers()
     onTestFinished(() => {

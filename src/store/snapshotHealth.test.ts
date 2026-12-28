@@ -423,7 +423,7 @@ describe('snapshot trouble', () => {
     expect(P.updateUser('seat-a', { active: false }, {}, shownOf(snapshot, 'seat-a'))).toBe(true)
     // the removal goes out, which sentNames shows; it resolves once the
     // server answers
-    void P.removeUser('seat-b', { orgId: P.homeOrg })
+    void P.removeUser('seat-b', shownOf(snapshot, 'seat-b'))
     // a role change or a new credential is an ordinary edit and pauses
     expect(P.updateUser('seat-a', { orgRole: 'viewer' }, {}, shownOf(snapshot, 'seat-a'))).toBe(
       false,
@@ -667,7 +667,7 @@ describe('snapshot trouble', () => {
     // the writes that take access away or change a seat answer that they
     // were not sent, so their callers announce nothing
     expect(P.updateUser('seat-a', { active: false }, {}, shownOf(snapshot, 'seat-a'))).toBe(false)
-    await expect(P.removeUser('seat-b', { orgId: P.homeOrg })).resolves.toBe(false)
+    await expect(P.removeUser('seat-b', shownOf(snapshot, 'seat-b'))).resolves.toBe(false)
     expect(P.setMessageRetention(30)).toBe(false)
     void P.revokeMcpToken('token-a')
     void P.setFavorite({ id: snapshot.projects[0].id, org_id: org.id }, true)
