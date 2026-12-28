@@ -85,8 +85,15 @@ in the warning. If **Reassign** is still available but the person you
 chose has changed or is no longer eligible, choose again or select
 **Unassigned**.
 
-If editing pauses during review and the recipients are unchanged, an
-organization admin can still remove a grant or member. Saving then
+When you remove a team's project grant or delete a team, Qivo also stops
+if the list of affected people changes. For example, someone's last open
+task may move to **Done**. Review the updated list before saving. If no
+tasks remain or editing has paused for a team grant, select **Cancel**
+and start the removal again from Settings.
+
+If editing pauses during review and the invitation recipients are
+unchanged, an organization admin can still remove a grant or member.
+For a team grant, the same people must still be affected. Saving then
 removes the access and leaves the tasks in place. Team deletion waits
 until editing resumes.
 

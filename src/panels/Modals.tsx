@@ -1343,7 +1343,8 @@ function MoveIssueModal({
    with the answer the server gives then. If someone else removed the
    access meanwhile, it closes and says so. If the organization turns
    read-only for its admin meanwhile, the removal goes ahead leaving the
-   tasks only if the reviewed invitation recipients are unchanged. */
+   tasks only if the reviewed invitation recipients and, for a team
+   grant, the affected people are unchanged. */
 
 /* What the window compares before it saves: each listed holding, the
    people who lose sight (also of tasks it does not list, whom Keep as
@@ -1462,6 +1463,9 @@ function AccessRemovalModal({
   const choosing = keep ? keepOk : reassignOk && dropped === null
   const askAgain = (next: RemovalAnswer, refused: boolean) => {
     const seen = new Map(shown.people.map((p) => [p.id, p.invitation_revision]))
+    const peopleChanged =
+      (deleting || change.kind === 'teamGrant') &&
+      (next.people.length !== seen.size || next.people.some((p) => !seen.has(p.id)))
     const changed = next.people
       .filter((p) => seen.has(p.id) && seen.get(p.id) !== p.invitation_revision)
       .map((p) => p.name || 'Someone')
@@ -1470,7 +1474,7 @@ function AccessRemovalModal({
       taker !== null &&
       (next.reassign.holder_changed ||
         (!ineligible && taker.invitation_revision !== next.reassign.holder_revision))
-    const recipientsChanged = changed.length > 0 || replaced
+    const recipientsChanged = peopleChanged || changed.length > 0 || replaced
     if (!recipientsChanged && (next.leave_only || next.tasks === 0)) return false
     const otherChanges = removalKey(next) !== removalKey(shown)
     if (!refused && !recipientsChanged && !ineligible && !otherChanges) return false
@@ -1480,22 +1484,27 @@ function AccessRemovalModal({
     setKeep((chosen) =>
       chosen ? nextKeep || !next.reassign.allowed : !next.reassign.allowed && nextKeep,
     )
-    const holders = changed.length
+    const invitations = changed.length
       ? `The invitation recipient${changed.length === 1 ? '' : 's'} for ${new Intl.ListFormat('en-GB').format(changed)} changed. `
       : ''
+    const holders = (peopleChanged ? 'The list of affected people changed. ' : '') + invitations
     const name = taker?.name || 'Someone'
     const warning = replaced ? `The invitation recipient for ${name} changed. ` : ''
+    const cancel =
+      next.leave_only || next.tasks === 0
+        ? 'Only Cancel is available. Start the removal again from Settings to continue.'
+        : 'Only Cancel is available.'
     if (next.tasks === 0) {
       setReview({
         answer: next,
-        message: `${warning}No tasks need reassignment. Only Cancel is available.`,
+        message: `${holders}${warning}No tasks need reassignment. ${cancel}`,
       })
       return true
     }
     const pickAgain = 'Choose a person again or select Unassigned.'
     if (!next.reassign.allowed && (shown.reassign.allowed || !nextKeep)) {
       const lost = shown.reassign.allowed ? 'Reassign' : 'Keep as Viewer'
-      const choice = nextKeep ? 'Choose Keep as Viewer or Cancel.' : 'Only Cancel is available.'
+      const choice = nextKeep ? 'Choose Keep as Viewer or Cancel.' : cancel
       setReview({
         answer: next,
         message: `${holders}${warning}${lost} is no longer available. ${choice}`,

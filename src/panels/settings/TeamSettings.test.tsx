@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { MEMBER_WORDS } from '../../components/pickerWords'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import { CONFIRM_IGNORE_MS } from '../../lib/useConfirmArm'
+import { peopleSettingsServer } from '../../store/peopleSettingsStandIn.setup'
 import { plannerFixture, type Snapshot } from '../../store/plannerFixture.setup'
 import {
   type ForcedTeamSettings,
@@ -61,6 +62,7 @@ let server: {
   snap: Snapshot
   force: ForcedTeamSettings
   reads: ReturnType<typeof teamSettingsServer>
+  people: ReturnType<typeof peopleSettingsServer>
   publish: (snap: Snapshot) => void
 }
 /* The one-shot reads of the team pages the page sent, by name and
@@ -135,7 +137,8 @@ async function load(shape?: (snap: Snapshot) => void, leave?: (snap: Snapshot) =
     () => server.snap,
     () => server.force,
   )
-  server = { snap, force: {}, reads, publish: () => {} }
+  const people = peopleSettingsServer(() => server.snap)
+  server = { snap, force: {}, reads, people, publish: () => {} }
   const held = structuredClone(snap)
   leave?.(held)
   network.query.mockImplementation(async (ref, args) => {
@@ -153,6 +156,7 @@ async function load(shape?: (snap: Snapshot) => void, leave?: (snap: Snapshot) =
     const name = getFunctionName(ref)
     opened.push(name)
     if (isTeamSettingsRead(name)) return reads.watch(name, args, next, fail)
+    if (name === 'people:byIds') return people.watch(name, args, next, fail)
     if (name === 'workspace:whole') {
       server.publish = (value) => next(structuredClone(value))
       next(structuredClone(held))
@@ -193,9 +197,13 @@ const settle = () =>
   act(async () => {
     for (let i = 0; i < 10; i++) await Promise.resolve()
   })
-/** Answers every open team read again, as Convex reruns them. */
 const rerun = async () => {
-  await act(async () => server.reads.rerun())
+  await act(async () => {
+    server.reads.rerun()
+    server.people.rerun()
+    if (server.people.open().length)
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  })
   await settle()
 }
 /** Waits out the search delay (250 ms) and the read it sends. */
@@ -1144,7 +1152,7 @@ describe("a team's page", () => {
     expect(memberIds()).toEqual(['leo', 'off', 'bot', 'vic'])
   })
 
-  it('sends an add again once the first went through, as after someone removed the member elsewhere', async () => {
+  it('retries an add after a removal and drops Added when the server refuses it', async () => {
     await load()
     await teamPage()
     // the lists show one person a batch, so Oli sorts past the members the
@@ -1171,11 +1179,8 @@ describe("a team's page", () => {
     await rerun()
     await add()
     expect(requests.map((r) => [r.name, r.args.profile_id])).toEqual([['teams:addMember', 'off']])
-    // a refusal keeps the row of the add the server took before
     await answer('teams:addMember', 'refuse')
-    expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
-      'Added',
-    )
+    expect(memberIds()).toEqual(['leo'])
   })
 
   it.each(['before', 'after'])(
@@ -1225,6 +1230,68 @@ describe("a team's page", () => {
       )
     },
   )
+
+  it('keeps unsaved hours with the current person after removal and a refused add', async () => {
+    await load((snap) => {
+      snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: true })
+    })
+    const invited = server.snap.profiles.find((p) => p.id === 'inv')
+    if (!invited) throw new Error('missing invitation')
+    await teamPage()
+    const row = () => find('[data-settings-team-member="inv"]')
+    const field = find<HTMLInputElement>('[data-plannable-for="inv"]')
+    await act(async () => field.focus())
+    await type(field, '0')
+    await act(async () => field.blur())
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    await act(async () => field.focus())
+    server.snap.teamMembers = server.snap.teamMembers.filter((m) => m.profile_id !== 'inv')
+    await rerun()
+    expect(document.activeElement).toBe(field)
+    expect(leader('inv').getAttribute('aria-checked')).toBe('false')
+    expect(leader('inv').disabled).toBe(true)
+    expect(row().querySelector('[data-team-member-remove]:enabled')).toBeNull()
+    invited.invitation_revision = 'second'
+    invited.name = 'Elle Park'
+    invited.org_role = 'viewer'
+    await rerun()
+    expect(row().textContent).toContain('Elle Park, Viewer')
+    expect(field.getAttribute('aria-label')).toContain('Elle Park')
+    expect(document.activeElement).toBe(field)
+    await act(async () => field.blur())
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await type(find<HTMLInputElement>('[data-team-members-search]'), 'leo')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(memberIds()).toEqual(['inv', 'leo'])
+    await click(find('[data-team-member-picker]'))
+    await click(find('[data-team-member-choice="inv"]'))
+    invited.invitation_revision = 'third'
+    invited.name = 'Sarah Park'
+    invited.org_role = 'user'
+    await rerun()
+    await click(find('[data-team-member-add]'))
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:addMember',
+      args: { profile_id: 'inv', expected_recipient: 'second' },
+    })
+    expect(row().textContent).toContain('Sarah Park')
+    await answer('teams:addMember', 'refuse')
+    expect(row().textContent).toContain('Sarah Park')
+    expect(row().querySelector('[data-viewer-chip]')).toBeNull()
+    expect(row().querySelector('[data-team-member-kept]')?.textContent).toBe('Not in this list')
+    expect(leader('inv').getAttribute('aria-checked')).toBe('false')
+    expect(leader('inv').disabled).toBe(true)
+    expect(row().querySelector('[data-team-member-remove]:enabled')).toBeNull()
+    expect(find('[data-plannable-for="inv"]')).toBe(field)
+    expect(field.value).toBe('0')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+  })
 
   it('shows the new recipient when adding a member again with unsaved hours', async () => {
     await load((snap) => {

@@ -91,7 +91,6 @@ type MemberChoice = Extract<TeamChoices, { state: 'ready' }>['rows'][number]
 const START: BatchAt = { after: null, through: null }
 
 type Added = MemberChoice & { saved: boolean }
-type MemberInfo = MemberChoice & Pick<MemberRowAnswer, 'plannable_hours'> & { is_leader?: boolean }
 
 /** The arguments of one batch, in a fixed key order with empty fields left
     out, so equal batches share one subscription; `team` for a member
@@ -464,9 +463,6 @@ function TeamFields({
     most: TEAM_CAPS.members,
   })
   const loaded = new Map(list.rows.map((row) => [row.id, row]))
-  // the answer row each member last showed with, for the rows kept
-  const known = useRef(new Map<string, MemberRowAnswer>())
-  for (const row of list.rows) known.current.set(row.id, row)
   // the members this visit added, by id with their names and whether the
   // server added them yet, and the rows holding unsaved hours or an hours
   // save on its way (PlannableHoursInput)
@@ -493,11 +489,8 @@ function TeamFields({
     )
   })
   const kept = [...new Set([...added.keys(), ...drafts])].filter(
-    (id) => !loaded.has(id) && !removing(id) && (added.has(id) || known.current.has(id)),
+    (id) => !loaded.has(id) && !removing(id),
   )
-  // forget the answers of rows neither a batch nor a kept row shows
-  for (const id of known.current.keys())
-    if (!loaded.has(id) && !kept.includes(id)) known.current.delete(id)
   // the people the page shows, named while it shows: the kept rows, then
   // the loaded batches' members
   usePeople([...kept, ...list.rows.map((row) => row.id)].map((id) => ({ org, id })))
@@ -521,7 +514,7 @@ function TeamFields({
     setAdded((m) => without(m, (gone) => gone === id))
     setDrafts((s) => toggled(s, id, false))
   }
-  const row = (id: string, member: MemberInfo | null, note: string | null) => {
+  const row = (id: string, member: MemberRowAnswer | null) => {
     const addition = added.get(id)
     const revision = (member ?? addition)?.invitation_revision ?? null
     const key = JSON.stringify([id, revision])
@@ -534,7 +527,6 @@ function TeamFields({
         id={id}
         answer={member}
         added={addition}
-        note={note}
         canManage={canManage}
         canManageMembers={canManageMembers}
         blocked={blocked}
@@ -547,16 +539,9 @@ function TeamFields({
       />
     )
   }
-  const items: ReactNode[] = kept.map((id) => {
-    const member = known.current.get(id) ?? null
-    const addition = added.get(id)
-    if (!addition) return row(id, member, 'Not in this list')
-    const details = member && { ...addition, plannable_hours: member.plannable_hours }
-    return row(id, details, addition.saved ? 'Added' : 'Saving…')
-  })
+  const items: ReactNode[] = kept.map((id) => row(id, null))
   list.batches.forEach((batch, i) => {
-    for (const member of batch.rows)
-      if (!removing(member.id)) items.push(row(member.id, member, null))
+    for (const member of batch.rows) if (!removing(member.id)) items.push(row(member.id, member))
     const last = i === list.batches.length - 1
     if (batch.note === 'stuck' || (batch.note === 'failed' && !last))
       items.push(
@@ -577,8 +562,7 @@ function TeamFields({
     // and the store paints no one else's membership. Once the server added
     // them an add goes out again, as after someone removed them elsewhere,
     // and the server takes it or says why.
-    const before = added.get(person.id)
-    if (before && !before.saved) return
+    if (added.get(person.id)?.saved === false) return
     const pending = { ...person, saved: false }
     setAdded((m) => new Map(m).set(person.id, pending))
     void P.addTeamMember(teamId, person.id, {
@@ -588,9 +572,6 @@ function TeamFields({
       setAdded((m) => {
         if (m.get(person.id) !== pending) return m
         if (saved) return new Map(m).set(person.id, { ...pending, saved: true })
-        // A pending invitation may have changed since the pick that was refused.
-        if (before && !person.pending && before.invitation_revision === person.invitation_revision)
-          return new Map(m).set(person.id, before)
         return without(m, (id) => id === person.id)
       })
     })
@@ -706,17 +687,17 @@ function TeamFields({
    while the store holds them, else the answer's, and writes with what it
    showed: the hours through P.updateUser (PersonShown), the Leader box
    through P.setTeamLeader (MemberShown) and Remove through the removal
-   window, each to the page's organization `org`. A member the page added
-   whose row no batch holds yet shows by the name the picker gave.
-   A kept row says why it shows (`note`). The avatar comes first and the
-   name block second, which the phone layout stacks (mobile-settings.css). */
+   window, each to the page's organization `org`. An hours draft keeps its
+   field when a search or removal takes the member out of the list. The
+   live profile names the person but cannot confirm membership or leadership.
+   The avatar comes first and the name block second, which the phone layout
+   stacks (mobile-settings.css). */
 function MemberRow({
   org,
   teamId,
   id,
   answer,
   added,
-  note,
   canManage,
   canManageMembers,
   blocked,
@@ -728,9 +709,8 @@ function MemberRow({
   org: string
   teamId: string
   id: string
-  answer: MemberInfo | null
+  answer: MemberRowAnswer | null
   added: Added | undefined
-  note: string | null
   canManage: boolean
   canManageMembers: boolean
   blocked: boolean
@@ -742,10 +722,33 @@ function MemberRow({
   onUnsaved: (id: string, unsaved: boolean) => void
 }) {
   const user = storePerson(id)
-  const name = user?.name ?? answer?.name ?? added?.name ?? ''
-  const role = user?.orgRole ?? answer?.org_role
-  const isAgent = user ? user.isAgent : answer?.kind === 'agent'
+  const lastMember = useRef(answer)
+  if (answer) lastMember.current = answer
+  const previous = lastMember.current
+  const profile = !answer && previous ? P.person(id, org) : null
+  const live = profile?.state === 'ok' ? profile : null
+  const person = answer ?? added ?? previous
+  const shown = user
+    ? { id, ...personShownOf(user), orgId: org }
+    : previous && person
+      ? {
+          id,
+          orgId: org,
+          name: live?.name ?? person.name,
+          isAgent: (live ?? person).kind === 'agent',
+          pending: live?.pending ?? person.pending,
+          orgRole: live?.orgRole ?? person.org_role,
+          active: live?.active ?? person.active,
+          plannableHours:
+            live?.plannableHours === undefined ? previous.plannable_hours : live.plannableHours,
+        }
+      : null
+  const name = shown?.name ?? added?.name ?? ''
+  const role = shown?.orgRole ?? added?.org_role
+  const isAgent = shown?.isAgent ?? added?.kind === 'agent'
+  const note = answer ? null : !added ? 'Not in this list' : added.saved ? 'Added' : 'Saving…'
   const memberHeld = !!user && user.teams.includes(teamId)
+  const membershipKnown = memberHeld || !!answer
   const isLeader = memberHeld ? user.teamLeads.includes(teamId) : (answer?.is_leader ?? false)
   // the Leader box shows the newest change at once while its write is on
   // its way, as the store paints only the signed-in person's own
@@ -759,7 +762,7 @@ function MemberRow({
   const leaderWrites = useRef(0)
   const leaderShown = {
     orgId: org,
-    isLeader: sentLeader?.on ?? isLeader,
+    isLeader: membershipKnown && (sentLeader?.on ?? isLeader),
     expectedRecipient: sentLeader
       ? sentLeader.expectedRecipient
       : ((answer ?? added)?.invitation_revision ?? null),
@@ -768,26 +771,9 @@ function MemberRow({
   const beginLeaderChange = () => {
     pressedLeader.current = leaderShown
   }
-  // the person as the row shows them, for the hours write; none for a
-  // member known only by the picker's name
-  const shown = user
-    ? { id, ...personShownOf(user), orgId: org }
-    : answer
-      ? {
-          id,
-          orgId: org,
-          name: answer.name,
-          isAgent: answer.kind === 'agent',
-          pending: answer.pending,
-          orgRole: answer.org_role,
-          active: answer.active,
-          plannableHours: answer.plannable_hours,
-        }
-      : null
   // Viewers and agents never lead; an old agent leader row can still be cleared.
   const leaderLocked = role === 'viewer' || (isAgent && !isLeader)
-  const leaderReady = memberHeld || answer?.is_leader !== undefined
-  const leaderOn = canManageMembers && leaderReady && !blocked && !leaderLocked
+  const leaderOn = canManageMembers && membershipKnown && !blocked && !leaderLocked
   return (
     <div
       data-settings-team-member={id}
@@ -865,7 +851,7 @@ function MemberRow({
           className="w-control-sm h-control-sm"
           aria-label={armed ? 'Click again to confirm' : `Remove ${name} from this team`}
           aria-busy={checking || undefined}
-          disabled={checking || blocked}
+          disabled={checking || blocked || (!membershipKnown && !added?.saved)}
           title={
             checking
               ? REMOVAL_CHECKING

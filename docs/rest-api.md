@@ -434,7 +434,7 @@ into the range.
 | People mentioned in one text | 100 people | a text can mention at most 100 people. Remove some mentions and save again. |
 | Milestones per project week | 1 milestone in each calendar week, for a project and its sub-projects together | this project already has a milestone in that week, and a project can have at most 1 milestone a week. Pick another week, or move that milestone first. |
 | Tasks one access removal reassigns | 120 tasks | a removal can reassign at most 120 tasks at once, fewer when the change is too large for one request. Keep the people as Viewers or reassign some of the tasks first. |
-| People with open tasks one access removal settles | 700 people | a removal that keeps people as Viewers or reassigns their tasks can take access from at most 700 people with open tasks at once. Leave the tasks with them, or remove some of the team's members first. |
+| Team members with open tasks checked for one access removal | 700 people | you cannot keep people as Viewers or reassign their tasks if more than 700 team members have open tasks in the projects being checked. Members who keep access count too. Remove some team members with open tasks first. |
 | Sub-projects and access entries one project archive, restore, rename or key change updates | 2,000 sub-projects and access entries | archiving, restoring or renaming a project, or changing its key, can update at most 2,000 sub-projects and access entries at once. Each sub-project counts, and each person or team with access counts once for the project and once for each sub-project they have their own access to. Archive all of its sub-projects on their own first, or remove some access. |
 
 ### Numbers and settings
@@ -1126,12 +1126,12 @@ Viewers or reassign some of the tasks first.` (without the Viewer choice when
 you cannot give it) and nothing changes. Keeping people as Viewers is refused
 the same way when their grants do not fit in one request, with `a removal can
 keep only as many people as Viewers as fit in one request, so remove some of
-these people first or reassign the tasks`. A team's removal that keeps people
-as Viewers or reassigns their tasks is a `400` when more than 700 of its
-members hold open tasks in those projects, with
-`a removal that keeps people as Viewers or reassigns their tasks can take
-access from at most 700 people with open tasks at once. Leave the tasks
-with them, or remove some of the team's members first.` Leaving the tasks has no such number. Any removal whose
+these people first or reassign the tasks`. When removing a team's access,
+you can also get a `400` with
+`you cannot keep people as Viewers or reassign their tasks if more than
+700 team members have open tasks in the projects being checked. Members
+who keep access count too. Remove some team members with open tasks first.`
+The 700-member limit does not apply to `"leave"`. Any removal whose
 people and tasks are too many to check in one request is a `400` with
 `a removal can check only as many people and tasks as fit in one request, so
 remove fewer people at once, such as some of a team's members, or reassign

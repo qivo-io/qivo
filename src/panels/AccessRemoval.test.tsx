@@ -574,6 +574,115 @@ describe('saving the removal window', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it.each([
+    ['teamGrant', 'Change to Viewer'],
+    ['deleteTeam', 'Keep as Viewer and delete'],
+  ] as const)('stops %s when the last person drops out of the review', async (kind, save) => {
+    await load({ viaTeam: true, invited: true })
+    const change = { teamId: 'crew', label: 'Crew', orgId: snap.orgs[0].id }
+    const onClose = await open(
+      answer({ people: [{ ...answer().people[0], invitation_revision: 'shown' }] }),
+      kind === 'teamGrant' ? { ...change, kind, projectId: work } : { ...change, kind },
+    )
+    preview = async () =>
+      answer({
+        tasks: 0,
+        people: [],
+        items: [],
+        items_total: 0,
+        projects: [],
+        keep: { targets: [] },
+      })
+    await click(shellButton(save))
+    expect(writes()).toEqual([])
+    expect(onClose).not.toHaveBeenCalled()
+    const notice = find('[data-access-removal-notice]')
+    expect(document.activeElement).toBe(notice)
+    expect(notice.textContent).toContain('The list of affected people changed.')
+    expect(notice.textContent).toContain('Start the removal again')
+    expect(windowText()).not.toMatch(/invitation recipient|Leo Berg|Ship it|0 tasks/i)
+    await click(shellButton('Cancel'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it.each(['new reviewer', 'replacement after a refused write'] as const)(
+    'does not remove team access when editing pauses with a %s',
+    async (when) => {
+      await load({ viaTeam: true, invited: true })
+      const leo = { ...answer().people[0], invitation_revision: 'shown' }
+      const ada = { ...answer().people[0], id: 'ada-berg', name: 'Ada Berg' }
+      const shown = answer({ people: [leo] })
+      const onClose = await open(shown, {
+        kind: 'teamGrant',
+        teamId: 'crew',
+        label: 'Crew',
+        projectId: work,
+        orgId: snap.orgs[0].id,
+      })
+      const refused = when === 'replacement after a refused write'
+      if (refused) {
+        await click(pickerButton())
+        await click(find('[data-reassign-choice=""]'))
+        refusal = new ConvexError({ code: 'rule', message: 'Editing is paused.' })
+      }
+      const paused = { allowed: false, refusal: 'Editing is paused.' }
+      preview = async () =>
+        refused && !writes().length
+          ? shown
+          : answer({
+              leave_only: true,
+              people: refused ? [ada] : [ada, leo],
+              items: [
+                ...(refused ? [] : shown.items),
+                { ...shown.items[0], holder_id: ada.id, role: 'reviewer' },
+              ],
+              items_total: refused ? 1 : 2,
+              keep: paused,
+              reassign: paused,
+            })
+      await click(shellButton(refused ? 'Reassign and remove' : 'Change to Viewer'))
+      expect(writes()).toEqual(refused ? [['projects:removeAccess', { reassign_to: null }]] : [])
+      expect(onClose).not.toHaveBeenCalled()
+      const notice = find('[data-access-removal-notice]')
+      expect(notice.textContent).toContain('The list of affected people changed.')
+      expect(notice.textContent).not.toContain('invitation recipient')
+      expect(notice.textContent).toContain('Start the removal again')
+      expect(shellButton('Cancel')?.disabled).toBe(false)
+    },
+  )
+
+  it('lets an admin review and keep the remaining member with a corrected invitation', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    await load({ viaTeam: true, invited: true })
+    const leo = { ...answer().people[0], invitation_revision: 'shown' }
+    const ada = { ...answer().people[0], id: 'ada-berg', name: 'Ada Berg' }
+    const onClose = await open(
+      answer({
+        people: [ada, leo],
+        items: [...answer().items, { ...answer().items[0], holder_id: ada.id, role: 'reviewer' }],
+        items_total: 2,
+      }),
+      { kind: 'deleteTeam', teamId: 'crew', label: 'Crew', orgId: snap.orgs[0].id },
+    )
+    preview = async () => answer({ people: [{ ...leo, invitation_revision: 'corrected' }] })
+    await click(shellButton('Keep as Viewers and delete'))
+    expect(writes()).toEqual([])
+    const notice = find('[data-access-removal-notice]')
+    expect(notice.textContent).toContain('The list of affected people changed.')
+    expect(notice.textContent).toContain('The invitation recipient for Leo Berg changed.')
+    expect(windowText()).not.toContain('Ada Berg')
+    vi.setSystemTime(Date.now() + 1000)
+    await click(shellButton('Keep as Viewer and delete'))
+    expect(writes()).toEqual([['teams:deleteDeep', 'keep_as_viewer']])
+    expect(network.mutation.mock.calls.at(-1)?.[1].expected_recipients).toEqual({
+      leo: 'corrected',
+    })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('asks again when the tasks changed, and ignores the click right after', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     onTestFinished(() => {

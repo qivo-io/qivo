@@ -684,12 +684,12 @@ export const LIMITS = {
     on: ALL,
   },
   removalHolders: {
-    label: 'People with open tasks one access removal settles',
+    label: 'Team members with open tasks checked for one access removal',
     group: 'tasks',
     max: 700,
     unit: 'people',
     refusal:
-      "a removal that keeps people as Viewers or reassigns their tasks can take access from at most 700 people with open tasks at once. Leave the tasks with them, or remove some of the team's members first.",
+      'you cannot keep people as Viewers or reassign their tasks if more than 700 team members have open tasks in the projects being checked. Members who keep access count too. Remove some team members with open tasks first.',
     on: ALL,
   },
   teamDeleteRows: {
