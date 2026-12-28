@@ -59,9 +59,9 @@ import {
  * removal that leaves the tasks reads what the preview reads, without the
  * caller's sight and the Keep checks, so after a too_large it is likely to
  * refuse with the same sentence, though it may go through. A team deletion
- * that leaves the tasks does not read them at all (model/teams.ts
- * deleteTeamCore), so it goes ahead and strands them without a list. The
- * app removes nothing on a too_large. Keeping people as Viewers or
+ * that leaves the tasks reads them only if the caller supplied a list of
+ * holders to check (model/teams.ts deleteTeamCore). The app removes
+ * nothing on a too_large. Keeping people as Viewers or
  * reassigning their tasks also writes, and a team deletion deletes, so
  * near the limit such a write can refuse with a room sentence where the
  * preview allowed the choice.

@@ -1051,9 +1051,9 @@ export async function assertDeletesTeam(
  * Deletes the team (model/cascade.ts deleteTeamDeep) and settles, by `held`,
  * the open tasks its members can no longer see once its grants are gone
  * (model/projectAccess.ts removeAndSettle), in one transaction or not at all.
- * 'leave' settles nothing and answers no list, so it deletes the team without
- * working out who loses sight of what. 'keep_as_viewer' gives each of those
- * people a Viewer grant on each project the team shared that showed their own
+ * 'leave' skips the task reads unless the caller supplied a list of holders
+ * to check. 'keep_as_viewer' gives each affected person a Viewer grant
+ * on each project the team shared that showed their own
  * tasks, as removing a member does. `reassign_to` hands the tasks over by the
  * task update rules, at most LIMITS.reassign.max of them (reassignTooLarge).
  * Only an organization admin deletes a team, and never the organization's
@@ -1071,6 +1071,7 @@ export async function deleteTeamCore(
     me: Doc<'profiles'>
     team: Doc<'teams'>
     held: HeldTasks
+    expectedHolders?: string[]
     expectedRecipients?: Record<string, string | null>
     expected?: Readonly<Record<string, unknown>>
     now: string
@@ -1080,7 +1081,9 @@ export async function deleteTeamCore(
   await assertDeletesTeam(ctx, me, team)
   await assertTeamExpected(ctx, me, team, a.expected, DELETES)
   const owned = await assertTeamFits(ctx, team)
-  if (a.held === 'leave') return deleteTeamDeep(ctx, { team, actor: me, now, owned })
+  if (a.held === 'leave' && a.expectedHolders === undefined) {
+    return deleteTeamDeep(ctx, { team, actor: me, now, owned })
+  }
   const remove = () =>
     deleteTeamDeep(ctx, { team, actor: me, now, owned, guard: () => assertRoom(ctx) })
   // the shares go with the team, so where a Viewer grant goes is read first
@@ -1091,6 +1094,7 @@ export async function deleteTeamCore(
     projects: reach.projects,
     remove,
     held: a.held,
+    expectedHolders: a.expectedHolders,
     expectedRecipients: a.expectedRecipients,
     viewerOn: (project) => viewerProjectFor(ctx, reach.shared, project),
     now,

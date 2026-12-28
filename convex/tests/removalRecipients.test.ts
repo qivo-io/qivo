@@ -61,6 +61,77 @@ async function fixture(kind: 'user_grant' | 'team_grant' | 'team_member' | 'dele
 }
 
 it.each(['team_grant', 'delete_team'] as const)(
+  'rolls back %s when someone finishes their last task before reassignment',
+  async (kind) => {
+    const { t, f, admin, org_id, team_id, holder, taker, task } = await fixture(kind)
+    const open = await plantIssue(t, { org_id, project_id: f.sub.id, assignee_id: holder.id })
+    const transfer = (expected_holders: string[]) => {
+      const args = {
+        org_id,
+        on_held_tasks: { reassign_to: taker.id },
+        expected_holders,
+        expected_recipients: { [holder.id]: null, [f.agent.id]: null, [taker.id]: null },
+      }
+      return kind === 'team_grant'
+        ? admin.mutation(api.projects.removeAccess, { ...args, id: f.meta.id, team_id })
+        : admin.mutation(api.teams.deleteDeep, { ...args, id: team_id })
+    }
+    await admin.mutation(api.issues.update, { org_id, id: task.id, patch: { status: 'done' } })
+    await expectRefusal(transfer([holder.id, f.agent.id]), 'rule', /affected people changed/)
+    expect(await t.run((ctx) => ctx.db.get(open._id))).toMatchObject({ assignee_id: holder.id })
+    await transfer([holder.id])
+    expect(await t.run((ctx) => ctx.db.get(open._id))).toMatchObject({ assignee_id: taker.id })
+  },
+)
+
+it('checks the reviewed people even when deleting a team leaves tasks in place', async () => {
+  const { f, admin, org_id, team_id, holder, taker } = await fixture('delete_team')
+  const remove = (expected_holders: string[]) =>
+    admin.mutation(api.teams.deleteDeep, {
+      org_id,
+      id: team_id,
+      on_held_tasks: 'leave',
+      expected_holders,
+      expected_recipients: { [holder.id]: null, [f.agent.id]: null },
+    })
+  await expectRefusal(remove([holder.id, taker.id]), 'rule', /affected people changed/)
+  await expectRefusal(remove([holder.id]), 'rule', /affected people changed/)
+  await remove([f.agent.id, holder.id])
+  await expectRefusal(remove([]), 'not_found')
+})
+
+it('checks every reviewed invitation before leaving tasks during a billing pause', async () => {
+  const { f, admin, org_id, team_id, holder, correct } = await fixture('team_grant')
+  const remove = (expected_recipients?: Record<string, string | null>) =>
+    admin.mutation(api.projects.removeAccess, {
+      org_id,
+      id: f.meta.id,
+      team_id,
+      on_held_tasks: 'leave',
+      expected_holders: [f.agent.id, holder.id],
+      expected_recipients,
+    })
+  await correct(holder)
+  vi.stubEnv('BILLING_ENABLED', 'true')
+  const stale = { [holder.id]: null, [f.agent.id]: null }
+  await expectRefusal(remove(stale), 'rule', /recipient changed/)
+  await expectRefusal(remove(), 'rule', /recipient changed/)
+  const preview = await admin.query(api.accessRemovals.preview, {
+    org_id,
+    change: { kind: 'team_grant', project_id: f.meta.id, team_id },
+  })
+  if (preview.state !== 'ok') throw new Error(preview.state)
+  expect(preview.leave_only).toBe(true)
+  const revision = preview.people.find((p) => p.id === holder.id)?.invitation_revision
+  if (!revision) throw new Error('Missing recipient revision')
+  await expectRefusal(remove({ [holder.id]: revision }), 'rule', /recipient changed/)
+  expect(await remove({ [holder.id]: revision, [f.agent.id]: null })).toEqual({
+    removed: true,
+    stranded: 2,
+  })
+})
+
+it.each(['team_grant', 'delete_team'] as const)(
   'keeps %s intact until every new Viewer matches the reviewed recipient',
   async (kind) => {
     const { f, admin, org_id, team_id, holder, correct } = await fixture(kind)

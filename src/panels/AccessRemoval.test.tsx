@@ -651,6 +651,64 @@ describe('saving the removal window', () => {
     },
   )
 
+  it('stops a paused team removal when the last task becomes Done during the write', async () => {
+    await load({ viaTeam: true, invited: true })
+    const leo = { ...answer().people[0], invitation_revision: 'shown' }
+    const ada = { ...answer().people[0], id: 'ada-berg', name: 'Ada Berg' }
+    const shown = answer({
+      people: [leo, ada],
+      items: [...answer().items, { ...answer().items[0], holder_id: ada.id, role: 'reviewer' }],
+      items_total: 2,
+    })
+    const onClose = await open(shown, {
+      kind: 'teamGrant',
+      teamId: 'crew',
+      label: 'Crew',
+      projectId: work,
+      orgId: snap.orgs[0].id,
+    })
+    const paused = { allowed: false, refusal: 'Editing is paused.' }
+    preview = async () =>
+      answer({
+        ...shown,
+        leave_only: true,
+        keep: paused,
+        reassign: paused,
+        ...(writes().length ? { tasks: 0, people: [], items: [], items_total: 0 } : {}),
+      })
+    refusal = new ConvexError({ code: 'rule', message: 'The list of affected people changed.' })
+    await click(shellButton('Change to Viewer'))
+    expect(writes()).toEqual([['projects:removeAccess', 'leave']])
+    expect(network.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+      expected_holders: ['leo', 'ada-berg'],
+      expected_recipients: { leo: 'shown', 'ada-berg': null },
+    })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(windowText()).toContain('The list of affected people changed.')
+    expect(windowText()).toContain('Start the removal again')
+    await click(shellButton('Cancel'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('does not retry a refused team removal if a later check allows leaving tasks', async () => {
+    await load({ viaTeam: true })
+    const onClose = await open(answer(), {
+      kind: 'teamGrant',
+      teamId: 'crew',
+      label: 'Crew',
+      projectId: work,
+      orgId: snap.orgs[0].id,
+    })
+    const paused = { allowed: false, refusal: 'Editing is paused.' }
+    preview = async () =>
+      writes().length ? answer({ leave_only: true, keep: paused, reassign: paused }) : answer()
+    refusal = new ConvexError({ code: 'rule', message: 'The list of affected people changed.' })
+    await click(shellButton('Change to Viewer'))
+    expect(writes()).toEqual([['projects:removeAccess', 'keep_as_viewer']])
+    expect(onClose).not.toHaveBeenCalled()
+    expect(windowText()).toContain('Start the removal again')
+  })
+
   it('lets an admin review and keep the remaining member with a corrected invitation', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     onTestFinished(() => {
@@ -787,6 +845,7 @@ describe('saving the removal window', () => {
     await click(shellButton(save))
     expect(network.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
       on_held_tasks: held,
+      expected_holders: ['leo', 'ada'],
       expected_recipients: { leo: null, ada: 'corrected' },
     })
     expect(onClose).toHaveBeenCalled()

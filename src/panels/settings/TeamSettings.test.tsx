@@ -925,32 +925,122 @@ describe("a team's page", () => {
     expect(find('[data-team-member-count]').textContent).toBe('0 members')
   })
 
-  it('keeps a row with unsaved hours through a search that hides it, and lets it go once saved', async () => {
-    await load()
+  it('keeps unsaved hours through a search without showing a leader as a non-leader', async () => {
+    await load((snap) => {
+      snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: true })
+    })
     await teamPage()
-    const hours = () => find<HTMLInputElement>('[data-plannable-for="leo"]')
+    expect(leader('inv').getAttribute('aria-checked')).toBe('true')
+    const hours = () => find<HTMLInputElement>('[data-plannable-for="inv"]')
     const field = hours()
     await act(async () => field.focus())
     await type(field, '30')
     await type(find<HTMLInputElement>('[data-team-members-search]'), 'relay')
     await rest()
-    expect(memberIds()).toEqual(['leo', 'bot'])
+    expect(memberIds()).toEqual(['inv', 'bot'])
     // the same field, so its draft and focus stay
     expect(hours()).toBe(field)
     expect(field.value).toBe('30')
     expect(document.activeElement).toBe(field)
-    expect(find('[data-settings-team-member="leo"] [data-team-member-kept]').textContent).toBe(
-      'Not in this list',
-    )
+    const row = find('[data-settings-team-member="inv"]')
+    expect(row.querySelector('[data-team-member-kept]')?.textContent).toBe('Not in this list')
+    expect(row.querySelector('[data-team-leader-toggle]')).toBeNull()
+    expect(row.querySelector('[data-team-member-remove]:enabled')).toBeNull()
     await act(async () => field.blur())
     await settle()
     expect(requests.map((r) => r.name)).toEqual(['profiles:setPlannableHours'])
     // the row waits for the server's answer, which no delivery brings, as
     // the store holds nobody but the signed-in person
-    expect(memberIds()).toEqual(['leo', 'bot'])
+    expect(memberIds()).toEqual(['inv', 'bot'])
     await answer('profiles:setPlannableHours', 'accept')
     expect(memberIds()).toEqual(['bot'])
   })
+
+  it('keeps my reviewed recipient for Leader and a removal confirmed across a search', async () => {
+    await load((snap) => {
+      snap.profiles[0].invitation_revision = 'claimed'
+      snap.teamMembers.push({ team_id: 'crew', profile_id: snap.profiles[0].id, is_leader: true })
+    })
+    await teamPage()
+    const field = find<HTMLInputElement>(`[data-plannable-for="${me()}"]`)
+    await type(field, '0')
+    const remove = find<HTMLButtonElement>(
+      `[data-settings-team-member="${me()}"] [data-team-member-remove]`,
+    )
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      await click(remove)
+      await type(find<HTMLInputElement>('[data-team-members-search]'), 'relay')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CONFIRM_IGNORE_MS + 1)
+      })
+      expect(memberIds()).toEqual([me(), 'bot'])
+      expect(leader(me()).getAttribute('aria-checked')).toBe('true')
+      await click(leader(me()))
+      expect(requests.at(-1)).toMatchObject({
+        name: 'teams:setLeader',
+        args: { profile_id: me(), is_leader: false, expected_recipient: 'claimed' },
+      })
+      await answer('teams:setLeader', 'refuse')
+      await click(remove)
+      expect(previews.at(-1)).toMatchObject({
+        change: { user_id: me(), expected_recipient: 'claimed' },
+      })
+      expect(requests.at(-1)).toMatchObject({
+        name: 'teams:removeMember',
+        args: { profile_id: me(), expected_recipient: 'claimed' },
+      })
+      await answer('teams:removeMember', 'refuse')
+      expect(field.value).toBe('0')
+      expect(leader(me()).getAttribute('aria-checked')).toBe('true')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['refuse', 'accept'] as const)(
+    'keeps the focused hours conflict while removing a member and after the answer (%s)',
+    async (outcome) => {
+      await load()
+      await teamPage()
+      const field = find<HTMLInputElement>('[data-plannable-for="leo"]')
+      await act(async () => field.focus())
+      await type(field, '30')
+      const leo = server.snap.profiles.find((p) => p.id === 'leo')
+      if (!leo) throw new Error('missing member')
+      leo.plannable_hours = 36
+      await rerun()
+      const row = find('[data-settings-team-member="leo"]')
+      const remove = find<HTMLButtonElement>(
+        '[data-settings-team-member="leo"] [data-team-member-remove]',
+      )
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      try {
+        await click(remove)
+        await vi.advanceTimersByTimeAsync(CONFIRM_IGNORE_MS + 1)
+        await click(remove)
+      } finally {
+        vi.useRealTimers()
+      }
+      expect(requests.at(-1)?.name).toBe('teams:removeMember')
+      expect(document.activeElement).toBe(field)
+      expect(row.querySelector('[data-team-leader-toggle]')).toBeNull()
+      expect(remove.disabled).toBe(true)
+      if (outcome === 'accept') {
+        server.snap.teamMembers = server.snap.teamMembers.filter((m) => m.profile_id !== 'leo')
+        await rerun()
+      }
+      await answer('teams:removeMember', outcome)
+      expect(document.activeElement).toBe(field)
+      expect(field.value).toBe('30')
+      expect(row.querySelector('[data-draft-conflict]')?.textContent).toContain(
+        'Changed elsewhere to “36”.',
+      )
+      expect(remove.disabled).toBe(outcome === 'accept')
+      await click(find('[data-draft-use-saved]'))
+      expect(memberIds().includes('leo')).toBe(outcome === 'refuse')
+    },
+  )
 
   it('keeps a row whose hours save waits through a search, and shows the refused hours and the conflict in it', async () => {
     await load()
@@ -1248,8 +1338,9 @@ describe("a team's page", () => {
     server.snap.teamMembers = server.snap.teamMembers.filter((m) => m.profile_id !== 'inv')
     await rerun()
     expect(document.activeElement).toBe(field)
-    expect(leader('inv').getAttribute('aria-checked')).toBe('false')
-    expect(leader('inv').disabled).toBe(true)
+    expect(
+      document.querySelector('[data-settings-team-member="inv"] [data-team-leader-toggle]'),
+    ).toBeNull()
     expect(row().querySelector('[data-team-member-remove]:enabled')).toBeNull()
     invited.invitation_revision = 'second'
     invited.name = 'Elle Park'
@@ -1285,8 +1376,9 @@ describe("a team's page", () => {
     expect(row().textContent).toContain('Sarah Park')
     expect(row().querySelector('[data-viewer-chip]')).toBeNull()
     expect(row().querySelector('[data-team-member-kept]')?.textContent).toBe('Not in this list')
-    expect(leader('inv').getAttribute('aria-checked')).toBe('false')
-    expect(leader('inv').disabled).toBe(true)
+    expect(
+      document.querySelector('[data-settings-team-member="inv"] [data-team-leader-toggle]'),
+    ).toBeNull()
     expect(row().querySelector('[data-team-member-remove]:enabled')).toBeNull()
     expect(find('[data-plannable-for="inv"]')).toBe(field)
     expect(field.value).toBe('0')
@@ -1316,8 +1408,9 @@ describe("a team's page", () => {
     await click(find('[data-team-member-picker]'))
     await click(find('[data-team-member-choice="inv"]'))
     await click(find('[data-team-member-add]'))
-    expect(leader('inv').getAttribute('aria-checked')).toBe('false')
-    expect(leader('inv').disabled).toBe(true)
+    expect(
+      document.querySelector('[data-settings-team-member="inv"] [data-team-leader-toggle]'),
+    ).toBeNull()
     expect(find('[data-settings-team-member="inv"] [data-viewer-chip]').textContent).toContain(
       'Viewer',
     )
@@ -1326,8 +1419,9 @@ describe("a team's page", () => {
     await answer('teams:addMember', 'accept')
     expect(find('[data-settings-team-member="inv"]').textContent).toContain('Nina Invited')
     expect(find<HTMLInputElement>('[data-plannable-for="inv"]').value).toBe('0')
-    expect(leader('inv').getAttribute('aria-checked')).toBe('false')
-    expect(leader('inv').disabled).toBe(true)
+    expect(
+      document.querySelector('[data-settings-team-member="inv"] [data-team-leader-toggle]'),
+    ).toBeNull()
     invited.org_role = 'user'
     server.force = {}
     await rerun()

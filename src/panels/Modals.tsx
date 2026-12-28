@@ -1341,10 +1341,10 @@ function MoveIssueModal({
    check that fails or that the server cannot answer removes nothing and
    says so. If a write is refused the access stays and so does the window,
    with the answer the server gives then. If someone else removed the
-   access meanwhile, it closes and says so. If the organization turns
-   read-only for its admin meanwhile, the removal goes ahead leaving the
-   tasks only if the reviewed invitation recipients and, for a team
-   grant, the affected people are unchanged. */
+   access meanwhile, it closes and says so. During a pause an admin
+   can still remove a grant or member, leaving the tasks in place, but
+   cannot delete a team. Never retry a refused team grant removal or
+   team deletion automatically, even if the choices changed. */
 
 /* What the window compares before it saves: each listed holding, the
    people who lose sight (also of tasks it does not list, whom Keep as
@@ -1441,6 +1441,7 @@ function AccessRemovalModal({
   const placesShown = places.length > 3 ? places.slice(0, 2) : places
   const more = places.length - placesShown.length
   const deleting = change.kind === 'deleteTeam'
+  const wholeTeam = deleting || change.kind === 'teamGrant'
   // the distinct tasks listed, the rest the caller may read, and those in
   // projects the caller cannot see, which the list never names
   const listed = new Set(shown.items.map((i) => i.task_id)).size
@@ -1464,8 +1465,7 @@ function AccessRemovalModal({
   const askAgain = (next: RemovalAnswer, refused: boolean) => {
     const seen = new Map(shown.people.map((p) => [p.id, p.invitation_revision]))
     const peopleChanged =
-      (deleting || change.kind === 'teamGrant') &&
-      (next.people.length !== seen.size || next.people.some((p) => !seen.has(p.id)))
+      wholeTeam && (next.people.length !== seen.size || next.people.some((p) => !seen.has(p.id)))
     const changed = next.people
       .filter((p) => seen.has(p.id) && seen.get(p.id) !== p.invitation_revision)
       .map((p) => p.name || 'Someone')
@@ -1475,7 +1475,8 @@ function AccessRemovalModal({
       (next.reassign.holder_changed ||
         (!ineligible && taker.invitation_revision !== next.reassign.holder_revision))
     const recipientsChanged = peopleChanged || changed.length > 0 || replaced
-    if (!recipientsChanged && (next.leave_only || next.tasks === 0)) return false
+    if (!recipientsChanged && !(refused && wholeTeam) && (next.leave_only || next.tasks === 0))
+      return false
     const otherChanges = removalKey(next) !== removalKey(shown)
     if (!refused && !recipientsChanged && !ineligible && !otherChanges) return false
     askedAt.current = Date.now()
@@ -1591,9 +1592,12 @@ function AccessRemovalModal({
         setSaving(false)
         return
       }
-      if (now.leave_only) return leaveTasks(now)
+      if (now.leave_only) {
+        if (wholeTeam) return finish(P.removeLeavingTasks(change, now, shown))
+        return leaveTasks(now)
+      }
       if (now.tasks === 0) {
-        finish(P.removeAccess(change, { to: null }))
+        finish(P.removeAccess(change, { leave: true }, shown))
         return
       }
       finish(

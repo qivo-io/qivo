@@ -85,11 +85,12 @@ in the warning. If **Reassign** is still available but the person you
 chose has changed or is no longer eligible, choose again or select
 **Unassigned**.
 
-When you remove a team's project grant or delete a team, Qivo also stops
-if the list of affected people changes. For example, someone's last open
-task may move to **Done**. Review the updated list before saving. If no
-tasks remain or editing has paused for a team grant, select **Cancel**
-and start the removal again from Settings.
+When you review a team grant removal or team deletion, Qivo checks that
+exactly the same people are affected when it saves. If the list changes,
+even while your request is on its way to Qivo, the removal stops. This
+also applies if editing has paused. Check the updated list before saving
+again. If no tasks remain or editing has paused for a team grant, select
+**Cancel** and start the removal again from Settings.
 
 If editing pauses during review and the invitation recipients are
 unchanged, an organization admin can still remove a grant or member.
@@ -104,8 +105,11 @@ nothing.
 - **Reassign** is unavailable above 120 tasks. Even fewer may be too
   many to save at once. Reassign some tasks first or, if available,
   choose **Keep as Viewer** and reassign them later.
-- If more than 700 team members hold open tasks in the projects being
-  checked, both options are disabled. Remove some members first.
+- Both options are disabled if more than 700 active team members are
+  assigned to or reviewing open tasks in the projects being checked.
+  Each person counts once, even if they keep access. Before removing
+  access, finish or reassign work so at most 700 members have open tasks.
+  Ask a project lead with access for help if needed.
 - If there are too many Viewer grants to save or too many people and
   tasks to check at once, remove fewer people at a time or reassign
   some tasks first.

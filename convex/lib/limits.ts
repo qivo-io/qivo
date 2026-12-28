@@ -689,7 +689,7 @@ export const LIMITS = {
     max: 700,
     unit: 'people',
     refusal:
-      'you cannot keep people as Viewers or reassign their tasks if more than 700 team members have open tasks in the projects being checked. Members who keep access count too. Remove some team members with open tasks first.',
+      'more than 700 active team members are assigned to or reviewing open tasks in the projects being checked. Members who keep access count too. To keep people as Viewers or reassign tasks during removal, first finish or reassign work so at most 700 members have open tasks. Ask a project lead with access for help if needed.',
     on: ALL,
   },
   teamDeleteRows: {

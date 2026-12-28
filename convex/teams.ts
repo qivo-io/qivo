@@ -215,16 +215,18 @@ export const deleteDeep = orgMutation({
   args: {
     id: v.string(),
     on_held_tasks: v.optional(vHeldTasks),
+    expected_holders: v.optional(v.array(v.string())),
     expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
     expected: v.optional(vTeamExpected),
   },
-  handler: async (ctx, { id, on_held_tasks, expected_recipients, expected }) => {
+  handler: async (ctx, a) => {
     await deleteTeamCore(ctx, {
       me: ctx.me,
-      team: await myTeam(ctx, id),
-      held: on_held_tasks ?? 'leave',
-      expectedRecipients: expected_recipients,
-      expected,
+      team: await myTeam(ctx, a.id),
+      held: a.on_held_tasks ?? 'leave',
+      expectedHolders: a.expected_holders,
+      expectedRecipients: a.expected_recipients,
+      expected: a.expected,
       now: new Date().toISOString(),
     })
     return null

@@ -9006,23 +9006,35 @@ const removalKey = (change: AccessRemoval): string =>
     'userId' in change ? change.userId : '',
   ])
 
-type RemovalChoice = { keep: true } | { to: string | null; expectedRecipient?: string | null }
+type RemovalChoice =
+  | { keep: true }
+  | { to: string | null; expectedRecipient?: string | null }
+  | { leave: true }
 type RemovalSettlement = Pick<
   FunctionArgs<typeof api.projects.removeAccess>,
-  'on_held_tasks' | 'expected_recipients'
+  'on_held_tasks' | 'expected_holders' | 'expected_recipients'
 >
 
-function removalSettlement(choice: RemovalChoice, shown?: RemovalAnswer): RemovalSettlement {
-  if (!shown || ('keep' in choice ? !shown.people.length : !shown.tasks))
-    return { on_held_tasks: 'leave' }
+function removalSettlement(
+  change: AccessRemoval,
+  choice: RemovalChoice,
+  shown?: RemovalAnswer,
+): RemovalSettlement {
+  const settlement: RemovalSettlement = { on_held_tasks: 'leave' }
+  if (!shown) return settlement
   const expected = Object.fromEntries(
     shown.people.map((person) => [person.id, person.invitation_revision ?? null]),
   )
-  if ('to' in choice && choice.to !== null) expected[choice.to] = choice.expectedRecipient ?? null
-  return {
-    on_held_tasks: 'keep' in choice ? 'keep_as_viewer' : { reassign_to: choice.to },
-    expected_recipients: expected,
+  if ('keep' in choice && shown.people.length) settlement.on_held_tasks = 'keep_as_viewer'
+  if ('to' in choice && shown.tasks) {
+    settlement.on_held_tasks = { reassign_to: choice.to }
+    if (choice.to !== null) expected[choice.to] = choice.expectedRecipient ?? null
   }
+  if (change.kind === 'teamGrant' || change.kind === 'deleteTeam') {
+    settlement.expected_holders = shown.people.map((person) => person.id)
+  } else if (settlement.on_held_tasks === 'leave') return settlement
+  settlement.expected_recipients = expected
+  return settlement
 }
 
 /* Removes a person's or a team's grant on one project, a member from a team,
@@ -11845,8 +11857,12 @@ const PLANNER = {
       removal window (design-spec row 330), and for an organization admin
       while the organization is read-only (`leave_only`). Resolves whether
       the server accepted it. */
-  removeLeavingTasks: async (change: AccessRemoval, answer: RemovalAnswer): Promise<boolean> => {
-    const removed = await PLANNER.removeAccess(change, { to: null })
+  removeLeavingTasks: async (
+    change: AccessRemoval,
+    answer: RemovalAnswer,
+    shown?: RemovalAnswer,
+  ): Promise<boolean> => {
+    const removed = await PLANNER.removeAccess(change, { leave: true }, shown)
     if (removed && answer.tasks > 0) {
       const who = andList(answer.people.map((p) => p.name || 'Someone'))
       toast(
@@ -11949,7 +11965,7 @@ const PLANNER = {
     // the server refuses to delete the last team: Settings › Teams turns
     // Delete off from the server's count, and the preview refuses the last
     // team over the whole organization (assertNotLastTeam)
-    const removed = await removeAtOnce(change, removalSettlement(choice, shown), stays)
+    const removed = await removeAtOnce(change, removalSettlement(change, choice, shown), stays)
     if (removed && change.kind === 'deleteTeam' && teamName)
       toast(`Team “${teamName}” deleted`, 'success')
     return removed

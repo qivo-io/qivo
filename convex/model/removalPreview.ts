@@ -26,9 +26,9 @@
  * The room each uses in its one transaction can differ, both ways. The
  * preview also reads the caller's sight and whether the caller manages each
  * Keep target, so it can answer too_large where a 'leave' write of the same
- * grant or member removal goes through, and a team deletion with 'leave'
- * reads no tasks at all (model/teams.ts deleteTeamCore). Keeping people as
- * Viewers or reassigning their tasks spends room on what the write writes,
+ * grant or member removal goes through. A team deletion with 'leave' reads
+ * tasks only to check expectedHolders (model/teams.ts deleteTeamCore).
+ * Keeping people as Viewers or reassigning their tasks spends room on writes,
  * for a team deletion also on deleting its shares, reach rows and
  * memberships before it reads sight again, none of which the preview does,
  * so near the limit such a write can refuse with REMOVAL_FULL,

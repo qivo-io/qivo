@@ -443,9 +443,8 @@ function TeamFields({
   /* Removing a member asks the server which open tasks they would lose
      sight of, and when some, whether to keep them as Viewers or reassign
      their tasks (useAccessRemoval). Focus then goes where the press says,
-     taken as it starts, because the removal hides the member's row before
-     the server accepts it: the next member's Remove, the previous one's,
-     the empty list's line or the member picker. */
+     taken as it starts, because the removal hides rows without an hours
+     draft before the server accepts it. */
   const removal = useAccessRemoval()
   const removing = (id: string) => P.removingAccess(teamRemoval(teamId, id, org, ''))
 
@@ -488,8 +487,9 @@ function TeamFields({
       ),
     )
   })
+  const showRow = (id: string) => drafts.has(id) || !removing(id)
   const kept = [...new Set([...added.keys(), ...drafts])].filter(
-    (id) => !loaded.has(id) && !removing(id),
+    (id) => !loaded.has(id) && showRow(id),
   )
   // the people the page shows, named while it shows: the kept rows, then
   // the loaded batches' members
@@ -507,41 +507,28 @@ function TeamFields({
     () => searchBox.current,
   )
 
-  // a member whose removal went through leaves the kept rows, so an added
-  // member the list has not reached, or a search hides, is not kept again
-  // once the removal's write stops hiding the row
-  const left = (id: string) => {
-    setAdded((m) => without(m, (gone) => gone === id))
-    setDrafts((s) => toggled(s, id, false))
-  }
-  const row = (id: string, member: MemberRowAnswer | null) => {
-    const addition = added.get(id)
-    const revision = (member ?? addition)?.invitation_revision ?? null
-    const key = JSON.stringify([id, revision])
-    const change = (label: string) => teamRemoval(teamId, id, org, label, name, revision)
-    return (
-      <MemberRow
-        key={id}
-        org={org}
-        teamId={teamId}
-        id={id}
-        answer={member}
-        added={addition}
-        canManage={canManage}
-        canManageMembers={canManageMembers}
-        blocked={blocked}
-        armed={confirm.armed === key}
-        checking={removal.checking(change(''))}
-        onRemove={(shownName, at) =>
-          confirm.press(key, () => removal.press(change(shownName), at, () => left(id)))
-        }
-        onUnsaved={onUnsaved}
-      />
-    )
-  }
+  const row = (id: string, member: MemberRowAnswer | null) => (
+    <MemberRow
+      key={id}
+      org={org}
+      teamId={teamId}
+      teamName={name}
+      id={id}
+      answer={member}
+      added={added.get(id)}
+      canManage={canManage}
+      canManageMembers={canManageMembers}
+      blocked={blocked}
+      removing={removing(id)}
+      confirm={confirm}
+      removal={removal}
+      onRemoved={() => setAdded((m) => without(m, (gone) => gone === id))}
+      onUnsaved={onUnsaved}
+    />
+  )
   const items: ReactNode[] = kept.map((id) => row(id, null))
   list.batches.forEach((batch, i) => {
-    for (const member of batch.rows) if (!removing(member.id)) items.push(row(member.id, member))
+    for (const member of batch.rows) if (showRow(member.id)) items.push(row(member.id, member))
     const last = i === list.batches.length - 1
     if (batch.note === 'stuck' || (batch.note === 'failed' && !last))
       items.push(
@@ -554,7 +541,7 @@ function TeamFields({
         />,
       )
   })
-  const shown = list.rows.some((r) => !removing(r.id)) || kept.length > 0
+  const shown = list.rows.some((r) => showRow(r.id)) || kept.length > 0
   const state = listState(list)
   const addMember = (person: MemberChoice) => {
     // a second add while the first waits sends nothing and keeps the row,
@@ -695,30 +682,32 @@ function TeamFields({
 function MemberRow({
   org,
   teamId,
+  teamName,
   id,
   answer,
   added,
   canManage,
   canManageMembers,
   blocked,
-  armed,
-  checking,
-  onRemove,
+  removing,
+  confirm,
+  removal,
+  onRemoved,
   onUnsaved,
 }: {
   org: string
   teamId: string
+  teamName: string
   id: string
   answer: MemberRowAnswer | null
   added: Added | undefined
   canManage: boolean
   canManageMembers: boolean
   blocked: boolean
-  armed: boolean
-  checking: boolean
-  /** presses Remove with the name the row shows, and where focus goes once
-      the row has left */
-  onRemove: (name: string, focusAfter: () => HTMLElement | null) => void
+  removing: boolean
+  confirm: ReturnType<typeof useConfirmArm<string>>
+  removal: ReturnType<typeof useAccessRemoval>
+  onRemoved: () => void
   onUnsaved: (id: string, unsaved: boolean) => void
 }) {
   const user = storePerson(id)
@@ -744,11 +733,24 @@ function MemberRow({
         }
       : null
   const name = shown?.name ?? added?.name ?? ''
-  const role = shown?.orgRole ?? added?.org_role
+  const role = user?.orgRole ?? answer?.org_role ?? live?.orgRole ?? added?.org_role
   const isAgent = shown?.isAgent ?? added?.kind === 'agent'
-  const note = answer ? null : !added ? 'Not in this list' : added.saved ? 'Added' : 'Saving…'
+  const note = removing
+    ? 'Removing…'
+    : answer
+      ? null
+      : !added
+        ? 'Not in this list'
+        : added.saved
+          ? 'Added'
+          : 'Saving…'
   const memberHeld = !!user && user.teams.includes(teamId)
-  const membershipKnown = memberHeld || !!answer
+  const membershipKnown = !removing && (memberHeld || !!answer)
+  const revision = person?.invitation_revision ?? null
+  const key = JSON.stringify([id, revision])
+  const change = teamRemoval(teamId, id, org, name, teamName, revision)
+  const armed = confirm.armed === key
+  const checking = removal.checking(change)
   const isLeader = memberHeld ? user.teamLeads.includes(teamId) : (answer?.is_leader ?? false)
   // the Leader box shows the newest change at once while its write is on
   // its way, as the store paints only the signed-in person's own
@@ -762,10 +764,8 @@ function MemberRow({
   const leaderWrites = useRef(0)
   const leaderShown = {
     orgId: org,
-    isLeader: membershipKnown && (sentLeader?.on ?? isLeader),
-    expectedRecipient: sentLeader
-      ? sentLeader.expectedRecipient
-      : ((answer ?? added)?.invitation_revision ?? null),
+    isLeader: sentLeader?.on ?? isLeader,
+    expectedRecipient: sentLeader ? sentLeader.expectedRecipient : revision,
   }
   const pressedLeader = useRef<typeof leaderShown | null>(null)
   const beginLeaderChange = () => {
@@ -773,7 +773,7 @@ function MemberRow({
   }
   // Viewers and agents never lead; an old agent leader row can still be cleared.
   const leaderLocked = role === 'viewer' || (isAgent && !isLeader)
-  const leaderOn = canManageMembers && membershipKnown && !blocked && !leaderLocked
+  const leaderOn = canManageMembers && !blocked && !leaderLocked
   return (
     <div
       data-settings-team-member={id}
@@ -801,47 +801,49 @@ function MemberRow({
       {shown && <PlannableHoursInput user={shown} canEdit={canManage} onUnsaved={onUnsaved} />}
       {/* Team leadership controls this team's roster only. Project
           leads are assigned from each project's access settings. */}
-      <HoverTooltip
-        content={
-          isAgent
-            ? 'Agents cannot lead a team.'
-            : role === 'viewer'
-              ? 'Organization viewers cannot lead a team.'
-              : !canManageMembers
-                ? 'Only team leaders and organization admins can change leaders.'
-                : 'Manage this team’s members and settings.'
-        }
-      >
-        <label
-          htmlFor={`team-leader-${teamId}-${id}`}
-          data-team-leader-toggle
-          onPointerDownCapture={beginLeaderChange}
-          onKeyDownCapture={beginLeaderChange}
-          style={{ cursor: leaderOn ? 'pointer' : 'default', opacity: leaderOn ? 1 : 0.55 }}
-          className="[display:flex] [align-items:center] [gap:6px] [font-size:var(--fs-sm)] [color:var(--text-2)] [flex-shrink:0]"
+      {membershipKnown && (
+        <HoverTooltip
+          content={
+            isAgent
+              ? 'Agents cannot lead a team.'
+              : role === 'viewer'
+                ? 'Organization viewers cannot lead a team.'
+                : !canManageMembers
+                  ? 'Only team leaders and organization admins can change leaders.'
+                  : 'Manage this team’s members and settings.'
+          }
         >
-          <Checkbox
-            id={`team-leader-${teamId}-${id}`}
-            checked={leaderShown.isLeader}
-            disabled={!leaderOn}
-            onCheckedChange={(checked) => {
-              const next = checked === true
-              // from what the box showed, an earlier write's value while it
-              // waits, so a reversal goes out too
-              const original = pressedLeader.current ?? leaderShown
-              pressedLeader.current = null
-              const sent = P.setTeamLeader(teamId, id, next, original)
-              if (!sent) return
-              const write = ++leaderWrites.current
-              setSentLeader({ on: next, write, expectedRecipient: original.expectedRecipient })
-              // an older write's answer leaves the newer one's value
-              void sent.then(() => setSentLeader((was) => (was?.write === write ? null : was)))
-            }}
-            className="enabled:cursor-pointer disabled:opacity-100"
-          />
-          Leader
-        </label>
-      </HoverTooltip>
+          <label
+            htmlFor={`team-leader-${teamId}-${id}`}
+            data-team-leader-toggle
+            onPointerDownCapture={beginLeaderChange}
+            onKeyDownCapture={beginLeaderChange}
+            style={{ cursor: leaderOn ? 'pointer' : 'default', opacity: leaderOn ? 1 : 0.55 }}
+            className="[display:flex] [align-items:center] [gap:6px] [font-size:var(--fs-sm)] [color:var(--text-2)] [flex-shrink:0]"
+          >
+            <Checkbox
+              id={`team-leader-${teamId}-${id}`}
+              checked={leaderShown.isLeader}
+              disabled={!leaderOn}
+              onCheckedChange={(checked) => {
+                const next = checked === true
+                // from what the box showed, an earlier write's value while it
+                // waits, so a reversal goes out too
+                const original = pressedLeader.current ?? leaderShown
+                pressedLeader.current = null
+                const sent = P.setTeamLeader(teamId, id, next, original)
+                if (!sent) return
+                const write = ++leaderWrites.current
+                setSentLeader({ on: next, write, expectedRecipient: original.expectedRecipient })
+                // an older write's answer leaves the newer one's value
+                void sent.then(() => setSentLeader((was) => (was?.write === write ? null : was)))
+              }}
+              className="enabled:cursor-pointer disabled:opacity-100"
+            />
+            Leader
+          </label>
+        </HoverTooltip>
+      )}
       {canManageMembers && (
         <Button
           type="button"
@@ -851,7 +853,7 @@ function MemberRow({
           className="w-control-sm h-control-sm"
           aria-label={armed ? 'Click again to confirm' : `Remove ${name} from this team`}
           aria-busy={checking || undefined}
-          disabled={checking || blocked || (!membershipKnown && !added?.saved)}
+          disabled={checking || blocked || removing || (!membershipKnown && !added?.saved)}
           title={
             checking
               ? REMOVAL_CHECKING
@@ -861,17 +863,17 @@ function MemberRow({
           }
           data-team-member-remove
           onClick={() =>
-            onRemove(
-              name,
-              focusAround(
+            confirm.press(key, () => {
+              const focus = focusAround(
                 'data-settings-team-member',
                 id,
                 (row) => row.querySelector<HTMLElement>('[data-team-member-remove]:not(:disabled)'),
                 () =>
                   document.querySelector<HTMLElement>('[data-team-members-none]') ??
                   document.querySelector<HTMLElement>('[data-team-member-picker]'),
-              ),
-            )
+              )
+              removal.press(change, focus, onRemoved)
+            })
           }
         >
           <Icon name="close" size={16} />
