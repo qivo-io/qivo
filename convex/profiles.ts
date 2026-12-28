@@ -83,6 +83,7 @@ import {
   avatarColor,
   byCreated,
   cleanName,
+  editedInvitationMethod,
   inheritedRetention,
   invitationMethod,
   normalizeEmail,
@@ -390,13 +391,7 @@ async function updateProfile(
     if (row.kind !== 'person' || row.auth_user_id !== undefined) {
       throw rule('Only pending invitations can change sign-in method.')
     }
-    const method = await invitationMethod(
-      ctx,
-      row.org_id,
-      email,
-      patch.sign_in_method,
-      row.sign_in_method,
-    )
+    const method = await editedInvitationMethod(ctx, row, email, patch.sign_in_method)
     if (method !== row.sign_in_method) upd.sign_in_method = method
   }
 

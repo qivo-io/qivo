@@ -16622,8 +16622,6 @@ const PLANNER = {
     }
     const db: Partial<Row<'profiles'>> = {}
     const wire: FunctionArgs<typeof api.profiles.update>['patch'] = {}
-    if (patch.signInMethod && patch.signInMethod !== shown.signInMethod)
-      wire.sign_in_method = patch.signInMethod
     if ('orgRole' in patch) {
       db.org_role = patch.orgRole
       wire.org_role = patch.orgRole
@@ -16691,6 +16689,11 @@ const PLANNER = {
     // to it
     for (const key of ['org_role', 'active', 'email', 'can_create_projects'] as const)
       if (key in wire && (wire[key] ?? null) === (shownRow[key] ?? null)) delete wire[key]
+    if (
+      patch.signInMethod &&
+      (wire.email !== undefined || patch.signInMethod !== shown.signInMethod)
+    )
+      wire.sign_in_method = patch.signInMethod
     const deactivateOnly = wire.active === false && Object.keys(wire).length === 1
     if (deactivateOnly)
       void send(api.profiles.deactivate, { org_id: shown.orgId, id }, view, fieldSendOptions(save))

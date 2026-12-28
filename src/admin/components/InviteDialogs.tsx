@@ -893,10 +893,12 @@ export function EditInviteDialog({
   const [email, setEmail] = useState(member.email ?? '')
   const domains = useInviteDomains(orgId, true)
   const initialMethod = personalMethod(member)
-  const [method, setMethod] = useState<SignInMethod>(initialMethod)
+  const [choice, setChoice] = useState<SignInMethod>()
+  const originalRule = domains.required(member.email ?? '')
+  const method = choice ?? (initialMethod === 'any' ? (originalRule ?? 'any') : initialMethod)
   const required = domains.required(email)
   const methodChanged = !required && method !== initialMethod
-  const allowAny = !required && method === 'any' && (member.sign_in_method ?? 'any') !== 'any'
+  const allowAny = !required && method === 'any' && (originalRule ?? initialMethod) !== 'any'
   const [emailLeft, setEmailLeft] = useState(false)
   const [check, setCheck] = useState<PeopleCheck | null>(null)
   const [busy, setBusy] = useState(false)
@@ -950,7 +952,7 @@ export function EditInviteDialog({
         member.profile_id,
         cleanedName,
         cleanedEmail,
-        methodChanged ? method : undefined,
+        methodChanged || allowAny ? method : undefined,
       )
       await onSaved()
     } catch (cause) {
@@ -1018,7 +1020,7 @@ export function EditInviteDialog({
               value={required ?? method}
               disabled={busy || !domains.ready}
               locked={required && 'Required by the email domain.'}
-              onChange={setMethod}
+              onChange={setChoice}
             />
             <InviteMethodError retry={domains.retry} />
             <p className={cn(HINT, 'mt-2')}>

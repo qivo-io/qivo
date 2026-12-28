@@ -164,6 +164,7 @@ beforeEach(() => {
   // a provider sign-in an earlier test started lives in storage, and
   // Create an account leaves #signup in the address
   localStorage.clear()
+  sessionStorage.clear()
   history.replaceState(null, '', '/app')
   auth.session = { data: null, error: null }
   auth.getCookie.mockReset()
@@ -553,7 +554,10 @@ describe('required organization sign-in', () => {
   it('opens the requested sign-in before another workspace and lets the user continue there', async () => {
     history.replaceState(null, '', `/app#signin?invite=${inviteToken}`)
     backend.answers['invites:landing'] = () => ({ ...invitation, sign_in_method: 'google' })
-    backend.answers['identity:requiredSignIns'] = () => [{ ...requirement, method: 'google' }]
+    backend.answers['identity:requiredSignIns'] = () => [
+      { ...requirement, method: 'google' },
+      { ...requirement, org_id: 'studio', org_name: 'Studio' },
+    ]
     signIn()
     planner.initStore.mockImplementation(async (onAuthenticated) => {
       onAuthenticated?.('ada')
@@ -561,6 +565,7 @@ describe('required organization sign-in', () => {
     })
     await render()
     expect(button('Sign in with Google').disabled).toBe(false)
+    expect(container.textContent).not.toMatch(/Studio|View all required sign-ins/)
     expect(container.querySelector('main')).toBeNull()
     await act(async () => button('Continue to workspace').click())
     expect(container.querySelector('main')?.textContent).toBe('Project board')
@@ -636,17 +641,23 @@ describe('required organization sign-in', () => {
     })
   }
 
-  async function returnFromProvider(result: 'cancel' | 'stale' | 'signedIn' | 'refused') {
+  async function returnFromProvider(
+    result: 'cancel' | 'stale' | 'signedIn' | 'refused' | 'link' | 'network',
+  ) {
     const url = new URL(auth.social.mock.lastCall![0].callbackURL)
     if (result === 'cancel' || result === 'refused')
       url.searchParams.set('error', result === 'cancel' ? 'access_denied' : 'email_does_not_match')
     else {
       url.searchParams.set('ott', 'provider-token')
-      auth.redeem.mockResolvedValueOnce(
-        result === 'stale'
-          ? { error: { status: 403, code: 'SESSION_NOT_FRESH' } }
-          : { data: { session: { token: 'new-session' } } },
-      )
+      if (result === 'network') auth.redeem.mockRejectedValueOnce(new TypeError())
+      else if (result === 'stale' || result === 'link')
+        auth.redeem.mockResolvedValueOnce({
+          error: {
+            status: 403,
+            code: result === 'stale' ? 'SESSION_NOT_FRESH' : 'UNABLE_TO_LINK_ACCOUNT',
+          },
+        })
+      else auth.redeem.mockResolvedValueOnce({ data: { session: { token: 'new-session' } } })
     }
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
@@ -656,25 +667,38 @@ describe('required organization sign-in', () => {
     await reopen()
   }
 
-  it.each(['launch', 'cancel', 'stale'] as const)(
+  it.each([
+    ['launch', 'Check your connection'],
+    ['unavailable', 'unavailable'],
+    ['cancel', 'cancelled'],
+    ['stale', 'Sign out and sign back in'],
+    ['refused', 'different email'],
+    ['link', 'Microsoft work or school account'],
+    ['network', 'Check your connection'],
+  ] as const)(
     'ends a failed self change at %s without offering a sign-in that cannot apply it',
-    async (failure) => {
+    async (failure, reason) => {
       openAcme()
       await render()
-      const microsoft = failure === 'stale'
+      const microsoft = failure === 'stale' || failure === 'refused' || failure === 'link'
       await act(async () =>
         button(microsoft ? 'Change my requirement' : 'Require Google for me').click(),
       )
       if (failure === 'launch') auth.social.mockRejectedValueOnce(new TypeError())
+      if (failure === 'unavailable')
+        auth.social.mockResolvedValueOnce({
+          error: { status: 404, code: 'PROVIDER_NOT_FOUND', message: 'private launch details' },
+        })
       auth.signOutIfHeld.mockImplementation(async () => {
         auth.session = { data: null, error: null }
         return true
       })
       await press(microsoft ? '[data-oauth-azure]' : '[data-oauth-google]')
-      if (failure !== 'launch') await returnFromProvider(failure)
+      if (failure !== 'launch' && failure !== 'unavailable') await returnFromProvider(failure)
       expect(container.textContent).toContain('Couldn’t change your sign-in method')
       expect(container.textContent).toContain('Settings under Users')
-      if (microsoft) expect(container.textContent).toContain('Sign out and sign back in')
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(reason)
+      expect(container.textContent).not.toMatch(/account shown here|private launch details/)
       expect(container.querySelector('[data-oauth-google], [data-oauth-azure]')).toBeNull()
       expect(JSON.stringify([localStorage, sessionStorage, location.href])).not.toContain(
         'switch-proof',
@@ -684,6 +708,86 @@ describe('required organization sign-in', () => {
       if (microsoft) expect(container.querySelector('main')?.textContent).toBe('Project board')
       else expect(field('auth-email')).not.toBeNull()
       expect(backend.calls.some((c) => c.name === 'signIn:finishSwitch')).toBe(false)
+    },
+  )
+
+  it('lets a blocked member choose another organization after a Microsoft refusal', async () => {
+    signIn()
+    auth.signOutIfHeld.mockClear()
+    backend.answers['identity:requiredSignIns'] = () => [
+      { ...requirement, org_id: 'studio', org_name: 'Studio' },
+      requirement,
+    ]
+    await render()
+    await act(async () =>
+      container.querySelectorAll<HTMLButtonElement>('[data-oauth-azure]').item(1).click(),
+    )
+    await returnFromProvider('refused')
+    expect(container.querySelector('h1 bdi')?.textContent).toBe(invitation.org_name)
+    await act(async () => button('View all required sign-ins').click())
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(container.querySelectorAll('h1 bdi')).toHaveLength(2)
+    await press('[data-oauth-azure]')
+    expect(auth.social).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        additionalData: { linkMicrosoft: true, microsoftOrgId: 'studio' },
+      }),
+    )
+    expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+  })
+
+  it('keeps the blocked Google target across launch failure and repeated cancellations', async () => {
+    signIn()
+    backend.answers['identity:requiredSignIns'] = () => [{ ...requirement, method: 'google' }]
+    auth.social.mockRejectedValueOnce(new TypeError())
+    await render()
+    await press('[data-oauth-google]')
+    expect(container.querySelector('h1 bdi')?.textContent).toBe(invitation.org_name)
+    expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(invitation.email)
+    expect(JSON.stringify(sessionStorage)).not.toContain(invitation.email)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await press('[data-oauth-google]')
+      const url = decodeURIComponent(auth.social.mock.lastCall![0].callbackURL)
+      expect(JSON.stringify([url, localStorage])).not.toMatch(/ada@example.com|Northstar Labs/)
+      await returnFromProvider('cancel')
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain('cancelled')
+      expect(container.querySelector('h1 bdi')?.textContent).toBe(invitation.org_name)
+      expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(
+        invitation.email,
+      )
+      expect(JSON.stringify(sessionStorage)).not.toContain(invitation.email)
+    }
+  })
+
+  it.each(['expired', 'other tab', 'superseded attempt', 'storage blocked'] as const)(
+    'does not show Google account details on a return with %s',
+    async (scenario) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      signIn()
+      backend.answers['identity:requiredSignIns'] = () => [{ ...requirement, method: 'google' }]
+      const blockStorage = () =>
+        vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+          throw new DOMException('Storage blocked', 'SecurityError')
+        })
+      if (scenario === 'storage blocked') blockStorage()
+      await render()
+      await press('[data-oauth-google]')
+      if (scenario === 'expired') vi.advanceTimersByTime(11 * 60_000)
+      if (scenario === 'other tab') sessionStorage.clear()
+      if (scenario === 'superseded attempt') {
+        const blocked = blockStorage()
+        await reopen()
+        await press('[data-oauth-google]')
+        blocked.mockRestore()
+      }
+      await returnFromProvider('cancel')
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        scenario === 'expired' ? 'expired' : 'cancelled',
+      )
+      expect(container.textContent).not.toMatch(/ada@example.com|Northstar Labs/)
+      expect(button('Sign in with Google').disabled).toBe(false)
+      if (scenario !== 'storage blocked')
+        expect(JSON.stringify(sessionStorage)).not.toContain(invitation.email)
     },
   )
 
@@ -703,6 +807,10 @@ describe('required organization sign-in', () => {
     await act(async () => container.querySelectorAll<HTMLButtonElement>(selector).item(1).click())
     if (method === 'google') {
       await returnFromProvider('cancel')
+      expect(container.querySelector('h1 bdi')?.textContent).toBe(invitation.org_name)
+      expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(
+        invitation.email,
+      )
       expect(button('Sign in with Google').disabled).toBe(false)
       await press(selector)
     }
@@ -711,6 +819,7 @@ describe('required organization sign-in', () => {
       { ...requirement, method, org_id: 'studio', org_name: 'Studio' },
     ]
     await returnFromProvider(result)
+    expect(JSON.stringify(sessionStorage)).not.toContain(invitation.email)
     expect(container.querySelector('h1 bdi')?.textContent).toBe('Northstar')
     expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(
       'ada@northstar.example',

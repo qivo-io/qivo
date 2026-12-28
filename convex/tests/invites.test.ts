@@ -315,6 +315,58 @@ describe('invitations from the app', () => {
     )
   })
 
+  it('blocks a stale address correction that drops work sign-in but accepts a new method with it', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const admin = as(t, f.admin)
+    const org_id = f.org.id
+    const added = person(org_id, 'lena@example.se')
+    const seat = { org_id, id: added.id }
+    await admin.mutation(api.profiles.create, added)
+    await flush(t)
+    for (const domain of ['example.se', 'studio.test']) {
+      await t.run((ctx) =>
+        ctx.db.insert('sign_in_domains', {
+          org_id,
+          domain,
+          requirement: { method: 'google', company: domain },
+          version: uuid(),
+        }),
+      )
+    }
+    const email = 'lena@example.test'
+    await expectRefusal(
+      admin.mutation(api.profiles.update, {
+        ...seat,
+        patch: { email },
+        expected: { email: added.email },
+      }),
+      'rule',
+      /sign-in requirement/,
+    )
+    expect(await admin.query(api.people.get, seat)).toMatchObject({
+      person: { email: added.email, sign_in_method: 'google' },
+    })
+    const protectedEmail = 'lena@studio.test'
+    await admin.mutation(api.profiles.update, { ...seat, patch: { email: protectedEmail } })
+    await flush(t)
+    expect(await admin.query(api.people.get, seat)).toMatchObject({
+      person: { email: protectedEmail, sign_in_method: 'google', sign_in_locked: true },
+    })
+    await admin.mutation(api.profiles.update, {
+      ...seat,
+      patch: { email, sign_in_method: 'microsoft' },
+      expected: { email: protectedEmail, sign_in_method: 'google' },
+    })
+    await flush(t)
+    expect(letters().map((letter) => letter.to)).toEqual([[added.email], [protectedEmail], [email]])
+    const token = mailedToken(letters()[2], 'signin')
+    expect(await t.query(api.invites.landing, { token })).toMatchObject({
+      email,
+      sign_in_method: 'microsoft',
+    })
+  })
+
   it('follows a live domain rule without copying it to the invitation', async () => {
     const t = newAuthT()
     const f = await withOrg(t)

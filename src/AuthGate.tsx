@@ -38,9 +38,11 @@ import { reloadPage } from './lib/pageHistory'
 import {
   endProviderSignIn,
   PROVIDER_SIGN_IN_MS,
+  type ProviderReturn,
   returningWorkSignIn,
   startProviderSignIn,
   type WorkAttempt,
+  type WorkDisplay,
 } from './lib/providerSignIn'
 import { addressedTask, myViewBookmark } from './lib/router'
 import { unconfirmedNote } from './lib/unconfirmedNote'
@@ -125,6 +127,38 @@ const UNANSWERED_TEXT = 'Check your connection, then try again.'
 const BANNED_TEXT = 'This account is banned. Contact Qivo support.'
 const FRESH_SESSION_TEXT =
   'Sign out and sign back in to your existing Qivo account before connecting Microsoft.'
+const CANCELLED_TEXT = 'Sign-in was cancelled or declined.'
+const EXPIRED_TEXT = 'This sign-in attempt has expired.'
+const LINK_FAILED_TEXT =
+  'Couldn’t connect that Microsoft account. Use a Microsoft work or school account.'
+
+function workErrorText(code: string, returned?: ProviderReturn) {
+  if (returned === 'expired') return EXPIRED_TEXT
+  if (returned === 'unanswered') return UNANSWERED_TEXT
+  if (returned === 'notFresh') return FRESH_SESSION_TEXT
+  if (returned === 'linkFailed') return LINK_FAILED_TEXT
+  switch (code.toUpperCase()) {
+    case 'ACCESS_DENIED':
+      return CANCELLED_TEXT
+    case 'EMAIL_DOES_NOT_MATCH':
+      return 'That Microsoft account uses a different email. Use the same email as your Qivo account.'
+    case 'UNABLE_TO_LINK_ACCOUNT':
+      return LINK_FAILED_TEXT
+    case 'PROVIDER_NOT_FOUND':
+      return 'This sign-in method is unavailable.'
+    case 'SESSION_NOT_FRESH':
+      return FRESH_SESSION_TEXT
+    default:
+      return authErrorText({ code }, 'Couldn’t complete sign-in.')
+  }
+}
+
+function unansweredRequest(error: unknown) {
+  return (
+    error instanceof TypeError ||
+    (error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name))
+  )
+}
 
 /** What an admin of the organization that deactivated a login can do. */
 const REACTIVATE_TEXT =
@@ -414,6 +448,7 @@ export function AuthGate() {
   const [retryWork, setRetryWork] = useState<{
     method: WorkMethod
     requiredOrgId?: string
+    display?: WorkDisplay
   } | null>(null)
   const workReturn = useRef<{
     attempt: WorkAttempt
@@ -518,13 +553,13 @@ export function AuthGate() {
     setNote('')
   }
 
-  function failSwitch(freshSessionNeeded = false) {
+  function failSwitch(reason: string) {
     switchTicket.current = undefined
     workReturn.current = null
     setWorkRequest(null)
     setRetryWork(null)
     setOauth('')
-    if (freshSessionNeeded) showError(FRESH_SESSION_TEXT, 'oauth')
+    showError(reason, 'oauth')
     setPhase('switchFailed')
   }
 
@@ -1028,33 +1063,46 @@ export function AuthGate() {
         return
       }
       if (authError) console.warn('[auth] sign-in round-trip failed', { code: authError })
-      const { work, switchTicket: ticket, requiredOrgId } = returningWorkSignIn(url) ?? {}
+      const { work, switchTicket: ticket, requiredOrgId, display } = returningWorkSignIn(url) ?? {}
       const redemption = handleOAuthReturn(errorReturned)
       if (link) rememberInvite(link.invite, link.signup)
       const returned = await redemption
       if (!active) return
-      if (ticket && (returned === 'failed' || returned === 'notFresh')) {
+      const failed = returned !== 'signedIn' && returned !== 'none' && returned !== 'foreign'
+      // Another browser's error can reveal something about its account.
+      const providerFailed =
+        work && failed
+          ? workErrorText(authError, returned)
+          : authError && returned !== 'foreign'
+            ? authErrorText({ code: authError }, `Sign-in failed (${authError}).`)
+            : 'Sign-in failed. Try again.'
+      if (ticket && failed) {
         if (work !== 'linkMicrosoft') await signOutIfHeld()
-        if (active) failSwitch(returned === 'notFresh')
+        if (active) failSwitch(providerFailed)
         return
       }
       if (ticket && returned === 'signedIn') {
         try {
           const authenticated = await armConvexAuth()
           if (!active) return
-          if (!authenticated) return failSwitch()
+          if (!authenticated) return failSwitch('Couldn’t verify your new sign-in.')
           await withinRequestBudget(() => convex.mutation(api.signIn.finishSwitch, { ticket }))
-        } catch {
-          if (active) failSwitch()
+        } catch (error) {
+          if (active)
+            failSwitch(
+              error instanceof ConvexError
+                ? loadFailureText(error)
+                : unansweredRequest(error)
+                  ? UNANSWERED_TEXT
+                  : 'Couldn’t confirm the change.',
+            )
           return
         }
         if (!active) return
       }
       workReturn.current =
-        !ticket &&
-        work &&
-        (returned === 'signedIn' || returned === 'failed' || returned === 'notFresh')
-          ? { attempt: work, failed: returned !== 'signedIn', requiredOrgId }
+        !ticket && work && (returned === 'signedIn' || failed)
+          ? { attempt: work, failed, requiredOrgId }
           : null
       const token = link?.takeVerificationToken?.()
       if (token != null && returned === 'none' && !errorReturned) {
@@ -1099,23 +1147,20 @@ export function AuthGate() {
           }
         }
       }
-      // The reason a return that another browser started carries is about
-      // that browser's account, so it is not repeated here.
-      const providerFailed =
-        authError && returned !== 'foreign'
-          ? authErrorText({ code: authError }, `Sign-in failed (${authError}).`)
-          : 'Sign-in failed. Try again.'
-      if (returned === 'failed' || returned === 'notFresh') {
+      if (failed) {
         if (work === 'linkMicrosoft') {
-          pendingNotice.current = {
-            message: returned === 'notFresh' ? FRESH_SESSION_TEXT : providerFailed,
-            at: 'oauth',
-          }
+          pendingNotice.current = { message: providerFailed, at: 'oauth' }
           await openSession(() => active)
           return
         }
-        if (work && authError.toUpperCase() === 'ACCOUNT_NOT_LINKED') setAccountRecovery('offer')
-        if (work && pendingInvite.current === null) setRetryWork({ method: work, requiredOrgId })
+        if (work && returned === 'failed' && authError.toUpperCase() === 'ACCOUNT_NOT_LINKED')
+          setAccountRecovery('offer')
+        if (work && pendingInvite.current === null)
+          setRetryWork({
+            method: work,
+            requiredOrgId,
+            display: returned === 'expired' ? undefined : display,
+          })
         /* This browser's own Google or Microsoft sign-in came back without
            signing in. A session the browser holds now is not the one the
            person chose, and can be another person's, so it ends and the
@@ -1214,14 +1259,16 @@ export function AuthGate() {
      page was never hidden. */
   useEffect(() => {
     const onShow = () => {
-      if (oauth && switchTicket.current) {
+      if (oauth && (switchTicket.current || retryWork)) {
         leaveProviderSignIn()
-        failSwitch()
-      } else setOauth('')
+        if (switchTicket.current) return failSwitch(CANCELLED_TEXT)
+        showError(CANCELLED_TEXT, 'oauth')
+      }
+      setOauth('')
     }
     window.addEventListener('pageshow', onShow)
     return () => window.removeEventListener('pageshow', onShow)
-  }, [oauth])
+  }, [oauth, retryWork])
 
   useEffect(
     () => () => {
@@ -1400,10 +1447,16 @@ export function AuthGate() {
     const ticket =
       work && work === workRequest && phase === 'workSignIn' ? switchTicket.current : undefined
     const requiredOrgId = work && work !== workRequest ? orgId : undefined
+    let display: WorkDisplay | undefined
+    if (work === 'google' && requiredOrgId && !invitation) {
+      if (phase === 'workSignIn')
+        display = required.find((row) => row.org_id === requiredOrgId && row.method === work)
+      else if (retryWork?.requiredOrgId === requiredOrgId) display = retryWork.display
+    }
     try {
       // Connecting Microsoft requires the original session at both ends of the trip.
       if (!linkMicrosoft && !(await signOutIfHeld())) {
-        if (ticket) return failSwitch()
+        if (ticket) return failSwitch('Your Qivo session changed during sign-in.')
         // another tab stored a session while the sign-out ran
         flushSync(() => {
           setOauth('')
@@ -1416,7 +1469,7 @@ export function AuthGate() {
         account.current = null
         if (hasWorkspace) discardRevokedWorkspace()
         setHasWorkspace(false)
-        setRetryWork({ method: work, requiredOrgId })
+        setRetryWork({ method: work, requiredOrgId, display })
         setPhase('signedOut')
       }
       const desktop = window.qivoDesktop
@@ -1433,6 +1486,7 @@ export function AuthGate() {
         linkMicrosoft ? 'linkMicrosoft' : work,
         ticket,
         requiredOrgId,
+        display,
       )
       const { data, error } = await withinRequestBudget((signal) =>
         authClient.signIn.social({
@@ -1470,12 +1524,14 @@ export function AuthGate() {
           if (!mounted.current) return
           if (ticket) {
             leaveProviderSignIn()
-            return failSwitch()
+            return failSwitch(EXPIRED_TEXT)
           }
+          if (work) endProviderSignIn()
           if (shownMode.current !== 'in' && shownMode.current !== 'up') return setWaiting('')
           flushSync(() => {
             setWaiting('')
-            showError('Sign-in failed. Try again.', 'oauth')
+            if (work && !linkMicrosoft && !invitation) setRetryWork({ method: work, requiredOrgId })
+            showError(work ? EXPIRED_TEXT : 'Sign-in failed. Try again.', 'oauth')
           })
           focusIfLost(provider)
         }, PROVIDER_SIGN_IN_MS)
@@ -1483,11 +1539,12 @@ export function AuthGate() {
     } catch (error) {
       // a sign-in that did not start leaves no record to end later
       endProviderSignIn()
-      if (ticket) return failSwitch()
-      // fetch fails on the network with a TypeError, and the deadline aborts
-      const unanswered =
-        error instanceof TypeError ||
-        (error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name))
+      const unanswered = unansweredRequest(error)
+      const code =
+        error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+          ? error.code
+          : ''
+      if (ticket) return failSwitch(unanswered ? UNANSWERED_TEXT : workErrorText(code))
       // Only a server's answer carries a status, so only its words are quoted.
       const detail =
         error && typeof error === 'object' && 'status' in error && 'message' in error
@@ -1495,19 +1552,16 @@ export function AuthGate() {
           : ''
       // a connection request the server refused before the trip to the provider
       const refusal = serverSentence(error)
-      const unavailable =
-        work &&
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === 'PROVIDER_NOT_FOUND'
       flushSync(() => {
         setOauth('')
-        if (unavailable)
+        if (linkMicrosoft && requiredOrgId && !invitation)
+          setRetryWork({ method: 'microsoft', requiredOrgId })
+        if (work && code === 'PROVIDER_NOT_FOUND')
           showError(
             'This sign-in method is unavailable. Contact your organization’s admin.',
             'oauth',
           )
+        else if (work && code) showError(workErrorText(code), 'oauth')
         else if (refusal) showError(refusal, 'oauth')
         else if (unanswered) showError(UNANSWERED_TEXT, 'oauth')
         else showError('Sign-in failed. Try again.', 'oauth', detail)
@@ -1910,16 +1964,18 @@ export function AuthGate() {
               ? "Couldn't reach Qivo"
               : "Couldn't load your workspace"}
         </div>
-        {phase === 'switchFailed' && (
+        {phase === 'switchFailed' ? (
           <p role="alert" className="mb-4 text-sm text-text-2">
+            <span className="mb-2 block text-danger">{error}</span>
             Check your sign-in method in Settings under Users and start the change again if needed.
             If you can’t open the organization, sign in with your previous account.
           </p>
-        )}
-        {error && (
-          <div className="[color:var(--danger)] [font-size:var(--fs-sm)] [margin-bottom:24px]">
-            {error}
-          </div>
+        ) : (
+          error && (
+            <div className="[color:var(--danger)] [font-size:var(--fs-sm)] [margin-bottom:24px]">
+              {error}
+            </div>
+          )
         )}
         <Button
           type="button"
@@ -2399,8 +2455,8 @@ export function AuthGate() {
       : [
           {
             org_id: invitation?.org_id ?? retryWork?.requiredOrgId,
-            org_name: invitation?.org_name,
-            email: invitation?.email,
+            org_name: invitation?.org_name ?? retryWork?.display?.org_name,
+            email: invitation?.email ?? retryWork?.display?.email,
             method: requiredInvite ? invitedMethod : retryWork?.method,
           },
         ]
@@ -2438,6 +2494,21 @@ export function AuthGate() {
         {providerWait}
         {signedIn && (
           <>
+            {!invitation && selected.length > 0 && required.length > selected.length && (
+              <Button
+                type="button"
+                className="mb-2 w-full"
+                variant="ghost"
+                disabled={!!oauth || signOutPending}
+                onClick={() => {
+                  leaveProviderSignIn()
+                  setRetryWork(null)
+                  clearMessages()
+                }}
+              >
+                View all required sign-ins
+              </Button>
+            )}
             {hasWorkspace ? (
               <Button
                 type="button"

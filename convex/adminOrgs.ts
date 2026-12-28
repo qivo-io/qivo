@@ -89,6 +89,7 @@ import {
   assertNameShape,
   assertViewerLeadsNothing,
   cleanName,
+  editedInvitationMethod,
   homeElsewhere,
   inheritedRetention,
   invitationMethod,
@@ -395,13 +396,7 @@ export const updateInvite = internalMutation({
       if (home !== null) throw memberElsewhere(email, home)
       patch.email = email
     }
-    const method = await invitationMethod(
-      ctx,
-      seat.org_id,
-      email,
-      a.sign_in_method,
-      seat.sign_in_method,
-    )
+    const method = await editedInvitationMethod(ctx, seat, email, a.sign_in_method)
     const methodChanged = method !== seat.sign_in_method
     if (methodChanged) patch.sign_in_method = method
     if (Object.keys(patch).length === 0) return { send: false }

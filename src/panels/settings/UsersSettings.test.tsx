@@ -919,7 +919,7 @@ describe('kept rows', () => {
     const sent = (id: string) =>
       pending.find((p) => p.name === 'profiles:update' && p.args.id === id)
     expect(sent('p00')?.args).toMatchObject({ patch: { name: 'Paula New' } })
-    expect(sent('anna')?.args).toMatchObject({ patch: { email: 'anna.new@example.test' } })
+    expect(sent('anna')?.args.patch).toEqual({ email: 'anna.new@example.test' })
     // both read as saved, but the rows wait for the server's answers
     expect(pageRows()).toEqual([me.id])
     expect(keptRows().sort()).toEqual(
@@ -2001,16 +2001,17 @@ const action = (label: string) => {
   return button
 }
 
+async function choose(field: HTMLSelectElement, value: SignInMethod) {
+  await act(async () => {
+    field.focus()
+    field.value = value
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
 describe('individual sign-in', () => {
   const method = (name: string) =>
     find<HTMLSelectElement>(`[aria-label="Sign-in method for ${name}"]`)
-  async function choose(field: HTMLSelectElement, value: SignInMethod) {
-    await act(async () => {
-      field.focus()
-      field.value = value
-      field.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-  }
 
   it('blocks an invitation confirmation if the guest has since joined with the same method', async () => {
     const guest = { org_role: 'guest', auth_user_id: undefined } as const
@@ -2655,34 +2656,96 @@ describe('Add person: weekly hours and teams', () => {
 })
 
 describe("An invitation's address", () => {
+  const rule = { domain: 'xn--bcher-kva.de', method: 'google' } as const
+  const edit = async (submit = false) => {
+    const field = find<HTMLInputElement>('input[data-user-email="anna"]')
+    await act(async () => field.focus())
+    await type(field, 'anna@example.test')
+    if (submit) {
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      await act(async () => field.dispatchEvent(enter))
+      expect(enter.defaultPrevented).toBe(true)
+    } else await act(async () => field.blur())
+    return field
+  }
+  const choice = () => find<HTMLSelectElement>('select', dialog())
+
+  it.each([
+    ['google', 'Require Google'],
+    ['microsoft', 'Require Microsoft'],
+  ] as const)(
+    'sends one invitation update requiring %s when leaving a company domain',
+    async (method, label) => {
+      await load()
+      await show()
+      await act(async () => publishDomains([rule]))
+      expect(find<HTMLSelectElement>('[aria-label="Sign-in method for Anna Berg"]').disabled).toBe(
+        true,
+      )
+      await edit(true)
+      expect(choice().value).toBe('google')
+      if (method !== 'google') await choose(choice(), method)
+      expect(dialog().textContent).toContain('new invitation')
+      expect(dialog().textContent).not.toContain('password')
+      expect(pending).toHaveLength(0)
+      await click(action(label))
+      expect(pending).toMatchObject([
+        {
+          name: 'profiles:update',
+          args: {
+            id: 'anna',
+            patch: { email: 'anna@example.test', sign_in_method: method },
+            expected: { email: 'anna@xn--bcher-kva.de', sign_in_method: 'google' },
+          },
+        },
+      ])
+      await act(async () => pending[0].resolve(null))
+    },
+  )
+
   it('asks before moving a pending invitation outside a required domain to Any method', async () => {
     await load()
     await show()
-    await act(async () => publishDomains([{ domain: 'xn--bcher-kva.de', method: 'google' }]))
-    const field = find<HTMLInputElement>('input[data-user-email="anna"]')
-    const edit = async () => {
-      await act(async () => field.focus())
-      await type(field, 'anna@example.test')
-      await act(async () => field.blur())
-    }
-    await edit()
+    await act(async () => publishDomains([rule]))
+    const field = await edit()
+    await choose(choice(), 'any')
     expect(pending).toHaveLength(0)
     expect(dialog().textContent).toContain('anna@example.test')
     expect(dialog().textContent).toContain('password')
     await click(action('Cancel'))
     expect(field.value).toBe('anna@xn--bcher-kva.de')
+    expect(pending).toHaveLength(0)
     await edit()
+    expect(choice().value).toBe('google')
+    await choose(choice(), 'any')
     await click(action('Allow any method'))
     expect(pending).toMatchObject([
       {
         name: 'profiles:update',
         args: {
           id: 'anna',
-          patch: { email: 'anna@example.test' },
-          expected: { email: 'anna@xn--bcher-kva.de' },
+          patch: { email: 'anna@example.test', sign_in_method: 'any' },
+          expected: { email: 'anna@xn--bcher-kva.de', sign_in_method: 'google' },
         },
       },
     ])
+    await act(async () => pending[0].resolve(null))
+  })
+
+  it('blocks a stale choice when the new domain now requires a work account', async () => {
+    await load()
+    await show()
+    await act(async () => publishDomains([rule]))
+    await edit()
+    await choose(choice(), 'any')
+    await act(async () => publishDomains([rule, { domain: 'example.test', method: 'microsoft' }]))
+    expect(choice().disabled).toBe(true)
+    expect(action('Allow any method').disabled).toBe(true)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+    await edit()
+    expect(pending).toHaveLength(1)
+    expect(pending[0].args.patch).toEqual({ email: 'anna@example.test' })
     await act(async () => pending[0].resolve(null))
   })
 

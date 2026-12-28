@@ -9,11 +9,13 @@ import { type createAuthSession, NO_QUERY, withinRequestBudget } from './authSes
 // authorization request on the connection page can hold.
 export const SIGN_IN_PARAM = 'qivo_sign_in'
 const PENDING_KEY = 'qivo:provider-sign-in'
+const DISPLAY_KEY = 'qivo:required-sign-in-display'
 /** How long a provider sign-in this browser started waits for its return. */
 export const PROVIDER_SIGN_IN_MS = 10 * 60_000
 
 type Provider = 'azure' | 'google'
 export type WorkAttempt = 'linkMicrosoft' | 'google' | 'microsoft'
+export type WorkDisplay = { org_name: string; email: string }
 type Pending = {
   value: string
   at: number
@@ -24,18 +26,60 @@ type Pending = {
 }
 type AuthClient = ReturnType<typeof createAuthSession>['authClient']
 
+function forgetDisplay() {
+  try {
+    sessionStorage.removeItem(DISPLAY_KEY)
+  } catch {
+    // The sign-in still works when the tab cannot store its retry heading.
+  }
+}
+
+function readDisplay(pending: Pending): WorkDisplay | undefined {
+  const age = Date.now() - pending.at
+  if (
+    pending.work !== 'google' ||
+    pending.provider !== 'google' ||
+    !pending.requiredOrgId ||
+    pending.switchTicket ||
+    age < 0 ||
+    age > PROVIDER_SIGN_IN_MS
+  )
+    return
+  try {
+    const raw = sessionStorage.getItem(DISPLAY_KEY)
+    if (!raw) return
+    const saved: unknown = JSON.parse(raw)
+    if (
+      saved &&
+      typeof saved === 'object' &&
+      'value' in saved &&
+      saved.value === pending.value &&
+      'orgId' in saved &&
+      saved.orgId === pending.requiredOrgId &&
+      'org_name' in saved &&
+      typeof saved.org_name === 'string' &&
+      'email' in saved &&
+      typeof saved.email === 'string'
+    )
+      return { org_name: saved.org_name, email: saved.email }
+  } catch {
+    return
+  }
+}
+
 /** Starts a Google or Microsoft sign-in in this browser, in place of any
     earlier one, and answers the address its return goes to. In the desktop
     app that is `returnURL` unchanged, because the shell checks the return by
     its own state and loads it into the window without the value. `provider`
     names the sign-in when it ends early (endProviderSignIn). Throws when the
-    browser refuses storage. */
+    browser refuses the pending sign-in in local storage. */
 export function startProviderSignIn(
   returnURL: string,
   provider?: Provider,
   work?: WorkAttempt,
   switchTicket?: string,
   requiredOrgId?: string,
+  display?: WorkDisplay,
 ): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const pending: Pending = {
@@ -46,7 +90,19 @@ export function startProviderSignIn(
     switchTicket,
     requiredOrgId,
   }
+  forgetDisplay()
   localStorage.setItem(PENDING_KEY, JSON.stringify(pending))
+  if (display && requiredOrgId && work === 'google' && provider === 'google' && !switchTicket) {
+    const { org_name, email } = display
+    try {
+      sessionStorage.setItem(
+        DISPLAY_KEY,
+        JSON.stringify({ value: pending.value, orgId: requiredOrgId, org_name, email }),
+      )
+    } catch {
+      // Only the display is optional. The pending sign-in above is required.
+    }
+  }
   if (window.qivoDesktop) return returnURL
   const url = new URL(returnURL)
   url.searchParams.set(SIGN_IN_PARAM, pending.value)
@@ -94,17 +150,21 @@ function readPending(): Pending | null {
 
 export function returningWorkSignIn(url: URL) {
   const pending = readPending()
-  if (!pending?.work) return
   const carried = url.searchParams.get(SIGN_IN_PARAM)
-  if (carried === (window.qivoDesktop ? null : pending.value))
-    return {
-      work: pending.work,
-      switchTicket: pending.switchTicket,
-      requiredOrgId: pending.requiredOrgId,
-    }
+  if (!pending?.work || carried !== (window.qivoDesktop ? null : pending.value)) {
+    forgetDisplay()
+    return
+  }
+  return {
+    work: pending.work,
+    switchTicket: pending.switchTicket,
+    requiredOrgId: pending.requiredOrgId,
+    display: readDisplay(pending),
+  }
 }
 
 function forgetPending() {
+  forgetDisplay()
   try {
     localStorage.removeItem(PENDING_KEY)
   } catch {
@@ -119,9 +179,8 @@ function forgetPending() {
     PROVIDER_SIGN_IN_MS. */
 export function endProviderSignIn(): Provider | '' | null {
   const pending = readPending()
-  if (!pending) return null
   forgetPending()
-  if (Date.now() - pending.at > PROVIDER_SIGN_IN_MS) return null
+  if (!pending || Date.now() - pending.at > PROVIDER_SIGN_IN_MS) return null
   return pending.provider ?? ''
 }
 
@@ -132,12 +191,15 @@ export function endProviderSignIn(): Provider | '' | null {
     browser. Forgets the sign-in when the return is ours or late, or when it
     ran out, and keeps it for its own return otherwise. */
 export function claimProviderReturn(carried: string | null): 'ours' | 'late' | 'foreign' {
-  const pending = readPending()
+  return claimPending(readPending(), carried)
+}
+
+function claimPending(pending: Pending | null, carried: string | null) {
   if (!pending) return 'foreign'
   const ranOut = Date.now() - pending.at > PROVIDER_SIGN_IN_MS
-  if (ranOut) forgetPending()
-  if (carried !== (window.qivoDesktop ? null : pending.value)) return 'foreign'
-  forgetPending()
+  const matches = carried === (window.qivoDesktop ? null : pending.value)
+  if (ranOut || matches) forgetPending()
+  if (!matches) return 'foreign'
   return ranOut ? 'late' : 'ours'
 }
 
@@ -147,11 +209,20 @@ export function claimProviderReturn(carried: string | null): 'ours' | 'late' | '
     browser started, so nothing was sent. `failed`: this browser's own
     sign-in came back without signing in, with an error, after its 10
     minutes or with a token the server refused or never answered for.
-    `notFresh`: connecting a new Microsoft account needs a recent session. */
-export type ProviderReturn = 'none' | 'signedIn' | 'foreign' | 'failed' | 'notFresh'
+    Work sign-ins distinguish an expired attempt, an unanswered request,
+    a refused Microsoft link and a session that needs a fresh sign-in. */
+export type ProviderReturn =
+  | 'none'
+  | 'signedIn'
+  | 'foreign'
+  | 'failed'
+  | 'notFresh'
+  | 'expired'
+  | 'unanswered'
+  | 'linkFailed'
 
 /** Redeems the one-time token in this page's address when the return belongs
-    to this browser's sign-in (claimProviderReturn), and signs the page in.
+    to this browser's sign-in (claimPending), and signs the page in.
     Takes the token and the value out of the address first, so a failed
     redemption cannot be repeated from it. `refused` says whether the
     address carried an error code, which is how the desktop shell loads a
@@ -167,14 +238,19 @@ export async function redeemProviderReturn(
   url.searchParams.delete('ott')
   url.searchParams.delete(SIGN_IN_PARAM)
   window.history.replaceState({}, '', url)
-  const claim = claimProviderReturn(carried)
-  if (claim === 'foreign') return 'foreign'
+  const pending = readPending()
+  const status = claimPending(pending, carried)
+  if (status === 'foreign') return 'foreign'
+  if (status === 'late') return pending?.work ? 'expired' : 'failed'
   // An own return without a token is the error address of its sign-in.
-  if (claim === 'late' || !ott) return 'failed'
+  if (!ott) return 'failed'
   const result = await withinRequestBudget((signal) =>
     authClient.crossDomain.oneTimeToken.verify({ token: ott, fetchOptions: { signal } }),
   ).catch(() => null)
   if (result?.error?.status === 403 && result.error.code === 'SESSION_NOT_FRESH') return 'notFresh'
+  if (pending?.work && !result) return 'unanswered'
+  if (pending?.work === 'linkMicrosoft' && result?.error?.code === 'UNABLE_TO_LINK_ACCOUNT')
+    return 'linkFailed'
   if (!result || result.error) return 'failed'
   const session = result.data?.session
   // A connection's return answers a redirect to its authorization instead.

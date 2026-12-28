@@ -18,9 +18,11 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
+import type { WorkMethod } from '@/lib/workSignIn'
 import { asciiEmail, cleanEmail } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
 import { projectRightAfterUpdate } from '../../../convex/lib/projectCreators'
+import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import { LimitedInput } from '../../components/LimitedField'
 import { fmtTime } from '../../lib/dates'
 import { DEMO_MODE } from '../../lib/demoMode'
@@ -398,10 +400,12 @@ export function InviteOutcome({
   )
 }
 
+type AddressMethod = { method: SignInMethod; required: WorkMethod }
+
 export type AddressChange = {
   email: string
   field: HTMLInputElement
-  save: () => void
+  save: (choice?: AddressMethod) => void
   cancel: () => void
 }
 
@@ -430,12 +434,19 @@ export function UserEmail({
   const canEdit = !DEMO_MODE && P.isAdmin() && user.pending && !waiting
   const draft = useSavedDraft(`${user.id}:email`, user.email, EMAIL, 'email', !canEdit)
   const send = useHeldRow(user.id, draft.unsaved, onUnsaved)
-  const write = (next: string, email: string | null) => {
+  const write = (next: string, email: string | null, choice?: AddressMethod) => {
     const save = draft.save(next).as('email')
+    const patch: UserPatch = { email: next }
+    const fields: Partial<SettingsPersonRow> = { email }
+    if (choice) {
+      save.seen.sign_in_method = choice.required
+      patch.signInMethod = choice.method
+      fields.sign_in_method = choice.method
+      fields.sign_in_locked = undefined
+      fields.sign_in_fallback = undefined
+    }
     if (
-      !send(save, (sent) =>
-        P.updateUser(user.id, { email: next }, learning(sent, { email }, onAccepted), user),
-      )
+      !send(save, (sent) => P.updateUser(user.id, patch, learning(sent, fields, onAccepted), user))
     )
       draft.discard()
   }
@@ -448,7 +459,7 @@ export function UserEmail({
     beforeSave({
       email,
       field: event.currentTarget,
-      save: () => write(next, email),
+      save: (choice) => write(next, email, choice),
       cancel: draft.discard,
     })
   }
@@ -488,7 +499,10 @@ export function UserEmail({
           autoCapitalize="off"
           placeholder="Email address"
           onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              e.currentTarget.blur()
+            }
             if (e.key === 'Escape') {
               // rendered before the blur, whose save then finds nothing typed
               flushSync(draft.discard)

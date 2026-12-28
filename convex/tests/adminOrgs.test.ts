@@ -1010,6 +1010,37 @@ describe('one home organization per login', () => {
 })
 
 describe('editInvite', () => {
+  it('requires an explicit Any when correcting an invitation out of a newly protected domain', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const { org_id, invites } = await op.action(api.adminOrgs.createOrganization, {
+      name: 'Brightwater',
+      people: [BRIGHTWATER[0]],
+    })
+    const edit = {
+      profile_id: invites[0].profile_id,
+      name: BRIGHTWATER[0].name,
+      email: 'elin@example.test',
+    }
+    const letters = stubMail()
+    await t.run((ctx) =>
+      ctx.db.insert('sign_in_domains', {
+        org_id,
+        domain: 'brightwater.studio',
+        requirement: { method: 'google', company: 'brightwater.studio' },
+        version: uuid(),
+      }),
+    )
+    await expectRefusal(op.action(api.adminOrgs.editInvite, edit), 'rule', /sign-in requirement/)
+    const read = async () => (await op.action(api.adminPeople.orgDetail, { org_id })).members[0]
+    expect(await read()).toMatchObject({ email: BRIGHTWATER[0].email, sign_in_method: 'google' })
+    expect(await op.action(api.adminOrgs.editInvite, { ...edit, sign_in_method: 'any' })).toEqual({
+      sent: true,
+    })
+    expect(await read()).toMatchObject({ email: edit.email, sign_in_method: 'any' })
+    expect(letters().map((letter) => letter.to)).toEqual([[edit.email]])
+  })
+
   it('shows which method will apply when correcting an address outside a locked domain', async () => {
     const t = newAuthT()
     const op = await withOperator(t)

@@ -535,10 +535,11 @@ cancel a pending invitation, or copy the sign-up link when an email could not
 be sent. **Copy sign-up link** gives you a link to the same invitation
 without sending another email. It shows the invited address, organization
 and current sign-in requirement. Share it only with the intended recipient.
-Editing the address or sign-in method sends a new invitation. To remove an
-individual work sign-in requirement, choose **Any method** and confirm with
-**Allow any method**.
-A matching domain rule locks the method. The last org admin
+Editing the address or sign-in method sends a new invitation. A matching
+domain rule locks the method. If you correct the address to one outside the
+company's domains, check the sign-in method before saving. To allow passwords
+on a work invitation, choose **Any method** and confirm with **Allow any method**.
+The last org admin
 cannot be demoted. The only invited org admin can be cancelled only while
 nobody else is in the organization. Qivo Admin does not invite guests.
 Org admins and project leads invite them from project settings. The audit log of Qivo Admin

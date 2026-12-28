@@ -81,6 +81,27 @@ export async function invitationMethod(
   return requested === 'any' ? undefined : requested
 }
 
+export async function editedInvitationMethod(
+  ctx: QueryCtx,
+  seat: Doc<'profiles'>,
+  email: string | undefined,
+  requested: SignInMethod | undefined,
+) {
+  const method = await invitationMethod(ctx, seat.org_id, email, requested, seat.sign_in_method)
+  if (requested === undefined && email !== seat.email) {
+    const [before, after] = await Promise.all([
+      signInRequirement(ctx, seat),
+      signInRequirement(ctx, { ...seat, email, sign_in_method: method }),
+    ])
+    if (before.method !== 'any' && after.method === 'any') {
+      throw rule(
+        'The sign-in requirement changed. Reopen the invitation and choose a sign-in method for the new address.',
+      )
+    }
+  }
+  return method
+}
+
 export const normalizeEmail = (raw: string | null | undefined): string | undefined => {
   const e = (raw ?? '').trim().toLowerCase()
   return e === '' ? undefined : e

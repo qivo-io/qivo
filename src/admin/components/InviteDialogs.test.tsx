@@ -120,6 +120,30 @@ async function open(email: string, method = 'any', locked = false) {
 }
 
 describe('Edit invite', () => {
+  it('keeps a newly required work method when the corrected address leaves the domain', async () => {
+    await open('jorn@xn--bcher-kva.de')
+    const method = field('Sign-in method')
+    expect(method.disabled).toBe(true)
+    await act(async () => type(field('Email address'), 'jorn@example.no'))
+    expect(method.disabled).toBe(false)
+    expect(method.value).toBe('google')
+    await act(async () => save()?.click())
+    expect(api.editInvite).toHaveBeenCalledWith('seat-1', 'Jørn Lie', 'jorn@example.no', 'google')
+  })
+
+  it('asks before removing a live domain requirement missing from the original invitation', async () => {
+    await open('jorn@xn--bcher-kva.de')
+    await act(async () => type(field('Email address'), 'jorn@example.no'))
+    await choose(field('Sign-in method'), 'any')
+    const confirm = document.querySelector<HTMLButtonElement>(
+      '[data-edit-invite-form] button[type=submit]',
+    )
+    expect(confirm?.textContent).toBe('Allow any method')
+    expect(api.editInvite).not.toHaveBeenCalled()
+    await act(async () => confirm?.click())
+    expect(api.editInvite).toHaveBeenCalledWith('seat-1', 'Jørn Lie', 'jorn@example.no', 'any')
+  })
+
   it('restores a previous personal choice when the corrected address leaves a managed domain', async () => {
     await open('jorn@xn--bcher-kva.de', 'google', true)
     const method = field('Sign-in method')

@@ -41,10 +41,14 @@ address and meet any sign-in requirement, or
 did not go out; hover it for the reason. When Qivo cannot check whether the
 email went out, the seat says **couldn't check invitation** and the page
 offers **Try again**. While an invitation is pending, an admin can correct
-the address or change an unlocked sign-in method. To allow passwords on a
-work invitation, choose **Any method** and confirm with **Allow any method**.
-Either change sends a new invitation. An organization can send up to 50
-invitation emails an hour.
+the address or change an unlocked sign-in method. When an address moves
+from a domain with a rule to one without, any individual work requirement
+applies again. If there was none, you can keep the previous domain's method
+or choose another one before sending. To allow passwords on a work invitation, choose
+**Any method** and confirm with **Allow any method**. Qivo sends one new
+invitation with the updated address and method.
+
+An organization can send up to 50 invitation emails an hour.
 An invitation held back by that limit says so on the seat, with
 **Send after 14:10** beside it, the time the hour frees a send. It then reads
 **Send invitation** and emails it again. It also appears when an email could
@@ -130,7 +134,9 @@ Account → Profile → View required sign-ins**. This option appears when
 an organization or a pending invitation needs a different sign-in. If
 no workspace is available with your current sign-in, Qivo shows the
 required sign-ins directly. Choose the button for the organization you
-want to open and use the work account with the address shown.
+want to open and use the work account with the address shown. If you have
+several choices here and a Microsoft sign-in fails, **View all required
+sign-ins** takes you back to the list.
 
 If you're waiting to join your company, sign in with the required account
 before you [create a separate organization](./administration-guard-rails-and-the-demo.md#managing-projects-and-accounts).

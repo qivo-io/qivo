@@ -523,7 +523,7 @@ function PersonSignIn({
     if (!required || current !== 'any' || ctx.domains.required(address.email)) return address.save()
     setError('')
     setChange({
-      method: 'any',
+      method: required,
       expected: current,
       email,
       pending: true,
@@ -579,7 +579,7 @@ function PersonSignIn({
     if (!change || saving || blocked || P.refusePausedEdit()) return
     const { method, expected } = change
     if (change.address) {
-      change.address.save()
+      change.address.save({ method, required: change.address.required })
       setChange(undefined)
       return
     }
@@ -618,6 +618,8 @@ function PersonSignIn({
   }
 
   const provider = question?.method === 'google' ? 'Google' : 'Microsoft'
+  const workAccount =
+    question?.method === 'google' ? 'Google Workspace account' : 'Microsoft work or school account'
   const allowAny = question?.method === 'any'
   return (
     <>
@@ -662,20 +664,34 @@ function PersonSignIn({
                 {question.address?.email || question.email || user.name}?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {question.pending ? (
+                {question.pending && !allowAny ? (
+                  `Qivo will send a new invitation to this address. The recipient must sign in with a ${workAccount}.`
+                ) : question.pending ? (
                   'Qivo will send a new invitation to this address. The recipient can sign in with a password, even without a work account.'
                 ) : allowAny ? (
                   'This allows sign-in with a password, even without a work account.'
                 ) : (
                   <>
-                    {self &&
-                      `You must sign in with your ${provider} work or school account first. `}
+                    {self && `You must sign in with your ${workAccount} first. `}
                     Existing personal tokens, personal agent keys and assistant connections will
                     stop working.
                   </>
                 )}
               </AlertDialogDescription>
             </AlertDialogHeader>
+            {question.address && (
+              <label htmlFor={`${methodId}-address`} className="grid gap-1.5 text-sm">
+                Sign-in method
+                <InviteMethod
+                  id={`${methodId}-address`}
+                  value={question.method}
+                  disabled={!!blocked || shown.saving}
+                  onChange={(method) => {
+                    if (change && !blocked && !saving) setChange({ ...change, method })
+                  }}
+                />
+              </label>
+            )}
             {!shown.saving && shown.error && (
               <p role="alert" className="text-sm text-danger">
                 {shown.error}
