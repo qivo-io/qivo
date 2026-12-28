@@ -99,9 +99,9 @@ import {
   UserEmail,
   UserName,
   UserRoleSelect,
-  useAccessFocus,
   WAITING,
 } from './UserControls'
+import { useAccessFocus } from './useAccessFocus'
 import { agentEditAccess, useAgentAccess } from './useAgentAccess'
 import {
   type InviteDomains,

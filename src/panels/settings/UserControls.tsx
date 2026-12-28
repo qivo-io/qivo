@@ -26,7 +26,6 @@ import { LimitedInput } from '../../components/LimitedField'
 import { fmtTime } from '../../lib/dates'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { cleanName, limitSentence, overLimit, wholeIn } from '../../lib/fieldLimits'
-import { restoreFocus } from '../../lib/focusVisibility'
 import {
   INVITE_UNCHECKED,
   type InviteDelivery,
@@ -42,6 +41,7 @@ import { DEFAULT_PLANNABLE_HOURS } from '../../lib/workload'
 import type { FieldSave, PersonShown, SettingsPersonRow, UserPatch } from '../../store/planner'
 import { P } from '../../store/planner'
 import { DraftConflictLine } from './controls'
+import { useAccessFocus } from './useAccessFocus'
 import { type InviteDomains, useInvitationCheck } from './useInvitationCheck'
 
 /** What a control says while its page's read of the person is not
@@ -686,31 +686,6 @@ export function PlannableHoursInput({
       <DraftConflictLine draft={draft} text={HOURS.text} compact end />
     </div>
   )
-}
-
-export function useAccessFocus(disabled: boolean) {
-  const focused = useRefS<HTMLElement | null>(null)
-  React.useLayoutEffect(() => {
-    const control = focused.current
-    if (!disabled || !control) return
-    focused.current = null
-    const active = document.activeElement
-    if (active !== document.body && !control.contains(active)) return
-    const row = control.closest('[data-user-row]')
-    restoreFocus(
-      row?.querySelector<HTMLInputElement>(
-        'input[data-user-name]:enabled, input[data-plannable-for]:enabled',
-      ) ?? row?.closest('.settings-shell')?.querySelector<HTMLElement>('[data-settings-back]'),
-    )
-  }, [disabled])
-  return {
-    onFocusCapture(event: React.FocusEvent<HTMLElement>) {
-      focused.current = event.target.closest('select') ?? event.currentTarget
-    },
-    onBlurCapture() {
-      if (!focused.current?.matches(':disabled')) focused.current = null
-    },
-  }
 }
 
 /* The roster's "Can create projects" column, shown only while the org's
