@@ -7,9 +7,10 @@ you add the first task. Select a column's **+** to create a task in that
 status.
 
 On a project with one sub-project, each column's **+** creates a task in
-that sub-project. If the project has no tasks, its Board offers **New task**
-instead. A project's **Side-by-side boards** have no status columns, so
-there the sub-project heading's **+** creates the task in Backlog.
+that sub-project. If the project has no tasks and no filter other than
+**Focus** is on, its Board offers **New task** instead. A project's
+**Side-by-side boards** have no status columns, so there the sub-project
+heading's **+** creates the task in Backlog.
 
 On a Board of several sub-projects the columns have no **+**.
 **Swimlanes by project** and

@@ -756,6 +756,23 @@ describe('the Board from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(board.server.open.size).toBe(0)
   })
 
+  it('keeps the empty sub-project columns and focus while refreshing after a tab switch', async () => {
+    const board = await loadBoard(network, () => {})
+    await board.render(root)
+    const add = document.querySelector<HTMLButtonElement>('[data-status-add="todo"]')
+    await act(async () => add?.focus())
+    expect(document.activeElement).toBe(add)
+    await setVisibility('hidden')
+    board.server.hold = true
+    await setVisibility('visible')
+    expect(state()).toBe('refreshing')
+    expect(count('todo')).toBe('…')
+    expect(document.activeElement?.textContent).toBe('To Do')
+    await board.answer()
+    expect(count('todo')).toBe('0')
+    expect(document.activeElement?.textContent).toBe('To Do')
+  })
+
   it('pauses while the tab is hidden and says it refreshes until a fresh answer arrives', async () => {
     const board = await loadBoard(network, three)
     await board.render(root)

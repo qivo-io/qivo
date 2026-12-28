@@ -104,9 +104,10 @@ hundreds of them, and archived tasks within a few minutes.
 
 Open a sub-project and select **+** in a Board column, even for the first
 task. On a project's Board, use the sub-project heading's **+**. A project
-with just one sub-project also offers **+** in its columns, or **New task**
-when the Board is empty. The empty Overview of a sub-project or a project
-with one sub-project offers **New task** too.
+with just one sub-project also offers **+** in its columns. If that project
+has no tasks and no filter other than **Focus** is on, its Board offers
+**New task** instead. The empty Overview of a sub-project or a project with
+one sub-project offers **New task** too.
 
 These controls appear only where you can add tasks. The window names
 the sub-project under its project's name and never asks for another.

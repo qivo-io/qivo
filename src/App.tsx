@@ -2085,6 +2085,8 @@ function App() {
   })
   const navScope = (id) =>
     move({ ...leftInbox(), scope: id }, () => {
+      if (boardActive && document.activeElement?.hasAttribute('data-lane-open'))
+        focusAfterMove.current = 'board'
       leaveInbox()
       setScope(id)
     })

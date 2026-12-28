@@ -890,6 +890,26 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
+  it('keeps focus on the Board when an empty sub-project opens from its heading', async () => {
+    const org = await boot((snap) => {
+      snap.issues = []
+      underProgram(snap)
+      snap.projects.push({ ...snap.projects[0], id: 'other', key: 'OTH', num: 2, name: 'Other' })
+    })
+    await go(`/app/${org}/board/p/99`)
+    const board = await shownPage('kanban')
+    const heading = await waitFor(
+      () => board.querySelector<HTMLElement>('[data-lane-open="other"]'),
+      'the empty sub-project heading',
+    )
+    await act(async () => {
+      heading.focus()
+      heading.click()
+    })
+    expect(location.pathname).toBe(`/app/${org}/board/p/2`)
+    expect(document.activeElement?.textContent?.trim()).toBe('Board')
+  })
+
   it('focuses the Board after discarding a draft from the Inbox project link', async () => {
     const org = await boot()
     await go(`/app/${org}/inbox/tasks/qn-1`)
