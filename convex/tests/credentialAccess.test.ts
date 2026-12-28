@@ -37,6 +37,7 @@ import { mcpResource } from '../lib/oauth'
 import { MCP_AUTH_401, sha256hex } from '../machine/auth'
 import { TOOLS } from '../machine/mcp'
 import { ROUTES } from '../machine/rest'
+import { requireGoogle } from './fileSignIn.setup'
 import {
   as,
   beforeBodyRead,
@@ -1596,6 +1597,30 @@ describe('read-only credentials over HTTP', () => {
       expect(rest.status).toBe(201)
     }
     expect((await c.counts()).issues).toBe(before.issues + 5)
+  })
+
+  it('refuses a personal token if the sign-in rule changes during an MCP read', async () => {
+    const { t, f, agentKey } = await credentials()
+    const { google, rotate } = await requireGoogle(t, f.user)
+    const token = `qvt_${uuid().replace(/-/g, '')}`
+    await google.mutation(api.tokens.createMcpToken, {
+      id: uuid(),
+      profile_id: f.user.id,
+      name: 'Reports',
+      token_prefix: token.slice(0, 11),
+      token_hash: await sha256hex(token),
+      access: 'read',
+    })
+    const projects = (secret: string) => callTool(t, secret, 'list_projects', {})
+    expect(toolText((await projects(token)).body).text).toContain(f.sub.key)
+    const change = beforeBodyRead(rotate)
+    try {
+      expect((await projects(token)).status).toBe(401)
+      expect(change.ran()).toBe(true)
+    } finally {
+      change.mockRestore()
+    }
+    expect(toolText((await projects(agentKey)).body).text).toContain(f.sub.key)
   })
 
   it('an OAuth grant attaches files over MCP, and REST still refuses its token', async () => {

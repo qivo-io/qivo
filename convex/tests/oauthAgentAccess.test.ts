@@ -5,6 +5,7 @@ import { mcpResource } from '../lib/oauth'
 import { sha256hex } from '../machine/auth'
 import { REMOVAL_BUDGET } from '../model/cascade'
 import { deleteOrgStep } from '../model/orgDeletion'
+import { requireGoogle } from './fileSignIn.setup'
 import {
   beforeBodyRead,
   NOW,
@@ -178,6 +179,23 @@ describe('MCP connections approved as a personal agent', () => {
       body: { picture: { kind: 'default', portrait: null, version: expect.any(String) } },
     })
     expect((await call(t, secret, 'get_me')).user.picture).toEqual(reset.body.picture)
+  })
+
+  it('stops a personal agent’s REST write when its owner starts requiring work sign-in', async () => {
+    const { t, key, owner, agent } = await setup()
+    const { body } = await pictureRequest(t, key)
+    const change = beforeBodyRead(() => requireGoogle(t, owner))
+    try {
+      const response = await pictureRequest(t, key, {
+        expected_version: body.user.picture.version,
+        portrait: 20,
+      })
+      expect(response.status).toBe(401)
+      expect(change.ran()).toBe(true)
+    } finally {
+      change.mockRestore()
+    }
+    expect((await t.run((ctx) => ctx.db.get(agent._id)))?.agent_portrait).toBeUndefined()
   })
 
   it('refuses a picture target on both transports without changing the agent’s picture', async () => {

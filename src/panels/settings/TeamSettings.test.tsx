@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { MEMBER_WORDS } from '../../components/pickerWords'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import { CONFIRM_IGNORE_MS } from '../../lib/useConfirmArm'
+import { peopleSettingsServer } from '../../store/peopleSettingsStandIn.setup'
 import { plannerFixture, type Snapshot } from '../../store/plannerFixture.setup'
 import {
   type ForcedTeamSettings,
@@ -61,6 +62,7 @@ let server: {
   snap: Snapshot
   force: ForcedTeamSettings
   reads: ReturnType<typeof teamSettingsServer>
+  people: ReturnType<typeof peopleSettingsServer>
   publish: (snap: Snapshot) => void
 }
 /* The one-shot reads of the team pages the page sent, by name and
@@ -135,7 +137,8 @@ async function load(shape?: (snap: Snapshot) => void, leave?: (snap: Snapshot) =
     () => server.snap,
     () => server.force,
   )
-  server = { snap, force: {}, reads, publish: () => {} }
+  const people = peopleSettingsServer(() => server.snap)
+  server = { snap, force: {}, reads, people, publish: () => {} }
   const held = structuredClone(snap)
   leave?.(held)
   network.query.mockImplementation(async (ref, args) => {
@@ -153,6 +156,7 @@ async function load(shape?: (snap: Snapshot) => void, leave?: (snap: Snapshot) =
     const name = getFunctionName(ref)
     opened.push(name)
     if (isTeamSettingsRead(name)) return reads.watch(name, args, next, fail)
+    if (name === 'people:byIds') return people.watch(name, args, next, fail)
     if (name === 'workspace:whole') {
       server.publish = (value) => next(structuredClone(value))
       next(structuredClone(held))
@@ -193,9 +197,13 @@ const settle = () =>
   act(async () => {
     for (let i = 0; i < 10; i++) await Promise.resolve()
   })
-/** Answers every open team read again, as Convex reruns them. */
 const rerun = async () => {
-  await act(async () => server.reads.rerun())
+  await act(async () => {
+    server.reads.rerun()
+    server.people.rerun()
+    if (server.people.open().length)
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  })
   await settle()
 }
 /** Waits out the search delay (250 ms) and the read it sends. */
@@ -694,7 +702,13 @@ describe("a team's page", () => {
     await click(leader('leo'))
     expect(requests.at(-1)).toMatchObject({
       name: 'teams:setLeader',
-      args: { org_id: org, team_id: 'crew', profile_id: 'leo', is_leader: true },
+      args: {
+        org_id: org,
+        team_id: 'crew',
+        profile_id: 'leo',
+        is_leader: true,
+        expected_recipient: null,
+      },
     })
     await answer('teams:setLeader', 'accept')
     // Add member sends to the page's organization
@@ -703,10 +717,10 @@ describe("a team's page", () => {
     await click(find('[data-team-member-add]'))
     expect(requests.at(-1)).toMatchObject({
       name: 'teams:addMember',
-      args: { org_id: org, team_id: 'crew', profile_id: 'off' },
+      args: { org_id: org, team_id: 'crew', profile_id: 'off', expected_recipient: null },
     })
     expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
-      'Added',
+      'Saving…',
     )
     // a refused add takes the kept row away, with no store to tell it
     await answer('teams:addMember', 'refuse')
@@ -760,6 +774,60 @@ describe("a team's page", () => {
     expect(bot.hasAttribute('data-team-member-waiting')).toBe(false)
     expect(bot.textContent).toContain('Relay')
     expect(bot.querySelector('[data-plannable-unbounded]')).not.toBeNull()
+  })
+
+  it('keeps the invitation picked for Add and checks the roster recipient for Leader', async () => {
+    await load()
+    const invited = server.snap.profiles.find((p) => p.id === 'inv')
+    if (!invited) throw new Error('missing invitation')
+    invited.invitation_revision = 'first'
+    await teamPage()
+    await click(find('[data-team-member-picker]'))
+    await click(find('[data-team-member-choice="inv"]'))
+    invited.invitation_revision = 'second'
+    invited.name = 'Zara Invited'
+    server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+    server.force = { batch: 1 }
+    await rerun()
+    expect(memberIds()).toEqual(['leo'])
+    await click(find('[data-team-member-add]'))
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:addMember',
+      args: { profile_id: 'inv', expected_recipient: 'first' },
+    })
+    expect(find('[data-settings-team-member="inv"] [data-team-member-kept]').textContent).toBe(
+      'Saving…',
+    )
+    await answer('teams:addMember', 'refuse')
+    expect(memberIds()).toEqual(['leo'])
+    expect(find<HTMLButtonElement>('[data-team-member-add]').disabled).toBe(true)
+    server.force = {}
+    await rerun()
+    await act(async () => leader('inv').dispatchEvent(new Event('pointerdown', { bubbles: true })))
+    invited.invitation_revision = 'third'
+    await rerun()
+    await click(leader('inv'))
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:setLeader',
+      args: { profile_id: 'inv', is_leader: true, expected_recipient: 'second' },
+    })
+  })
+
+  it('keeps the same recipient when reversing a Leader change while its answer is pending', async () => {
+    await load((snap) => {
+      snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+    })
+    await teamPage()
+    await click(leader('inv'))
+    const invited = server.snap.profiles.find((p) => p.id === 'inv')
+    if (!invited) throw new Error('missing invitation')
+    invited.invitation_revision = 'second'
+    await rerun()
+    await click(leader('inv'))
+    expect(requests.map((r) => r.args)).toMatchObject([
+      { profile_id: 'inv', is_leader: true, expected_recipient: null },
+      { profile_id: 'inv', is_leader: false, expected_recipient: null },
+    ])
   })
 
   it('locks Leader for a Viewer and an agent, and shows a change at once while it is on its way', async () => {
@@ -857,32 +925,319 @@ describe("a team's page", () => {
     expect(find('[data-team-member-count]').textContent).toBe('0 members')
   })
 
-  it('keeps a row with unsaved hours through a search that hides it, and lets it go once saved', async () => {
-    await load()
+  it('keeps unsaved hours through a search without showing a leader as a non-leader', async () => {
+    await load((snap) => {
+      snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: true })
+    })
     await teamPage()
-    const hours = () => find<HTMLInputElement>('[data-plannable-for="leo"]')
+    expect(leader('inv').getAttribute('aria-checked')).toBe('true')
+    const hours = () => find<HTMLInputElement>('[data-plannable-for="inv"]')
     const field = hours()
     await act(async () => field.focus())
     await type(field, '30')
     await type(find<HTMLInputElement>('[data-team-members-search]'), 'relay')
     await rest()
-    expect(memberIds()).toEqual(['leo', 'bot'])
+    expect(memberIds()).toEqual(['inv', 'bot'])
     // the same field, so its draft and focus stay
     expect(hours()).toBe(field)
     expect(field.value).toBe('30')
     expect(document.activeElement).toBe(field)
-    expect(find('[data-settings-team-member="leo"] [data-team-member-kept]').textContent).toBe(
-      'Not in this list',
-    )
+    const row = find('[data-settings-team-member="inv"]')
+    expect(row.querySelector('[data-team-member-kept]')?.textContent).toBe('Not in this list')
+    expect(row.querySelector('[data-team-leader-toggle]')).toBeNull()
+    expect(row.querySelector('[data-team-member-remove]:enabled')).toBeNull()
     await act(async () => field.blur())
     await settle()
     expect(requests.map((r) => r.name)).toEqual(['profiles:setPlannableHours'])
     // the row waits for the server's answer, which no delivery brings, as
     // the store holds nobody but the signed-in person
-    expect(memberIds()).toEqual(['leo', 'bot'])
+    expect(memberIds()).toEqual(['inv', 'bot'])
     await answer('profiles:setPlannableHours', 'accept')
     expect(memberIds()).toEqual(['bot'])
   })
+
+  async function leadCrew() {
+    await load((snap) => {
+      snap.profiles[0].org_role = 'user'
+      snap.teamMembers.push({ team_id: 'crew', profile_id: snap.profiles[0].id, is_leader: true })
+    })
+    const { DiscardPrompt } = await import('../../components/DiscardPrompt')
+    await show(() => (
+      <>
+        <pages.TeamPage teamId="crew" setPage={vi.fn()} />
+        <DiscardPrompt />
+      </>
+    ))
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+  }
+
+  const advance = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CONFIRM_IGNORE_MS + 1)
+    })
+  }
+
+  const teamName = () => find<HTMLInputElement>('input[aria-label="Team name"]')
+  const hours = (id: string) => find<HTMLInputElement>(`[data-plannable-for="${id}"]`)
+  const removeMe = () => find(`[data-settings-team-member="${me()}"] [data-team-member-remove]`)
+
+  it('keeps the name and hours read-only until my last demotion is answered, even outside the search', async () => {
+    await leadCrew()
+    await click(leader('leo'))
+    expect(teamName().readOnly).toBe(false)
+    expect(hours(me()).readOnly).toBe(false)
+    await answer('teams:setLeader', 'refuse')
+    await click(leader(me()))
+    expect(teamName().readOnly).toBe(true)
+    expect(hours(me()).readOnly).toBe(true)
+    await click(leader(me()))
+    await click(leader(me()))
+    expect(requests.map((r) => r.args.is_leader)).toEqual([false, true, false])
+    await type(find<HTMLInputElement>('[data-team-members-search]'), 'leo')
+    await advance()
+    expect(memberIds()).toEqual(['leo'])
+    await answer('teams:setLeader', 'refuse')
+    await answer('teams:setLeader', 'refuse')
+    expect(hours('leo').readOnly).toBe(true)
+    expect(teamName().readOnly).toBe(true)
+    await answer('teams:setLeader', 'refuse')
+    expect(hours('leo').readOnly).toBe(false)
+    expect(teamName().readOnly).toBe(false)
+  })
+
+  it('keeps the name and hours read-only through my removal check and immediate write', async () => {
+    await leadCrew()
+    let finish!: () => void
+    network.query.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve(removalAnswer())
+      }),
+    )
+    await click(removeMe())
+    expect(teamName().readOnly).toBe(false)
+    await advance()
+    await click(removeMe())
+    expect(removeMe().getAttribute('aria-busy')).toBe('true')
+    expect(teamName().readOnly).toBe(true)
+    expect(hours(me()).readOnly).toBe(true)
+    await type(find<HTMLInputElement>('[data-team-members-search]'), 'leo')
+    await advance()
+    expect(memberIds()).toEqual(['leo'])
+    expect(hours('leo').readOnly).toBe(true)
+    await act(async () => finish())
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:removeMember',
+      args: { profile_id: me(), team_id: 'crew' },
+    })
+    expect(teamName().readOnly).toBe(true)
+    expect(hours('leo').readOnly).toBe(true)
+    await answer('teams:removeMember', 'refuse')
+    expect(teamName().readOnly).toBe(false)
+    expect(hours('leo').readOnly).toBe(false)
+  })
+
+  it('allows edits again when I cancel my removal in the task window', async () => {
+    await leadCrew()
+    network.query.mockResolvedValueOnce({
+      ...removalAnswer(),
+      people: [{ id: me(), name: server.snap.profiles[0].name, kind: 'person', org_role: 'user' }],
+      tasks: 1,
+      hidden: 1,
+    })
+    await click(removeMe())
+    await advance()
+    await click(removeMe())
+    expect(find('[data-access-removal]').textContent).toContain('1 task')
+    expect(teamName().readOnly).toBe(true)
+    expect(hours('leo').readOnly).toBe(true)
+    await click(button('Cancel'))
+    expect(requests).toEqual([])
+    expect(teamName().readOnly).toBe(false)
+    expect(hours('leo').readOnly).toBe(false)
+  })
+
+  it('asks before I give up leadership with my unsaved hours held outside the search', async () => {
+    await leadCrew()
+    const field = find<HTMLInputElement>(`[data-plannable-for="${me()}"]`)
+    await act(async () => field.focus())
+    await type(field, '0')
+    await act(async () => field.blur())
+    await type(find<HTMLInputElement>('[data-team-members-search]'), 'relay')
+    await advance()
+    expect(memberIds()).toEqual([me(), 'bot'])
+    await click(leader(me()))
+    await advance()
+    expect(requests).toEqual([])
+    expect(find('[data-discard-prompt]').textContent).toContain('plannable hours')
+    await click(find('[data-discard-keep]'))
+    expect(field.value).toBe('0')
+    expect(leader(me()).getAttribute('aria-checked')).toBe('true')
+    await click(leader(me()))
+    await advance()
+    await click(find('[data-discard-confirm]'))
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:setLeader',
+      args: { profile_id: me(), is_leader: false },
+    })
+    expect(memberIds()).toEqual(['bot'])
+  })
+
+  it('checks for another member’s hours conflict when I confirm my own removal', async () => {
+    await leadCrew()
+    const field = find<HTMLInputElement>('[data-plannable-for="leo"]')
+    await act(async () => field.focus())
+    await type(field, '30')
+    const leo = server.snap.profiles.find((p) => p.id === 'leo')
+    if (!leo) throw new Error('missing member')
+    leo.plannable_hours = 36
+    await rerun()
+    await act(async () => field.blur())
+    await type(find<HTMLInputElement>('[data-team-members-search]'), 'planner')
+    await advance()
+    expect(memberIds()).toEqual(['leo', me()])
+    const remove = find(`[data-settings-team-member="${me()}"] [data-team-member-remove]`)
+    await click(remove)
+    await advance()
+    await click(remove)
+    await advance()
+    expect(previews).toEqual([])
+    expect(requests).toEqual([])
+    await click(find('[data-discard-keep]'))
+    expect(field.value).toBe('30')
+    expect(find('[data-draft-conflict]').textContent).toContain('Changed elsewhere to “36”.')
+    await click(find('[data-draft-use-saved]'))
+    await click(remove)
+    await advance()
+    await click(remove)
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:removeMember',
+      args: { profile_id: me(), team_id: 'crew' },
+    })
+  })
+
+  it.each(['my hours', 'another member’s hours', 'the team name'])(
+    'waits for a save of %s before letting me give up leadership',
+    async (edit) => {
+      await leadCrew()
+      const rename = edit === 'the team name'
+      const field = find<HTMLInputElement>(
+        rename
+          ? 'input[aria-label="Team name"]'
+          : `[data-plannable-for="${edit === 'my hours' ? me() : 'leo'}"]`,
+      )
+      await act(async () => field.focus())
+      await type(field, rename ? 'Field crew' : '30')
+      await act(async () => field.blur())
+      await click(leader(me()))
+      const save = rename ? 'teams:update' : 'profiles:setPlannableHours'
+      expect(requests.map((r) => r.name)).toEqual([save])
+      expect(toast).toHaveBeenLastCalledWith(
+        rename
+          ? 'Wait for the team name to save, then try again.'
+          : 'Wait for plannable hours to save, then try again.',
+        'info',
+      )
+      await answer(save, 'accept')
+      await click(leader(me()))
+      expect(requests.at(-1)).toMatchObject({
+        name: 'teams:setLeader',
+        args: { profile_id: me(), is_leader: false },
+      })
+    },
+  )
+
+  it('keeps my reviewed recipient for Leader and a removal confirmed across a search', async () => {
+    await load((snap) => {
+      snap.profiles[0].invitation_revision = 'claimed'
+      snap.teamMembers.push({ team_id: 'crew', profile_id: snap.profiles[0].id, is_leader: true })
+    })
+    await teamPage()
+    const field = find<HTMLInputElement>(`[data-plannable-for="${me()}"]`)
+    await type(field, '0')
+    const remove = find<HTMLButtonElement>(
+      `[data-settings-team-member="${me()}"] [data-team-member-remove]`,
+    )
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      await click(remove)
+      await type(find<HTMLInputElement>('[data-team-members-search]'), 'relay')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CONFIRM_IGNORE_MS + 1)
+      })
+      expect(memberIds()).toEqual([me(), 'bot'])
+      expect(leader(me()).getAttribute('aria-checked')).toBe('true')
+      await click(leader(me()))
+      expect(field.readOnly).toBe(false)
+      expect(teamName().readOnly).toBe(false)
+      expect(requests.at(-1)).toMatchObject({
+        name: 'teams:setLeader',
+        args: { profile_id: me(), is_leader: false, expected_recipient: 'claimed' },
+      })
+      await answer('teams:setLeader', 'refuse')
+      await click(remove)
+      expect(previews.at(-1)).toMatchObject({
+        change: { user_id: me(), expected_recipient: 'claimed' },
+      })
+      expect(requests.at(-1)).toMatchObject({
+        name: 'teams:removeMember',
+        args: { profile_id: me(), expected_recipient: 'claimed' },
+      })
+      expect(field.readOnly).toBe(false)
+      expect(teamName().readOnly).toBe(false)
+      await answer('teams:removeMember', 'refuse')
+      expect(field.value).toBe('0')
+      expect(leader(me()).getAttribute('aria-checked')).toBe('true')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['refuse', 'accept'] as const)(
+    'keeps the focused hours conflict while removing a member and after the answer (%s)',
+    async (outcome) => {
+      await load()
+      await teamPage()
+      const field = find<HTMLInputElement>('[data-plannable-for="leo"]')
+      await act(async () => field.focus())
+      await type(field, '30')
+      const leo = server.snap.profiles.find((p) => p.id === 'leo')
+      if (!leo) throw new Error('missing member')
+      leo.plannable_hours = 36
+      await rerun()
+      const row = find('[data-settings-team-member="leo"]')
+      const remove = find<HTMLButtonElement>(
+        '[data-settings-team-member="leo"] [data-team-member-remove]',
+      )
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      try {
+        await click(remove)
+        await vi.advanceTimersByTimeAsync(CONFIRM_IGNORE_MS + 1)
+        await click(remove)
+      } finally {
+        vi.useRealTimers()
+      }
+      expect(requests.at(-1)?.name).toBe('teams:removeMember')
+      expect(document.activeElement).toBe(field)
+      expect(row.querySelector('[data-team-leader-toggle]')).toBeNull()
+      expect(remove.disabled).toBe(true)
+      if (outcome === 'accept') {
+        server.snap.teamMembers = server.snap.teamMembers.filter((m) => m.profile_id !== 'leo')
+        await rerun()
+      }
+      await answer('teams:removeMember', outcome)
+      expect(document.activeElement).toBe(field)
+      expect(field.value).toBe('30')
+      expect(row.querySelector('[data-draft-conflict]')?.textContent).toContain(
+        'Changed elsewhere to “36”.',
+      )
+      expect(remove.disabled).toBe(outcome === 'accept')
+      await click(find('[data-draft-use-saved]'))
+      expect(memberIds().includes('leo')).toBe(outcome === 'refuse')
+    },
+  )
 
   it('keeps a row whose hours save waits through a search, and shows the refused hours and the conflict in it', async () => {
     await load()
@@ -970,13 +1325,16 @@ describe("a team's page", () => {
     await click(find('[data-team-member-add]'))
     expect(requests.map((r) => [r.name, r.args.profile_id])).toEqual([['teams:addMember', 'off']])
     expect(find('[data-team-member-picker]').textContent).toContain('Add member…')
-    // the store painted the membership, which no loaded batch holds
     expect(memberIds()).toEqual(['off', 'leo'])
     expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
-      'Added',
+      'Saving…',
     )
     server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'off', is_leader: false })
     await rerun()
+    await answer('teams:addMember', 'accept')
+    expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
+      'Added',
+    )
     expect(memberIds()).toEqual(['off', 'leo'])
     await click(document.querySelector('[data-team-members-more]'))
     expect(document.querySelector('[data-team-member-kept]')).toBeNull()
@@ -1024,7 +1382,7 @@ describe("a team's page", () => {
     expect(memberIds()).toEqual(['leo'])
   })
 
-  it('keeps a member added to a team whose whole list shows as Added until the server answers, then lets the list tell', async () => {
+  it('keeps a member as Saving… until the full list includes them or the server answers', async () => {
     await load()
     await teamPage()
     // Crew fits one batch, so its list has ended
@@ -1039,7 +1397,7 @@ describe("a team's page", () => {
     // the ended list's answer is from before the add, so it tells nothing
     expect(memberIds()).toEqual(['off', 'leo', 'bot', 'vic'])
     expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
-      'Added',
+      'Saving…',
     )
     // the server reruns the list with the membership before it answers the add
     server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'off', is_leader: false })
@@ -1066,12 +1424,12 @@ describe("a team's page", () => {
     }
     await add()
     // the picker asks the server, which has not added Oli yet, so it offers
-    // her again, and the page, which shows her as Added, sends nothing
+    // her again, and the page sends nothing
     await add()
     expect(requests.map((r) => [r.name, r.args.profile_id])).toEqual([['teams:addMember', 'off']])
     expect(memberIds()).toEqual(['off', 'leo', 'bot', 'vic'])
     expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
-      'Added',
+      'Saving…',
     )
     // the server reruns the list with the membership, then answers the add
     server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'off', is_leader: false })
@@ -1081,7 +1439,7 @@ describe("a team's page", () => {
     expect(memberIds()).toEqual(['leo', 'off', 'bot', 'vic'])
   })
 
-  it('sends an add again once the first went through, as after someone removed the member elsewhere', async () => {
+  it('retries an add after a removal and drops Added when the server refuses it', async () => {
     await load()
     await teamPage()
     // the lists show one person a batch, so Oli sorts past the members the
@@ -1108,11 +1466,167 @@ describe("a team's page", () => {
     await rerun()
     await add()
     expect(requests.map((r) => [r.name, r.args.profile_id])).toEqual([['teams:addMember', 'off']])
-    // a refusal keeps the row of the add the server took before
     await answer('teams:addMember', 'refuse')
-    expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
-      'Added',
+    expect(memberIds()).toEqual(['leo'])
+  })
+
+  it.each(['before', 'after'])(
+    'does not restore Added when the invitation changed %s the repeat pick and the add failed',
+    async (when) => {
+      await load()
+      const invited = server.snap.profiles.find((p) => p.id === 'inv')
+      if (!invited) throw new Error('missing invitation')
+      invited.name = 'Nina Invited'
+      invited.invitation_revision = 'first'
+      server.force = { batch: 1 }
+      await teamPage()
+      const add = async () => {
+        await click(find('[data-team-member-picker]'))
+        await click(find('[data-team-member-choice="inv"]'))
+        await click(find('[data-team-member-add]'))
+      }
+      await add()
+      server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+      await rerun()
+      await answer('teams:addMember', 'accept')
+      expect(find('[data-settings-team-member="inv"] [data-team-member-kept]').textContent).toBe(
+        'Added',
+      )
+      server.snap.teamMembers = server.snap.teamMembers.filter((m) => m.profile_id !== 'inv')
+      if (when === 'before') {
+        invited.invitation_revision = 'second'
+        invited.auth_user_id = 'account-inv'
+      }
+      await rerun()
+      await click(find('[data-team-member-picker]'))
+      await click(find('[data-team-member-choice="inv"]'))
+      invited.invitation_revision = 'second'
+      await click(find('[data-team-member-add]'))
+      expect(requests.at(-1)?.args).toMatchObject({
+        profile_id: 'inv',
+        expected_recipient: when === 'before' ? 'second' : 'first',
+      })
+      await answer('teams:addMember', 'refuse')
+      expect(memberIds()).toEqual(['leo'])
+      await add()
+      server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+      await rerun()
+      await answer('teams:addMember', 'accept')
+      expect(find('[data-settings-team-member="inv"] [data-team-member-kept]').textContent).toBe(
+        'Added',
+      )
+    },
+  )
+
+  it('keeps unsaved hours with the current person after removal and a refused add', async () => {
+    await load((snap) => {
+      snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: true })
+    })
+    const invited = server.snap.profiles.find((p) => p.id === 'inv')
+    if (!invited) throw new Error('missing invitation')
+    await teamPage()
+    const row = () => find('[data-settings-team-member="inv"]')
+    const field = find<HTMLInputElement>('[data-plannable-for="inv"]')
+    await act(async () => field.focus())
+    await type(field, '0')
+    await act(async () => field.blur())
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    await act(async () => field.focus())
+    server.snap.teamMembers = server.snap.teamMembers.filter((m) => m.profile_id !== 'inv')
+    await rerun()
+    expect(document.activeElement).toBe(field)
+    expect(
+      document.querySelector('[data-settings-team-member="inv"] [data-team-leader-toggle]'),
+    ).toBeNull()
+    expect(row().querySelector('[data-team-member-remove]:enabled')).toBeNull()
+    invited.invitation_revision = 'second'
+    invited.name = 'Elle Park'
+    invited.org_role = 'viewer'
+    await rerun()
+    expect(row().textContent).toContain('Elle Park, Viewer')
+    expect(field.getAttribute('aria-label')).toContain('Elle Park')
+    expect(document.activeElement).toBe(field)
+    await act(async () => field.blur())
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await type(find<HTMLInputElement>('[data-team-members-search]'), 'leo')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(memberIds()).toEqual(['inv', 'leo'])
+    await click(find('[data-team-member-picker]'))
+    await click(find('[data-team-member-choice="inv"]'))
+    invited.invitation_revision = 'third'
+    invited.name = 'Sarah Park'
+    invited.org_role = 'user'
+    await rerun()
+    await click(find('[data-team-member-add]'))
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:addMember',
+      args: { profile_id: 'inv', expected_recipient: 'second' },
+    })
+    expect(row().textContent).toContain('Sarah Park')
+    await answer('teams:addMember', 'refuse')
+    expect(row().textContent).toContain('Sarah Park')
+    expect(row().querySelector('[data-viewer-chip]')).toBeNull()
+    expect(row().querySelector('[data-team-member-kept]')?.textContent).toBe('Not in this list')
+    expect(
+      document.querySelector('[data-settings-team-member="inv"] [data-team-leader-toggle]'),
+    ).toBeNull()
+    expect(row().querySelector('[data-team-member-remove]:enabled')).toBeNull()
+    expect(find('[data-plannable-for="inv"]')).toBe(field)
+    expect(field.value).toBe('0')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('shows the new recipient when adding a member again with unsaved hours', async () => {
+    await load((snap) => {
+      snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: true })
+    })
+    await teamPage()
+    expect(leader('inv').getAttribute('aria-checked')).toBe('true')
+    const field = find<HTMLInputElement>('[data-plannable-for="inv"]')
+    await act(async () => field.focus())
+    await type(field, '0')
+    await act(async () => field.blur())
+    await settle()
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    const invited = server.snap.profiles.find((p) => p.id === 'inv')
+    if (!invited) throw new Error('missing invitation')
+    server.snap.teamMembers = server.snap.teamMembers.filter((m) => m.profile_id !== 'inv')
+    invited.invitation_revision = 'second'
+    invited.name = 'Nina Invited'
+    invited.org_role = 'viewer'
+    server.force = { batch: 1 }
+    await rerun()
+    await click(find('[data-team-member-picker]'))
+    await click(find('[data-team-member-choice="inv"]'))
+    await click(find('[data-team-member-add]'))
+    expect(
+      document.querySelector('[data-settings-team-member="inv"] [data-team-leader-toggle]'),
+    ).toBeNull()
+    expect(find('[data-settings-team-member="inv"] [data-viewer-chip]').textContent).toContain(
+      'Viewer',
     )
+    server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+    await rerun()
+    await answer('teams:addMember', 'accept')
+    expect(find('[data-settings-team-member="inv"]').textContent).toContain('Nina Invited')
+    expect(find<HTMLInputElement>('[data-plannable-for="inv"]').value).toBe('0')
+    expect(
+      document.querySelector('[data-settings-team-member="inv"] [data-team-leader-toggle]'),
+    ).toBeNull()
+    invited.org_role = 'user'
+    server.force = {}
+    await rerun()
+    await click(leader('inv'))
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:setLeader',
+      args: { profile_id: 'inv', expected_recipient: 'second' },
+    })
   })
 
   it('keeps an added member while the page is hidden, since the answers it holds are from before the add', async () => {

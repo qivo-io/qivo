@@ -15,9 +15,9 @@ export const CONFIRM_DISARM_MS = 3500
     instead of sending the action twice. Every arm lapses CONFIRM_DISARM_MS
     after it was set, and a click after that arms again even when the lapse
     timer has not run yet. One hook holds one armed key, so rows that share it
-    disarm each other, and a single button passes a constant key. `disarm`
-    drops the arm when something else happens first. `press` and `disarm`
-    keep their identity across renders. */
+    disarm each other. Change the key when the action's target changes,
+    even on a single button. `disarm` drops the arm when something else
+    happens first. `press` and `disarm` keep their identity across renders. */
 export function useConfirmArm<K extends string>() {
   const [armed, setArmed] = useState<K | null>(null)
   // Handlers read these refs, so two clicks before a re-render count once.

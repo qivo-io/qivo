@@ -267,6 +267,7 @@ export function StableLabel({ labels, current }: { labels: readonly string[]; cu
    `blockedReason` turns the action off but keeps the button focusable, so
    the reason in its tooltip reaches the keyboard too. */
 export function ConfirmAction({
+  confirmKey,
   label,
   confirmLabel,
   busyLabel,
@@ -275,6 +276,7 @@ export function ConfirmAction({
   blockedReason,
   onConfirm,
 }: {
+  confirmKey: string
   label: string
   confirmLabel: string
   busyLabel: string
@@ -283,12 +285,12 @@ export function ConfirmAction({
   blockedReason?: string
   onConfirm: () => void
 }) {
-  const { armed: armedKey, press, disarm } = useConfirmArm<'confirm'>()
-  const armed = armedKey !== null
+  const { armed: armedKey, press, disarm } = useConfirmArm<string>()
+  const armed = armedKey === confirmKey
   const blocked = !!blockedReason
   useEffect(() => {
-    if (disabled || busy || blocked) disarm()
-  }, [disabled, busy, blocked, disarm])
+    if (disabled || busy || blocked || (armedKey !== null && armedKey !== confirmKey)) disarm()
+  }, [disabled, busy, blocked, armedKey, confirmKey, disarm])
   return (
     <Button
       type="button"
@@ -302,7 +304,7 @@ export function ConfirmAction({
         armed && 'border-danger bg-danger-soft hover:bg-danger-soft',
       )}
       onClick={() => {
-        if (!blocked) press('confirm', onConfirm)
+        if (!blocked) press(confirmKey, onConfirm)
       }}
     >
       <StableLabel

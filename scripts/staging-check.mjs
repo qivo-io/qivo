@@ -411,9 +411,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
  * equal, so this check follows the REST contract while plain Node reads no
  * TypeScript. */
 export const REST_BODY_FIELDS = {
-  accessPut: ['level', 'expected'],
-  heldTasks: ['on_held_tasks'],
-  memberPut: ['leader'],
+  teamAccessPut: ['level', 'expected'],
+  userAccessPut: ['level', 'expected', 'expected_recipient'],
+  teamAccessDelete: ['on_held_tasks', 'expected_recipients'],
+  userAccessDelete: ['on_held_tasks', 'expected_recipients', 'expected_recipient'],
+  memberPut: ['leader', 'expected_recipient'],
 }
 const ORG_SLUG = 'northstar-labs'
 /** Every name this script gives a record starts with the tag and a space. */
@@ -6835,14 +6837,14 @@ async function unknownArgumentChecks() {
       `/projects/${A.id}/access/users/${std.id}`,
       { level: 'user', levle: 'user' },
       'levle',
-      REST_BODY_FIELDS.accessPut,
+      REST_BODY_FIELDS.userAccessPut,
     ],
     [
       'DELETE',
       `/projects/${A.id}/access/users/${std.id}`,
       { on_held_task: 'keep_as_viewer' },
       'on_held_task',
-      REST_BODY_FIELDS.heldTasks,
+      REST_BODY_FIELDS.userAccessDelete,
     ],
     ...(team
       ? [
@@ -6851,14 +6853,14 @@ async function unknownArgumentChecks() {
             `/projects/${M.id}/access/teams/${team.id}`,
             { level: 'viewer', levle: 'viewer' },
             'levle',
-            REST_BODY_FIELDS.accessPut,
+            REST_BODY_FIELDS.teamAccessPut,
           ],
           [
             'DELETE',
             `/projects/${M.id}/access/teams/${team.id}`,
             { on_held_task: 'leave' },
             'on_held_task',
-            REST_BODY_FIELDS.heldTasks,
+            REST_BODY_FIELDS.teamAccessDelete,
           ],
           [
             'PUT',
@@ -6872,7 +6874,7 @@ async function unknownArgumentChecks() {
             `/teams/${team.id}/members/${nora}`,
             { on_held_task: 'leave' },
             'on_held_task',
-            REST_BODY_FIELDS.heldTasks,
+            REST_BODY_FIELDS.userAccessDelete,
           ],
         ]
       : []),
@@ -6899,7 +6901,7 @@ async function unknownArgumentChecks() {
         `/projects/${A.id}/access/users/${std.id}`,
         { level: 'user', aa: 1, bb: 2 },
         400,
-        `unknown fields "aa", "bb"; this request takes ${REST_BODY_FIELDS.accessPut.join(', ')}`,
+        `unknown fields "aa", "bb"; this request takes ${REST_BODY_FIELDS.userAccessPut.join(', ')}`,
       )
       const project = await restOk(w, 'GET', `/projects/${A.id}`)
       eq(project.grants.users.find((g) => g.id === std.id)?.level, 'user', "the agent's grant")

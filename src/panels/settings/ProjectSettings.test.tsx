@@ -169,6 +169,10 @@ async function load(
   }
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
+    if (name === 'signIn:domains') {
+      next([{ domain: 'company.test', method: 'google' }])
+      return () => {}
+    }
     if (isProjectSettingsRead(name)) return server.reads.watch(name, args, next, fail)
     if (isProjectListRead(name)) return server.lists.watch(name, args, next, fail)
     if (name === 'workspace:whole') {
@@ -900,6 +904,136 @@ describe('the access lists', () => {
 })
 
 describe('changing access', () => {
+  it.each(['plan', 'work'])(
+    'warns when Add would repeat a Lead whose invitation changed on %s',
+    async (project) => {
+      const nora = server.snap.profiles.find((p) => p.id === 'nora')
+      if (!nora) throw new Error('missing Nora')
+      nora.auth_user_id = undefined
+      await open(project)
+      await click(picker())
+      await click(find('[data-project-access-choice="nora"]'))
+      await select(find<HTMLSelectElement>('[data-project-access-new-role]'), 'lead')
+      nora.invitation_revision = 'corrected'
+      server.snap.projects[0].lead_id = 'nora'
+      await rerun()
+      await click(addButton())
+      expect(toasts()).toEqual([
+        'The invitation recipient changed. Select the person again before saving.',
+      ])
+      expect(addButton().disabled).toBe(true)
+      expect(picker().textContent).toContain('Add team or user…')
+      expect(requests).toEqual([])
+    },
+  )
+
+  it.each(['plan', 'work'])(
+    'warns only for an outdated invitation when picking the current Lead on %s',
+    async (project) => {
+      const nora = server.snap.profiles.find((p) => p.id === 'nora')
+      if (!nora) throw new Error('missing Nora')
+      nora.auth_user_id = undefined
+      nora.invitation_revision = 'first'
+      await open(project)
+      await click(find('[data-project-lead-picker]'))
+      nora.invitation_revision = 'second'
+      server.snap.projects[0].lead_id = 'nora'
+      await rerun()
+      await click(find('[data-lead-choice="nora"]'))
+      expect(toasts()).toEqual([
+        'The invitation recipient changed. Select the person again before saving.',
+      ])
+      expect(has('[data-lead-choices]')).toBe(false)
+      await click(find('[data-project-lead-picker]'))
+      await click(find('[data-lead-choice="nora"]'))
+      expect(toasts()).toHaveLength(1)
+      expect(leadName()).toBe(project === 'plan' ? 'Nora Admin' : 'Nora Admin (from the project)')
+      expect(requests).toEqual([])
+    },
+  )
+
+  it('keeps the recipient picked for a grant until refusal, then takes a new pick for Lead', async () => {
+    const nora = server.snap.profiles.find((p) => p.id === 'nora')
+    if (!nora) throw new Error('missing Nora')
+    nora.auth_user_id = undefined
+    await open()
+    await click(picker())
+    await click(find('[data-project-access-choice="nora"]'))
+    nora.invitation_revision = 'corrected'
+    await rerun()
+    await click(addButton())
+    expect(sent('projects:setAccess')).toMatchObject([
+      { user_id: 'nora', expected_recipient: null },
+    ])
+    await answer('projects:setAccess', fieldChanged('recipient'))
+    expect(addButton().disabled).toBe(true)
+    await click(picker())
+    await click(find('[data-project-access-choice="nora"]'))
+    await select(find<HTMLSelectElement>('[data-project-access-new-role]'), 'lead')
+    await click(addButton())
+    expect(sent('projects:update')).toMatchObject([
+      { patch: { lead_id: 'nora' }, expected_recipient: 'corrected' },
+    ])
+  })
+
+  it('saves a return to Viewer after another admin changes a focused role to User', async () => {
+    await open()
+    expect(roleOf('ada').value).toBe('viewer')
+    await act(async () => roleOf('ada').focus())
+    await elsewhere((snap) => {
+      const grant = snap.access.find((a) => a.profile_id === 'ada')
+      if (!grant) throw new Error('missing access for Ada')
+      grant.level = 'user'
+    })
+    expect(roleOf('ada').value).toBe('user')
+    await select(roleOf('ada'), 'viewer')
+    expect(sent('projects:setAccess')).toMatchObject([
+      { user_id: 'ada', level: 'viewer', expected: { level: 'user' } },
+    ])
+  })
+
+  it('uses the recipient from when the role menu opened, even if the row refreshed', async () => {
+    const ada = server.snap.profiles.find((p) => p.id === 'ada')
+    if (!ada) throw new Error('missing Ada')
+    ada.auth_user_id = undefined
+    ada.invitation_revision = 'first'
+    await open()
+    await act(async () => roleOf('ada').focus())
+    ada.invitation_revision = 'second'
+    await rerun()
+    await act(async () => {
+      const menu = roleOf('ada')
+      const from = menu.selectedOptions[0]
+      const to = find('select[data-project-role="ada"] option[value="user"]')
+      from.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: to }))
+      to.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: from }))
+    })
+    await select(roleOf('ada'), 'user')
+    expect(sent('projects:setAccess')).toMatchObject([
+      { user_id: 'ada', expected_recipient: 'first' },
+    ])
+    await answer('projects:setAccess', fieldChanged('recipient'))
+    await select(roleOf('ada'), 'lead')
+    expect(sent('projects:update')).toMatchObject([
+      { patch: { lead_id: 'ada' }, expected_recipient: 'second' },
+    ])
+  })
+
+  it('uses the invitation shown in the Lead picker even if the person has changed since', async () => {
+    const leo = server.snap.profiles.find((p) => p.id === 'leo')
+    if (!leo) throw new Error('missing Leo')
+    leo.auth_user_id = undefined
+    leo.invitation_revision = 'first'
+    await open()
+    await click(find('[data-project-lead-picker]'))
+    leo.invitation_revision = 'second'
+    await rerun()
+    await click(find('[data-lead-choice="leo"]'))
+    expect(sent('projects:update')).toMatchObject([
+      { patch: { lead_id: 'leo' }, expected_recipient: 'first' },
+    ])
+  })
+
   it('sends a level with the level its row showed, busy until answered, and shows the server’s after a refusal', async () => {
     // the store holds Leo as a Viewer already, which the page must not send
     await load(undefined, (copy) => {
@@ -1129,7 +1263,69 @@ describe('changing access', () => {
     expect(leadName()).toBe('Mira Holm')
   })
 
-  it('looks the address up at the press and sends the level it found as expected', async () => {
+  it('sends a sign-in choice only for a new guest and leaves existing seats alone', async () => {
+    await open()
+    const email = find<HTMLInputElement>('[data-invite-email]')
+    await type(email, 'new@COMPANY.test')
+    const method = find<HTMLSelectElement>('[aria-label="Guest sign-in method"]')
+    expect(method.value).toBe('google')
+    expect(method.disabled).toBe(true)
+    await type(email, 'new@example.test')
+    expect(method.value).toBe('any')
+    await select(method, 'microsoft')
+    await click(find('[data-invite-send]'))
+    expect(sent('projects:inviteGuest').at(-1)).toMatchObject({
+      email: 'new@example.test',
+      sign_in_method: 'microsoft',
+    })
+    await answer('projects:inviteGuest', undefined, { id: 'new', emailed: true })
+    expect(method.value).toBe('any')
+    await type(email, 'leo@example.test')
+    await select(method, 'google')
+    await click(find('[data-invite-send]'))
+    const grant = sent('projects:inviteGuest').at(-1)
+    expect(grant).toMatchObject({ email: 'leo@example.test', expected: { level: 'user' } })
+    expect(grant).not.toHaveProperty('sign_in_method')
+  })
+
+  it('blocks a corrected Viewer confirmation and allows a fresh invitation after clearing', async () => {
+    const val = server.snap.profiles.find((p) => p.id === 'val')
+    if (!val) throw new Error('missing Val')
+    val.auth_user_id = undefined
+    await open()
+    const email = find<HTMLInputElement>('[data-invite-email]')
+    await type(email, 'val@example.test')
+    await click(find('[data-invite-send]'))
+    expect(text('[data-invite-note]')).toContain('Val Viewer')
+    val.email = 'corrected@example.test'
+    await click(find('[data-invite-send]'))
+    expect(sent('projects:inviteGuest')).toEqual([])
+    expect(toasts().at(-1)).toMatch(/recipient changed/i)
+    await type(email, '')
+    await type(email, 'val@example.test')
+    await click(find('[data-invite-send]'))
+    expect(sent('projects:inviteGuest')).toMatchObject([
+      { email: 'val@example.test', level: 'user', expected_target: null },
+    ])
+  })
+
+  it('refuses a Viewer confirmation after a correction back to the same address', async () => {
+    const val = server.snap.profiles.find((p) => p.id === 'val')
+    if (!val) throw new Error('missing Val')
+    val.auth_user_id = undefined
+    await open()
+    await type(find<HTMLInputElement>('[data-invite-email]'), 'val@example.test')
+    await click(find('[data-invite-send]'))
+    val.invitation_revision = 'corrected'
+    await click(find('[data-invite-send]'))
+    expect(sent('projects:inviteGuest')).toEqual([])
+    expect(toasts().at(-1)).toMatch(/recipient changed/i)
+  })
+
+  it('looks the address up at the press and sends the person and level it found as expected', async () => {
+    const leo = server.snap.profiles.find((p) => p.id === 'leo')
+    if (!leo) throw new Error('missing Leo')
+    leo.invitation_revision = 'corrected'
     await open()
     const email = find<HTMLInputElement>('[data-invite-email]')
     await type(email, 'leo@example.test')
@@ -1140,6 +1336,7 @@ describe('changing access', () => {
         email: 'leo@example.test',
         level: 'user',
         expected: { level: 'user' },
+        expected_target: { profile_id: 'leo', invitation_revision: 'corrected' },
       }),
     ])
     expect(find<HTMLButtonElement>('[data-invite-send]').textContent).toBe('Inviting…')
@@ -1149,7 +1346,10 @@ describe('changing access', () => {
     // a new address sends none found
     await type(email, 'new@example.test')
     await click(find('[data-invite-send]'))
-    expect(sent('projects:inviteGuest').at(-1)).toMatchObject({ expected: { level: null } })
+    expect(sent('projects:inviteGuest').at(-1)).toMatchObject({
+      expected: { level: null },
+      expected_target: null,
+    })
     await answer('projects:inviteGuest', undefined, { id: 'new', emailed: true })
     // an organization Viewer can be given Viewer alone, which it says first
     await type(email, 'val@example.test')
@@ -1165,6 +1365,7 @@ describe('changing access', () => {
     expect(sent('projects:inviteGuest').at(-1)).toMatchObject({
       level: 'viewer',
       expected: { level: null },
+      expected_target: { profile_id: 'val', invitation_revision: null },
     })
     await answer('projects:inviteGuest', undefined, { id: 'val', emailed: false })
     // a lookup that fails sends nothing
@@ -1240,7 +1441,12 @@ describe('changing access', () => {
     expect(reads('accessRemovals:preview')).toEqual([
       expect.objectContaining({
         org_id: server.snap.orgs[0].id,
-        change: { kind: 'user_grant', project_id: 'plan', user_id: 'leo' },
+        change: {
+          kind: 'user_grant',
+          project_id: 'plan',
+          user_id: 'leo',
+          expected_recipient: null,
+        },
       }),
     ])
     expect(sent('projects:removeAccess')).toEqual([
@@ -1291,7 +1497,14 @@ describe('a project the workspace does not hold', () => {
     expect(document.activeElement).toBe(delay)
     await select(roleOf('leo'), 'viewer')
     expect(sent('projects:setAccess')).toEqual([
-      { org_id: org, id: 'plan', user_id: 'leo', level: 'viewer', expected: { level: 'user' } },
+      {
+        org_id: org,
+        id: 'plan',
+        user_id: 'leo',
+        level: 'viewer',
+        expected: { level: 'user' },
+        expected_recipient: null,
+      },
     ])
     await answer('projects:setAccess', (snap) => {
       snap.access[0].level = 'viewer'

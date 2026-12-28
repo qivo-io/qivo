@@ -47,7 +47,8 @@ import { byId } from './lib/db'
 import type { OrgRole, ProfileKind } from './lib/enums'
 import { badRequest, notFound, platformAction, require } from './lib/functions'
 import { allWordsMatcher } from './lib/search'
-import { organizationSeats } from './model/people'
+import { type SignInMethod, signInDomain, signInRequirement } from './lib/signInPolicy'
+import { organizationSeats, type PendingSignIn, pendingSignIn } from './model/people'
 import { keptSignInAt } from './model/usage'
 
 /** Rows per internal page, and the bytes one page's range may read. Tests
@@ -214,6 +215,7 @@ type AdminUserRow = OwnLogin & {
   org_id: string
   org_name: string
   org_role: OrgRole
+  sign_in_method?: SignInMethod
   active: boolean
   has_login: boolean
   last_sign_in_at: string | null
@@ -248,7 +250,7 @@ const personFields = (p: Doc<'profiles'>): PersonFields => ({
 })
 
 /** A profile on the Users page, with its organization's name. */
-type ListedPerson = PersonFields & { org_name: string }
+type ListedPerson = PersonFields & { org_name: string; sign_in_method?: SignInMethod }
 
 type ProfilePage = { profiles: ListedPerson[]; next: string | null }
 
@@ -263,6 +265,7 @@ export const profilePage = internalQuery({
       maximumBytesRead: PEOPLE_PAGE.bytes,
     })
     const names = new Map<string, string | null>()
+    const methods = new Map<string, SignInMethod>()
     const profiles: ListedPerson[] = []
     for (const p of page.page) {
       if (p.personal_owner_id !== undefined) continue
@@ -271,7 +274,22 @@ export const profilePage = internalQuery({
         name = (await byId(ctx, 'organizations', p.org_id))?.name ?? null
         names.set(p.org_id, name)
       }
-      if (name !== null) profiles.push({ ...personFields(p), org_name: name })
+      if (name === null) continue
+      const person: ListedPerson = { ...personFields(p), org_name: name }
+      if (
+        p.kind === 'person' &&
+        p.auth_user_id === undefined &&
+        (p.org_role === 'user' || p.org_role === 'viewer')
+      ) {
+        const key = JSON.stringify([p.org_id, signInDomain(p), p.sign_in_method])
+        let method = methods.get(key)
+        if (!method) {
+          method = (await signInRequirement(ctx, p)).method
+          methods.set(key, method)
+        }
+        person.sign_in_method = method
+      }
+      profiles.push(person)
     }
     return { profiles, next: nextOf(page) }
   },
@@ -292,6 +310,7 @@ const userRow = (
     org_id: p.org_id,
     org_name: p.org_name,
     org_role: p.org_role,
+    sign_in_method: p.sign_in_method,
     active: p.active,
     has_login: p.auth_user_id !== undefined,
     last_sign_in_at: cols?.last_sign_in_at ?? null,
@@ -437,22 +456,24 @@ export const orphanLoginPage = platformAction({
 
 /* ---------------------------------------------------------------- orgDetail */
 
-type AdminMemberRow = OwnLogin & {
-  profile_id: string
-  name: string
-  email: string | null
-  org_role: OrgRole
-  kind: ProfileKind
-  active: boolean
-  has_login: boolean
-  last_sign_in_at: string | null
-  banned_until: string | null
-  created_at: string
-  /* A pending person's newest invitation email to their current address,
-   * sent from the console or the app (invites.ts), or null when none was
-   * recorded. */
-  invite: { sent: boolean; at: string } | null
-}
+type AdminMemberRow = OwnLogin &
+  PendingSignIn & {
+    profile_id: string
+    name: string
+    email: string | null
+    org_role: OrgRole
+    kind: ProfileKind
+    active: boolean
+    can_create_projects?: boolean
+    has_login: boolean
+    last_sign_in_at: string | null
+    banned_until: string | null
+    created_at: string
+    /* A pending person's newest invitation email to their current address,
+     * sent from the console or the app (invites.ts), or null when none was
+     * recorded. */
+    invite: { sent: boolean; at: string } | null
+  }
 
 type Invite = AdminMemberRow['invite']
 
@@ -516,7 +537,7 @@ const seatAudit = (ctx: QueryCtx, profileId: string) =>
     .withIndex('by_target_profile', (q) => q.eq('target_profile_id', profileId))
     .order('desc')
 
-type Member = PersonFields & { invite: Invite }
+type Member = PersonFields & PendingSignIn & Pick<AdminMemberRow, 'invite' | 'can_create_projects'>
 
 /** A members page also names the pending seats whose audit rows were too
  * many to read on it. Their invite is null until the action reads them. */
@@ -536,14 +557,15 @@ export const memberPage = internalQuery({
     const members: Member[] = []
     const deferred: string[] = []
     for (const p of page.page) {
-      let invite: Invite = null
+      const member: Member = { ...personFields(p), ...(await pendingSignIn(ctx, p)), invite: null }
       if (p.kind === 'person' && p.auth_user_id === undefined) {
+        member.can_create_projects = p.can_create_projects ?? false
         const rows = await seatAudit(ctx, p.id).take(PEOPLE_PAGE.invites + 1)
         const found = inviteIn(rows.slice(0, PEOPLE_PAGE.invites), p.email)
-        if (found !== undefined) invite = found
+        if (found !== undefined) member.invite = found
         else if (rows.length > PEOPLE_PAGE.invites) deferred.push(p.id)
       }
-      members.push({ ...personFields(p), invite })
+      members.push(member)
     }
     return { members, deferred, next: nextOf(page) }
   },
@@ -725,7 +747,11 @@ export const orgDetail = platformAction({
         org_role: p.org_role,
         kind: p.kind,
         active: p.active,
+        can_create_projects: p.can_create_projects,
         has_login: p.auth_user_id !== undefined,
+        sign_in_method: p.sign_in_method,
+        sign_in_locked: p.sign_in_locked,
+        sign_in_fallback: p.sign_in_fallback,
         last_sign_in_at: cols?.last_sign_in_at ?? null,
         banned_until: cols?.banned_until ?? null,
         created_at: p.created_at,

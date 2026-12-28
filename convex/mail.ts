@@ -13,6 +13,7 @@ import type { AuthMailOutcome } from './lib/authMail'
 import { deletionDeadlineUtc } from './lib/billingAccess'
 import { LEGAL_PAGES, productionWebsiteUrl } from './lib/legalPages'
 import { address, localAuthEmailLogging, mailFrom, mailSendUrl } from './lib/mailConfig'
+import type { SignInMethod } from './lib/signInPolicy'
 
 /* Web-platform globals the Convex isolate provides; convex/tsconfig's lib is
  * ESNext only, which does not declare them (same move as model/orgs). */
@@ -480,20 +481,19 @@ type InviteOutcome = 'sent' | 'unsent' | 'uncertain'
 
 /** Organization invitations (invites.ts), from the operator console and the
  * app, use the same transport and From address. The organization name is stored
- * text, so it appears only in the body, folded to one line, capped and escaped
- * in HTML, never in the subject. A guest invitation ends its sentence with
- * "as a guest". The outcome is 'sent' when the provider accepted the letter,
+ * text, so it appears only in the body, folded to one line and escaped
+ * in HTML, never in the subject. The outcome is 'sent' when the provider accepted the letter,
  * 'uncertain' when the last answer leaves open whether a request delivered it
  * (timeout, network error, conflict, rate limit or server error), and
  * 'unsent' otherwise, that is, when the provider gave a final refusal or a
  * sandbox acceptance, or no request reached it (mail not configured, demo, or
  * the batch deadline passed first).
- * For anything but 'sent' the console offers the sign-up link, and the app's
- * sends are only recorded. A fresh key per send lets a resend produce a new
+ * A fresh key per send lets a resend produce a new
  * letter while keeping postLetter's retries idempotent. */
 export async function sendInviteEmail(input: {
   to: string
   org_name: string
+  sign_in_method?: SignInMethod
   as_guest: boolean
   url: string
   send_key: string
@@ -502,25 +502,35 @@ export async function sendInviteEmail(input: {
   const configured = sender()
   if (configured === null) return 'unsent'
   const org = input.org_name.replace(/\s+/g, ' ').trim()
-  const join = (name: string) =>
-    `${name} has invited you to join their organization${input.as_guest ? ' as a guest' : ''}.`
+  const guest = input.as_guest ? ' as a guest' : ''
+  const account =
+    input.sign_in_method === 'google'
+      ? 'Google Workspace account'
+      : input.sign_in_method === 'microsoft'
+        ? 'Microsoft work or school account'
+        : null
+  const invitation = `You’ve been invited to join this organization${guest}.`
+  const instruction = `Sign in with your ${account} for ${input.to}.`
+  const join = `has invited you to join their organization${guest}. Sign in or create an account with ${input.to} to join`
+  const body = account ? `${invitation}\n\n${org}\n\n${instruction}` : `${org} ${join}:`
+  const paragraphs = account
+    ? [
+        esc(invitation),
+        `<strong style="font-size:18px;overflow-wrap:anywhere">${esc(org)}</strong>`,
+        esc(instruction),
+      ]
+    : [`<strong>${esc(org)}</strong> ${esc(join)}.`]
   const letter: Letter = {
     to: input.to,
     subject: 'You are invited to Qivo',
     text: `Hi,
 
-${join(org)} Sign in or create an account with ${input.to} to join:
+${body}
 ${input.url}
 
 ${privacyText}`,
     html:
-      shell(
-        [
-          'Hi,',
-          `${join(`<strong>${esc(org)}</strong>`)} Sign in or create an account with ${esc(input.to)} to join.`,
-        ],
-        { href: input.url, label: 'Accept invitation' },
-      ) + privacyHtml,
+      shell(['Hi,', ...paragraphs], { href: input.url, label: 'Accept invitation' }) + privacyHtml,
   }
   /* The last answer decides. A final refusal or a sandbox acceptance means no
    * attempt delivered the letter: Lettermint answers a repeat of an accepted

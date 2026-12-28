@@ -269,14 +269,24 @@ describe('removing access through the server preview', () => {
           'accessRemovals:preview',
           JSON.stringify({
             org_id: org,
-            change: { kind: 'user_grant', project_id: work, user_id: 'leo' },
+            change: {
+              kind: 'user_grant',
+              project_id: work,
+              user_id: 'leo',
+              expected_recipient: null,
+            },
           }),
         ],
         [
           'accessRemovals:preview',
           JSON.stringify({
             org_id: org,
-            change: { kind: 'team_member', team_id: 'crew', user_id: 'ann' },
+            change: {
+              kind: 'team_member',
+              team_id: 'crew',
+              user_id: 'ann',
+              expected_recipient: null,
+            },
           }),
         ],
         [
@@ -285,6 +295,7 @@ describe('removing access through the server preview', () => {
             org_id: org,
             change: { kind: 'delete_team', team_id: 'crew' },
             reassign_to: 'dan',
+            expected_holder_revision: null,
           }),
         ],
         [
@@ -539,7 +550,14 @@ describe('removing access through the server preview', () => {
       expect(requests).toEqual([
         {
           name: 'projects:removeAccess',
-          args: { org_id: org, id: work, user_id: 'leo', on_held_tasks: 'keep_as_viewer' },
+          args: {
+            org_id: org,
+            id: work,
+            user_id: 'leo',
+            expected_recipient: null,
+            expected_recipients: { leo: null },
+            on_held_tasks: 'keep_as_viewer',
+          },
         },
       ])
     })
@@ -557,6 +575,7 @@ describe('removing access through the server preview', () => {
       expect(await P.removeAccess(crewGrant(), { to: null }, annAnswer())).toBe(true)
       expect(requests.at(-1)?.args).toMatchObject({
         team_id: 'crew',
+        expected_recipients: { ann: null },
         on_held_tasks: { reassign_to: null },
       })
     })
@@ -645,7 +664,14 @@ describe('removing access through the server preview', () => {
       expect(requests).toEqual([
         {
           name: 'projects:removeAccess',
-          args: { org_id: org, id: work, team_id: 'crew', on_held_tasks: 'keep_as_viewer' },
+          args: {
+            org_id: org,
+            id: work,
+            team_id: 'crew',
+            expected_holders: ['ann'],
+            expected_recipients: { ann: null },
+            on_held_tasks: 'keep_as_viewer',
+          },
         },
       ])
       await load()
@@ -678,6 +704,8 @@ describe('removing access through the server preview', () => {
             org_id: org,
             team_id: 'crew',
             profile_id: 'ann',
+            expected_recipient: null,
+            expected_recipients: { ann: null },
             on_held_tasks: 'keep_as_viewer',
           },
         },
@@ -738,6 +766,9 @@ describe('removing access through the server preview', () => {
       expect(requests.map((r) => [r.name, r.args.on_held_tasks])).toEqual([
         ['teams:deleteDeep', { reassign_to: 'dan' }],
       ])
+      expect(requests[0].args.expected_holders).toEqual(['ann'])
+      expect(requests[0].args.expected_taker).toBe('dan')
+      expect(requests[0].args.expected_recipients).toEqual({ ann: null, dan: null })
       expect(window.showToast).toHaveBeenLastCalledWith('Team “Crew” deleted', 'success')
       await load(inCrew)
       refused.add('crew')
@@ -975,7 +1006,11 @@ describe('removing access through the server preview', () => {
     // the server's lookup finds a seat by its stored address, also one that
     // predates the address rule (projectSettings.inviteTarget)
     expect(
-      await P.inviteToProject(work, ' Jørn@Example.no ', 'viewer', { orgId: org, level: 'user' }),
+      await P.inviteToProject(work, ' Jørn@Example.no ', 'viewer', {
+        orgId: org,
+        level: 'user',
+        person: { id: 'leo' },
+      }),
     ).toEqual({ emailed: null })
     // the store holds nobody else to look the address up in
     expect(await P.inviteToProject(work, 'leo@example.test', 'viewer')).toEqual({ emailed: null })

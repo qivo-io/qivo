@@ -12,10 +12,9 @@ import {
 } from '../lib/agentPicture'
 import { agentPictureBlob } from '../lib/agentPictureImage'
 import { AGENT_PORTRAIT_COUNT } from '../lib/avatarColors'
-import { vCredentialAccess } from '../lib/enums'
 import { badRequest, forbidden } from '../lib/functions'
 import { storeThenAttach } from './records'
-import { conflictRetrying } from './registry'
+import { conflictRetrying, vPrincipal } from './registry'
 import { needJson, refuseUnknownFields } from './shared'
 
 function pictureFields(input: unknown, personalAgent: boolean) {
@@ -43,7 +42,7 @@ function pictureFields(input: unknown, personalAgent: boolean) {
 }
 
 export const setMyPicture = internalAction({
-  args: { callerId: v.string(), access: vCredentialAccess, input: v.any() },
+  args: { ...vPrincipal, input: v.any() },
   handler: async (ctx, { input, ...principal }): Promise<{ picture: AgentPictureJson }> => {
     const runMutation = conflictRetrying(ctx)
     const personal = await runMutation(

@@ -12,7 +12,7 @@
  * access (grants, sharing, the lead) takes a person (lib/access.ts
  * canChangeAccess). */
 
-import { type ConvexError, v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import {
@@ -57,7 +57,7 @@ import {
 import { scheduleArchivedReads } from './messages'
 import { nextProjectNum, tallyRow } from './orgs'
 import { startRegroup } from './overviewCounts'
-import { organizationSeat } from './people'
+import { assertRecipient, organizationSeat, RECIPIENT_CHANGED, recipientChanged } from './people'
 import {
   archiveStateOf,
   childRows,
@@ -209,21 +209,22 @@ async function assertManages(
 /* project_lead_same_org (0102:311-329), on create and on an actual CHANGE of
  * lead. Only reachable for a profile in the caller's own organization, so the
  * viewer sentence says nothing a stranger could not already see. */
-async function assertLeadAllowed(
-  ctx: QueryCtx,
+function assertLeadAllowed(
   me: Doc<'profiles'>,
-  leadId: string,
-): Promise<void> {
-  const p = await organizationSeat(ctx, leadId)
+  p: Doc<'profiles'> | null,
+  expectedRecipient?: string | null,
+): Doc<'profiles'> {
   if (p === null || p.org_id !== me.org_id) {
     throw rule("the lead must be a member of the project's organization")
   }
+  assertRecipient(p, expectedRecipient)
   if (!p.active || !canLeadProjects(p)) {
     if (p.org_role === 'viewer') {
       throw rule('a viewer cannot lead a project, so make them a standard user first')
     }
     throw rule('the lead must be an active organization user')
   }
+  return p
 }
 
 /** pa_insert/pa_update's WITH CHECK (0081:275-283 + 0102:365-384): the
@@ -231,16 +232,16 @@ async function assertLeadAllowed(
  * the whole point), and a viewer-role grantee only ever receives a 'viewer'
  * grant. Refusing silently was the RLS behavior — surfaced as forbidden.
  * Answers the grantee's profile. */
-export async function assertGrantee(
-  ctx: QueryCtx,
+export function assertGrantee(
   project: Doc<'projects'>,
-  profileId: string,
+  p: Doc<'profiles'> | null,
   level: GrantLevel,
-): Promise<Doc<'profiles'>> {
-  const p = await organizationSeat(ctx, profileId)
-  if (p === null || p.org_id !== project.org_id) {
+  expectedRecipient?: string | null,
+): Doc<'profiles'> {
+  if (p === null || p.personal_owner_id !== undefined || p.org_id !== project.org_id) {
     throw forbidden('the grantee must hold a profile in this organization')
   }
+  assertRecipient(p, expectedRecipient)
   if (level !== 'viewer' && p.org_role === 'viewer') {
     throw forbidden('a viewer can only receive a viewer grant')
   }
@@ -382,6 +383,7 @@ type NewProject = {
    * off creatorGrant's default. 'lead' entries are carried by lead_id. */
   access?: Record<string, GrantLevel | 'lead' | null>
   team_access?: Record<string, GrantLevel>
+  expected_recipients?: Record<string, string | null>
 }
 
 /* Where a new project goes in its list: one past the largest sort_order of
@@ -419,6 +421,42 @@ async function nextSiblingPlace(
     if (p.type === (parentId === undefined ? 'meta' : 'project') && Number.isFinite(p.sort_order))
       place = Math.max(place, p.sort_order + 1)
   return place
+}
+
+function createRecipient(
+  project: NewProject,
+  orgId: string,
+  id: string,
+  seat: Doc<'profiles'> | null,
+  eligible: (person: Doc<'profiles'> | null) => Doc<'profiles'>,
+) {
+  const expected = project.expected_recipients
+  if (!expected || !Object.hasOwn(expected, id)) return eligible(seat)
+  const changed = seat?.org_id === orgId && recipientChanged(seat, expected[id])
+  const unavailable = () =>
+    new ConvexError({
+      code: 'rule',
+      reason: 'recipient_unavailable',
+      changed_recipient: id,
+      ...(changed && { recipient_changed: true }),
+      message: changed
+        ? 'The invitation recipient changed and can no longer receive that role.'
+        : 'A selected person is no longer available for that role.',
+    })
+  let profile: Doc<'profiles'>
+  try {
+    profile = eligible(seat)
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error
+    throw unavailable()
+  }
+  if (!profile.active || (project.type === 'meta' && profile.org_role === 'guest')) {
+    throw unavailable()
+  }
+  if (changed) {
+    throw new ConvexError({ code: 'rule', message: RECIPIENT_CHANGED, changed_recipient: id })
+  }
+  return profile
 }
 
 /**
@@ -480,7 +518,10 @@ export async function createProjectCore(
     name,
   )
   const description = projectDescription(p.description)
-  await assertLeadAllowed(ctx, me, lead_id)
+  const chosenLead = await organizationSeat(ctx, lead_id)
+  const lead = createRecipient(p, me.org_id, lead_id, chosenLead, (seat) =>
+    assertLeadAllowed(me, seat),
+  )
   const num = await nextProjectNum(ctx, org)
   const parent_id = p.type === 'meta' ? undefined : p.parent_id
   const sort_order = p.sort_order ?? (await nextSiblingPlace(ctx, me.org_id, parent_id))
@@ -538,7 +579,10 @@ export async function createProjectCore(
   await syncLeads(ctx, project.id, [lead_id])
   const given = grantBatch(ctx)
   for (const [uid, level] of grants) {
-    const grantee = await assertGrantee(ctx, project, uid, level)
+    const profile = uid === lead.id ? lead : await organizationSeat(ctx, uid)
+    const grantee = createRecipient(p, project.org_id, uid, profile, (seat) =>
+      assertGrantee(project, seat, level),
+    )
     await given.grant(project, {
       project_id: project.id,
       profile_id: uid,
@@ -655,6 +699,7 @@ export async function updateProjectCore(
     provenance?: string
     /** What the caller read, in its view (model/expected.ts). */
     expected?: Readonly<Record<string, unknown>>
+    expectedRecipient?: string | null
     view?: View
     /** The tree budget an archive or restore of the same mutation shares
      * (model/projectNav.ts TreeBudget); the caller then settles the
@@ -705,10 +750,15 @@ export async function updateProjectCore(
   if (project.type === 'meta' && leadChanged && editsOwnLead && !controlsOwnAccess) {
     throw forbidden('only organization admins or project leads can change their own project access')
   }
+  let newLead: Doc<'profiles'> | null = null
   if (patch.lead_id !== undefined) {
     if (nextLead === undefined) throw badRequest('a project must have a lead')
-    // the 0102 trigger revalidates only an actual CHANGE to a non-null lead
-    if (leadChanged && nextLead !== undefined) await assertLeadAllowed(ctx, me, nextLead)
+    if (leadChanged) {
+      newLead = assertLeadAllowed(me, await organizationSeat(ctx, nextLead), a.expectedRecipient)
+    } else if (a.expectedRecipient !== undefined) {
+      const lead = await organizationSeat(ctx, nextLead)
+      if (lead?.org_id === me.org_id) assertRecipient(lead, a.expectedRecipient)
+    }
     db.lead_id = nextLead
   }
   // The reach rows copy the project's name key and key (model/projectNav.ts),
@@ -758,18 +808,13 @@ export async function updateProjectCore(
       verb: 'renamed',
       detail: signedDetail(`from “${project.name}”`, a.provenance),
     })
-  } else if (leadChanged) {
+  } else if (newLead !== null) {
     const from = prevLead === undefined ? null : await byId(ctx, 'profiles', prevLead)
-    const to = nextLead === undefined ? null : await byId(ctx, 'profiles', nextLead)
     await logActivity(ctx, {
       ...event,
-      verb: to !== null ? 'changed the lead of' : 'removed the lead of',
+      verb: 'changed the lead of',
       detail: signedDetail(
-        to !== null
-          ? `to ${to.name}${from !== null ? ` (was ${from.name})` : ''}`
-          : from !== null
-            ? `(was ${from.name})`
-            : undefined,
+        `to ${newLead.name}${from !== null ? ` (was ${from.name})` : ''}`,
         a.provenance,
       ),
     })
@@ -794,7 +839,7 @@ async function writeGrants(
   for (const [uid, level] of next) {
     const row = held.get(uid)
     if (row !== undefined && row.level === level) continue
-    const grantee = await assertGrantee(ctx, project, uid, level)
+    const grantee = assertGrantee(project, await organizationSeat(ctx, uid), level)
     const name_key = nameKey(grantee.name)
     if (row !== undefined) await ctx.db.patch(row._id, { level, name_key })
     else await given.grant(project, { project_id: project.id, profile_id: uid, level, name_key })

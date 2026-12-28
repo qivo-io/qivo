@@ -12,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { restoreFocus } from '@/lib/focusVisibility'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { UserActions } from '../actions'
 import { fmtWhen, isBanned, listUsers, type UserRow } from '../api'
@@ -35,12 +36,14 @@ export function Users() {
   const [rows, setRows] = useState<UserRow[] | null>(null)
   const [error, setError] = useState('')
   const searchInput = useRef<HTMLInputElement>(null)
+  const table = useRef<HTMLTableElement>(null)
   const links = useRecoveryLink(searchInput)
   const [tick, setTick] = useState(0)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
+    if (table.current?.contains(document.activeElement)) restoreFocus(searchInput.current)
     setLoading(true)
     setRows(null)
     setError('')
@@ -193,7 +196,7 @@ export function Users() {
               />
             ) : (
               <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-card">
-                <Table className="min-w-[960px]">
+                <Table ref={table} className="min-w-[960px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Name</TableHead>
@@ -252,7 +255,7 @@ export function Users() {
                               email={user.email}
                               authUserId={'profile_id' in user ? undefined : user.auth_user_id}
                               profileId={seat?.profile_id}
-                              orgRole={seat?.org_role}
+                              promotion={seat}
                               hasLogin={seat ? seat.has_login : true}
                               banned={banned}
                               ownLogin={user.own_login}

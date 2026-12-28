@@ -13,14 +13,21 @@
  * Plain functions over ctx, with no wrappers and no auth. Callers hold the
  * refusal posture. */
 
-import { v } from 'convex/values'
+import { type Infer, v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
+import { isHomeSeat } from '../lib/billingAccess'
 import { byId } from '../lib/db'
 import { asciiEmail } from '../lib/email'
-import { ORG_ROLES } from '../lib/enums'
+import { ORG_ROLES, vOrgRole } from '../lib/enums'
 import { badRequest, rule } from '../lib/functions'
 import { cleanName, DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS, overText } from '../lib/limits'
+import {
+  type SignInMethod,
+  signInRequirement,
+  vSignInMethod,
+  vWorkMethod,
+} from '../lib/signInPolicy'
 import {
   assertExpected,
   BOOLEAN,
@@ -44,6 +51,140 @@ export const organizationSeats = (ctx: QueryCtx, orgId: string) =>
     .withIndex('by_org_public_name', (q) =>
       q.eq('org_id', orgId).eq('personal_owner_id', undefined),
     )
+
+export type PendingSignIn = {
+  sign_in_method?: SignInMethod
+  sign_in_locked?: true
+  sign_in_fallback?: Doc<'profiles'>['sign_in_method']
+}
+
+export async function pendingSignIn(ctx: QueryCtx, seat: Doc<'profiles'>): Promise<PendingSignIn> {
+  if (seat.kind !== 'person' || seat.auth_user_id !== undefined) return {}
+  const { method, company } = await signInRequirement(ctx, seat)
+  if (company === undefined) return { sign_in_method: method }
+  return { sign_in_method: method, sign_in_locked: true, sign_in_fallback: seat.sign_in_method }
+}
+
+export const vRecipientRevision = v.union(v.string(), v.null())
+
+export const RECIPIENT_CHANGED =
+  'The invitation recipient changed. Select the person again before saving.'
+
+export function recipientChanged(profile: Doc<'profiles'>, expected: string | null | undefined) {
+  return expected !== undefined && expected !== (profile.invitation_revision ?? null)
+}
+
+export function assertRecipient(profile: Doc<'profiles'>, expected: string | null | undefined) {
+  if (recipientChanged(profile, expected)) throw rule(RECIPIENT_CHANGED)
+}
+
+export const vExpectedMember = v.optional(
+  v.object({
+    name: v.string(),
+    email: v.union(v.string(), v.null()),
+    org_role: vOrgRole,
+    sign_in_method: v.union(vSignInMethod, v.null()),
+    active: v.optional(v.boolean()),
+  }),
+)
+
+export async function assertExpectedMember(
+  ctx: QueryCtx,
+  seat: Doc<'profiles'>,
+  expected: Infer<typeof vExpectedMember>,
+) {
+  if (!expected) return
+  if (
+    expected.name !== seat.name ||
+    expected.email !== (seat.email ?? null) ||
+    expected.org_role !== seat.org_role ||
+    (expected.active !== undefined && expected.active !== seat.active) ||
+    expected.sign_in_method !== ((await pendingSignIn(ctx, seat)).sign_in_method ?? null)
+  ) {
+    throw rule(
+      'This person’s details changed. Reload the page and check the recipient and role before trying again.',
+    )
+  }
+}
+
+export const vExpectedInvitation = v.object({
+  email: v.union(v.string(), v.null()),
+  org_role: vOrgRole,
+  sign_in_method: vSignInMethod,
+  original_domain_method: v.optional(vWorkMethod),
+  new_domain_method: v.optional(vWorkMethod),
+  active: v.optional(v.boolean()),
+  can_create_projects: v.optional(v.boolean()),
+})
+
+export async function invitationMatches(
+  ctx: QueryCtx,
+  seat: Doc<'profiles'>,
+  expected: Infer<typeof vExpectedInvitation>,
+  newEmail?: string,
+): Promise<boolean> {
+  if (
+    seat.kind !== 'person' ||
+    seat.auth_user_id !== undefined ||
+    expected.email !== (seat.email ?? null) ||
+    expected.org_role !== seat.org_role ||
+    (expected.active !== undefined && expected.active !== seat.active) ||
+    (expected.can_create_projects !== undefined &&
+      expected.can_create_projects !== (seat.can_create_projects ?? false)) ||
+    expected.sign_in_method !== (seat.sign_in_method ?? 'any')
+  ) {
+    return false
+  }
+  const { org_id, email } = seat
+  const original = await signInRequirement(ctx, { org_id, email })
+  if ((expected.original_domain_method ?? 'any') !== original.method) return false
+  if (newEmail === undefined) return true
+  const next =
+    newEmail === email ? original : await signInRequirement(ctx, { org_id, email: newEmail })
+  return (expected.new_domain_method ?? 'any') === next.method
+}
+
+export async function invitationMethod(
+  ctx: QueryCtx,
+  org_id: string,
+  email: string | undefined,
+  requested: SignInMethod | undefined,
+  previous?: Doc<'profiles'>['sign_in_method'],
+): Promise<Doc<'profiles'>['sign_in_method']> {
+  if (
+    (requested ?? previous) === 'google' &&
+    (email?.endsWith('@gmail.com') || email?.endsWith('@googlemail.com'))
+  ) {
+    throw rule(
+      `${email} can’t be used for Google Workspace sign-in. Use a work address or choose another sign-in method.`,
+    )
+  }
+  if (requested === undefined || requested === (previous ?? 'any')) return previous
+  const domain = await signInRequirement(ctx, { org_id, email })
+  if (domain.method !== 'any') return previous
+  return requested === 'any' ? undefined : requested
+}
+
+export async function editedInvitationMethod(
+  ctx: QueryCtx,
+  seat: Doc<'profiles'>,
+  email: string | undefined,
+  requested: SignInMethod | undefined,
+) {
+  const method = await invitationMethod(ctx, seat.org_id, email, requested, seat.sign_in_method)
+  if (requested === undefined && email !== seat.email) {
+    const [before, after] = await Promise.all([
+      signInRequirement(ctx, seat),
+      signInRequirement(ctx, { ...seat, email, sign_in_method: method }),
+    ])
+    if (before.method !== 'any' && after.method === 'any') {
+      throw rule(
+        'The sign-in requirement changed. Reopen the invitation and choose a sign-in method for the new address.',
+      )
+    }
+  }
+  return method
+}
 
 export const normalizeEmail = (raw: string | null | undefined): string | undefined => {
   const e = (raw ?? '').trim().toLowerCase()
@@ -82,6 +223,17 @@ export const byCreated = (a: Doc<'profiles'>, b: Doc<'profiles'>) =>
  * login's home; every later one becomes a guest seat. */
 export const byClaimOrder = (a: Doc<'profiles'>, b: Doc<'profiles'>) =>
   a.created_at === b.created_at ? (a.id < b.id ? -1 : 1) : a.created_at < b.created_at ? -1 : 1
+
+export async function assertCanPromoteGuest(ctx: QueryCtx, guest: Doc<'profiles'>) {
+  const login = guest.auth_user_id
+  if (login === undefined) return
+  const seats = ctx.db.query('profiles').withIndex('by_auth', (q) => q.eq('auth_user_id', login))
+  for await (const seat of seats) {
+    if (seat.org_id !== guest.org_id && isHomeSeat(seat)) {
+      throw rule('This person belongs to another organization and can only be a guest here.')
+    }
+  }
+}
 
 /* The organization that would be this address's home instead of `orgId`, or
  * null. A claimed non-guest seat elsewhere is a home already. A pending one
@@ -203,6 +355,12 @@ export async function assertViewerLeadsNothing(
  * display name a person gives themselves and the profile picture. */
 const PROFILE_FIELDS: Fields<Doc<'profiles'>> = {
   org_role: { sends: 'org_role', type: oneOf(ORG_ROLES), form: exact },
+  sign_in_method: {
+    sends: 'sign_in_method',
+    type: oneOf(['any', 'google', 'microsoft']),
+    form: exact,
+    stored: async (seat, { ctx }) => (await signInRequirement(ctx, seat)).method,
+  },
   active: { sends: 'active', type: BOOLEAN, form: exact },
   name: {
     sends: 'name',
@@ -245,6 +403,7 @@ export const PLANNABLE_FIELDS: Fields<Doc<'profiles'>> = {
 /** The app's `expected` for a seat edit. */
 export const vProfileExpected = v.object({
   org_role: v.optional(v.string()),
+  sign_in_method: v.optional(vSignInMethod),
   active: v.optional(v.boolean()),
   name: v.optional(v.union(v.string(), v.null())),
   email: v.optional(v.union(v.string(), v.null())),

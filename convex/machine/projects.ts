@@ -85,7 +85,6 @@ import {
   type ArchiveState,
   type CredentialAccess,
   type GrantLevel,
-  vCredentialAccess,
   vGrantLevel,
 } from '../lib/enums'
 import { badRequest, notFound, type Refusal, rule } from '../lib/functions'
@@ -135,11 +134,11 @@ import {
 } from '../model/milestones'
 import { type IdTie, idTieOf, nameKeysReady } from '../model/nameKeys'
 import { newUuid } from '../model/orgs'
+import { assertRecipient, vRecipientRevision } from '../model/people'
 import {
   type AccessRemoval,
   type AccessSubject,
   GRANT_FIELDS,
-  type HeldTasks,
   type Holding,
   ON_HELD_TASKS_SCHEMA,
   parseHeldTasks,
@@ -164,17 +163,28 @@ import {
   unarchiveProjectCore,
   updateProjectCore,
 } from '../model/projects'
-import { ACCESS_PUT_FIELDS, HELD_TASKS_FIELDS } from './bodyFields'
+import {
+  TEAM_ACCESS_DELETE_FIELDS,
+  TEAM_ACCESS_PUT_FIELDS,
+  USER_ACCESS_DELETE_FIELDS,
+  USER_ACCESS_PUT_FIELDS,
+} from './bodyFields'
 import type { TOOLS } from './mcp'
+import { vPrincipal } from './registry'
 import type { ROUTES, route as restRoute } from './rest'
 import {
   cursorPaging,
+  EXPECTED_RECIPIENTS_SCHEMA,
   MCP_PROVENANCE,
   needJson,
   optionalJson,
+  parseExpectedRecipients,
+  parseRecipient,
   READS,
+  recipientSchema,
   refuseUnknownFields,
   restProvenance,
+  settlement,
   toolText,
   vKeyName,
   writes,
@@ -936,12 +946,19 @@ export async function managedProject(
 }
 
 /** A public roster profile in the caller's organization, else null. */
-export async function orgProfile(ctx: QueryCtx, me: Caller, ref: string) {
+export async function orgProfile(
+  ctx: QueryCtx,
+  me: Caller,
+  ref: string,
+  expectedRecipient?: string | null,
+) {
   if (!UUID.test(ref)) return null
   const profile = await byId(ctx, 'profiles', ref.toLowerCase())
-  return profile !== null && profile.org_id === me.org_id && profile.personal_owner_id === undefined
-    ? profile
-    : null
+  if (profile === null || profile.org_id !== me.org_id || profile.personal_owner_id !== undefined) {
+    return null
+  }
+  assertRecipient(profile, expectedRecipient)
+  return profile
 }
 
 /** A team uuid in the caller's organization, else null. */
@@ -1136,7 +1153,7 @@ const mcpProjectMissing = (ref: string): ConvexError<Refusal> =>
   notFound(`project "${ref}" not found (or not visible to you)`)
 const mcpMilestoneMissing = (ref: string): ConvexError<Refusal> =>
   notFound(`milestone "${ref}" not found (or not visible to you)`)
-const mcpUserMissing = (ref: string): ConvexError<Refusal> =>
+const userMissing = (ref: string): ConvexError<Refusal> =>
   badRequest(`user "${ref}" not found in your organization`)
 const mcpTeamMissing = (ref: string): ConvexError<Refusal> =>
   badRequest(`team "${ref}" not found in your organization`)
@@ -1156,11 +1173,18 @@ async function mcpManaged(ctx: QueryCtx, me: Caller, ref: string): Promise<Doc<'
   return project
 }
 
-/* An MCP lead_id, lowercased, when it names someone in the organization. */
-async function mcpLead(ctx: QueryCtx, me: Caller, ref: string | undefined) {
-  if (ref === undefined) return undefined
-  const profile = await orgProfile(ctx, me, ref)
-  if (profile === null) throw mcpUserMissing(ref)
+async function selectedLead(
+  ctx: QueryCtx,
+  me: Caller,
+  ref: string | undefined,
+  expectedRecipient: string | null | undefined,
+) {
+  if (ref === undefined) {
+    if (expectedRecipient !== undefined) throw badRequest('expected_recipient requires lead_id')
+    return undefined
+  }
+  const profile = await orgProfile(ctx, me, ref, expectedRecipient)
+  if (profile === null) throw userMissing(ref)
   return profile.id
 }
 
@@ -1168,14 +1192,15 @@ async function mcpLead(ctx: QueryCtx, me: Caller, ref: string | undefined) {
 async function mcpSubject(
   ctx: QueryCtx,
   me: Caller,
-  a: { user_id?: string; team_id?: string },
+  a: { user_id?: string; team_id?: string; expected_recipient?: string | null },
 ): Promise<AccessSubject> {
   if (a.user_id !== undefined && a.team_id === undefined) {
-    const profile = await orgProfile(ctx, me, a.user_id)
-    if (profile === null) throw mcpUserMissing(a.user_id)
+    const profile = await orgProfile(ctx, me, a.user_id, a.expected_recipient)
+    if (profile === null) throw userMissing(a.user_id)
     return { profile }
   }
   if (a.team_id !== undefined && a.user_id === undefined) {
+    if (a.expected_recipient !== undefined) throw badRequest('expected_recipient requires user_id')
     const team = await orgTeam(ctx, me, a.team_id)
     if (team === null) throw mcpTeamMissing(a.team_id)
     return { team }
@@ -1189,7 +1214,7 @@ async function mcpSubject(
  * access, its lead, settings, milestones and grants, and for a project they
  * only manage neither milestones nor completion (projectDetailJson). */
 export const mcpGetProject = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, project: v.string() },
+  args: { ...vPrincipal, project: v.string() },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const project = await mcpManaged(ctx, me, a.project)
@@ -1203,8 +1228,7 @@ export const mcpGetProject = internalQuery({
  * the cursor first (milestoneRows and grantRows). */
 export const mcpProjectRelated = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     list: v.union(v.literal('milestones'), v.literal('user_grants'), v.literal('team_grants')),
     limit: v.optional(v.number()),
@@ -1230,12 +1254,12 @@ export const mcpProjectRelated = internalQuery({
 /* create_project: a project, or a sub-project under `parent`. */
 export const mcpCreateProject = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     name: v.string(),
     parent: v.optional(v.string()),
     lead_id: v.optional(v.string()),
     description: v.optional(v.string()),
+    expected_recipient: v.optional(vRecipientRevision),
   },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
@@ -1247,7 +1271,7 @@ export const mcpCreateProject = internalMutation({
       }
       parent = found
     }
-    const lead_id = await mcpLead(ctx, me, a.lead_id)
+    const lead_id = await selectedLead(ctx, me, a.lead_id, a.expected_recipient)
     const input = { name: a.name, parent, lead_id, description: a.description }
     const project = await createFrom(ctx, me, input, MCP_PROVENANCE)
     return toolText(await projectRead(ctx, me, project, a.access, { created: true }))
@@ -1259,8 +1283,7 @@ export const mcpCreateProject = internalMutation({
  * tasks take, is refused before this runs (mcp.ts validateArgs). */
 export const mcpUpdateProject = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     name: v.optional(v.string()),
     description: v.optional(v.string()),
@@ -1269,13 +1292,23 @@ export const mcpUpdateProject = internalMutation({
     lead_id: v.optional(v.string()),
     archived: v.optional(v.boolean()),
     expected: v.optional(vExpected),
+    expected_recipient: v.optional(vRecipientRevision),
   },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const project = await mcpManaged(ctx, me, a.project)
-    const { callerId: _caller, access: _access, project: _ref, lead_id, expected, ...fields } = a
+    const {
+      callerId: _caller,
+      access: _access,
+      project: _ref,
+      lead_id,
+      expected,
+      expected_recipient,
+      ...fields
+    } = a
     const input: UpdateInput = fields
-    if (lead_id !== undefined) input.lead_id = await mcpLead(ctx, me, lead_id)
+    const lead = await selectedLead(ctx, me, lead_id, expected_recipient)
+    if (lead !== undefined) input.lead_id = lead
     if (Object.keys(input).length === 0) throw badRequest('no fields to update')
     if (expected !== undefined) input.expected = expected
     const after = await applyUpdate(ctx, me, project, input, MCP_PROVENANCE)
@@ -1288,14 +1321,15 @@ export const mcpUpdateProject = internalMutation({
  * in the app. */
 export const mcpSetProjectAccess = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     user_id: v.optional(v.string()),
     team_id: v.optional(v.string()),
     level: v.union(vGrantLevel, v.null()),
     on_held_tasks: v.optional(vHeldTasks),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
     expected: v.optional(vExpected),
+    expected_recipient: v.optional(vRecipientRevision),
   },
   handler: async (ctx, a): Promise<string> => {
     const write = a.level === null ? 'access_removal' : 'change'
@@ -1306,6 +1340,7 @@ export const mcpSetProjectAccess = internalMutation({
     if (a.level === null && a.expected !== undefined) {
       throw badRequest('expected applies only when level is not null')
     }
+    const tasks = settlement(a.on_held_tasks, a.expected_recipients)
     const project = await mcpManaged(ctx, me, a.project)
     const subject = await mcpSubject(ctx, me, a)
     const now = new Date().toISOString()
@@ -1326,7 +1361,7 @@ export const mcpSetProjectAccess = internalMutation({
       me,
       project,
       subject,
-      held: a.on_held_tasks ?? 'leave',
+      ...tasks,
       now,
       provenance: MCP_PROVENANCE,
     })
@@ -1342,8 +1377,7 @@ export const mcpSetProjectAccess = internalMutation({
 /* set_milestone: add a milestone, or rename or move one. */
 export const mcpSetMilestone = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     milestone: v.optional(v.string()),
     name: v.optional(v.string()),
@@ -1392,8 +1426,7 @@ export const mcpSetMilestone = internalMutation({
 /* delete_milestone: remove one milestone. */
 export const mcpDeleteMilestone = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     milestone: v.string(),
     expected: v.optional(vExpected),
@@ -1444,7 +1477,7 @@ const vRestPaging = {
  * milestones of a project the caller reads, `{next_cursor, milestones}`
  * (milestoneRows). An empty cursor is taken as absent. */
 export const restListMilestones = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), ...vRestPaging },
+  args: { ...vPrincipal, ref: v.string(), ...vRestPaging },
   handler: async (ctx, a): Promise<{ next_cursor: string | null; milestones: MilestoneJson[] }> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const paging = cursorPaging(LIMITS.listMilestones, 'milestones', {
@@ -1460,7 +1493,7 @@ export const restListMilestones = internalQuery({
 /* GET /v1/projects/{ref}/access/users: one page of the user grants of a
  * project the caller reads or manages, `{next_cursor, user_grants}`. */
 export const restListUserGrants = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), ...vRestPaging },
+  args: { ...vPrincipal, ref: v.string(), ...vRestPaging },
   handler: async (ctx, a): Promise<{ next_cursor: string | null; user_grants: GrantJson[] }> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const paging = cursorPaging(LIMITS.listUserGrants, 'user grants', {
@@ -1476,7 +1509,7 @@ export const restListUserGrants = internalQuery({
 /* GET /v1/projects/{ref}/access/teams: one page of the team grants of a
  * project the caller reads or manages, `{next_cursor, team_grants}`. */
 export const restListTeamGrants = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), ...vRestPaging },
+  args: { ...vPrincipal, ref: v.string(), ...vRestPaging },
   handler: async (ctx, a): Promise<{ next_cursor: string | null; team_grants: GrantJson[] }> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const paging = cursorPaging(LIMITS.listTeamGrants, 'team grants', {
@@ -1507,13 +1540,11 @@ function refuseProjectFields(b: Record<string, unknown>): void {
 
 /* A REST body's lead_id: a profile uuid in the organization, lowercased. */
 async function restLead(ctx: QueryCtx, me: Caller, b: Record<string, unknown>) {
-  if (!('lead_id' in b)) return undefined
-  if (typeof b.lead_id !== 'string' || !UUID.test(b.lead_id)) {
-    throw badRequest('lead_id must be a profile uuid')
-  }
-  const profile = await orgProfile(ctx, me, b.lead_id)
-  if (profile === null) throw badRequest(`user "${b.lead_id}" not found in your organization`)
-  return profile.id
+  const ref = b.lead_id
+  const recipient = parseRecipient(b.expected_recipient)
+  if (ref === undefined) return selectedLead(ctx, me, undefined, recipient)
+  if (typeof ref !== 'string' || !UUID.test(ref)) throw badRequest('lead_id must be a profile uuid')
+  return selectedLead(ctx, me, ref, recipient)
 }
 
 /* A REST body's description: a string, or null for none. */
@@ -1537,9 +1568,10 @@ async function restSubject(
   me: Caller,
   kind: 'users' | 'teams',
   ref: string,
+  expectedRecipient: string | null | undefined,
 ): Promise<AccessSubject> {
   if (kind === 'users') {
-    const profile = await orgProfile(ctx, me, ref)
+    const profile = await orgProfile(ctx, me, ref, expectedRecipient)
     if (profile === null) throw notFound('user not found')
     return { profile }
   }
@@ -1550,15 +1582,14 @@ async function restSubject(
 
 /* ----------------------------------------------------- REST internal fns */
 
-/* POST /v1/projects {name, parent?, lead_id?, description?}. */
 export const restCreateProject = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, keyName: vKeyName, body: v.string() },
+  args: { ...vPrincipal, keyName: vKeyName, body: v.string() },
   handler: async (ctx, a) => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const b = needJson(a.body)
     refuseProjectFields(b)
     refuseCreateExpected(b, 'project')
-    refuseUnknownFields(b, ['name', 'parent', 'lead_id', 'description'])
+    refuseUnknownFields(b, ['name', 'parent', 'lead_id', 'description', 'expected_recipient'])
     if (!('name' in b)) throw badRequest('name is required')
     if (typeof b.name !== 'string') throw badRequest('name must be a string')
     let parent: Doc<'projects'> | undefined
@@ -1580,14 +1611,11 @@ export const restCreateProject = internalMutation({
   },
 })
 
-/* PATCH /v1/projects/{ref} {name?, description?, review_hours?,
- * track_delay?, lead_id?, archived?}. The fields refuseProjectFields names,
- * `parent` and `archive_reason` are refused with their own sentences, and
- * any other unknown field after them. */
+/* The fields refuseProjectFields names, `parent` and `archive_reason` are
+ * refused with their own sentences before any other unknown field. */
 export const restUpdateProject = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     body: v.string(),
@@ -1609,6 +1637,7 @@ export const restUpdateProject = internalMutation({
       'lead_id',
       'archived',
       'expected',
+      'expected_recipient',
     ])
     const expected = parseExpected(
       PROJECT_MACHINE_FIELDS,
@@ -1644,15 +1673,12 @@ export const restUpdateProject = internalMutation({
   },
 })
 
-/* The arguments of each access route's function: the project and subject
- * from the path, and the body ({level} on PUT, an optional {on_held_tasks}
- * on DELETE). A body field the route does not take is refused
+/* A body field the route does not take is refused
  * (refuseUnknownFields), so a misspelled one never falls back to a
  * default. Both routes check the body before they resolve the path, so a
  * bad body answers 400 whatever the path names. */
 const vRestAccessArgs = {
-  callerId: v.string(),
-  access: vCredentialAccess,
+  ...vPrincipal,
   keyName: vKeyName,
   ref: v.string(),
   subject: v.string(),
@@ -1661,17 +1687,18 @@ const vRestAccessArgs = {
 
 type RestAccessArgs = ObjectType<typeof vRestAccessArgs>
 
-/* PUT /v1/projects/{ref}/access/{users|teams}/{id} {level}, which each
+/* PUT /v1/projects/{ref}/access/{users|teams}/{id}, which each
  * kind's own internal function below runs, so every route reaches exactly
  * one function. */
 async function restSetAccess(ctx: MutationCtx, a: RestAccessArgs, kind: 'users' | 'teams') {
   const me = await asMachineCaller(ctx, a.callerId, a.access)
   const b = needJson(a.body)
-  refuseUnknownFields(b, ACCESS_PUT_FIELDS)
+  refuseUnknownFields(b, kind === 'users' ? USER_ACCESS_PUT_FIELDS : TEAM_ACCESS_PUT_FIELDS)
+  const recipient = parseRecipient(b.expected_recipient)
   const level = restLevel(b)
   const expected = parseExpected(GRANT_FIELDS, b.expected, ['level'])
   const project = await restManaged(ctx, me, a.ref)
-  const subject = await restSubject(ctx, me, kind, a.subject)
+  const subject = await restSubject(ctx, me, kind, a.subject, recipient)
   const { changed } = await setProjectGrantCore(ctx, {
     me,
     project,
@@ -1684,22 +1711,25 @@ async function restSetAccess(ctx: MutationCtx, a: RestAccessArgs, kind: 'users' 
   return { project_id: project.id, ...subjectJson(subject), level, changed }
 }
 
-/* DELETE /v1/projects/{ref}/access/{users|teams}/{id}, with an optional
- * body {on_held_tasks}, which each kind's own internal function below runs.
+/* DELETE /v1/projects/{ref}/access/{users|teams}/{id}.
  * An access removal for the read-only gate (asMachineCaller), as in the
  * app. */
 async function restRemoveAccess(ctx: MutationCtx, a: RestAccessArgs, kind: 'users' | 'teams') {
   const me = await asMachineCaller(ctx, a.callerId, a.access, 'access_removal')
   const b = optionalJson(a.body)
-  refuseUnknownFields(b, HELD_TASKS_FIELDS)
-  const held: HeldTasks = parseHeldTasks(b.on_held_tasks)
+  refuseUnknownFields(b, kind === 'users' ? USER_ACCESS_DELETE_FIELDS : TEAM_ACCESS_DELETE_FIELDS)
+  const recipient = parseRecipient(b.expected_recipient)
+  const tasks = settlement(
+    parseHeldTasks(b.on_held_tasks),
+    parseExpectedRecipients(b.expected_recipients),
+  )
   const project = await restManaged(ctx, me, a.ref)
-  const subject = await restSubject(ctx, me, kind, a.subject)
+  const subject = await restSubject(ctx, me, kind, a.subject, recipient)
   const removal = await removeProjectGrantCore(ctx, {
     me,
     project,
     subject,
-    held,
+    ...tasks,
     now: new Date().toISOString(),
     provenance: restProvenance(a.keyName),
   })
@@ -1756,8 +1786,7 @@ function milestoneFields(
 /* POST /v1/projects/{ref}/milestones {name, date}. */
 export const restAddMilestone = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     body: v.string(),
@@ -1782,8 +1811,7 @@ export const restAddMilestone = internalMutation({
 /* PATCH /v1/projects/{ref}/milestones/{id} {name?, date?}. */
 export const restUpdateMilestone = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     milestone: v.string(),
@@ -1822,8 +1850,7 @@ export const restUpdateMilestone = internalMutation({
  * cannot bring a milestone back. */
 export const restDeleteMilestone = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     milestone: v.string(),
@@ -1959,6 +1986,7 @@ export const PROJECT_TOOLS: McpTool[] = [
             type: 'string',
             maxLength: LIMITS.projectDescription.max,
           },
+          expected_recipient: recipientSchema('lead_id'),
         },
         required: ['name'],
       },
@@ -1968,7 +1996,13 @@ export const PROJECT_TOOLS: McpTool[] = [
       r.runMutation(internal.machine.projects.mcpCreateProject, {
         callerId,
         access,
-        ...(args as { name: string; parent?: string; lead_id?: string; description?: string }),
+        ...(args as {
+          name: string
+          parent?: string
+          lead_id?: string
+          description?: string
+          expected_recipient?: string | null
+        }),
       }),
   },
   {
@@ -2015,6 +2049,7 @@ export const PROJECT_TOOLS: McpTool[] = [
             type: 'boolean',
           },
           expected: expectedSchema(PROJECT_MACHINE_FIELDS),
+          expected_recipient: recipientSchema('lead_id'),
         },
         required: ['project'],
       },
@@ -2030,6 +2065,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         lead_id?: string
         archived?: boolean
         expected?: unknown
+        expected_recipient?: string | null
       }
       return r.runMutation(internal.machine.projects.mcpUpdateProject, {
         callerId,
@@ -2069,20 +2105,24 @@ export const PROJECT_TOOLS: McpTool[] = [
             anyOf: [{ type: 'string', enum: ['user', 'viewer'] }, { type: 'null' }],
           },
           on_held_tasks: ON_HELD_TASKS_SCHEMA,
+          expected_recipients: EXPECTED_RECIPIENTS_SCHEMA,
           expected: expectedSchema(GRANT_FIELDS),
+          expected_recipient: recipientSchema('user_id'),
         },
         required: ['project', 'level'],
       },
       annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
-      const { on_held_tasks, expected, ...rest } = args as {
+      const { on_held_tasks, expected_recipients, expected, ...rest } = args as {
         project: string
         user_id?: string
         team_id?: string
         level: GrantLevel | null
         on_held_tasks?: unknown
+        expected_recipients?: unknown
         expected?: unknown
+        expected_recipient?: string | null
       }
       if (rest.level === null && expected !== undefined) {
         throw badRequest('expected applies only when level is not null')
@@ -2092,6 +2132,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         access,
         ...rest,
         ...(on_held_tasks === undefined ? {} : { on_held_tasks: parseHeldTasks(on_held_tasks) }),
+        expected_recipients: parseExpectedRecipients(expected_recipients),
         expected: parseExpected(GRANT_FIELDS, expected, ['level']),
       })
     },

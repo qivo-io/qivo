@@ -26,9 +26,9 @@
  * The room each uses in its one transaction can differ, both ways. The
  * preview also reads the caller's sight and whether the caller manages each
  * Keep target, so it can answer too_large where a 'leave' write of the same
- * grant or member removal goes through, and a team deletion with 'leave'
- * reads no tasks at all (model/teams.ts deleteTeamCore). Keeping people as
- * Viewers or reassigning their tasks spends room on what the write writes,
+ * grant or member removal goes through. A team deletion with 'leave' reads
+ * tasks only to check expectedHolders (model/teams.ts deleteTeamCore).
+ * Keeping people as Viewers or reassigning their tasks spends room on writes,
  * for a team deletion also on deleting its shares, reach rows and
  * memberships before it reads sight again, none of which the preview does,
  * so near the limit such a write can refuse with REMOVAL_FULL,
@@ -61,7 +61,7 @@ import { nameKey } from '../lib/nameKey'
 import { allWordsMatcher } from '../lib/search'
 import { NO_WRITE_ACCESS } from './issues'
 import { nameKeysReady, profileRoleIndex } from './nameKeys'
-import { organizationSeat } from './people'
+import { assertRecipient, organizationSeat, recipientChanged, vRecipientRevision } from './people'
 import {
   type AccessSubject,
   assertManagesAccess,
@@ -78,7 +78,7 @@ import {
   reassignTooLarge,
   withinRoom,
 } from './projectAccess'
-import { listAsk, type PersonRow, personRow } from './projectSettings'
+import { accessPersonRow, listAsk, type PersonRow } from './projectSettings'
 import {
   assertDeletesTeam,
   assertManagesMembers,
@@ -93,9 +93,19 @@ import {
  * grant on a project (projects.removeAccess), a member leaving a team
  * (teams.removeMember), or a team being deleted (teams.deleteDeep). */
 export const vRemovalChange = v.union(
-  v.object({ kind: v.literal('user_grant'), project_id: v.string(), user_id: v.string() }),
+  v.object({
+    kind: v.literal('user_grant'),
+    project_id: v.string(),
+    user_id: v.string(),
+    expected_recipient: v.optional(vRecipientRevision),
+  }),
   v.object({ kind: v.literal('team_grant'), project_id: v.string(), team_id: v.string() }),
-  v.object({ kind: v.literal('team_member'), team_id: v.string(), user_id: v.string() }),
+  v.object({
+    kind: v.literal('team_member'),
+    team_id: v.string(),
+    user_id: v.string(),
+    expected_recipient: v.optional(vRecipientRevision),
+  }),
   v.object({ kind: v.literal('delete_team'), team_id: v.string() }),
 )
 
@@ -176,6 +186,7 @@ type RemovalEffect = {
     name: string
     kind: Doc<'profiles'>['kind']
     org_role: Doc<'profiles'>['org_role']
+    invitation_revision?: string
   }[]
   tasks: number
   items: {
@@ -202,6 +213,8 @@ type RemovalEffect = {
     refusal: string | null
     permitted: boolean
     holder_eligible?: boolean
+    holder_revision?: string
+    holder_changed?: true
   }
 }
 
@@ -274,6 +287,8 @@ async function planOf(
     await assertNotLead(ctx, project, subject)
     const row = await grantOf(ctx, project, subject)
     if (row === null) return null
+    if (change.kind === 'user_grant' && 'profile' in subject)
+      assertRecipient(subject.profile, change.expected_recipient)
     return {
       people: await withinRoom(() => peopleOf(ctx, subject)),
       projects: await reachedProjects(ctx, project),
@@ -292,7 +307,10 @@ async function planOf(
     if (row === null) return null
     const member = await organizationSeat(ctx, change.user_id)
     const people = new Map<string, Doc<'profiles'>>()
-    if (member !== null && member.org_id === team.org_id) people.set(member.id, member)
+    if (member !== null && member.org_id === team.org_id) {
+      assertRecipient(member, change.expected_recipient)
+      people.set(member.id, member)
+    }
     const reach = await withinRoom(() => teamReach(ctx, team))
     return {
       people,
@@ -407,19 +425,28 @@ export async function previewRemoval(
   me: Doc<'profiles'>,
   change: RemovalChange,
   reassignTo?: string,
+  expectedHolderRevision?: string | null,
 ): Promise<RemovalPreview> {
   return await answering(async (): Promise<RemovalPreview> => {
     const taken = await removalOf(ctx, me, change)
     if (taken.state !== 'taken') return taken
     const { effect } = taken
     if (reassignTo === undefined) return { state: 'ok', ...effect }
-    let eligible = false
-    if (effect.reassign.allowed) {
-      const person = await organizationSeat(ctx, reassignTo)
-      if (person !== null && person.org_id === me.org_id)
-        eligible = (await withinRoom(() => takerRule(ctx, me, taken)))(person)
+    const reassign: RemovalEffect['reassign'] = { ...effect.reassign, holder_eligible: false }
+    if (reassign.allowed || expectedHolderRevision !== undefined) {
+      await withinRoom(async () => {
+        await assertRoom(ctx)
+        const person = await organizationSeat(ctx, reassignTo)
+        if (person === null || person.org_id !== me.org_id) return
+        if (recipientChanged(person, expectedHolderRevision)) reassign.holder_changed = true
+        if (!reassign.allowed) return
+        reassign.holder_eligible = (await takerRule(ctx, me, taken))(person)
+        if (reassign.holder_eligible && person.invitation_revision !== undefined)
+          reassign.holder_revision = person.invitation_revision
+      })
     }
-    return { state: 'ok', ...effect, reassign: { ...effect.reassign, holder_eligible: eligible } }
+    if (!fits({ ...effect, reassign })) return { state: 'too_large', message: REMOVAL_FULL }
+    return { state: 'ok', ...effect, reassign }
   })
 }
 
@@ -580,7 +607,13 @@ async function effectOf(
   const effect: RemovalEffect = {
     pending: true,
     leave_only: readOnly !== null,
-    people: people.map((p) => ({ id: p.id, name: p.name, kind: p.kind, org_role: p.org_role })),
+    people: people.map((p) => ({
+      id: p.id,
+      name: p.name,
+      kind: p.kind,
+      org_role: p.org_role,
+      ...(p.invitation_revision !== undefined && { invitation_revision: p.invitation_revision }),
+    })),
     tasks,
     items: rows.map((h) => ({
       task_id: h.task.id,
@@ -773,7 +806,7 @@ export async function reassignChoicesOf(
   const batch = await listBatch(ctx, ask, {
     stream: (reads) => mergeNamed(streams.map((stream) => stream(reads))),
     keep: async (profile: Doc<'profiles'>) =>
-      canTake(profile) && matches(nameKey(profile.name)) ? personRow(profile) : null,
+      canTake(profile) && matches(nameKey(profile.name)) ? accessPersonRow(profile) : null,
     limit: LIST_BATCH,
     ceiling: await namedCeiling(ctx),
   })

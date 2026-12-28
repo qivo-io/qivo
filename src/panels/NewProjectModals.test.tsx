@@ -276,6 +276,13 @@ const note = () => document.querySelector('[data-footer-note]')
 const accessField = () => find('[data-new-project-access]').textContent
 const nameField = () => find<HTMLInputElement>('input[aria-label="Name"]')
 
+function invite(id: string, revision?: string) {
+  const person = server.snap.profiles.find((p) => p.id === id)
+  if (!person) throw new Error(`Missing person ${id}`)
+  delete person.auth_user_id
+  person.invitation_revision = revision
+}
+
 /** Picks `id` as lead through the Lead popover. */
 async function pickLead(id: string) {
   await click('[data-project-lead-picker]')
@@ -514,6 +521,71 @@ describe("New project's Project access", () => {
   beforeEach(async () => {
     await load('user')
     playClosingAnimations()
+  })
+
+  it('sends the invitation revisions picked for the lead and each grant even after a refresh and role change', async () => {
+    invite('leo', 'lead-pick')
+    invite('nora', 'user-pick')
+    invite('vic')
+    await render(<dialogs.NewProjectModal onClose={vi.fn()} onCreate={(p) => P.addProject(p)} />)
+    await pickLead('leo')
+    await click('[data-new-project-access]')
+    await click('[data-project-access-team-option="crew"]')
+    await click('[data-project-access-user-option="nora"]')
+    await click('[data-project-access-user-option="vic"]')
+    await click('[data-new-project-access]')
+    await endClosing()
+
+    invite('leo', 'new-lead')
+    invite('nora', 'new-user')
+    invite('vic', 'new-viewer')
+    await click('[data-new-project-access]')
+    const role = find<HTMLSelectElement>('[data-project-role="nora"]')
+    await act(async () => {
+      role.value = 'viewer'
+      role.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await click('[data-project-access-selected-option="user:vic"]')
+    await click('[data-project-access-selected-option="user:vic"]')
+    await click('[data-new-project-access]')
+    await endClosing()
+    await type(nameField(), 'Mount')
+    await click(button('Create project'))
+    const [ref, args] = network.mutation.mock.calls.at(-1)!
+    expect(getFunctionName(ref)).toBe('projects:create')
+    expect(args).toMatchObject({
+      lead_id: 'leo',
+      access: { nora: 'viewer', vic: 'viewer' },
+      team_access: { crew: 'user' },
+    })
+    expect(args.expected_recipients).toEqual({ leo: 'lead-pick', nora: 'user-pick', vic: null })
+  })
+
+  it('uses the new invitation only when picked again from the refreshed list and drops removed grants', async () => {
+    invite('leo', 'first')
+    invite('nora', 'removed')
+    const onCreate = vi.fn()
+    await render(<dialogs.NewProjectModal onClose={vi.fn()} onCreate={onCreate} />)
+    await click('[data-new-project-access]')
+    await click('[data-project-access-user-option="leo"]')
+    await click('[data-project-access-user-option="nora"]')
+    await click('[data-new-project-access]')
+    await endClosing()
+    invite('leo', 'corrected')
+    await click('[data-new-project-access]')
+    await click('[data-project-access-selected-option="user:leo"]')
+    await click('[data-project-access-user-option="leo"]')
+    await click('[data-project-access-selected-option="user:nora"]')
+    await click('[data-new-project-access]')
+    await endClosing()
+    await type(nameField(), 'Mount')
+    await click(button('Create project'))
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        access: { leo: 'user' },
+        expectedRecipients: { leo: 'corrected' },
+      }),
+    )
   })
 
   it('reads nothing while closed, then the server’s teams and people with the lead left out and admins offered', async () => {
@@ -778,6 +850,21 @@ const parentRows = () =>
   all('[data-new-subproject-parent-choice]').map((row) => row.textContent?.trim())
 
 describe('New sub-project', () => {
+  it('keeps the invitation revision of the chosen lead when the parent is checked again', async () => {
+    await load('user')
+    invite('leo', 'picked')
+    const onCreate = await openSub('sensor')
+    await pickLead('leo')
+    invite('leo', 'corrected')
+    await rerun()
+    await type(nameField(), 'Docs')
+    await click(create())
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ lead: 'leo', expectedRecipients: { leo: 'picked' } }),
+      { shown: { orgId: home }, sees: true },
+    )
+  })
+
   it('names the lead to a standard user only when someone else leads', async () => {
     await load('user')
     await openSub('sensor')

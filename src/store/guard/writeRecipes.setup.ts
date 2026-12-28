@@ -1847,7 +1847,7 @@ export const recipes: Recipe[] = [
     mutator: 'sendInvitationAgain',
     what: 'an invitation email sent again, which paints nothing',
     pause: 'P',
-    act: (P) => P.sendInvitationAgain(ORG, PAT),
+    act: (P) => P.sendInvitationAgain(ORG, PAT, 'pat@example.test'),
   },
   {
     mutation: 'profiles:deactivate',
@@ -1900,7 +1900,7 @@ export const recipes: Recipe[] = [
     mutator: 'removeUser',
     what: 'a removed person',
     pause: 'U',
-    act: (P) => P.removeUser(PAT, { orgId: P.homeOrg }),
+    act: (P) => P.removeUser(PAT, shownOf(fixture(), PAT)),
     // the server clears the person from tasks and grants in one transaction
     truth: (snap) => {
       snap.profiles = [snap.profiles[0]]

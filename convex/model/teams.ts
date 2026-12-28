@@ -73,9 +73,10 @@ import {
   teamMemberIndex,
 } from './nameKeys'
 import { assertNotLastTeam, newTeamDefaults } from './orgs'
-import { organizationSeat } from './people'
+import { assertRecipient, organizationSeat } from './people'
 import {
   type AccessRemoval,
+  assertExpectedTaker,
   assertRoom,
   type HeldTasks,
   narrateAccess,
@@ -86,10 +87,10 @@ import {
 } from './projectAccess'
 import { grantee, reachOfGrantee } from './projectNav'
 import {
+  accessPersonRow,
   type ListArgs,
   orderedListAsk,
   type PersonRow,
-  personRow,
   UNKEYED_MOST,
 } from './projectSettings'
 import {
@@ -630,7 +631,7 @@ export async function settingsMembersOf(
       const profile = await memberProfile(ctx, team, membership, guard.lookup)
       if (profile === null) return null
       return {
-        ...personRow(profile),
+        ...accessPersonRow(profile),
         is_leader: membership.is_leader,
         can_lead: canLeadTeams(profile),
         plannable_hours: profile.plannable_hours ?? null,
@@ -698,7 +699,7 @@ export async function addableOf(
     keep: async (profile: Doc<'profiles'>, guard): Promise<PersonRow | null> => {
       if (members.has(profile.id) || !matches(nameKey(profile.name))) return null
       if ((await guard.lookup(() => membershipOf(ctx, team.id, profile.id))) !== null) return null
-      return personRow(profile)
+      return accessPersonRow(profile)
     },
     limit: LIST_BATCH,
     ceiling: await namedCeiling(ctx),
@@ -833,6 +834,7 @@ export async function addTeamMemberCore(
     me: Doc<'profiles'>
     team: Doc<'teams'>
     profileId: string
+    expectedRecipient?: string | null
     now: string
     provenance?: string
   },
@@ -841,8 +843,9 @@ export async function addTeamMemberCore(
   await assertManagesMembers(ctx, me, team)
   const member = await organizationSeat(ctx, a.profileId)
   if (member === null || member.org_id !== team.org_id) throw notFound('user not found')
+  assertRecipient(member, a.expectedRecipient)
   if (member.org_role === 'guest') throw forbidden('a guest is never a team member')
-  if ((await membershipOf(ctx, team.id, member.id)) !== null) return { changed: false }
+  if (await membershipOf(ctx, team.id, member.id)) return { changed: false }
   await ctx.db.insert('team_members', {
     team_id: team.id,
     profile_id: member.id,
@@ -879,6 +882,7 @@ export async function setTeamLeaderCore(
     me: Doc<'profiles'>
     team: Doc<'teams'>
     profileId: string
+    expectedRecipient?: string | null
     isLeader: boolean
     now: string
     provenance?: string
@@ -887,11 +891,13 @@ export async function setTeamLeaderCore(
   const { me, team, isLeader } = a
   await assertManagesMembers(ctx, me, team)
   const row = await membershipOf(ctx, team.id, a.profileId)
-  if (row === null || row.is_leader === isLeader) return { changed: false }
+  if (row === null) return { changed: false }
   const member = await organizationSeat(ctx, a.profileId)
   // a removed person's membership that waits for its cleanup
   // (profileRemovals.ts) counts as none
-  if (member === null) return { changed: false }
+  if (member === null || member.org_id !== team.org_id) return { changed: false }
+  assertRecipient(member, a.expectedRecipient)
+  if (row.is_leader === isLeader) return { changed: false }
   if (isLeader && !canLeadTeams(member)) {
     if (member.kind === 'agent') throw rule('an agent cannot lead a team')
     throw forbidden(
@@ -976,6 +982,9 @@ export async function removeTeamMemberCore(
     team: Doc<'teams'>
     profileId: string
     held: HeldTasks
+    expectedTaker?: string
+    expectedRecipients?: Record<string, string | null>
+    expectedRecipient?: string | null
     now: string
     provenance?: string
   },
@@ -987,7 +996,10 @@ export async function removeTeamMemberCore(
   if (row === null) return { removed: false, stranded: [], kept_as_viewer: [], reassigned: [] }
   const member = await organizationSeat(ctx, a.profileId)
   const people = new Map<string, Doc<'profiles'>>()
-  if (member !== null && member.org_id === team.org_id) people.set(member.id, member)
+  if (member !== null && member.org_id === team.org_id) {
+    assertRecipient(member, a.expectedRecipient)
+    people.set(member.id, member)
+  }
   // a removed person's membership that waits for its cleanup counts
   // through the removal (model/teamCounts.ts)
   const countedIn = member === null ? await countingOrgOf(ctx, a.profileId) : countingOrg(member)
@@ -1001,6 +1013,8 @@ export async function removeTeamMemberCore(
       await countMemberRemoved(ctx, row, countedIn)
     },
     held: a.held,
+    expectedTaker: a.expectedTaker,
+    expectedRecipients: a.expectedRecipients,
     viewerOn: (project) => viewerProjectFor(ctx, reach.shared, project),
     now,
     provenance: a.provenance,
@@ -1040,9 +1054,9 @@ export async function assertDeletesTeam(
  * Deletes the team (model/cascade.ts deleteTeamDeep) and settles, by `held`,
  * the open tasks its members can no longer see once its grants are gone
  * (model/projectAccess.ts removeAndSettle), in one transaction or not at all.
- * 'leave' settles nothing and answers no list, so it deletes the team without
- * working out who loses sight of what. 'keep_as_viewer' gives each of those
- * people a Viewer grant on each project the team shared that showed their own
+ * 'leave' skips the task reads unless the caller supplied a list of holders
+ * to check. 'keep_as_viewer' gives each affected person a Viewer grant
+ * on each project the team shared that showed their own
  * tasks, as removing a member does. `reassign_to` hands the tasks over by the
  * task update rules, at most LIMITS.reassign.max of them (reassignTooLarge).
  * Only an organization admin deletes a team, and never the organization's
@@ -1060,6 +1074,9 @@ export async function deleteTeamCore(
     me: Doc<'profiles'>
     team: Doc<'teams'>
     held: HeldTasks
+    expectedHolders?: string[]
+    expectedTaker?: string
+    expectedRecipients?: Record<string, string | null>
     expected?: Readonly<Record<string, unknown>>
     now: string
   },
@@ -1068,7 +1085,10 @@ export async function deleteTeamCore(
   await assertDeletesTeam(ctx, me, team)
   await assertTeamExpected(ctx, me, team, a.expected, DELETES)
   const owned = await assertTeamFits(ctx, team)
-  if (a.held === 'leave') return deleteTeamDeep(ctx, { team, actor: me, now, owned })
+  if (a.held === 'leave' && a.expectedHolders === undefined) {
+    await assertExpectedTaker(ctx, a)
+    return deleteTeamDeep(ctx, { team, actor: me, now, owned })
+  }
   const remove = () =>
     deleteTeamDeep(ctx, { team, actor: me, now, owned, guard: () => assertRoom(ctx) })
   // the shares go with the team, so where a Viewer grant goes is read first
@@ -1079,6 +1099,9 @@ export async function deleteTeamCore(
     projects: reach.projects,
     remove,
     held: a.held,
+    expectedHolders: a.expectedHolders,
+    expectedTaker: a.expectedTaker,
+    expectedRecipients: a.expectedRecipients,
     viewerOn: (project) => viewerProjectFor(ctx, reach.shared, project),
     now,
   })

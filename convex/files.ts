@@ -67,6 +67,7 @@ import {
   attachmentFileUrl,
   avatarFileUrl,
   FILE_TOKEN_TTL_SECONDS,
+  filePolicy,
   mintFileToken,
 } from './lib/fileTokens'
 import {
@@ -523,6 +524,8 @@ export async function mintFileUrls(
   const avatars: Minted = {}
   const tasks = new Map<string, Promise<Doc<'issues'> | null>>()
   const sight = new Map<string, Promise<boolean>>()
+  const policies = new Map<string, ReturnType<typeof filePolicy>>()
+  const policyOf = (seat: Doc<'profiles'>) => once(policies, seat._id, () => filePolicy(ctx, seat))
   const taskOf = (id: string) => once(tasks, id, () => byId(ctx, 'issues', id))
   const sees = (projectId: string) =>
     once(sight, projectId, async () => {
@@ -536,16 +539,20 @@ export async function mintFileUrls(
     if (issue === null || issue.org_id !== me.org_id) continue
     if (!(await sees(issue.project_id))) continue
     const minter = me.id
-    const token = await mintFileToken({ kind: 'attachment', id: att.id, minter, exp })
+    const policy = await policyOf(me)
+    const token = await mintFileToken({ kind: 'attachment', id: att.id, minter, exp, policy })
     attachments[att.id] = { url: attachmentFileUrl({ id: att.id, minter, exp, token }), exp }
   }
   for (const id of new Set(profile_ids ?? [])) {
     const target = await byId(ctx, 'profiles', id)
-    if (target === null || !myProfiles.has(target.org_id)) continue
+    if (target === null) continue
+    const seat = myProfiles.get(target.org_id)
+    if (!seat) continue
     const sid = target.avatar_storage_id
     if (sid === undefined) continue
     const minter = authUserId
-    const token = await mintFileToken({ kind: 'avatar', id: target.id, minter, exp })
+    const policy = await policyOf(seat)
+    const token = await mintFileToken({ kind: 'avatar', id: target.id, minter, exp, policy })
     avatars[target.id] = {
       url: avatarFileUrl({ id: target.id, minter, exp, token, v: sid }),
       exp,
@@ -578,8 +585,8 @@ export const mintUrls = orgQuery({
 type GatewayFile = { storage_id: Id<'_storage'>; name: string; mime: string | null }
 
 export const gatewayAttachment = internalQuery({
-  args: { id: v.string(), minter: v.string() },
-  handler: async (ctx, { id, minter }): Promise<GatewayFile | null> => {
+  args: { id: v.string(), minter: v.string(), policy: v.optional(v.string()) },
+  handler: async (ctx, { id, minter, policy }): Promise<GatewayFile | null> => {
     const att = await byId(ctx, 'issue_attachments', id)
     if (att === null || (await deletionBegun(ctx, att.org_id))) return null
     const issue = await byId(ctx, 'issues', att.issue_id)
@@ -590,7 +597,7 @@ export const gatewayAttachment = internalQuery({
     // which only surfaces active profiles) and still pass ia_select's
     // can_see_project (0018:31-33)
     const me = await byId(ctx, 'profiles', minter)
-    if (me === null || !me.active) return null
+    if (me === null || !me.active || (await filePolicy(ctx, me)) !== policy) return null
     if (!(await demoCanRead(ctx, me.auth_user_id ?? '', issue.org_id))) return null
     if (!(await canSeeProject(ctx, me, project))) return null
     return { storage_id: att.storage_id, name: att.name, mime: att.mime ?? null }
@@ -598,8 +605,8 @@ export const gatewayAttachment = internalQuery({
 })
 
 export const gatewayAvatar = internalQuery({
-  args: { id: v.string(), minter: v.string() },
-  handler: async (ctx, { id, minter }): Promise<GatewayFile | null> => {
+  args: { id: v.string(), minter: v.string(), policy: v.optional(v.string()) },
+  handler: async (ctx, { id, minter, policy }): Promise<GatewayFile | null> => {
     const target = await byId(ctx, 'profiles', id)
     if (target === null || (await deletionBegun(ctx, target.org_id))) return null
     if (!(await demoCanRead(ctx, minter, target.org_id))) return null
@@ -609,15 +616,20 @@ export const gatewayAvatar = internalQuery({
     // the login holds an ACTIVE profile in the target's org (guests and
     // viewers qualify — 0097:20-26), or the target is the login's own
     // active row
-    const own = target.auth_user_id === minter && target.active
-    if (!own) {
-      const mine = await ctx.db
-        .query('profiles')
-        .withIndex('by_org_auth', (q) => q.eq('org_id', target.org_id).eq('auth_user_id', minter))
-        .collect()
-      if (!mine.some((p) => p.active)) return null
+    const mine =
+      target.auth_user_id === minter && target.active
+        ? [target]
+        : await ctx.db
+            .query('profiles')
+            .withIndex('by_org_auth', (q) =>
+              q.eq('org_id', target.org_id).eq('auth_user_id', minter),
+            )
+            .collect()
+    for (const seat of mine) {
+      if (seat.active && (await filePolicy(ctx, seat)) === policy)
+        return { storage_id: sid, name: 'avatar', mime: null }
     }
-    return { storage_id: sid, name: 'avatar', mime: null }
+    return null
   },
 })
 

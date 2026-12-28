@@ -18,7 +18,7 @@ const ORG: OrgRow = {
   plan: null,
   seats: null,
   renewal_date: null,
-  member_count: 2,
+  member_count: 3,
   guest_count: 0,
   login_count: 1,
   team_count: 0,
@@ -32,6 +32,21 @@ const DETAIL: OrgDetail = {
   org: { id: ORG.id, name: ORG.name, created_at: ORG.created_at },
   billing: null,
   members: [
+    {
+      profile_id: 'p-sam',
+      name: 'Sam',
+      email: 'sam@pine.test',
+      org_role: 'user',
+      kind: 'person',
+      active: true,
+      has_login: false,
+      last_sign_in_at: null,
+      banned_until: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+      invite: { sent: false, at: '2026-01-02T00:00:00.000Z' },
+      own_login: false,
+      sign_in_method: 'google',
+    },
     {
       profile_id: 'p-ada',
       name: 'Ada',
@@ -65,17 +80,25 @@ const DETAIL: OrgDetail = {
 }
 
 type Answer = { resolve: (value: unknown) => void; reject: (error: Error) => void }
-const server = vi.hoisted(() => ({ held: new Map<string, Answer | null>() }))
-vi.mock('../../lib/convex', () => ({ convex: { query: () => new Promise(() => {}) } }))
+const server = vi.hoisted(() => ({
+  held: new Map<string, Answer | null>(),
+  action: vi.fn(),
+  mutate: vi.fn<(ref: Parameters<typeof getFunctionName>[0], args: unknown) => Promise<null>>(),
+  query: vi.fn<(ref: Parameters<typeof getFunctionName>[0], args: unknown) => Promise<string>>(
+    () => new Promise(() => {}),
+  ),
+}))
+vi.mock('../../lib/convex', () => ({ convex: { query: server.query } }))
 vi.mock('../convex', () => ({
-  sendMutation: vi.fn(),
+  sendMutation: server.mutate,
   beginChange: vi.fn(),
-  runAction: async (ref: Parameters<typeof getFunctionName>[0]) => {
+  runAction: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref)
+    server.action(name, args)
     if (name === 'adminStats:listOrgs') return [ORG]
-    if (name === 'adminPeople:orgDetail') return DETAIL
     if (server.held.has(name))
       return new Promise((resolve, reject) => server.held.set(name, { resolve, reject }))
+    if (name === 'adminPeople:orgDetail') return DETAIL
     throw new Error(`unexpected action ${name}`)
   },
 }))
@@ -99,6 +122,9 @@ beforeEach(async () => {
   await act(async () => (row as HTMLElement | undefined)?.click())
 })
 afterEach(() => {
+  server.action.mockClear()
+  server.mutate.mockReset()
+  server.query.mockReset()
   server.held.clear()
   act(() => root.unmount())
   host.remove()
@@ -138,6 +164,244 @@ async function submitBreakGlass(email: string) {
 }
 
 describe("an organization's page", () => {
+  it('sends the displayed invitation when cancelling and shows a refusal', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      server.mutate.mockRejectedValueOnce(new Error('Recipient changed.'))
+      await act(async () => button(people(), 'Cancel invite').click())
+      vi.advanceTimersByTime(1000)
+      await act(async () => button(people(), 'Click again to cancel').click())
+      const [ref, args] = server.mutate.mock.calls[0]
+      expect(getFunctionName(ref)).toBe('adminOrgs:cancelInvite')
+      expect(args).toEqual({
+        profile_id: 'p-sam',
+        expected: {
+          name: 'Sam',
+          email: 'sam@pine.test',
+          org_role: 'user',
+          active: true,
+          sign_in_method: 'google',
+        },
+      })
+      expect(people().querySelector('[role="alert"]')?.textContent).toBe('Recipient changed.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([{ email: 'alex@pine.test' }, { sign_in_method: 'any' }])(
+    'requires a fresh confirmation when another row refreshes the invitation with %o',
+    async (change) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      try {
+        const role = people().querySelector<HTMLSelectElement>('[aria-label="Role for Relay"]')!
+        server.mutate.mockResolvedValue(null)
+        hold('adminPeople:orgDetail')
+        await act(async () => {
+          role.value = 'viewer'
+          role.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        const cancel = button(people(), 'Cancel invite')
+        cancel.focus()
+        await act(async () => cancel.click())
+        expect(cancel.textContent).toBe('Click again to cancel')
+        vi.advanceTimersByTime(1000)
+        await answer('adminPeople:orgDetail', (held) =>
+          held.resolve({
+            ...DETAIL,
+            members: [
+              { ...DETAIL.members[0], ...change },
+              DETAIL.members[1],
+              { ...DETAIL.members[2], org_role: 'viewer' },
+            ],
+          }),
+        )
+        expect(document.activeElement).toBe(cancel)
+        expect(cancel.textContent).toBe('Cancel invite')
+        await act(async () => cancel.click())
+        expect(server.mutate).toHaveBeenCalledTimes(1)
+        expect(cancel.textContent).toBe('Click again to cancel')
+        vi.advanceTimersByTime(1000)
+        await act(async () => cancel.click())
+        const [ref, args] = server.mutate.mock.calls[1]
+        expect(getFunctionName(ref)).toBe('adminOrgs:cancelInvite')
+        expect(args).toMatchObject({ profile_id: 'p-sam', expected: change })
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it('discards an open role choice when another row reloads a replacement invitee', async () => {
+    const roleFor = (name: string) =>
+      people().querySelector<HTMLSelectElement>(`[aria-label="Role for ${name}"]`)!
+    const choose = (select: HTMLSelectElement, value: string) =>
+      act(async () => {
+        select.value = value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    server.mutate.mockResolvedValue(null)
+    hold('adminPeople:orgDetail')
+    await choose(roleFor('Relay'), 'viewer')
+    const original = roleFor('Sam')
+    original.focus()
+    await answer('adminPeople:orgDetail', (held) =>
+      held.resolve({
+        ...DETAIL,
+        members: [
+          { ...DETAIL.members[0], email: 'alex@pine.test' },
+          DETAIL.members[1],
+          { ...DETAIL.members[2], org_role: 'viewer' },
+        ],
+      }),
+    )
+    await choose(original, 'admin')
+    expect(server.mutate).toHaveBeenCalledTimes(1)
+    const current = roleFor('Sam')
+    expect(current.closest('tr')?.textContent).toContain('alex@pine.test')
+    expect(current.value).toBe('user')
+    expect(document.activeElement).toBe(current)
+    await choose(current, 'admin')
+    const [ref, args] = server.mutate.mock.calls[1]
+    expect(getFunctionName(ref)).toBe('adminOrgs:setMemberRole')
+    expect(args).toMatchObject({
+      profile_id: 'p-sam',
+      role: 'admin',
+      expected: { email: 'alex@pine.test' },
+    })
+  })
+
+  it('sends the displayed invitation with a role change and rolls back a refusal', async () => {
+    const role = people().querySelector<HTMLSelectElement>('[aria-label="Role for Sam"]')
+    if (!role) throw new Error('Missing role control')
+    server.mutate.mockRejectedValueOnce(new Error('Recipient changed.'))
+    await act(async () => {
+      role.value = 'admin'
+      role.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    const [ref, args] = server.mutate.mock.calls[0]
+    expect(getFunctionName(ref)).toBe('adminOrgs:setMemberRole')
+    expect(args).toEqual({
+      profile_id: 'p-sam',
+      role: 'admin',
+      expected: {
+        name: 'Sam',
+        email: 'sam@pine.test',
+        org_role: 'user',
+        active: true,
+        sign_in_method: 'google',
+      },
+    })
+    expect(role.value).toBe('user')
+    expect(people().querySelector('[role="alert"]')?.textContent).toBe('Recipient changed.')
+  })
+
+  it('resends only to the displayed address and returns focus after a refusal', async () => {
+    const resend = button(people(), 'Resend invite')
+    hold('adminOrgs:resendInvite')
+    resend.focus()
+    await act(async () => resend.click())
+    expect(resend.disabled).toBe(true)
+    await act(async () => resend.click())
+    expect(server.action.mock.calls.filter(([name]) => name === 'adminOrgs:resendInvite')).toEqual([
+      ['adminOrgs:resendInvite', { profile_id: 'p-sam', expected_email: 'sam@pine.test' }],
+    ])
+    await answer('adminOrgs:resendInvite', (held) => held.reject(new Error('Recipient changed.')))
+    expect(people().querySelector('[role="alert"]')?.textContent).toBe('Recipient changed.')
+    expect(resend.disabled).toBe(false)
+    expect(document.activeElement).toBe(resend)
+  })
+
+  it('offers no resend for a pending invitation without a displayed address', async () => {
+    await act(async () => button(host, '← All organizations').click())
+    hold('adminPeople:orgDetail')
+    await act(async () => button(host, ORG.name).click())
+    await answer('adminPeople:orgDetail', (held) =>
+      held.resolve({
+        ...DETAIL,
+        members: [{ ...DETAIL.members[0], email: null, invite: null }],
+      }),
+    )
+    expect(button(people(), 'Edit').disabled).toBe(false)
+    expect(people().textContent).not.toContain('Resend invite')
+  })
+
+  it('focuses the locked role after promoting the only active admin', async () => {
+    const role = people().querySelector<HTMLSelectElement>('[aria-label="Role for Sam"]')!
+    server.mutate.mockResolvedValueOnce(null)
+    hold('adminPeople:orgDetail')
+    await act(async () => {
+      role.focus()
+      role.value = 'admin'
+      role.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await answer('adminPeople:orgDetail', (held) =>
+      held.resolve({
+        ...DETAIL,
+        members: DETAIL.members.map((member) => {
+          if (member.name === 'Sam') return { ...member, org_role: 'admin' }
+          if (member.name === 'Ada') return { ...member, active: false }
+          return member
+        }),
+      }),
+    )
+    const locked = people().querySelector('[data-locked-role]')
+    expect(locked?.closest('tr')?.textContent).toContain('Sam')
+    expect(document.activeElement).toBe(locked)
+  })
+
+  it('copies the failed invitation for the displayed recipient and never shows the link on failure', async () => {
+    const link = 'https://app.example.test/app#signin?invite=abc123'
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error())
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    server.query.mockResolvedValue(link)
+    const copy = button(people(), 'Copy sign-up link')
+    await act(async () => copy.click())
+    expect(writeText).toHaveBeenCalledWith(link)
+    const [ref, args] = server.query.mock.calls[server.query.mock.calls.length - 1]
+    expect(getFunctionName(ref)).toBe('adminOrgs:inviteLink')
+    expect(args).toEqual({
+      profile_id: 'p-sam',
+      email: 'sam@pine.test',
+      at: '2026-01-02T00:00:00.000Z',
+    })
+    expect(copy.textContent).toBe('Copied')
+    await act(async () => copy.click())
+    expect(people().querySelector('[role="alert"]')?.textContent).toContain('Could not copy')
+    expect(host.innerHTML).not.toContain(link)
+    expect(copy.textContent).toBe('Copy sign-up link')
+  })
+
+  it('leaves the clipboard untouched when the invitation is no longer available', async () => {
+    const writeText = vi.fn()
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    server.query.mockRejectedValueOnce(new Error('invitation not found'))
+    await act(async () => button(people(), 'Copy sign-up link').click())
+    expect(writeText).not.toHaveBeenCalled()
+    expect(people().querySelector('[role="alert"]')?.textContent).toContain('invitation not found')
+  })
+
+  it('starts the clipboard write on click but discards a late link after leaving People', async () => {
+    class Item {
+      data: Record<string, Promise<Blob>>
+      constructor(data: Record<string, Promise<Blob>>) {
+        this.data = data
+      }
+    }
+    const write = vi.fn(async ([item]: Item[]) => {
+      await item.data['text/plain']
+    })
+    vi.stubGlobal('ClipboardItem', Item)
+    vi.stubGlobal('navigator', { clipboard: { write } })
+    let deliver = (_link: string) => {}
+    server.query.mockReturnValueOnce(new Promise((resolve) => (deliver = resolve)))
+    await act(async () => button(people(), 'Copy sign-up link').click())
+    expect(write).toHaveBeenCalledOnce()
+    await act(async () => button(host, '← All organizations').click())
+    await act(async () => deliver('https://app.example.test/app#signin?invite=abc123'))
+    await expect(write.mock.results[0].value).rejects.toThrow()
+  })
+
   it('identifies an inactive agent and its status in People', () => {
     const agent = people().querySelector('[data-person="p-relay"]')
     expect(agent?.textContent).toContain('Agent')

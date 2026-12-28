@@ -1,6 +1,8 @@
 /* Short-lived file-token minting and verification for the storage gateway.
  *
- * Token: base64url(HMAC-SHA256(key, 'qivo-files-v1:{kind}:{uuid}:{minter}:{exp}'))
+ * Tokens for seats with a sign-in policy include its signed digest so
+ * the gateway can reject a policy change without receiving a session.
+ * Unrestricted seats with no policy history keep the original signature
  * where `minter` is the caller's profile uuid (attachments) or auth-user id
  * (avatars/personal backgrounds) and `exp` is unix SECONDS. The gateway re-checks the MINTER's
  * access per request — exp only bounds the forwarded-link window.
@@ -26,7 +28,22 @@
  * and attachment_upload kinds authorize only a short-lived, single-use
  * owner-bound upload ticket. */
 
+import type { Doc } from '../_generated/dataModel'
+import type { QueryCtx } from '../_generated/server'
+import { digestText } from './archiveCursorSeal'
+import { personalOwner } from './personalAgents'
+import { signInRequirement } from './signInPolicy'
+
 export const FILE_TOKEN_TTL_SECONDS = 600
+
+export async function filePolicy(ctx: QueryCtx, profile: Doc<'profiles'>) {
+  const seat = profile.personal_owner_id === undefined ? profile : await personalOwner(ctx, profile)
+  if (!seat) return null
+  if (seat.kind === 'agent') return undefined
+  const { method, company, version } = await signInRequirement(ctx, seat)
+  if (method === 'any' && version === undefined) return undefined
+  return digestText(JSON.stringify([seat._id, method, company, version]))
+}
 
 export type FileTokenKind =
   | 'attachment'
@@ -133,43 +150,49 @@ const hmacKey = (secret: string): Promise<unknown> => {
   return cached
 }
 
-const message = (p: { kind: FileTokenKind; id: string; minter: string; exp: number }): Uint8Array =>
-  new TextEncoder().encode(`qivo-files-v1:${p.kind}:${p.id}:${p.minter}:${p.exp}`)
-
-export async function mintFileToken(p: {
+type FileLink = {
   kind: FileTokenKind
   id: string
   minter: string
   exp: number
   secret?: string
-}): Promise<string> {
-  const key = await hmacKey(resolveSecret(p.secret))
-  return toBase64url(await crypto.subtle.sign('HMAC', key, message(p)))
 }
 
-/* MAC (constant-time, via subtle.verify) AND expiry in one answer — the
- * gateway's single check; false covers tampered, expired and malformed alike
- * (one 404, no existence oracle). `now` is injectable for tests. */
-export async function verifyFileToken(p: {
-  kind: FileTokenKind
-  id: string
-  minter: string
-  exp: number
-  token: string
-  now?: number
-  secret?: string
-}): Promise<boolean> {
-  const nowMs = p.now ?? Date.now()
-  if (!Number.isFinite(p.exp) || p.exp * 1000 <= nowMs) return false
-  const sig = fromBase64url(p.token)
-  if (sig === null || sig.length !== 32) return false
+const message = (p: FileLink, policy?: string): Uint8Array =>
+  new TextEncoder().encode(
+    policy === undefined
+      ? `qivo-files-v1:${p.kind}:${p.id}:${p.minter}:${p.exp}`
+      : JSON.stringify(['qivo-files-v2', p.kind, p.id, p.minter, p.exp, policy]),
+  )
+
+export async function mintFileToken(p: FileLink & { policy?: string | null }): Promise<string> {
+  if (p.policy === null) throw new Error('file link has no active owner')
   const key = await hmacKey(resolveSecret(p.secret))
-  return await crypto.subtle.verify('HMAC', key, sig, message(p))
+  const mac = toBase64url(await crypto.subtle.sign('HMAC', key, message(p, p.policy)))
+  return p.policy === undefined ? mac : `${mac}.${p.policy}`
+}
+
+type SignedLink = FileLink & { token: string; now?: number }
+
+export async function verifiedFileLink(p: SignedLink): Promise<{ policy?: string } | null> {
+  const nowMs = p.now ?? Date.now()
+  if (!Number.isFinite(p.exp) || p.exp * 1000 <= nowMs) return null
+  const [mac, policy, extra] = p.token.split('.', 3)
+  if (extra !== undefined || (policy !== undefined && !/^[a-f0-9]{64}$/.test(policy))) return null
+  const sig = fromBase64url(mac)
+  if (sig === null || sig.length !== 32) return null
+  const key = await hmacKey(resolveSecret(p.secret))
+  if (!(await crypto.subtle.verify('HMAC', key, sig, message(p, policy)))) return null
+  return { policy }
+}
+
+export async function verifyFileToken(p: SignedLink): Promise<boolean> {
+  return (await verifiedFileLink(p)) !== null
 }
 
 /* Server-built absolute URLs (the deployment knows its own site origin;
- * prod maps it to api.qivo.io). The token covers kind/uuid/minter/exp only —
- * the client may append &download=1 to a cached attachment URL freely. */
+ * prod maps it to api.qivo.io). The client may append &download=1 to a
+ * cached attachment URL freely. */
 const siteUrl = (): string => {
   const url = process.env.CONVEX_SITE_URL
   if (url === undefined || url === '') {

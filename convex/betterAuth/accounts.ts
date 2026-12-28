@@ -1,4 +1,5 @@
 import { v } from 'convex/values'
+import { MICROSOFT_GUID, workMicrosoftTenant } from '../lib/workMicrosoft'
 import { mutation, query } from './_generated/server'
 
 /* Better Auth 1.6 keyed a Microsoft account by the ID token's `sub`, which
@@ -8,9 +9,6 @@ import { mutation, query } from './_generated/server'
  * maps one to the other. The next Microsoft sign-in carries both, and
  * lib/microsoftAccounts.ts moves the account to `oid` then. */
 
-/** A Microsoft object id: a GUID, which a `sub` never is. */
-const OBJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 /** Moves the Microsoft account keyed by `sub` to `oid`, both from one ID token.
  * Answers 'rekeyed', 'none' when no account has that `sub`, or 'conflict'
  * when another account already has that `oid`; it changes nothing then, so
@@ -18,7 +16,7 @@ const OBJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 export const rekeyMicrosoftAccount = mutation({
   args: { sub: v.string(), oid: v.string() },
   handler: async (ctx, { sub, oid }) => {
-    if (!sub || !OBJECT_ID.test(oid) || sub === oid) return 'none' as const
+    if (!sub || !MICROSOFT_GUID.test(oid) || sub === oid) return 'none' as const
     const byKey = (accountId: string) =>
       ctx.db
         .query('account')
@@ -56,8 +54,6 @@ export const setCompany = mutation({
   },
 })
 
-const PERSONAL_MICROSOFT_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad'
-
 export const companyLogins = query({
   args: { userId: v.string() },
   returns: v.object({ logins: v.array(v.string()), complete: v.boolean() }),
@@ -75,11 +71,7 @@ export const companyLogins = query({
       const field = companyField[providerId]
       const company = account[field]
       if (!company) continue
-      if (
-        providerId === 'microsoft' &&
-        (!OBJECT_ID.test(company) || company.toLowerCase() === PERSONAL_MICROSOFT_TENANT)
-      )
-        continue
+      if (providerId === 'microsoft' && !workMicrosoftTenant(company)) continue
       const peers = await ctx.db
         .query('account')
         .withIndex(`providerId_${field}`, (q) => q.eq('providerId', providerId).eq(field, company))

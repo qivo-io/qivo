@@ -56,6 +56,7 @@ import {
 import { limitedEmail } from './lib/limitRules'
 import { cutText, DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS } from './lib/limits'
 import { named, nameKey } from './lib/nameKey'
+import { vSignInMethod } from './lib/signInPolicy'
 import { logActivity } from './model/activity'
 import { cleanReason, moveProjectToTrash } from './model/deletedItems'
 import {
@@ -66,7 +67,13 @@ import {
   vMilestoneExpected,
 } from './model/milestones'
 import { newUuid } from './model/orgs'
-import { cleanName, organizationSeat } from './model/people'
+import {
+  assertRecipient,
+  cleanName,
+  invitationMethod,
+  organizationSeat,
+  vRecipientRevision,
+} from './model/people'
 import {
   type AccessSubject,
   assertGrantExpected,
@@ -128,6 +135,7 @@ export const create = orgMutation({
     track_delay: v.optional(v.boolean()),
     access: v.optional(vCreateAccessMap),
     team_access: v.optional(vTeamAccessMap),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
   },
   handler: async (ctx, args) => {
     if ((args.team_id ?? undefined) !== undefined) {
@@ -148,6 +156,7 @@ export const create = orgMutation({
         track_delay: args.track_delay,
         access: args.access,
         team_access: args.team_access,
+        expected_recipients: args.expected_recipients,
       },
     })
     return { id: project.id, num: project.num, key: project.key }
@@ -172,8 +181,9 @@ export const update = orgMutation({
       review_hours: v.optional(v.union(v.number(), v.null())),
     }),
     expected: v.optional(vProjectExpected),
+    expected_recipient: v.optional(vRecipientRevision),
   },
-  handler: async (ctx, { id, patch, expected }) => {
+  handler: async (ctx, { id, patch, expected, expected_recipient }) => {
     const project = await myProject(ctx, id)
     await updateProjectCore(ctx, {
       me: ctx.me,
@@ -181,6 +191,7 @@ export const update = orgMutation({
       patch,
       now: new Date().toISOString(),
       expected,
+      expectedRecipient: expected_recipient,
     })
     return null
   },
@@ -200,6 +211,7 @@ export const setAccess = orgMutation({
     team_id: v.optional(v.string()),
     level: vGrantLevel,
     expected: v.optional(vGrantExpected),
+    expected_recipient: v.optional(vRecipientRevision),
   },
   handler: async (ctx, a) => {
     const project = await myProject(ctx, a.id)
@@ -210,6 +222,7 @@ export const setAccess = orgMutation({
       level: a.level,
       now: new Date().toISOString(),
       expected: a.expected,
+      expectedRecipient: a.expected_recipient,
     })
   },
 })
@@ -231,6 +244,10 @@ export const removeAccess = accessRemovalMutation({
     user_id: v.optional(v.string()),
     team_id: v.optional(v.string()),
     on_held_tasks: vHeldTasks,
+    expected_holders: v.optional(v.array(v.string())),
+    expected_taker: v.optional(v.string()),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
+    expected_recipient: v.optional(vRecipientRevision),
   },
   handler: async (ctx, a) => {
     const project = await myProject(ctx, a.id)
@@ -239,6 +256,10 @@ export const removeAccess = accessRemovalMutation({
       project,
       subject: await accessSubject(ctx, a),
       held: a.on_held_tasks,
+      expectedHolders: a.expected_holders,
+      expectedTaker: a.expected_taker,
+      expectedRecipients: a.expected_recipients,
+      expectedRecipient: a.expected_recipient,
       now: new Date().toISOString(),
     })
     return { removed: result.removed, stranded: result.stranded.length }
@@ -362,11 +383,17 @@ export const inviteGuest = orgMutation({
   args: {
     project_id: v.string(),
     email: v.string(),
+    sign_in_method: v.optional(vSignInMethod),
     level: v.string(),
-    // the level the inviter saw for a person the address already names
     expected: v.optional(vGrantExpected),
+    expected_target: v.optional(
+      v.union(
+        v.null(),
+        v.object({ profile_id: v.string(), invitation_revision: vRecipientRevision }),
+      ),
+    ),
   },
-  handler: async (ctx, { project_id, email, level, expected }) => {
+  handler: async (ctx, { project_id, email, level, expected, expected_target, sign_in_method }) => {
     refuseDemoFeature()
     const now = new Date().toISOString()
     const project = await myProject(ctx, project_id)
@@ -386,6 +413,10 @@ export const inviteGuest = orgMutation({
       .query('profiles')
       .withIndex('by_org_email', (q) => q.eq('org_id', ctx.me.org_id).eq('email', typed))
       .first()
+    if (expected_target !== undefined && expected_target?.profile_id !== existing?.id) {
+      throw rule('The invitation recipient changed. Check the email address before inviting again.')
+    }
+    if (existing && expected_target) assertRecipient(existing, expected_target.invitation_revision)
     const em =
       existing === null ? limitedEmail(email, 'that does not look like an email address') : typed
     // A seat the address named when the inviter looked, gone since, holds no
@@ -405,7 +436,7 @@ export const inviteGuest = orgMutation({
     // the grant copies the person's name key (model/nameKeys.ts)
     let grantee: string
     if (existing !== null) {
-      await assertGrantee(ctx, project, existing.id, level)
+      assertGrantee(project, existing, level)
       if (existing.id === ctx.me.id && !(await canManageOwnProjectAccess(ctx, ctx.me, project))) {
         throw forbidden(
           'only organization admins or project leads can change their own project access',
@@ -433,10 +464,12 @@ export const inviteGuest = orgMutation({
       sibs.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
       const retention =
         sibs.length > 0 ? sibs[0].message_retention_days : DEFAULT_MESSAGE_RETENTION_DAYS
+      const method = await invitationMethod(ctx, org.id, em, sign_in_method)
       await ctx.db.insert('profiles', {
         id: pid,
         org_id: ctx.me.org_id,
         email: em,
+        sign_in_method: method,
         ...named(nm),
         initials,
         color: '#8A8F98',
@@ -446,6 +479,9 @@ export const inviteGuest = orgMutation({
         plannable_hours: org.default_plannable_hours,
         message_retention_days: retention,
         created_at: now,
+      })
+      await ctx.scheduler.runAfter(0, internal.invites.sendFromApp, {
+        invites: [{ profile_id: pid, email: em, method: method ?? 'any', by: ctx.me.id }],
       })
       grantee = nm
     }
@@ -474,10 +510,6 @@ export const inviteGuest = orgMutation({
       )
     if (existing === null) {
       await markBillingMembershipChanged(ctx, ctx.me.org_id, [em])
-      // A new guest seat is an invitation; email it once this mutation commits.
-      await ctx.scheduler.runAfter(0, internal.invites.sendFromApp, {
-        invites: [{ profile_id: pid, email: em, by: ctx.me.id }],
-      })
     }
     return { id: pid, emailed: existing === null }
   },

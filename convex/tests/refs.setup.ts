@@ -50,6 +50,7 @@ const REF_EDGES: readonly RefEdge[] = [
   { table: 'marketing_demo', field: 'org_id', target: 'organizations' },
   { table: 'org_counters', field: 'org_id', target: 'organizations' },
   { table: 'org_ready', field: 'org_id', target: 'organizations' },
+  { table: 'sign_in_domains', field: 'org_id', target: 'organizations' },
   { table: 'storage_org_totals', field: 'org_id', target: 'organizations' },
   { table: 'storage_project_totals', field: 'org_id', target: 'organizations' },
   { table: 'storage_task_totals', field: 'org_id', target: 'organizations' },
@@ -441,9 +442,15 @@ export async function assertNoDanglingRefs(t: T, label: string): Promise<void> {
     for (const row of await ctx.db.query('deleted_rows').collect())
       if (row.row_id !== undefined) trashed.add(`${row.table}:${row.row_id}`)
     const dangling: string[] = []
+    const sources = new Map<TableNames, Record<string, unknown>[]>()
     for (const edge of REF_EDGES) {
-      for (const row of await ctx.db.query(edge.table).collect()) {
-        const value = (row as unknown as Record<string, unknown>)[edge.field]
+      let rows = sources.get(edge.table)
+      if (!rows) {
+        rows = await ctx.db.query(edge.table).collect()
+        sources.set(edge.table, rows)
+      }
+      for (const row of rows) {
+        const value = row[edge.field]
         if (value === undefined) continue
         if (edge.trashed && trashed.has(`${edge.target}:${String(value)}`)) continue
         if (!live.get(edge.target)?.[edge.targetKey ?? 'id'].has(value as string)) {

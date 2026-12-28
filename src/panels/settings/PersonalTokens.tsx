@@ -401,7 +401,7 @@ function TokenRow({
   onDelete: () => void
   onRevoke: () => void
 }) {
-  const revoked = !!t.revokedAt
+  const revoked = !!t.revokedAt || !!t.signInChanged
   const expired = !revoked && isExpired(t.expiresAt, now)
   const ended = revoked || expired
   const expiry = expiryLabel(t.expiresAt, now)
@@ -421,18 +421,22 @@ function TokenRow({
       data-mcp-token={t.id}
       className={cn(
         '[display:flex] [align-items:center] [gap:8px] [padding:8px] [border-radius:var(--r-md)] [border:1px_solid_var(--border)] [background:var(--surface-1)]',
-        ended && 'opacity-60',
+        ended && !t.signInChanged && 'opacity-60',
       )}
     >
       <Icon name="command" size={16} color="var(--text-2)" />
       <div className="[flex:1] [min-width:0]">
         <div className="[font-size:var(--fs-base)] [font-weight:600] [overflow-wrap:anywhere]">
           {t.name}
-          {ended && (
+          {t.signInChanged ? (
+            <span className="block text-xs font-normal text-danger">
+              Sign-in requirements changed. Create a new token.
+            </span>
+          ) : ended ? (
             <span className="[margin-left:7px] [font-size:var(--fs-xs)] [font-weight:700] [color:var(--danger)]">
               {revoked ? (t.revokedByAdmin ? 'revoked by an admin' : 'revoked') : 'expired'}
             </span>
-          )}
+          ) : null}
         </div>
         <div className="[font-size:var(--fs-xs)] [color:var(--text-2)] !font-mono [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
           {t.prefix}…, created {P.fmtDate(new Date(t.createdAt))}

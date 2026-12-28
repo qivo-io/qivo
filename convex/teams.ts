@@ -59,6 +59,7 @@ import {
   orgMutation,
   orgQuery,
 } from './lib/functions'
+import { vRecipientRevision } from './model/people'
 import { vHeldTasks } from './model/projectAccess'
 import {
   addableOf,
@@ -214,14 +215,20 @@ export const deleteDeep = orgMutation({
   args: {
     id: v.string(),
     on_held_tasks: v.optional(vHeldTasks),
+    expected_holders: v.optional(v.array(v.string())),
+    expected_taker: v.optional(v.string()),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
     expected: v.optional(vTeamExpected),
   },
-  handler: async (ctx, { id, on_held_tasks, expected }) => {
+  handler: async (ctx, a) => {
     await deleteTeamCore(ctx, {
       me: ctx.me,
-      team: await myTeam(ctx, id),
-      held: on_held_tasks ?? 'leave',
-      expected,
+      team: await myTeam(ctx, a.id),
+      held: a.on_held_tasks ?? 'leave',
+      expectedHolders: a.expected_holders,
+      expectedTaker: a.expected_taker,
+      expectedRecipients: a.expected_recipients,
+      expected: a.expected,
       now: new Date().toISOString(),
     })
     return null
@@ -233,12 +240,17 @@ export const deleteDeep = orgMutation({
  * member (0081 — the WITH CHECK had no sentence). An existing membership is a
  * silent no-op: no insert, no narration (the old client returned early). */
 export const addMember = orgMutation({
-  args: { team_id: v.string(), profile_id: v.string() },
-  handler: async (ctx, { team_id, profile_id }) => {
+  args: {
+    team_id: v.string(),
+    profile_id: v.string(),
+    expected_recipient: v.optional(vRecipientRevision),
+  },
+  handler: async (ctx, { team_id, profile_id, expected_recipient }) => {
     await addTeamMemberCore(ctx, {
       me: ctx.me,
       team: await myTeam(ctx, team_id),
       profileId: profile_id,
+      expectedRecipient: expected_recipient,
       now: new Date().toISOString(),
     })
     return null
@@ -260,13 +272,23 @@ export const addMember = orgMutation({
  * wrapper does for a team leader who is not an admin. Adding members stays
  * behind the gate. */
 export const removeMember = accessRemovalMutation({
-  args: { team_id: v.string(), profile_id: v.string(), on_held_tasks: v.optional(vHeldTasks) },
-  handler: async (ctx, { team_id, profile_id, on_held_tasks }) => {
+  args: {
+    team_id: v.string(),
+    profile_id: v.string(),
+    on_held_tasks: v.optional(vHeldTasks),
+    expected_taker: v.optional(v.string()),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
+    expected_recipient: v.optional(vRecipientRevision),
+  },
+  handler: async (ctx, a) => {
     await removeTeamMemberCore(ctx, {
       me: ctx.me,
-      team: await myTeam(ctx, team_id),
-      profileId: profile_id,
-      held: on_held_tasks ?? 'leave',
+      team: await myTeam(ctx, a.team_id),
+      profileId: a.profile_id,
+      held: a.on_held_tasks ?? 'leave',
+      expectedTaker: a.expected_taker,
+      expectedRecipients: a.expected_recipients,
+      expectedRecipient: a.expected_recipient,
       now: new Date().toISOString(),
     })
     return null
@@ -286,13 +308,19 @@ export const removeMember = accessRemovalMutation({
  * leader rows can be cleared. There is no last-leader guard: a team may have
  * zero leaders. */
 export const setLeader = orgMutation({
-  args: { team_id: v.string(), profile_id: v.string(), is_leader: v.boolean() },
-  handler: async (ctx, { team_id, profile_id, is_leader }) => {
+  args: {
+    team_id: v.string(),
+    profile_id: v.string(),
+    is_leader: v.boolean(),
+    expected_recipient: v.optional(vRecipientRevision),
+  },
+  handler: async (ctx, { team_id, profile_id, is_leader, expected_recipient }) => {
     await setTeamLeaderCore(ctx, {
       me: ctx.me,
       team: await myTeam(ctx, team_id),
       profileId: profile_id,
       isLeader: is_leader,
+      expectedRecipient: expected_recipient,
       now: new Date().toISOString(),
     })
     return null

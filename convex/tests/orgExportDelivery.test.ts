@@ -27,6 +27,7 @@ import { ZIP_END_BYTES, zipEntryBytes } from '../lib/orgExport'
 import { ARCHIVE_TTL_MS, DELIVERY, EXPORT_LIMITS } from '../model/orgExports'
 import { scheduleRemoval } from '../model/orgRetention'
 import { type DownloadClaim, readDelivery } from '../orgExport'
+import { requireGoogle } from './fileSignIn.setup'
 import {
   as,
   expectRefusal,
@@ -381,6 +382,26 @@ describe('the download link', () => {
 })
 
 describe('the /exports/ route', () => {
+  it('revokes export links when the sign-in policy changes, even for the same provider', async () => {
+    const t = newT()
+    const { f, exportId } = await ready(t)
+    const original = pathOf(await claim(t, f.admin, f.org.id, exportId))
+    const { google, rotate } = await requireGoogle(t, f.admin)
+    await expectRefused(await get(t, original), 'before requiring Google')
+    const current = pathOf(
+      await google.mutation(api.orgExport.claimDownload, {
+        org_id: f.org.id,
+        export_id: exportId,
+        automatic: false,
+      }),
+    )
+    const response = await get(t, current)
+    expect(response.status).toBe(200)
+    expect((await drain(t, response)).error).toBeNull()
+    await rotate()
+    await expectRefused(await get(t, current), 'previous policy version')
+  })
+
   it("streams the archive as the tests' own ZIP of its parts, with the gateway's headers", async () => {
     const t = newT()
     const { f, exportId } = await ready(t)

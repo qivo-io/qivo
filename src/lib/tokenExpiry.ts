@@ -58,12 +58,12 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1
     are skipped. A far expiry gives the longest delay setTimeout accepts, so a
     timer set to it fires early and the caller schedules again. */
 export function msUntilNextExpiry(
-  tokens: readonly { expiresAt: string | null; revokedAt: string | null }[],
+  tokens: readonly { expiresAt: string | null; revokedAt: string | null; signInChanged?: true }[],
   now: Date,
 ): number | null {
   let next = Number.POSITIVE_INFINITY
   for (const t of tokens) {
-    if (t.revokedAt || t.expiresAt === null) continue
+    if (t.revokedAt || t.signInChanged || t.expiresAt === null) continue
     const at = Date.parse(t.expiresAt)
     if (at > now.getTime()) next = Math.min(next, at)
   }

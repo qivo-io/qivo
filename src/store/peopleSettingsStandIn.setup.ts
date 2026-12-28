@@ -54,6 +54,7 @@ import { BY_IDS_MAX, LIMITS, LIST_BATCH, overText } from '../../convex/lib/limit
 import { nameKey } from '../../convex/lib/nameKey'
 import { canCreateProjects } from '../../convex/lib/projectCreators'
 import { allWordsMatcher } from '../../convex/lib/search'
+import type { SignInMethod } from '../../convex/lib/signInPolicy'
 import type {
   CreatorRow,
   GuestProject,
@@ -76,11 +77,10 @@ export type PeopleSettingsWorkspace = Pick<
 /** One agent key as the server lists it, with its agent. */
 export type StandInKey = AgentKeysRow['keys'][number]
 
-/** What the workspace does not hold, the agents' keys and the invitation
-    rows invites.deliveries would report. */
 export type PeopleSettingsExtra = {
   keys?: readonly StandInKey[]
   deliveries?: readonly InviteDeliveryRow[]
+  methods?: ReadonlyMap<string, SignInMethod>
 }
 
 /** The reads the stand-in answers, by their function names. */
@@ -233,6 +233,7 @@ export function peopleSettingsStandIn(
   }
   const settingsRow = (p: Profile): SettingsPersonRow => ({
     ...personRow(p),
+    ...(p.kind === 'person' ? { sign_in_method: extra.methods?.get(p.id) ?? 'any' } : {}),
     email: p.email ?? null,
     can_create_projects: p.can_create_projects === true,
     plannable_hours: p.plannable_hours ?? null,

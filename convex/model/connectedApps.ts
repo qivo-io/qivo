@@ -48,6 +48,7 @@ import { nameKey, nameSuffixes } from '../lib/nameKey'
 import { connectionCollected } from '../lib/oauth'
 import { isPersonalAgent, isPersonalAgentOwner, personalAgentsOf } from '../lib/personalAgents'
 import { allWordsMatcher } from '../lib/search'
+import { seatAccess } from '../lib/signInPolicy'
 
 /** What one batch of connected apps may read past what the call read
  * before it, NAMED_READ's share of 2,000 index ranges, 8,000 documents and
@@ -129,6 +130,7 @@ export type ConnectedAppRow = {
   createdAt: string
   lastUsedAt: string | null
   revokedAt: string | null
+  signInChanged?: true
   /** an organization admin revoked it on API access (apiAccess.ts) */
   revokedByAdmin: boolean
   appGone: boolean
@@ -216,6 +218,7 @@ async function once<V>(seen: Map<string, V>, key: string, read: () => Promise<V>
  * and leaves out each one whose app has not collected its access
  * (lib/oauth.ts connectionCollected) and each one its owner or a profile
  * removal deleted (revocation_reason 'deleted'), which it reads and counts.
+ * A seat that requires another sign-in is omitted before matching names.
  * A kept row names its seat when the seat still exists and belongs to the
  * login, else REMOVED_MEMBER, and its organization, else
  * REMOVED_ORGANIZATION, each id looked up once a call. A search keeps the
@@ -252,6 +255,7 @@ export async function connectedAppsOf(
   }
   const matches = allWordsMatcher(nameKey(search))
   const profiles = new Map<string, Doc<'profiles'> | null>()
+  const permissions = new Map<string, Awaited<ReturnType<typeof seatAccess>>>()
   const orgs = new Map<string, Doc<'organizations'> | null>()
   const suffixesByOwner = new Map<string, Map<string, string>>()
   // whether Better Auth still has each client this call asked about
@@ -273,6 +277,16 @@ export async function connectedAppsOf(
         const profile = (id: string) =>
           once(profiles, id, () => guard.lookup(() => byId(ctx, 'profiles', id)))
         const seat = await profile(row.profile_id)
+        const access =
+          seat?.auth_user_id === authUserId
+            ? await once(permissions, seat.id, async () => {
+                const permission = await seatAccess(ctx, seat, authUserId)
+                await guard.settle()
+                return permission
+              })
+            : null
+        if (access && !access.allowed) return null
+        const signInChanged = access && access.version !== row.sign_in_version
         const org = await once(orgs, row.org_id, () =>
           guard.lookup(() => byId(ctx, 'organizations', row.org_id)),
         )
@@ -305,6 +319,7 @@ export async function connectedAppsOf(
         }
         const live =
           row.revoked_at !== undefined ||
+          signInChanged ||
           (await once(clients, row.client_id, async () => {
             const client = await findOAuthClient(ctx, row.client_id)
             await guard.settle()
@@ -324,6 +339,7 @@ export async function connectedAppsOf(
           createdAt: row.created_at,
           lastUsedAt: row.last_used_at ?? null,
           revokedAt: row.revoked_at ?? null,
+          ...(signInChanged && row.revoked_at === undefined && { signInChanged: true as const }),
           revokedByAdmin: row.revocation_reason === 'admin',
           appGone: !live,
         }

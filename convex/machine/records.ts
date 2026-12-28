@@ -81,7 +81,6 @@ import {
   visibleUser,
 } from '../lib/core'
 import { byId } from '../lib/db'
-import { vCredentialAccess } from '../lib/enums'
 import { badRequest, forbidden, notFound, type Refusal, rule } from '../lib/functions'
 import { limitedText, limitedWhole } from '../lib/limitRules'
 import { DEFAULT_PAGE_SIZE, LIMITS } from '../lib/limits'
@@ -105,7 +104,7 @@ import { newUuid } from '../model/orgs'
 import { calendarDay } from '../model/taskValues'
 import { type WorkloadJson, workloadPage } from '../planning'
 import type { TOOLS } from './mcp'
-import { conflictRetrying } from './registry'
+import { conflictRetrying, vPrincipal } from './registry'
 import type { ROUTES, route as restRoute } from './rest'
 import {
   callerRef,
@@ -191,8 +190,7 @@ function uploadFields(b: Record<string, unknown>): {
 /* The arguments of a REST page of a task's related list. Query values
  * arrive as raw strings. */
 const vRelatedQuery = {
-  callerId: v.string(),
-  access: vCredentialAccess,
+  ...vPrincipal,
   ref: v.string(),
   limit: v.optional(v.string()),
   offset: v.optional(v.string()),
@@ -269,8 +267,7 @@ export const restListAttachments = internalQuery({
  * the list's own name. */
 export const mcpTaskRelated = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     list: v.union(
       v.literal('subtasks'),
@@ -297,7 +294,7 @@ export const mcpTaskRelated = internalQuery({
  * task and a declared size within the organization's cap, then answers an
  * upload URL and the ticket that the confirm call names. */
 export const restStartUpload = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), body: v.string() },
+  args: { ...vPrincipal, ref: v.string(), body: v.string() },
   handler: async (ctx, a): Promise<{ ticket: string; upload_url: string; expires_at: string }> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const issue = await findIssue(ctx, me, a.ref)
@@ -326,8 +323,7 @@ export const restStartUpload = internalMutation({
  * answers it 400. */
 export const restConfirmUpload = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     ticket: v.string(),
@@ -357,8 +353,7 @@ export const restConfirmUpload = internalMutation({
 /* start_attachment_upload starts an upload by REST's rule (restStartUpload). */
 export const mcpStartUpload = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     name: v.string(),
     size: v.number(),
@@ -389,8 +384,7 @@ export const mcpStartUpload = internalMutation({
  * delete has committed, and the tool answers it as an error result. */
 export const mcpConfirmUpload = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     ticket: v.string(),
     storage_id: v.string(),
@@ -423,8 +417,7 @@ const TEXT_FILE_TYPE = 'text/plain; charset=utf-8'
 /* What attach_text_file checks before it stores the text and again when it
  * attaches it, with the text's `size` in UTF-8 bytes. */
 const vTextFile = {
-  callerId: v.string(),
-  access: vCredentialAccess,
+  ...vPrincipal,
   ref: v.string(),
   name: v.string(),
   content_type: v.string(),
@@ -516,8 +509,7 @@ export async function storeThenAttach<Out>(
  * Answers the attachment as get_task lists it. */
 export const mcpAttachTextFile = internalAction({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     name: v.string(),
     text: v.string(),
@@ -542,8 +534,7 @@ export const mcpAttachTextFile = internalAction({
  * anyone with Edit on the task's project may remove it. */
 export const restDeleteAttachment = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     id: v.string(),
@@ -573,8 +564,7 @@ export const restDeleteAttachment = internalMutation({
  * as REST's DELETE. */
 export const mcpDeleteAttachment = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     attachment: v.string(),
   },
@@ -659,8 +649,7 @@ async function activityOut(
 /* GET /v1/tasks/{ref}/activity?before=, a page of the task's history. */
 export const restTaskActivity = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     before: v.optional(v.string()),
   },
@@ -675,8 +664,7 @@ export const restTaskActivity = internalQuery({
 /* list_task_activity, a page of the task's history. */
 export const mcpTaskActivity = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     before: v.optional(v.string()),
   },
@@ -771,8 +759,7 @@ function workloadPaging(a: {
  * cursor, project or person counts as absent. */
 export const restWorkload = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     today: v.string(),
     from_week: v.optional(v.string()),
     weeks: v.optional(v.string()),
@@ -802,8 +789,7 @@ export const restWorkload = internalQuery({
  * so a truncated tool result still shows it. */
 export const mcpWorkload = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     today: v.string(),
     from_week: v.optional(v.string()),
     weeks: v.optional(v.number()),

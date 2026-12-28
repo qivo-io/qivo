@@ -287,6 +287,7 @@ const personRow = (p: Profile): PersonRow => ({
   kind: p.kind,
   active: p.active,
   pending: p.kind === 'person' && !p.auth_user_id,
+  ...(p.invitation_revision !== undefined && { invitation_revision: p.invitation_revision }),
 })
 
 const choicesOf = (p: Profile) => ({

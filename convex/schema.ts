@@ -1234,7 +1234,20 @@ export default defineSchema({
     finished_at: v.optional(v.number()),
   }).index('by_month', ['month']),
 
+  sign_in_domains: defineTable({
+    org_id: v.string(),
+    domain: v.string(),
+    requirement: v.optional(
+      v.object({
+        method: v.union(v.literal('microsoft'), v.literal('google')),
+        company: v.string(),
+      }),
+    ),
+    version: v.string(),
+  }).index('by_org_domain', ['org_id', 'domain']),
+
   organizations: defineTable({
+    sign_in_default: v.optional(v.union(v.literal('microsoft'), v.literal('google'))),
     id: v.string(),
     name: v.string(),
     slug: v.string(), // lowercase; shape + reserved list checked in model/orgs
@@ -1563,6 +1576,10 @@ export default defineSchema({
 
   profiles: defineTable({
     id: v.string(),
+    sign_in_method: v.optional(v.union(v.literal('microsoft'), v.literal('google'))),
+    sign_in_company: v.optional(v.string()),
+    sign_in_version: v.optional(v.string()),
+    invitation_revision: v.optional(v.string()),
     personal_owner_id: v.optional(v.string()),
     auth_user_id: v.optional(v.string()), // Better Auth user id; absent = unclaimed seat
     org_id: v.string(),
@@ -2495,6 +2512,8 @@ export default defineSchema({
     .index('by_item_table_owner', ['item_id', 'table', 'owner_id'])
     .index('by_item_owner', ['item_id', 'owner_id'])
     .index('by_item_table_grantee', ['item_id', 'table', 'grantee'])
+    .index('by_org_table_profile', ['org_id', 'table', 'row.doc.profile_id'])
+    .index('by_org_table_team', ['org_id', 'table', 'row.doc.team_id'])
     .index('by_row', ['table', 'row_id'])
     // one task's stored rows of a table, whichever item holds them. A
     // project item can store them before the task.
@@ -3049,6 +3068,7 @@ export default defineSchema({
    * organization or the check exceeds its bound (apiAccess.ts
    * credentialsKeyed). */
   agent_keys: defineTable({
+    sign_in_version: v.optional(v.string()),
     id: v.string(),
     personal_owner_id: v.optional(v.string()),
     profile_id: v.string(), // always a kind='agent' profile
@@ -3078,6 +3098,7 @@ export default defineSchema({
     .index('by_profile_created', ['profile_id', 'created_at', 'id']),
 
   mcp_tokens: defineTable({
+    sign_in_version: v.optional(v.string()),
     id: v.string(),
     profile_id: v.string(),
     org_id: v.optional(v.string()), // the owner profile's, as on agent_keys
@@ -3119,6 +3140,7 @@ export default defineSchema({
   // One immutable authorization transaction, bound to the consenting home seat.
   // Revocation is permanent; reconnecting creates a different transaction/id.
   oauth_connections: defineTable({
+    sign_in_version: v.optional(v.string()),
     id: v.string(),
     authorization_hash: v.string(),
     auth_user_id: v.string(),

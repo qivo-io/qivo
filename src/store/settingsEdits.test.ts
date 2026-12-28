@@ -217,10 +217,12 @@ describe('settings edits through the client store', () => {
       expect(P.user('u-ben')).toBeUndefined()
     })
 
-    it('turns the project-creation right on and off', () => {
+    it('checks the invitation when granting project creation and still allows revocation', () => {
       const shown = shownOf(snap, 'u-ana')
       expect(shown.canCreateProjects).toBe(false)
-      expect(P.updateUser('u-ana', { canCreateProjects: true }, {}, shown)).toBe(true)
+      expect(P.updateUser('u-ana', { canCreateProjects: true }, {}, shown, () => 'google')).toBe(
+        true,
+      )
       // the page then shows its answer's row, which holds the right
       expect(
         P.updateUser(
@@ -234,6 +236,16 @@ describe('settings edits through the client store', () => {
         ['profiles:update', { can_create_projects: true }],
         ['profiles:update', { can_create_projects: false }],
       ])
+      expect(requests[0].args.expected_invitation).toEqual({
+        email: 'ana@example.test',
+        org_role: 'user',
+        active: true,
+        can_create_projects: false,
+        sign_in_method: 'any',
+        original_domain_method: 'google',
+      })
+      expect(requests[1].args.expected_invitation).toBeUndefined()
+      expect(requests[1].args.expected_invitation_email).toBe('ana@example.test')
     })
 
     it('clears the painted right on a role change but keeps it on deactivation or an unchanged role', async () => {
@@ -283,7 +295,10 @@ describe('settings edits through the client store', () => {
       // the role is unchanged, so only the reactivation goes out, over the
       // deactivation still on screen
       expect(requests.map((r) => [r.name, r.args])).toEqual([
-        ['profiles:deactivate', { org_id: snap.orgs[0].id, id: 'u-ana' }],
+        [
+          'profiles:deactivate',
+          { org_id: snap.orgs[0].id, id: 'u-ana', expected_invitation_email: 'ana@example.test' },
+        ],
         [
           'profiles:update',
           {
@@ -291,6 +306,13 @@ describe('settings edits through the client store', () => {
             id: 'u-ana',
             patch: { active: true },
             expected: { active: false },
+            expected_invitation: {
+              email: 'ana@example.test',
+              org_role: 'user',
+              active: false,
+              can_create_projects: false,
+              sign_in_method: 'any',
+            },
           },
         ],
       ])

@@ -7,11 +7,21 @@ the form sets the person's weekly hours (**h/wk**), which start at the
 organization's default, their role and, under **Select teams**, the teams they join.
 Qivo adds the person with all of these at once, or not at all.
 
-Choose **Accept invitation** in the email to see which organization invited
-you. Qivo fills in your email address on both the signup and sign-in forms.
-You can't change it there. If you use Google or Microsoft, choose the
-account with that address. If the address is wrong, ask the admin to
-correct it and use the new invitation.
+Leave **Sign-in method** at **Any method** to let the person choose how to
+sign in. Choose **Microsoft** to require a Microsoft work or school account
+or **Google** to require a Google Workspace account. The requirement applies
+every time they sign in to this organization. If a
+[company domain rule](./organization-and-team-settings.md#sign-in)
+matches the address, Qivo selects and locks the method. Personal Gmail
+addresses can't use Google Workspace. Choose **Any method** to let someone
+use a personal Google account.
+
+Choose **Accept invitation** in the email to see the organization and the
+address it invited. If the organization requires a work account, Qivo offers
+only that provider. Otherwise, Qivo fills in the address on the signup and
+sign-in forms. You can't change it there. If the address is wrong, ask the
+admin to correct it and use the new invitation. If you already have a
+Qivo account, see [Required sign-ins](#required-sign-ins).
 
 If you're signed in to a different account, Qivo shows both addresses.
 Choose **Switch accounts** to sign out and use the invitation, or
@@ -21,33 +31,80 @@ When you paste a name together with its address, as a mail program copies
 it, such as `Anna Berg <anna@example.com>`, into the name or the email field,
 Qivo puts the name in the name field and the address in the email field. It
 fills the other field only when that field is empty.
-Qivo takes only an address that can also sign in with a password. Before the
-@ it holds only letters a to z, digits and . _ ' + -. It does not start or end
-with a dot, has no two dots in a row and does not end with an apostrophe. Its
-domain ends in at least two letters a to z, such as .com. A domain such as
-bücher.de works. Their seat shows **Invited** until they sign in with that email address, or
+Before the @ the address holds only letters a to z, digits and . _ ' + -.
+It does not start or end with a dot, has no two dots in a row and does not
+end with an apostrophe. Its domain ends in at least two letters a to z,
+such as .com. A domain such as
+bücher.de works. Their seat shows **Invited** until they sign in with that
+address and meet any sign-in requirement, or
 **invitation not sent** or **invitation may not have arrived** when the email
 did not go out; hover it for the reason. When Qivo cannot check whether the
-email went out, the seat says **couldn't check invitation** and the page
-offers **Try again**. Admins can
-correct the email before sign-in, which sends a new invitation; afterward it
-is read-only. An organization can send up to 50 invitation emails an hour.
+email went out, the seat says **couldn't check invitation**. If the check
+failed, choose **Try again**. If the address changed, check the saved
+address. Qivo only offers to resend an invitation for the address shown.
+While an invitation is pending, an admin can correct
+the address or change an unlocked sign-in method. If the invitation requires
+a work account and the new address has no domain rule, Qivo asks you to
+choose the sign-in method for the new address. It selects the person's
+individual work requirement if they have one, or the previous domain's
+method otherwise. To allow passwords on a work invitation, choose
+**Any method** and confirm with **Allow any method**. Qivo sends one new
+invitation with the updated address and method if the person is active.
+
+If the invitation already has project access or team memberships, check
+the old and new addresses before you confirm the transfer. This includes
+leadership roles and access that could return if someone restores a project
+from **Deleted items**. If the access changes before you save, Qivo stops
+the transfer so you can review it again.
+
+If an admin corrects an address after you select someone for a team or
+project, Qivo asks you to select the person again. Check with the admin
+that the invitation now goes to the right person. When creating a project,
+you can keep your draft even if the person can no longer take the role.
+
+When you remove access, check who will keep or take over open tasks.
+If any of those invitation addresses change during your review, Qivo
+stops the removal. Check the names in the warning before you give anyone
+**Viewer** access. If the person taking over changed and **Reassign**
+is still available, choose again. If neither option is available, select
+**Cancel**. See [Project access](./who-sees-what-the-access-model.md)
+for the choices that apply to each removal.
+
+Save the address before you change the role or sign-in method, activate
+the seat, grant **Can create projects**, resend or cancel the invitation. If Qivo
+keeps an unsaved address, correct it or clear the field and leave it to
+restore the saved address. You can still choose **Inactive** or take away
+the right to create projects.
+
+If another admin changes the recipient, role, sign-in requirement or right
+to create projects while you edit an invitation, Qivo stops the change.
+The same applies if they activate or deactivate the seat. Check those
+details again before you retry, even if you keep the same address.
+
+An organization can send up to 50 invitation emails an hour.
 An invitation held back by that limit says so on the seat, with
 **Send after 14:10** beside it, the time the hour frees a send. It then reads
-**Send invitation** and emails it again. It also appears when an email could not be sent. People
-can still join by creating an account with the invited address.
+**Send invitation** and emails it again. It also appears when an email could
+not be sent. People can still join by signing in with the invited address
+and the required method.
 [Agents](./administration-guard-rails-and-the-demo.md#agent-users) need no
 email address or invitation.
 
+After someone joins, an organization admin can still change their
+[sign-in requirement](./organization-and-team-settings.md#sign-in)
+in **Users**, including for a guest. This doesn't send another invitation.
+
 To change your name, open **Settings → Account → Profile**, edit **Your name**
-and press **Save**. This updates your existing seats and pending invitations
-across organizations, including your fallback initials. Each affected
-organization records the change. Invitations created afterward use the name
-the inviter enters.
+and press **Save**. This updates your name and fallback initials on existing
+seats and pending invitations where your current sign-in meets the
+organization's requirements. To update the others, sign in with the
+required account and save your name there. Each affected organization
+records the change. Invitations created afterward use the name the
+inviter enters.
 
 An organization admin can rename people and organization agents in
 **Organization → Users**. This changes only that organization's copy.
-Changing your own name again updates all your existing copies.
+Changing your own name again updates the copies your sign-in allows.
 
 To [manage a personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#manage-a-personal-agent),
 open **Settings → Account → MCP access → Personal agents**.
@@ -102,6 +159,29 @@ short IDs to show who wrote or edited a comment or made a change. Names
 in the description of a change, such as the previous and new assignees,
 stay as recorded. Invisible formatting characters don't count when
 comparing labels. Former personal agents show **Retired** and a short ID.
+
+## Required sign-ins
+
+If you're signed in but can't see an organization, open **Settings →
+Account → Profile → View required sign-ins**. This option appears when
+an organization or a pending invitation needs a different sign-in. If
+no workspace is available with your current sign-in, Qivo shows the
+required sign-ins directly. Choose the button for the organization you
+want to open and use the work account with the address shown. If you have
+several choices here and a Microsoft sign-in fails, **View all required
+sign-ins** takes you back to the list.
+
+If you're waiting to join your company, sign in with the required account
+before you [create a separate organization](./administration-guard-rails-and-the-demo.md#managing-projects-and-accounts).
+If you create your own first, you'll join the company as a guest, even
+if it invited you as an admin. Guests can't join teams. If you were
+invited as a Viewer, your existing project access stays read-only.
+
+If Qivo says the email already has an account when you try Microsoft or Google,
+choose **Sign in to your existing account**. Use your usual method and
+verify your email if prompted. Then choose the required provider for that
+organization and use the work account with the same address. If Qivo asks
+for a recent sign-in, sign out and back in first.
 
 ## When someone else changed it first
 
@@ -616,7 +696,8 @@ the task brings it back early. Email-only updates leave it snoozed.
 Automatic retention leaves snoozed rows alone.
 
 **Retention.** In **Settings → Preferences → Inbox → Remove read messages**,
-choose 1, 7, 30 or 90 days, or **Never**. New users start at **7 days**. The
+choose 1, 7, 30 or 90 days, or **Never**. The change applies where your
+current sign-in meets the organization's requirements. New users start at **7 days**. The
 period starts when you read the latest message on a task. A nightly cleanup
 removes expired read rows without removing unread messages, tasks or comments.
 Agents have no settings page, so an agent's read messages are removed after

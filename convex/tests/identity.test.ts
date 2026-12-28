@@ -346,14 +346,13 @@ describe('claimSeatsForLogin — the claim loop', () => {
     }
   })
 
-  it('a login already holding a home seat adopts a further non-guest seat as a guest, skipping bootstrap', async () => {
+  it('a login already holding a home seat adopts a further non-guest seat as a guest', async () => {
     await plantSeat(t, {
       org_id: f.org.id,
       email: 'home@example.test',
       auth_user_id: LOGIN,
       accepted_at: NOW,
     })
-    // admin-less org: without the home seat this claim would bootstrap to admin
     const waiting = await plantSeat(t, { org_id: uuid(), email: EMAIL, created_at: DAY2 })
     expect(await claim(t)).toBe(1)
     const seat = await reload(t, waiting)
@@ -396,7 +395,6 @@ describe('claimSeatsForLogin — the claim loop', () => {
     const demoted = await reload(t, waiting)
     expect(demoted.org_role).toBe('guest')
     expect(demoted.can_create_projects).toBeUndefined()
-    // f.admin holds a login, so this home claim is neither demoted nor promoted
     const home = await plantSeat(t, {
       org_id: f.org.id,
       email: 'second@example.test',
@@ -499,39 +497,8 @@ describe('claimSeatsForLogin — the claim loop', () => {
   })
 })
 
-describe('bootstrap (0002): an org with no admin makes its first login an admin', () => {
-  it('the first claim into an admin-less org is promoted to admin', async () => {
-    const seat = await plantSeat(t, { org_id: uuid(), email: EMAIL })
-    expect(await claim(t)).toBe(1)
-    const adopted = await reload(t, seat)
-    expect(adopted.org_role).toBe('admin')
-    expect(adopted.auth_user_id).toBe(LOGIN)
-    expect(adopted.accepted_at).toBeDefined()
-  })
-
-  it('a promotion at the first claim clears the project-creation right', async () => {
-    const seat = await plantSeat(t, { org_id: uuid(), email: EMAIL, can_create_projects: true })
-    expect(await claim(t)).toBe(1)
-    const adopted = await reload(t, seat)
-    expect(adopted.org_role).toBe('admin')
-    expect(adopted.can_create_projects).toBeUndefined()
-  })
-
-  it('an org whose admin already holds a login does not promote', async () => {
-    const seat = await plantSeat(t, { org_id: f.org.id, email: EMAIL }) // f.admin is claimed
-    expect(await claim(t)).toBe(1)
-    expect((await reload(t, seat)).org_role).toBe('user')
-  })
-
-  it('an invited admin blocks promotion, so the first login keeps the role it was invited with', async () => {
-    const orgId = uuid()
-    await plantSeat(t, { org_id: orgId, email: 'founder@example.test', org_role: 'admin' })
-    const seat = await plantSeat(t, { org_id: orgId, email: EMAIL, created_at: DAY2 })
-    await claim(t)
-    expect((await reload(t, seat)).org_role).toBe('user')
-  })
-
-  it('an inactive invited admin does not block promotion', async () => {
+describe('invitation claims without an active admin', () => {
+  it('keeps a viewer’s role when the only admin invitation is inactive', async () => {
     const orgId = uuid()
     await plantSeat(t, {
       org_id: orgId,
@@ -539,56 +506,44 @@ describe('bootstrap (0002): an org with no admin makes its first login an admin'
       org_role: 'admin',
       active: false,
     })
-    const seat = await plantSeat(t, { org_id: orgId, email: EMAIL, created_at: DAY2 })
-    await claim(t)
-    expect((await reload(t, seat)).org_role).toBe('admin')
-  })
-
-  it('an inactive admin holding a login still blocks — 0002 never consulted active (0099 postdates it)', async () => {
-    const orgId = uuid()
-    await plantSeat(t, {
-      org_id: orgId,
-      email: 'gone@example.test',
-      org_role: 'admin',
-      auth_user_id: 'departed-login',
-      accepted_at: NOW,
-      active: false,
-    })
-    const seat = await plantSeat(t, { org_id: orgId, email: EMAIL, created_at: DAY2 })
-    await claim(t)
-    expect((await reload(t, seat)).org_role).toBe('user')
-  })
-
-  it('an invited admin arriving as a guest hands the admin role to the earliest signed-in member', async () => {
-    const orgId = uuid()
-    // the admin's address gained a home elsewhere after the invitation
-    await plantSeat(t, { org_id: f.org.id, email: EMAIL, auth_user_id: LOGIN, accepted_at: NOW })
-    const invited = await plantSeat(t, {
-      org_id: orgId,
-      email: EMAIL,
-      org_role: 'admin',
-      created_at: DAY2,
-    })
-    const early = await plantSeat(t, {
-      org_id: orgId,
-      email: 'early@example.test',
-      auth_user_id: 'early-login',
-      accepted_at: NOW,
-      created_at: DAY2,
-      can_create_projects: true,
-    })
+    const seat = await plantSeat(t, { org_id: orgId, email: EMAIL, org_role: 'viewer' })
     expect(await claim(t)).toBe(1)
-    expect((await reload(t, invited)).org_role).toBe('guest')
-    // the promotion clears the right, like every role change
-    const promoted = await reload(t, early)
-    expect(promoted.org_role).toBe('admin')
-    expect(promoted.can_create_projects).toBeUndefined()
+    expect(await reload(t, seat)).toMatchObject({ auth_user_id: LOGIN, org_role: 'viewer' })
   })
 
-  it('a guest seat adopted by a home-less login can bootstrap to admin', async () => {
+  it.each(['before', 'after'])(
+    'keeps a user’s role and project permission when they sign in %s the only invited admin joins as a guest',
+    async (order) => {
+      const org_id = uuid()
+      const invited = await plantSeat(t, { org_id, email: EMAIL, org_role: 'admin' })
+      const email = 'member@example.test'
+      const member = await plantSeat(t, {
+        org_id,
+        email,
+        created_at: DAY2,
+        can_create_projects: true,
+      })
+      await plantSeat(t, { org_id: f.org.id, email: EMAIL, auth_user_id: LOGIN, accepted_at: DAY3 })
+
+      const join = () => claim(t, { email, userId: 'member-login' })
+      if (order === 'before') expect(await join()).toBe(1)
+      expect(await claim(t)).toBe(1)
+      if (order === 'after') expect(await join()).toBe(1)
+
+      expect(await reload(t, invited)).toMatchObject({ auth_user_id: LOGIN, org_role: 'guest' })
+      expect(await reload(t, member)).toMatchObject({
+        auth_user_id: 'member-login',
+        accepted_at: expect.any(String),
+        org_role: 'user',
+        can_create_projects: true,
+      })
+    },
+  )
+
+  it('keeps a guest without another home as a guest', async () => {
     const seat = await plantSeat(t, { org_id: uuid(), email: EMAIL, org_role: 'guest' })
     expect(await claim(t)).toBe(1)
-    expect((await reload(t, seat)).org_role).toBe('admin')
+    expect(await reload(t, seat)).toMatchObject({ auth_user_id: LOGIN, org_role: 'guest' })
   })
 })
 

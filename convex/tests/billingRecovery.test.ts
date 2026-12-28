@@ -5,7 +5,15 @@ import { BILLING_READ_ONLY, subscriptionFor } from '../lib/billingAccess'
 import { billingDetailsOf, enrollOrganization } from '../model/billing'
 import { deleteOrgDeep, removeProfile } from '../model/cascade'
 import { syncOrgRemoval } from '../model/orgRetention'
-import { as, expectRefusal, newT, plantIssue, uuid, withReadingAdmin } from './helpers.setup'
+import {
+  as,
+  expectRefusal,
+  newT,
+  plantIssue,
+  plantSeat,
+  uuid,
+  withReadingAdmin,
+} from './helpers.setup'
 
 const NOW = '2026-09-20T12:00:00.000Z'
 const EXPIRED = '2026-09-20T11:59:59.000Z'
@@ -733,6 +741,22 @@ describe('admin actions that take access away during read-only access', () => {
       t.query(internal.machine.auth.lookupCredential, { hash, isAgent: true, now: NOW })
     return { t, f, ids, lookup }
   }
+
+  it('lets an admin deactivate only the pending recipient they saw while billing is paused', async () => {
+    const { t, f } = await pausedFixture()
+    const org_id = f.org.id
+    const email = 'elin.strand@example.se'
+    const seat = await plantSeat(t, { org_id, email })
+    const deactivate = (expected_invitation_email: string) =>
+      as(t, f.admin).mutation(api.profiles.deactivate, {
+        org_id,
+        id: seat.id,
+        expected_invitation_email,
+      })
+    await expectRefusal(deactivate('elin@example.se'), 'rule', /invitation changed/i)
+    await deactivate(email)
+    expect(await t.run((ctx) => ctx.db.get(seat._id))).toMatchObject({ active: false })
+  })
 
   it('lets an admin revoke and delete agent keys, deactivate and remove users', async () => {
     const { t, f, ids, lookup } = await pausedFixture()

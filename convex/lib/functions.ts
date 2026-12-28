@@ -24,6 +24,7 @@ import {
   requireActiveDemo,
   requireDemoDeployment,
 } from './demo'
+import { seatAccess } from './signInPolicy'
 
 export type RefusalCode = 'not_found' | 'forbidden' | 'bad_request' | 'rule' | 'conflict'
 
@@ -86,7 +87,7 @@ export function require(cond: unknown, err: ConvexError<Refusal>): asserts cond 
   if (!cond) throw err
 }
 
-/** Login `authUserId`'s active profiles, keyed by org_id. An organization
+/** Active profiles this session can open, keyed by org_id. An organization
  * whose deletion has begun is left out and listed in `deleting`, an
  * inactive profile's too, so reads across organizations, such as the
  * snapshot, stop showing it while its profiles are deleted. On the demo it
@@ -95,7 +96,7 @@ export function require(cond: unknown, err: ConvexError<Refusal>): asserts cond 
  * function that needs them (notifications.ts claimSummary), so both see
  * the same seats. MutationCtx satisfies this too (writer db/storage extend
  * the readers). */
-export async function loginMemberships(ctx: QueryCtx, authUserId: string) {
+export async function loginMemberships(ctx: QueryCtx, authUserId: string, sessionId?: string) {
   const demo = isDemoDeployment() ? await requireActiveDemo(ctx, authUserId) : null
   const mine = await ctx.db
     .query('profiles')
@@ -106,7 +107,8 @@ export async function loginMemberships(ctx: QueryCtx, authUserId: string) {
   for (const profile of mine) {
     if (demo && profile.org_id !== demo.org_id) continue
     if (await deletionBegun(ctx, profile.org_id)) deleting.add(profile.org_id)
-    else if (profile.active) myProfiles.set(profile.org_id, profile)
+    else if (profile.active && (await seatAccess(ctx, profile, authUserId, sessionId)).allowed)
+      myProfiles.set(profile.org_id, profile)
   }
   return { myProfiles, deleting }
 }

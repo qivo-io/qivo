@@ -28,10 +28,11 @@ import { makeFunctionReference } from 'convex/server'
 import { type ObjectType, v } from 'convex/values'
 import { components, internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
-import type { ActionCtx, MutationCtx } from './_generated/server'
+import type { ActionCtx, MutationCtx, QueryCtx } from './_generated/server'
 import { internalMutation, internalQuery } from './_generated/server'
 import { authComponent, createAuth, createCaptureAuth, type RecoveryCapture } from './auth'
 import { claimSeatsForLogin } from './identity'
+import { assertOrgAvailable } from './lib/billingAccess'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
 import { asciiEmail, PASSWORD_ADDR, unicodeEmail } from './lib/email'
@@ -48,6 +49,7 @@ import {
 import { limitedEmail } from './lib/limitRules'
 import { DEFAULT_MESSAGE_RETENTION_DAYS } from './lib/limits'
 import { named } from './lib/nameKey'
+import { signInRequirement } from './lib/signInPolicy'
 import { audit } from './model/admin'
 import { newUuid } from './model/orgs'
 import { assertNameShape, cleanName, organizationSeat } from './model/people'
@@ -437,6 +439,28 @@ export const unbanUser = platformAction({
 
 /* ------------------------------------------------------------- break-glass */
 
+async function assertBreakGlass(ctx: QueryCtx, org_id: string, email: string) {
+  refuseDemoFeature()
+  const clash = await ctx.db
+    .query('profiles')
+    .withIndex('by_email', (q) => q.eq('email', email))
+    .first()
+  if (clash !== null) throw conflict('a member with that email already exists', 'member_exists')
+  if (!(await byId(ctx, 'organizations', org_id))) throw notFound('organization not found')
+  await assertOrgAvailable(ctx, org_id)
+  const requirement = await signInRequirement(ctx, { org_id, email })
+  if (requirement.method !== 'any')
+    throw rule('Use an address outside the company domain for the recovery admin.')
+}
+
+export const checkBreakGlass = internalQuery({
+  args: { org_id: v.string(), email: v.string() },
+  handler: async (ctx, { org_id, email }) => {
+    await assertBreakGlass(ctx, org_id, email)
+    return null
+  },
+})
+
 /* "Creates a new org-admin member with a login and returns a one-time
  * recovery link. Use when nobody in the organization can sign in; hand the
  * link to the customer out-of-band and have them remove the account
@@ -454,12 +478,7 @@ export const createBreakGlass = platformAction({
   handler: async (ctx, args): Promise<{ link: string } & LinkRecipient> => {
     require(args.org_id !== '' && args.email.trim() !== '', badRequest('org_id and email required'))
     const email = limitedEmail(args.email, 'that does not look like an email address')
-    /* Existence fence — ANY seat, home or guest (edge sentence verbatim).
-     * Pre-checked here for the readable refusal, re-checked in the insert
-     * mutation whose serializability closes the race. */
-    const existing = await ctx.runQuery(internal.adminAuth.profilesByEmail, { email })
-    if (existing.length > 0)
-      throw conflict('a member with that email already exists', 'member_exists')
+    await ctx.runQuery(internal.adminAuth.checkBreakGlass, { org_id: args.org_id, email })
     const name = cleanName(args.name ?? '') || 'Recovery Admin'
     assertNameShape(name)
     const auth = createAuth(ctx)
@@ -492,13 +511,8 @@ export const createBreakGlass = platformAction({
   },
 })
 
-/* The break-glass write, in one transaction. It re-checks the email
- * existence fence that createBreakGlass checked first, so a seat added in
- * between makes it refuse. Then it looks up the organization, inserts the
- * org admin profile (edge field for field, and the default retention was the PG column
- * default), claims it for the login and writes the audit row. It refuses a
- * demo deployment itself, because the dashboard and deploy keys can run it
- * without createBreakGlass. */
+/* A seat or a sign-in requirement can appear while the login is being
+ * created. Check both again in the transaction that grants access. */
 export const insertBreakGlass = internalMutation({
   args: {
     org_id: v.string(),
@@ -508,20 +522,14 @@ export const insertBreakGlass = internalMutation({
     actor: v.object({ auth_user_id: v.string(), email: v.string() }),
   },
   handler: async (ctx, a): Promise<{ profile_id: string }> => {
-    refuseDemoFeature()
-    const clash = await ctx.db
-      .query('profiles')
-      .withIndex('by_email', (q) => q.eq('email', a.email))
-      .first()
-    if (clash !== null) throw conflict('a member with that email already exists', 'member_exists')
-    const org = await byId(ctx, 'organizations', a.org_id)
-    if (org === null) throw notFound('organization not found')
+    const email = limitedEmail(a.email, 'that does not look like an email address')
+    await assertBreakGlass(ctx, a.org_id, email)
     const now = new Date().toISOString()
     const id = newUuid()
     await ctx.db.insert('profiles', {
       id,
-      org_id: org.id,
-      email: a.email,
+      org_id: a.org_id,
+      email,
       ...named(a.name),
       initials: 'RA',
       color: '#DC2626',
@@ -532,14 +540,19 @@ export const insertBreakGlass = internalMutation({
       created_at: now,
     })
     // Claiming also schedules the new active member's billing recount.
-    await claimSeatsForLogin(ctx, { userId: a.auth_user_id, email: a.email, emailVerified: true })
+    const claimed = await claimSeatsForLogin(ctx, {
+      userId: a.auth_user_id,
+      email,
+      emailVerified: true,
+    })
+    require(claimed === 1, rule('Could not create the recovery admin.'))
     await audit(ctx, {
       actor_auth_id: a.actor.auth_user_id,
       actor_email: a.actor.email,
       action: 'create_break_glass',
-      target_org_id: org.id,
+      target_org_id: a.org_id,
       target_profile_id: id,
-      detail: { email: a.email, name: a.name },
+      detail: { email, name: a.name },
     })
     return { profile_id: id }
   },

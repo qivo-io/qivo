@@ -29,56 +29,94 @@ The strongest applicable role wins. A Viewer team grant does not reduce an
 individual User grant. Removing one grant leaves access through other teams
 or individual grants intact.
 
-Removing a person's or a team's grant asks first when someone would lose
-sight of open tasks they are assigned to or reviewing in that project or its
-sub-projects. Removing a member from a team, or deleting a team, asks the same
-way for every project the team shares. Qivo works this out on the server over
-every task, as the app holds no task of its own, so the project and team
-pages open at once. A removal Qivo cannot check
-removes nothing, and the app says so. The window lists up to 120 of those
-tasks, says how many more there are, and counts any in projects you cannot
-see without naming them. It offers two choices. **Keep as Viewer** gives each of those people a Viewer
-grant, so they keep the tasks and can read the project. They can change only
-what another grant of their own still allows, such as a sub-project where they
-have User access, and the window names those projects.
-For a team, each person's grant is on each project the team shared that holds
-their own listed tasks. **Reassign** hands every listed task, reviewer roles included,
-to one person, or to **Unassigned**, and removes the access. It lists 25 people
-at a time in name order, with a search and **Load more**. They are the people
-who keep User or Lead access to every listed task's project once the access is
-gone, never the people who lose sight of these tasks. When
-you save, the window checks the chosen person again and asks again if they can
-no longer take the tasks or the tasks changed. Every removal, deleting a team
-included, saves the removal and the choice together. If a task cannot be
-reassigned or a Viewer grant cannot be given, nothing changes, the team stays
-when you were deleting it, and the window lists the tasks again. Such a
-removal reassigns at most 120 tasks, and fewer when the change is too large
-to save at once. New assignees get an Inbox message by default.
-Followers who choose **Other changes on tasks you follow** also get
-an update about the reassignment. With more
-than 120, keep the people as Viewers and hand the tasks over later, or
-reassign some of the tasks first. The message says which of these you can
-choose. With more than 120 tasks, **Reassign** is unavailable in the window,
-which says why. Keeping people as Viewers is refused the same way when their grants are
-too many to save at once; remove some of those people first, or reassign the
-tasks. Keeping people as Viewers or reassigning their tasks is refused when
-more than 700 of the team's members work on open tasks there; leave the tasks
-with them, or remove some of the team's members first. Any removal whose
-people and tasks are too many to check at once is refused too, and removes
-nothing; remove fewer people at once, or reassign some of the tasks first.
-Removing a person's grant that is already Viewer offers only the reassignment.
-Done tasks keep their assignee and are not listed.
+When you remove a person's or team's project grant, Qivo checks who would
+lose sight of open tasks they are assigned to or reviewing in that project
+and its sub-projects. When you remove a team member or delete a team,
+Qivo checks all the team's shared projects and their sub-projects.
+For a task with active subtasks, Qivo includes the group's assignee if
+any active subtask is still open. The group's saved status and reviewer
+do not count. Qivo checks each open subtask separately. Done tasks keep
+their assignments. If nobody loses sight of open work, Qivo removes
+the access without asking about tasks.
 
-An organization admin who manages a project without editing its tasks gets
-the window with **Keep as Viewer** alone, and Reassign off with the reason.
-The window counts the tasks in projects you can't see without naming them. A
-caller who can neither keep the people as Viewers nor reassign their tasks,
-such as a team leader who cannot share those projects or edit their tasks,
-removes the member at once. A message then says who can no longer see how
-many of their tasks, so a project lead can reassign them. A caller who may
-reassign but not keep people as Viewers gets that message too. An
-organization admin removes access the same way while billing or a pending
-deletion pauses editing ([Billing](./administration-guard-rails-and-the-demo.md#billing)).
+If someone would lose sight of open work and editing is enabled, the
+review depends on what you remove.
+
+- For a person's direct **Viewer** grant, only **Reassign** applies.
+  Qivo asks only if you can still edit every affected task after the
+  removal. An organization admin without that access skips the review.
+- For any other removal, Qivo asks if you can manage sharing on every
+  project where someone would need a Viewer grant. A team leader who can
+  edit the tasks may still lack that permission.
+
+If you can remove access but lack the permission needed for review,
+Qivo removes access at once and leaves assignments and reviews in place.
+A message summarizes who lost access and counts the tasks they can no
+longer see. A project lead can reassign them later.
+
+While [billing](./administration-guard-rails-and-the-demo.md#billing) or
+a pending organization deletion pauses editing, only organization admins
+can remove project grants or team members. Qivo skips the review, leaves
+the tasks in place and shows the same message. Nobody can delete a team
+until editing resumes.
+
+The review window names everyone affected. It lists up to 120 tasks you
+can see and counts the rest. For tasks you can't see, it shows only a
+separate count. It explains why an option is disabled.
+
+- **Keep as Viewer** covers all affected tasks, including hidden tasks and
+  those beyond the first 120. Each person keeps their tasks and gets an
+  individual Viewer grant on the whole project whose grant you remove.
+  For a member leaving or a team deletion, Qivo checks each person's own
+  tasks. It grants Viewer access to each task's project if shared directly
+  with the team, otherwise to its parent. The window shows where other
+  grants still allow edits.
+- **Reassign** moves all affected assignments and reviewer roles to one
+  person or clears them with **Unassigned**. Qivo disables this option
+  unless you can still edit every affected task after the removal.
+  An admin without that access can still use **Keep as Viewer** where
+  offered. The list of people who can take over includes only those
+  who will keep **User** or **Lead** access to every affected task's
+  project. It shows 25 at a time in name order, with search and **Load
+  more**. New assignees get an Inbox message by default. Followers who
+  choose **Other changes on tasks you follow** also get an update.
+
+When you save, Qivo checks the tasks, the people losing access and the
+person you chose to take over. Qivo checks that person even if editing
+has paused or the last task became **Done**. If an invitation address
+changed during review or while Qivo was saving, the removal stops.
+Check the names in the warning. If **Reassign** is still available but
+the person you chose has changed or is no longer eligible, choose again
+or select **Unassigned**.
+
+When you review a team grant removal or team deletion, Qivo checks that
+exactly the same people are affected when it saves. If the list changes,
+even while your request is on its way to Qivo, the removal stops. This
+also applies if editing has paused. Check the updated list before saving
+again. If no tasks remain or editing has paused for a team grant, select
+**Cancel** and start the removal again from Settings.
+
+If editing pauses during review and the invitation recipients are
+unchanged, an organization admin can still remove a grant or member.
+For a team grant, the same people must still be affected. Saving then
+removes the access and leaves the tasks in place. Team deletion waits
+until editing resumes.
+
+While editing is enabled, Qivo saves the removal and your choice together.
+If it can't check or save the whole change, it explains why and removes
+nothing.
+
+- **Reassign** is unavailable above 120 tasks. Even fewer may be too
+  many to save at once. Reassign some tasks first or, if available,
+  choose **Keep as Viewer** and reassign them later.
+- Both options are disabled if more than 700 active team members are
+  assigned to or reviewing open tasks in the projects being checked.
+  Each person counts once, even if they keep access.
+  Before removing access, finish or reassign work so at most 700 members
+  have open tasks. Ask a project lead with access for help if needed.
+- If there are too many Viewer grants to save or too many people and
+  tasks to check at once, remove fewer people at a time or reassign
+  some tasks first.
 
 Only organization admins and the named project lead can manage sharing and
 invitations, and only people can change sharing, never agents. Renaming,
@@ -198,6 +236,10 @@ the lead role, and the higher access wins. Once the project exists, its
 settings show you only as **Lead**. If someone else later becomes lead, you
 keep **User** access.
 
+If someone you selected can no longer lead the project or receive the
+access you chose, Qivo keeps your draft. Check the selection and choose
+an eligible person or remove the grant before creating the project.
+
 The dialog footer warns you before you create the project:
 
 - When someone else leads and you are not an organization admin, it names
@@ -238,12 +280,17 @@ created. You don't have access to it.**
 ## People outside your organization
 
 Invite a guest by email in project settings, choosing **Viewer** or **User**.
+Under **Sign-in method for new guests**, leave **Any method** or require
+**Microsoft** (work or school) or **Google** (Google Workspace). A matching
+[domain rule](./organization-and-team-settings.md#sign-in) locks the choice.
+Sharing another project with an existing user leaves their sign-in method
+unchanged.
+
 When you paste a name together with its address, as a mail program copies
 it, the field keeps only the address.
 Qivo emails them an invitation to join your organization as a guest, and
 says once the email went out. If it could not be sent, a line under the form
-says so. Check the address. They can join later by creating an account with it,
-once Qivo can email them. An organization can send up to 50 invitation emails
+says so. Check the address. An organization can send up to 50 invitation emails
 an hour. When the email was held back by that limit or could not be sent,
 **Send invitation** beside that line emails it again, or **Send after 14:10** says
 when the hour frees a send. Organization admins can use it, and so can the
@@ -265,9 +312,11 @@ Guests cannot manage the label list, join teams, create top-level projects,
 or open Organization settings or billing. They appear in the separate
 **Guests** list.
 
-An invitation waits until the person signs in with its email address.
-Existing users see the project on their next visit, without a second account
-or acceptance step. Shared projects appear in their sidebar among their own
+An invitation waits until the person signs in with its email address and
+meets any [sign-in requirement](./working-together.md#required-sign-ins)
+for the inviting organization. They can use their existing Qivo account
+without a separate acceptance step, even if the invitation email didn't
+arrive. Shared projects appear in their sidebar among their own
 projects, each with the inviting organization's name. Revoking access
 removes the project unless another grant still gives access.
 
@@ -282,4 +331,7 @@ already uses Qivo**. Ask your organization's admin for an invitation to join it.
 If you create your own organization, you become its first admin, with an
 initial team. Invitations to other organizations then add guest access
 alongside your home organization. Team memberships from such an invitation
-end, because guests cannot join teams.
+end, because guests cannot join teams. You can have only one home
+organization. Before another organization can make you a member or admin,
+your original home membership must end. Deactivating it keeps that
+membership.

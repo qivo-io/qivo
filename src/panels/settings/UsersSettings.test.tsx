@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { createHash } from 'node:crypto'
-import { getFunctionName } from 'convex/server'
+import { getFunctionName, makeFunctionReference } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act, Profiler, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { NO_PASSWORD_LOGIN } from '../../../convex/lib/email'
 import { CHOSEN_TEAM_GONE, LIMITS } from '../../../convex/lib/limits'
+import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import { limitSentence, sentence } from '../../lib/fieldLimits'
 import type { InviteDeliveryRow } from '../../lib/inviteDeliveries'
@@ -31,6 +32,7 @@ import { isTeamSettingsRead, teamSettingsServer } from '../../store/teamSettings
    agent, and Anna, invited at a Unicode domain. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
+const invitationAccess = vi.fn()
 vi.mock('../../lib/convex', async () => ({
   convex: network,
   live: (await import('../../store/guard/liveDouble.setup')).liveOver(network),
@@ -67,9 +69,14 @@ let me: Profile
 let server: ReturnType<typeof peopleSettingsServer>
 let teamReads: ReturnType<typeof teamSettingsServer>
 let force: ForcedPeopleSettings
-let extra: { keys: StandInKey[]; deliveries: InviteDeliveryRow[] }
+let extra: {
+  keys: StandInKey[]
+  deliveries: InviteDeliveryRow[]
+  methods: Map<string, SignInMethod>
+}
 let pending: Pending[]
 let publish: (value: Snapshot) => void
+let publishDomains: (domains: { domain: string; method: 'microsoft' | 'google' }[]) => void
 let container: HTMLDivElement
 let root: Root
 
@@ -117,7 +124,7 @@ async function load(build: (s: Snapshot) => void = () => {}) {
   )
   build(snap)
   force = {}
-  extra = { keys: [], deliveries: [] }
+  extra = { keys: [], deliveries: [], methods: new Map() }
   pending = []
   server = peopleSettingsServer(
     () => snap,
@@ -125,14 +132,21 @@ async function load(build: (s: Snapshot) => void = () => {}) {
     () => extra,
   )
   teamReads = teamSettingsServer(() => snap)
+  invitationAccess.mockReset().mockResolvedValue(null)
   network.query.mockImplementation((ref, args) => {
     const name = getFunctionName(ref)
+    if (name === 'profiles:invitationAccess') return invitationAccess(args)
     if (isPeopleSettingsRead(name)) return server.query(name, args)
     if (isTeamSettingsRead(name)) return teamReads.query(name, args)
     return Promise.resolve([])
   })
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
+    if (name === 'signIn:domains') {
+      publishDomains = next
+      next([{ domain: 'company.test', method: 'microsoft' }])
+      return () => {}
+    }
     if (isPeopleSettingsRead(name)) return server.watch(name, args, next, fail)
     if (name === 'billing:status') {
       next({ writable: true })
@@ -237,6 +251,30 @@ async function render(page: () => React.ReactNode) {
 
 /* Renders the Users page. */
 const show = () => render(() => <pages.users.OrgUsersPage setPage={vi.fn()} />)
+
+async function invitationServer(email: string, canCreateProjects = false) {
+  const { as, newT, plantSeat, withOrg } = await import('../../../convex/tests/helpers.setup')
+  const t = newT()
+  const { admin, org } = await withOrg(t)
+  const seat = await plantSeat(t, {
+    org_id: org.id,
+    email,
+    can_create_projects: canCreateProjects || undefined,
+  })
+  const caller = as(t, admin)
+  return async (...writes: Pending[]) => {
+    for (const { name, args } of writes) {
+      await caller.mutation(makeFunctionReference<'mutation'>(name), {
+        ...args,
+        org_id: org.id,
+        id: seat.id,
+      })
+    }
+    const saved = await t.run((ctx) => ctx.db.get(seat._id))
+    if (!saved) throw new Error('Missing invitation')
+    return saved
+  }
+}
 
 function find<T extends Element = HTMLElement>(selector: string, within: ParentNode = container) {
   const element = within.querySelector<T>(selector)
@@ -566,7 +604,10 @@ describe('the list', () => {
     expect(again.disabled).toBe(false)
     expect(again.hasAttribute('data-user-waiting')).toBe(false)
     await click(again)
-    expect(sentNames()).toContain('invites:sendAgain')
+    expect(pending.at(-1)).toMatchObject({
+      name: 'invites:sendAgain',
+      args: { org_id: org, profile_id: 'abby', expected_email: 'abby@example.test' },
+    })
     const right = find<HTMLButtonElement>('[data-can-create-projects="abby"]')
     expect(right.disabled).toBe(false)
     await click(right)
@@ -778,6 +819,7 @@ describe('kept rows', () => {
 
   it('keeps a kept row inactive when a role change follows its deactivation before either answers', async () => {
     await load((s) => s.profiles.push(...people(30)))
+    const apply = await invitationServer('zed@example.test')
     await show()
     await type(find<HTMLInputElement>('input[aria-label="New person name"]'), 'Zed New')
     await type(find<HTMLInputElement>('[data-add-email]'), 'zed@example.test')
@@ -799,21 +841,23 @@ describe('kept rows', () => {
       await settle()
     }
     await choose('inactive')
-    const deactivation = pending.at(-1)
+    const deactivation = pending[1]
     expect(deactivation).toMatchObject({ name: 'profiles:deactivate', args: { id } })
     // the row still shows them active, so the role goes out alone
     await choose('viewer')
-    const update = pending.at(-1)
+    const update = pending[2]
     expect(update).toMatchObject({ name: 'profiles:update', args: { id } })
-    expect(update?.args.patch).toEqual({ org_role: 'viewer' })
-    // the server stores both, then answers them
+    expect(update.args.patch).toEqual({ org_role: 'viewer' })
+    const saved = await act(() => apply(deactivation, update))
+    expect(saved).toMatchObject({ active: false, org_role: 'viewer' })
+    expect(update.args.expected_invitation).toMatchObject({ active: false })
     Object.assign(snap.profiles.find((p) => p.id === id) ?? {}, {
-      active: false,
-      org_role: 'viewer',
+      active: saved.active,
+      org_role: saved.org_role,
     })
     await act(async () => server.rerun())
-    await act(async () => deactivation?.resolve(null))
-    await act(async () => update?.resolve(null))
+    await act(async () => deactivation.resolve(null))
+    await act(async () => update.resolve(null))
     await settle()
     // the kept row shows what the server holds, an inactive Viewer
     expect(keptRows()).toEqual([[id, 'added']])
@@ -908,7 +952,7 @@ describe('kept rows', () => {
     const sent = (id: string) =>
       pending.find((p) => p.name === 'profiles:update' && p.args.id === id)
     expect(sent('p00')?.args).toMatchObject({ patch: { name: 'Paula New' } })
-    expect(sent('anna')?.args).toMatchObject({ patch: { email: 'anna.new@example.test' } })
+    expect(sent('anna')?.args.patch).toEqual({ email: 'anna.new@example.test' })
     // both read as saved, but the rows wait for the server's answers
     expect(pageRows()).toEqual([me.id])
     expect(keptRows().sort()).toEqual(
@@ -972,22 +1016,81 @@ describe('kept rows', () => {
     expect(find('[data-agent-keys="atlas"] [data-fresh-key]').textContent).toBe(secret)
   })
 
-  it('hides a row removed here while its removal is on its way, and shows it again after a refusal', async () => {
-    await load((s) => s.profiles.push(...people(3)))
+  it.each(['user', 'guest'] as const)(
+    'requires two new presses to remove a corrected %s invitation',
+    async (org_role) => {
+      await load((s) => {
+        s.profiles.push(person('lee', 'Lee Park', { org_role, auth_user_id: undefined }))
+      })
+      await show()
+      const lee = snap.profiles.find((p) => p.id === 'lee')
+      if (!lee) throw new Error('Missing invitation')
+      const remove = find<HTMLButtonElement>('[data-user-row="lee"] button[aria-label^="Remove"]')
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      await act(async () => remove.click())
+      expect(remove.textContent).toContain('Delete?')
+      lee.email = 'lee.park@example.test'
+      await act(async () => server.rerun())
+      vi.advanceTimersByTime(1000)
+      await act(async () => remove.click())
+      expect(pending).toHaveLength(0)
+      expect(remove.textContent).toContain('Delete?')
+      vi.advanceTimersByTime(1000)
+      await act(async () => remove.click())
+      expect(pending).toMatchObject([
+        {
+          name: 'profiles:remove',
+          args: { id: 'lee', expected_invitation_email: 'lee.park@example.test' },
+        },
+      ])
+    },
+  )
+
+  it('disarms removal when an invitation is claimed at the same address', async () => {
+    await load()
     await show()
-    const remove = () =>
-      find(
-        '[data-user-row="p01"] button[aria-label*="Remove from the organization"], [data-user-row="p01"] button[aria-label="Click again to confirm removal"]',
-      )
-    await click(remove())
-    await act(async () => await new Promise((r) => setTimeout(r, 550)))
-    await click(remove())
-    expect(has('[data-user-row="p01"]')).toBe(false)
-    const sent = pending.find((p) => p.name === 'profiles:remove')
-    await act(async () => sent?.reject(new ConvexError({ code: 'rule', message: 'not now' })))
-    await settle()
-    expect(has('[data-user-row="p01"]')).toBe(true)
+    const anna = snap.profiles.find((p) => p.id === 'anna')
+    if (!anna) throw new Error('Missing invitation')
+    const remove = find<HTMLButtonElement>('[data-user-row="anna"] button[aria-label^="Remove"]')
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    await act(async () => remove.click())
+    anna.auth_user_id = 'joined'
+    await act(async () => server.rerun())
+    vi.advanceTimersByTime(1000)
+    await act(async () => remove.click())
+    expect(pending).toHaveLength(0)
+    expect(remove.textContent).toContain('Delete?')
+    vi.advanceTimersByTime(1000)
+    await act(async () => remove.click())
+    expect(pending[0].args).toEqual({ org_id: anna.org_id, id: 'anna' })
   })
+
+  it.each(['user', 'guest'] as const)(
+    'hides a removed %s and restores the row on refusal without losing keyboard focus',
+    async (org_role) => {
+      await load((s) => {
+        s.profiles.push(person('lee', 'Lee Park', { org_role }))
+      })
+      await show()
+      const remove = find<HTMLButtonElement>('[data-user-row="lee"] button[aria-label^="Remove"]')
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      await act(async () => remove.focus())
+      await act(async () => remove.click())
+      expect(document.activeElement).toBe(remove)
+      vi.advanceTimersByTime(1000)
+      await act(async () => remove.click())
+      expect(has('[data-user-row="lee"]')).toBe(false)
+      expect(document.activeElement).toBe(find('[data-users-search]'))
+      expect(pending[0]).toMatchObject({ name: 'profiles:remove', args: { id: 'lee' } })
+      const next = find<HTMLInputElement>('[data-user-name="anna"]')
+      await act(async () => next.focus())
+      await act(async () =>
+        pending[0].reject(new ConvexError({ code: 'rule', message: 'Cannot remove Lee' })),
+      )
+      expect(has('[data-user-row="lee"]')).toBe(true)
+      expect(document.activeElement).toBe(next)
+    },
+  )
 })
 
 /* ------------------------------------------------------- the last admin */
@@ -1357,6 +1460,29 @@ describe('guests', () => {
 /* ---------------------------------------------------------- invitations */
 
 describe('invitation labels', () => {
+  it('only offers a guest a resend for the address shown on the row', async () => {
+    await load((s) =>
+      s.profiles.push(person('gail', 'Gail Guest', { org_role: 'guest', auth_user_id: undefined })),
+    )
+    extra.deliveries.push({
+      profile_id: 'gail',
+      email: 'other@example.test',
+      state: 'unsent',
+      since: '2026-10-01T10:00:00.000Z',
+      free_at: null,
+    })
+    await show()
+    expect(has('[data-invite-again="gail"]')).toBe(false)
+    expect(find('[data-invite-for="gail"]').textContent).toBe("couldn't check invitation")
+    extra.deliveries[0].email = 'gail@example.test'
+    await act(async () => server.rerun())
+    await click(find('[data-invite-again="gail"]'))
+    expect(pending[0]).toMatchObject({
+      name: 'invites:sendAgain',
+      args: { profile_id: 'gail', expected_email: 'gail@example.test' },
+    })
+  })
+
   it('reads one invitation row per pending seat on screen, in one read', async () => {
     await load()
     extra.deliveries.push({
@@ -1401,7 +1527,7 @@ describe('invitation labels', () => {
           {seats.map((seat) => (
             <pages.controls.InviteLabel
               key={seat.id}
-              user={{ id: seat.id, orgId: store.P.homeOrg }}
+              user={{ id: seat.id, orgId: store.P.homeOrg, email: seat.email }}
             />
           ))}
         </pages.invites.InviteRows.Provider>
@@ -1983,11 +2109,233 @@ describe('New key', () => {
   })
 })
 
+const dialog = () => find('[role="alertdialog"]', document)
+const action = (label: string) => {
+  const button = [...dialog().querySelectorAll('button')].find((b) => b.textContent === label)
+  if (!button) throw new Error(`Missing ${label}`)
+  return button
+}
+
+async function choose(field: HTMLSelectElement, value: SignInMethod | 'viewer' | 'inactive') {
+  await act(async () => {
+    field.focus()
+    field.value = value
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+describe('individual sign-in', () => {
+  const method = (name: string) =>
+    find<HTMLSelectElement>(`[aria-label="Sign-in method for ${name}"]`)
+
+  it('keeps focus in the row while a direct invitation save waits or fails', async () => {
+    await load()
+    await show()
+    const field = method('Anna Berg')
+    const name = find<HTMLInputElement>('input[data-user-name="anna"]')
+    await choose(field, 'microsoft')
+    expect(field.disabled).toBe(true)
+    expect(document.activeElement).toBe(name)
+    await act(async () =>
+      pending[0].reject(new ConvexError({ code: 'rule', message: 'Invitation changed' })),
+    )
+    expect(field.disabled).toBe(false)
+    expect(document.activeElement).toBe(name)
+    await choose(field, 'google')
+    const search = find<HTMLInputElement>('[data-users-search]')
+    await act(async () => search.focus())
+    await act(async () => pending[1].resolve(null))
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('keeps focus in a guest row when the domain locks the focused method', async () => {
+    await load((s) =>
+      s.profiles.push(person('lee', 'Lee Park', { org_role: 'guest', auth_user_id: undefined })),
+    )
+    await show()
+    const field = method('Lee Park')
+    await act(async () => field.focus())
+    await act(async () => publishDomains([{ domain: 'example.test', method: 'google' }]))
+    expect(field.disabled).toBe(true)
+    expect(document.activeElement).toBe(find('[data-plannable-for="lee"]'))
+  })
+
+  it('blocks an invitation confirmation if the guest has since joined with the same method', async () => {
+    const guest = { org_role: 'guest', auth_user_id: undefined } as const
+    await load((s) => s.profiles.push(person('lee', 'Lee Park', guest)))
+    extra.methods.set('lee', 'microsoft')
+    await show()
+    const field = method('Lee Park')
+    await choose(field, 'any')
+    expect(pending).toHaveLength(0)
+    expect(dialog().textContent).toContain('lee@example.test')
+    await click(action('Cancel'))
+    expect(field.value).toBe('microsoft')
+    await choose(field, 'any')
+    const lee = snap.profiles.find((p) => p.id === 'lee')
+    if (!lee) throw new Error('Missing guest')
+    lee.auth_user_id = 'joined'
+    await act(async () => server.rerun())
+    expect(action('Allow any method').disabled).toBe(true)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+  })
+
+  it('warns before allowing passwords, shows a refusal and locks the new domain requirement', async () => {
+    await load((s) => s.profiles.push(person('ina', 'Ina Berg')))
+    extra.methods.set('ina', 'google')
+    await show()
+    const field = method('Ina Berg')
+    expect(field.value).toBe('google')
+    await choose(field, 'any')
+    expect(dialog().textContent).toContain('ina@example.test')
+    expect(dialog().textContent).toContain('password')
+    await click(action('Cancel'))
+    expect(document.activeElement).toBe(field)
+    expect(field.value).toBe('google')
+    expect(pending).toHaveLength(0)
+    await choose(field, 'any')
+    await click(action('Allow any method'))
+    expect(pending).toMatchObject([
+      {
+        name: 'signIn:setIndividual',
+        args: { org_id: me.org_id, profile_id: 'ina', method: 'any', expected: 'google' },
+      },
+    ])
+    const message = 'A domain requirement now applies.'
+    await act(async () => pending[0].reject(new ConvexError({ code: 'rule', message })))
+    expect(find('[role="alert"]', dialog()).textContent).toBe(message)
+    expect(field.value).toBe('google')
+    await act(async () => publishDomains([{ domain: 'example.test', method: 'microsoft' }]))
+    expect(action('Allow any method').disabled).toBe(true)
+    await click(action('Cancel'))
+    expect(field.value).toBe('microsoft')
+    expect(field.disabled).toBe(true)
+    expect(find('[data-user-row="ina"]').contains(document.activeElement)).toBe(true)
+  })
+
+  it('blocks stale confirmations and warns before switching a guest’s work account', async () => {
+    await load((s) => s.profiles.push(person('lee', 'Lee Park', { org_role: 'guest' })))
+    await show()
+    expect(has('[aria-label="Sign-in method for Atlas"]')).toBe(false)
+    const field = method('Lee Park')
+    await choose(field, 'microsoft')
+    extra.methods.set('lee', 'google')
+    await act(async () => server.rerun())
+    expect(action('Require Microsoft').disabled).toBe(true)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+    expect(field.value).toBe('google')
+    await choose(field, 'microsoft')
+    expect(dialog().textContent).toContain('personal tokens')
+    expect(dialog().textContent).toContain('personal agent keys')
+    expect(dialog().textContent).toContain('assistant')
+    await click(action('Require Microsoft'))
+    expect(pending).toMatchObject([
+      {
+        name: 'signIn:setIndividual',
+        args: { org_id: me.org_id, profile_id: 'lee', method: 'microsoft', expected: 'google' },
+      },
+    ])
+    extra.methods.set('lee', 'microsoft')
+    await act(async () => server.rerun())
+    await act(async () => pending[0].resolve(null))
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(field.value).toBe('microsoft')
+  })
+
+  it('asks the admin to prove their new work account with the issued ticket before switching', async () => {
+    await load(() => {
+      me.email = 'planner@example.test'
+    })
+    extra.methods.set(me.id, 'microsoft')
+    const { WorkSignInContext } = await import('../../lib/workSignIn')
+    const start = vi.fn()
+    await render(() => (
+      <WorkSignInContext.Provider value={{ required: false, start }}>
+        <pages.users.OrgUsersPage setPage={vi.fn()} />
+      </WorkSignInContext.Provider>
+    ))
+    const field = method('Planner')
+    expect(field.value).toBe('microsoft')
+    await choose(field, 'google')
+    expect(pending).toHaveLength(0)
+    await click(action('Sign in with Google'))
+    expect(pending).toMatchObject([
+      {
+        name: 'signIn:setIndividual',
+        args: { org_id: me.org_id, profile_id: me.id, method: 'google', expected: 'microsoft' },
+      },
+    ])
+    expect(start).not.toHaveBeenCalled()
+    await act(async () => pending[0].resolve({ ticket: 'verify-me' }))
+    expect(start).toHaveBeenCalledExactlyOnceWith('google', 'verify-me')
+    expect(field.value).toBe('microsoft')
+  })
+})
+
 /* ----------------------------------------------------------- Add person */
 
 describe('Add person', () => {
   const nameInput = () => find<HTMLInputElement>('input[aria-label="New person name"]')
   const addButton = () => find<HTMLButtonElement>('[data-add-user]')
+
+  it('locks the domain choice and lets an admin correct a newly invited person’s own method', async () => {
+    await load()
+    await show()
+    const email = find<HTMLInputElement>('[data-add-email]')
+    await type(nameInput(), 'Ina Berg')
+    await type(email, 'ina@COMPANY.test')
+    const method = find<HTMLSelectElement>('[aria-label="New person sign-in method"]')
+    expect(method.value).toBe('microsoft')
+    expect(method.disabled).toBe(true)
+    await type(email, 'ina@example.test')
+    expect(method.value).toBe('any')
+    expect(method.disabled).toBe(false)
+    await act(async () => {
+      method.value = 'google'
+      method.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await click(addButton())
+    const create = pending.find((p) => p.name === 'profiles:create')
+    expect(create?.args).toMatchObject({ email: 'ina@example.test', sign_in_method: 'google' })
+    const invited = person(String(create?.args.id), 'Ina Berg', {
+      auth_user_id: undefined,
+      email: 'ina@example.test',
+    })
+    extra.methods.set(invited.id, 'google')
+    snap.profiles.push(invited)
+    await act(async () => server.rerun())
+    await act(async () => create?.resolve(null))
+    expect(method.value).toBe('any')
+    const edit = find<HTMLSelectElement>('[aria-label="Sign-in method for Ina Berg"]')
+    expect(edit.value).toBe('google')
+    await act(async () => {
+      edit.value = 'any'
+      edit.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(sentNames()).not.toContain('profiles:update')
+    expect(dialog().textContent).toContain('new invitation')
+    expect(dialog().textContent).toContain('password')
+    await click(action('Allow any method'))
+    expect(pending.at(-1)).toMatchObject({
+      name: 'profiles:update',
+      args: {
+        id: create?.args.id,
+        patch: { sign_in_method: 'any' },
+        expected: { sign_in_method: 'google' },
+        expected_invitation: {
+          email: 'ina@example.test',
+          org_role: 'user',
+          sign_in_method: 'google',
+        },
+      },
+    })
+    extra.methods.delete(invited.id)
+    await act(async () => server.rerun())
+    await act(async () => pending.at(-1)?.resolve(null))
+    expect(edit.value).toBe('any')
+  })
 
   it('counts a name as the server stores it, with whitespace runs collapsed', async () => {
     await load()
@@ -2460,6 +2808,763 @@ describe('Add person: weekly hours and teams', () => {
 })
 
 describe("An invitation's address", () => {
+  const rule = { domain: 'xn--bcher-kva.de', method: 'google' } as const
+  const edit = async (submit = false, email = 'anna@example.test') => {
+    const field = find<HTMLInputElement>('input[data-user-email="anna"]')
+    await act(async () => field.focus())
+    await type(field, email)
+    if (submit) {
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      await act(async () => field.dispatchEvent(enter))
+      expect(enter.defaultPrevented).toBe(true)
+    } else await act(async () => field.blur())
+    return field
+  }
+  const choice = () => find<HTMLSelectElement>('select', dialog())
+  const invitation = () => {
+    const anna = snap.profiles.find((p) => p.id === 'anna')
+    if (!anna) throw new Error('Missing invitation')
+    return anna
+  }
+  const refuse = async () => {
+    await act(async () =>
+      pending.at(-1)?.reject(new ConvexError({ code: 'rule', message: 'Address in use' })),
+    )
+  }
+  const retry = async (field: HTMLInputElement) => {
+    await act(async () => {
+      field.focus()
+      field.blur()
+    })
+  }
+
+  it('blocks removal until a rejected address edit is resolved and requires a fresh press', async () => {
+    await load()
+    await show()
+    const remove = find<HTMLButtonElement>('[data-user-row="anna"] button[aria-label^="Remove"]')
+    await click(remove)
+    const field = await edit()
+    expect(remove.disabled).toBe(true)
+    await refuse()
+    expect(field.value).toBe('anna@example.test')
+    expect(remove.disabled).toBe(true)
+    await act(async () => field.focus())
+    await type(field, '')
+    await act(async () => field.blur())
+    expect(field.value).toBe('anna@xn--bcher-kva.de')
+    expect(remove.disabled).toBe(false)
+    expect(remove.textContent).not.toContain('Delete?')
+  })
+
+  it('only transfers existing access to the corrected address after confirmation', async () => {
+    await load()
+    invitationAccess.mockResolvedValue('membership')
+    await show()
+    expect(invitationAccess).not.toHaveBeenCalled()
+    const field = await edit(true, 'Anna@COMPANY.test')
+    expect(pending).toHaveLength(0)
+    expect(invitationAccess).toHaveBeenCalledWith({
+      org_id: store.P.homeOrg,
+      profile_id: 'anna',
+      email: 'anna@xn--bcher-kva.de',
+      new_email: 'anna@company.test',
+    })
+    expect(dialog().textContent).toContain('anna@xn--bcher-kva.de')
+    expect(dialog().textContent).toContain('anna@company.test')
+    expect(dialog().textContent).toMatch(/project or team access/i)
+    expect(dialog().textContent).toContain('Deleted items')
+    expect(dialog().textContent).toContain('Guests cannot join teams')
+    await click(action('Cancel'))
+    expect(field.value).toBe('anna@xn--bcher-kva.de')
+    expect(document.activeElement).toBe(field)
+    expect(pending).toHaveLength(0)
+    await edit(false, 'anna@company.test')
+    await click(action('Transfer access'))
+    expect(pending).toMatchObject([
+      {
+        name: 'profiles:update',
+        args: {
+          patch: { email: 'anna@company.test' },
+          expected_invitation: { new_domain_method: 'microsoft' },
+          access_confirmation: 'membership',
+        },
+      },
+    ])
+    expect(pending[0].args.patch).toEqual({ email: 'anna@company.test' })
+  })
+
+  it('does not promise email for an inactive invitation at either confirmation', async () => {
+    await load(() => {
+      invitation().active = false
+    })
+    invitationAccess.mockResolvedValue('projects')
+    await show()
+    await act(async () => publishDomains([rule]))
+    await edit()
+    expect(dialog().textContent).toContain('Google Workspace')
+    expect(dialog().textContent).toContain('won’t send an invitation while this user is Inactive')
+    await click(action('Require Google'))
+    expect(dialog().textContent).toContain('Transfer access?')
+    expect(dialog().textContent).not.toContain('new invitation')
+    expect(pending).toHaveLength(0)
+  })
+
+  it('confirms both allowing any method and transferring existing access', async () => {
+    await load()
+    invitationAccess.mockResolvedValue('projects')
+    await show()
+    await act(async () => publishDomains([rule]))
+    await edit()
+    await choose(choice(), 'any')
+    await click(action('Allow any method'))
+    expect(pending).toHaveLength(0)
+    expect(dialog().textContent).toContain('anna@xn--bcher-kva.de')
+    expect(dialog().textContent).toContain('anna@example.test')
+    expect(document.activeElement).toBe(action('Cancel'))
+    await click(action('Transfer access'))
+    expect(pending).toMatchObject([
+      {
+        args: {
+          patch: { email: 'anna@example.test', sign_in_method: 'any' },
+          expected: { sign_in_method: 'google' },
+          access_confirmation: 'projects',
+        },
+      },
+    ])
+    expect(invitationAccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires fresh confirmation after a refused transfer', async () => {
+    await load()
+    invitationAccess.mockResolvedValueOnce('first').mockResolvedValueOnce('changed')
+    await show()
+    const field = await edit()
+    await click(action('Transfer access'))
+    await act(async () =>
+      pending[0].reject(new ConvexError({ code: 'rule', message: 'Access changed' })),
+    )
+    expect(field.value).toBe('anna@example.test')
+    expect(invitationAccess).toHaveBeenCalledTimes(1)
+    await retry(field)
+    expect(pending).toHaveLength(1)
+    await click(action('Transfer access'))
+    expect(pending.map((p) => p.args.access_confirmation)).toEqual(['first', 'changed'])
+  })
+
+  it('ignores a late access check after editing and saves only the new draft without access', async () => {
+    await load()
+    let answer!: (result: string) => void
+    invitationAccess.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    await show()
+    const field = await edit()
+    expect(pending).toHaveLength(0)
+    await act(async () => field.focus())
+    await type(field, 'corrected@example.test')
+    await act(async () => answer('stale'))
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(document.activeElement).toBe(field)
+    await act(async () => field.blur())
+    expect(pending).toMatchObject([{ args: { patch: { email: 'corrected@example.test' } } }])
+    expect(pending[0].args).not.toHaveProperty('access_confirmation')
+  })
+
+  it('keeps the draft on an access check failure and stops on a conflicting address', async () => {
+    await load()
+    let answer!: (result: null) => void
+    invitationAccess
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    await show()
+    const field = await edit()
+    expect(pending).toHaveLength(0)
+    expect(field.value).toBe('anna@example.test')
+    expect(window.showToast).toHaveBeenCalledWith(expect.stringMatching(/check.*access/i), 'error')
+    expect(document.activeElement).toBe(field)
+    await retry(field)
+    invitation().email = 'elsewhere@example.test'
+    await act(async () => server.rerun())
+    await act(async () => answer(null))
+    expect(find('[data-user-row="anna"]').textContent).toContain('elsewhere@example.test')
+    expect(pending).toHaveLength(0)
+  })
+
+  it.each([false, true])(
+    'saves Viewer with a project creation change pending (reversed: %s)',
+    async (reverse) => {
+      await load((s) => {
+        s.orgs[0].project_creators = 'selected'
+      })
+      await show()
+      const box = find('[data-can-create-projects="anna"]')
+      await click(box)
+      if (reverse) {
+        await click(box)
+        invitation().can_create_projects = true
+        await act(async () => server.rerun())
+        await act(async () => pending[0].resolve(null))
+      }
+      await choose(find('[data-user-role="anna"]'), 'viewer')
+      const apply = await invitationServer('anna@xn--bcher-kva.de')
+      const saved = await apply(...pending)
+      expect(saved).toMatchObject({ org_role: 'viewer', active: true })
+      expect(saved.can_create_projects).toBeUndefined()
+      expect(pending.at(-1)?.args.expected_invitation).toMatchObject({
+        can_create_projects: !reverse,
+      })
+    },
+  )
+
+  it('keeps checking a refused address against other changes while deactivation saves', async () => {
+    await load()
+    await show()
+    await edit(false, 'taken@example.test')
+    await refuse()
+    await choose(find('[data-user-role="anna"]'), 'inactive')
+    invitation().active = false
+    invitation().can_create_projects = true
+    await act(async () => server.rerun())
+    await act(async () => pending[1].resolve(null))
+    const field = await edit(false, 'corrected@example.test')
+    expect(pending).toHaveLength(2)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    await retry(field)
+    expect(pending[2].args.expected_invitation).toMatchObject({
+      active: false,
+      can_create_projects: true,
+    })
+  })
+
+  it('saves the first correction after revoking project creation and deactivating a refused invitation', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    invitation().can_create_projects = true
+    await show()
+    await edit(false, 'taken@example.test')
+    await refuse()
+    await click(find('[data-can-create-projects="anna"]'))
+    await choose(find('[data-user-role="anna"]'), 'inactive')
+    const apply = await invitationServer('anna@xn--bcher-kva.de', true)
+    const saved = await apply(pending[1], pending[2])
+    invitation().active = saved.active
+    invitation().can_create_projects = saved.can_create_projects
+    await act(async () => server.rerun())
+    await act(async () => {
+      pending[1].resolve(null)
+      pending[2].resolve(null)
+    })
+    await edit(false, 'corrected@example.test')
+    expect(pending).toHaveLength(4)
+    expect(pending[3].args.expected_invitation).toMatchObject({
+      active: false,
+      can_create_projects: false,
+    })
+    expect(await apply(pending[3])).toMatchObject({
+      email: 'corrected@example.test',
+      active: false,
+    })
+  })
+
+  it.each([true, false])('blocks a stale role choice when active becomes %s', async (active) => {
+    await load()
+    invitation().active = !active
+    await show()
+    const role = find<HTMLSelectElement>('[data-user-role="anna"]')
+    await act(async () => role.focus())
+    invitation().active = active
+    await act(async () => server.rerun())
+    const promote = () =>
+      act(async () => {
+        role.value = 'admin'
+        role.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    await promote()
+    expect(pending).toHaveLength(0)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    await act(async () => role.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true })))
+    await promote()
+    expect(pending[0].args.expected_invitation).toMatchObject({
+      active,
+      can_create_projects: false,
+    })
+    expect(pending[0].args.patch).toEqual(
+      active ? { org_role: 'admin' } : { org_role: 'admin', active: true },
+    )
+  })
+
+  it('rechecks project creation while correcting an address and after a refusal', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    await show()
+    const field = find<HTMLInputElement>('input[data-user-email="anna"]')
+    await act(async () => field.focus())
+    await type(field, 'new@example.test')
+    invitation().can_create_projects = true
+    await act(async () => server.rerun())
+    await act(async () => field.blur())
+    expect(pending).toHaveLength(0)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    await retry(field)
+    expect(pending[0].args.expected_invitation).toMatchObject({
+      active: true,
+      can_create_projects: true,
+    })
+    await refuse()
+    invitation().can_create_projects = undefined
+    await act(async () => server.rerun())
+    await retry(field)
+    expect(pending).toHaveLength(1)
+    expect(field.value).toBe('new@example.test')
+    await retry(field)
+    expect(pending[1].args.expected_invitation).toMatchObject({
+      active: true,
+      can_create_projects: false,
+    })
+  })
+
+  it('blocks an open address confirmation after a project creation grant', async () => {
+    await load()
+    await show()
+    await act(async () => publishDomains([rule]))
+    await edit()
+    invitation().can_create_projects = true
+    await act(async () => server.rerun())
+    expect(action('Require Google').disabled).toBe(true)
+    expect(find('[role="alert"]', dialog()).textContent).toMatch(/invitation.*changed/i)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+  })
+
+  it('blocks an open method confirmation after deactivation', async () => {
+    await load()
+    extra.methods.set('anna', 'google')
+    await show()
+    await choose(find('[aria-label="Sign-in method for Anna Berg"]'), 'any')
+    invitation().active = false
+    await act(async () => server.rerun())
+    expect(action('Allow any method').disabled).toBe(true)
+    expect(find('[role="alert"]', dialog()).textContent).toMatch(/invitation.*changed/i)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+  })
+
+  it('checks a refused correction against the role it began with and each change since review', async () => {
+    await load()
+    invitation().org_role = 'viewer'
+    await show()
+    const field = await edit(false, 'taken@example.test')
+    await refuse()
+    expect(field.value).toBe('taken@example.test')
+    await act(async () => field.focus())
+    await type(field, 'corrected@example.test')
+    invitation().org_role = 'admin'
+    await act(async () => server.rerun())
+    await act(async () => field.blur())
+    expect(pending).toHaveLength(1)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    invitation().org_role = 'viewer'
+    await act(async () => server.rerun())
+    await retry(field)
+    expect(pending).toHaveLength(1)
+    expect(field.value).toBe('corrected@example.test')
+    await retry(field)
+    expect(pending[1].args).toMatchObject({
+      patch: { email: 'corrected@example.test' },
+      expected_invitation: { org_role: 'viewer' },
+    })
+  })
+
+  it('keeps checking the destination policy after a wait for sign-in settings', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    await show()
+    const domains = network.onUpdate.mock.calls.find(
+      ([ref]) => getFunctionName(ref) === 'signIn:domains',
+    )
+    await act(async () => domains![3](new Error('Offline')))
+    expect(find<HTMLButtonElement>('[data-can-create-projects="anna"]').disabled).toBe(true)
+    const field = await edit()
+    expect(pending).toHaveLength(0)
+    await act(async () => publishDomains([{ domain: 'example.test', method: 'google' }]))
+    await retry(field)
+    expect(pending).toHaveLength(0)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    await retry(field)
+    expect(pending[0].args.expected_invitation).toMatchObject({ new_domain_method: 'google' })
+  })
+
+  it('keeps grants and resends off until the row shows the accepted address', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    extra.deliveries.push({
+      profile_id: 'anna',
+      email: 'anna@xn--bcher-kva.de',
+      state: 'held',
+      since: '2026-10-01T10:00:00.000Z',
+      free_at: null,
+    })
+    await show()
+    const blocked = () => [
+      find<HTMLOptionElement>('[data-user-role="anna"] option[value="admin"]').disabled,
+      find<HTMLSelectElement>('[aria-label="Sign-in method for Anna Berg"]').disabled,
+      find<HTMLButtonElement>('[data-can-create-projects="anna"]').disabled,
+      find<HTMLButtonElement>('[data-invite-again="anna"]').disabled,
+    ]
+    const field = await edit()
+    expect(blocked()).toEqual([true, true, true, true])
+    await act(async () => pending[0].resolve(null))
+    expect(field.value).toBe('anna@example.test')
+    expect(blocked()).toEqual([true, true, true, true])
+    invitation().email = 'anna@example.test'
+    await act(async () => server.rerun())
+    expect(has('[data-invite-again="anna"]')).toBe(false)
+    expect(find('[data-invite-for="anna"]').textContent).toBe("couldn't check invitation")
+    extra.deliveries[0].email = 'anna@example.test'
+    await act(async () => server.rerun())
+    expect(blocked()).toEqual([false, false, false, false])
+    await act(async () => publishDomains([{ domain: 'example.test', method: 'google' }]))
+    await click(find('[data-can-create-projects="anna"]'))
+    expect(pending[1].args.expected_invitation).toMatchObject({
+      email: 'anna@example.test',
+      original_domain_method: 'google',
+    })
+  })
+
+  it('allows deactivation but no promotion or reactivation until a refused draft is discarded', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    invitation().can_create_projects = true
+    await show()
+    const field = await edit(false, 'taken@example.test')
+    await refuse()
+    const role = find<HTMLSelectElement>('[data-user-role="anna"]')
+    const method = find<HTMLSelectElement>('[aria-label="Sign-in method for Anna Berg"]')
+    expect(method.disabled).toBe(true)
+    const name = find<HTMLInputElement>('input[data-user-name="anna"]')
+    await click(find('[data-can-create-projects="anna"]'))
+    expect(pending[1].args.patch).toEqual({ can_create_projects: false })
+    expect(pending[1].args).not.toHaveProperty('expected_invitation')
+    expect(document.activeElement).toBe(name)
+    expect(find<HTMLOptionElement>('[value="admin"]', role).disabled).toBe(true)
+    expect(role.disabled).toBe(false)
+    expect(find<HTMLOptionElement>('[value="inactive"]', role).disabled).toBe(false)
+    await act(async () => {
+      role.focus()
+      role.value = 'inactive'
+      role.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(pending[2]).toMatchObject({ name: 'profiles:deactivate', args: { id: 'anna' } })
+    invitation().active = false
+    await act(async () => server.rerun())
+    await act(async () => pending[2].resolve(null))
+    expect(role.disabled).toBe(true)
+    expect(document.activeElement).toBe(name)
+    expect(field.value).toBe('taken@example.test')
+    await act(async () => field.focus())
+    await type(field, '')
+    await act(async () => field.blur())
+    expect(field.value).toBe('anna@xn--bcher-kva.de')
+    expect(role.disabled).toBe(false)
+    expect(method.disabled).toBe(false)
+  })
+
+  it.each(['deactivate', 'revoke'] as const)(
+    'keeps focus and refuses to %s when a correction arrives during the choice',
+    async (action) => {
+      await load((s) => {
+        s.orgs[0].project_creators = 'selected'
+      })
+      invitation().can_create_projects = true
+      await show()
+      const role = find<HTMLSelectElement>('[data-user-role="anna"]')
+      const box = find('[data-can-create-projects="anna"]')
+      const field = action === 'deactivate' ? role : box
+      const reduce = () => (action === 'deactivate' ? choose(role, 'inactive') : click(box))
+      await act(async () => field.focus())
+      invitation().email = 'other@example.test'
+      await act(async () => server.rerun())
+      expect(document.activeElement).toBe(field)
+      await reduce()
+      expect(pending).toHaveLength(0)
+      expect(window.showToast).toHaveBeenLastCalledWith(
+        expect.stringMatching(/invitation.*changed/i),
+        'error',
+      )
+      expect(document.activeElement).toBe(field)
+      await reduce()
+      expect(pending[0].args.expected_invitation_email).toBe('other@example.test')
+    },
+  )
+
+  it('checks a fresh role choice against the corrected invitation while deactivation waits', async () => {
+    await load()
+    await show()
+    const role = find<HTMLSelectElement>('[data-user-role="anna"]')
+    await choose(role, 'inactive')
+    invitation().email = 'other@example.test'
+    await act(async () => server.rerun())
+    await choose(role, 'viewer')
+    expect(pending).toHaveLength(1)
+    await choose(role, 'viewer')
+    expect(pending[1].args.expected_invitation).toMatchObject({
+      email: 'other@example.test',
+      active: true,
+    })
+  })
+
+  it('does not show a pending project grant on the corrected invitation', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    await show()
+    const box = find('[data-can-create-projects="anna"]')
+    await click(box)
+    expect(box.getAttribute('aria-checked')).toBe('true')
+    invitation().email = 'other@example.test'
+    await act(async () => server.rerun())
+    expect(document.activeElement).toBe(box)
+    expect(box.getAttribute('aria-checked')).toBe('false')
+    await click(box)
+    expect(pending).toHaveLength(1)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+  })
+
+  it('checks the recipient and sign-in policy when promoting an invited person', async () => {
+    await load()
+    extra.methods.set('anna', 'microsoft')
+    await show()
+    await act(async () => publishDomains([rule]))
+    const role = find<HTMLSelectElement>('[data-user-role="anna"]')
+    await act(async () => {
+      role.value = 'admin'
+      role.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(pending[0].args.patch).toEqual({ org_role: 'admin' })
+    expect(pending[0].args.expected_invitation).toEqual({
+      email: 'anna@xn--bcher-kva.de',
+      org_role: 'user',
+      active: true,
+      can_create_projects: false,
+      sign_in_method: 'microsoft',
+      original_domain_method: 'google',
+    })
+  })
+
+  it.each([
+    ['role', '[data-user-role="anna"]', 'admin'],
+    ['method', '[aria-label="Sign-in method for Anna Berg"]', 'google'],
+  ])('blocks a %s choice if the recipient changes while choosing', async (_, selector, value) => {
+    await load()
+    await show()
+    const field = find<HTMLSelectElement>(selector)
+    const label = field.closest('label')
+    await act(async () => {
+      if (label) label.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      else field.focus()
+    })
+    invitation().email = 'other@example.test'
+    await act(async () => server.rerun())
+    await act(async () => {
+      const option = find(`option[value="${value}"]`, field)
+      option.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      option.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: field }))
+      field.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: option }))
+      field.value = value
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(pending).toHaveLength(0)
+    expect(window.showToast).toHaveBeenCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    await act(async () => {
+      field.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      field.value = value
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(pending[0].args.expected_invitation).toMatchObject({ email: 'other@example.test' })
+  })
+
+  it('blocks an address correction when the invitation is promoted during confirmation', async () => {
+    await load()
+    await show()
+    await act(async () => publishDomains([rule]))
+    await edit()
+    await choose(choice(), 'any')
+    const anna = snap.profiles.find((p) => p.id === 'anna')
+    if (!anna) throw new Error('Missing invitation')
+    anna.org_role = 'admin'
+    await act(async () => server.rerun())
+    expect(action('Allow any method').disabled).toBe(true)
+    expect(find('[role="alert"]', dialog()).textContent).toMatch(/invitation.*changed/i)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+  })
+
+  it('refuses to transfer a changed role while typing an unprotected address', async () => {
+    await load()
+    await show()
+    const field = find<HTMLInputElement>('input[data-user-email="anna"]')
+    await act(async () => field.focus())
+    await type(field, 'anna@example.test')
+    const anna = snap.profiles.find((p) => p.id === 'anna')
+    if (!anna) throw new Error('Missing invitation')
+    anna.org_role = 'admin'
+    await act(async () => server.rerun())
+    await act(async () => field.blur())
+    expect(pending).toHaveLength(0)
+    expect(field.value).toBe('anna@example.test')
+    expect(window.showToast).toHaveBeenCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+  })
+
+  it.each([false, true])('corrects Google to Gmail (domain rule %s)', async (locked) => {
+    await load()
+    extra.methods.set('anna', 'google')
+    await show()
+    if (locked) await act(async () => publishDomains([{ ...rule, method: 'microsoft' }]))
+    await edit(false, 'anna@gmail.com')
+    expect(pending).toHaveLength(0)
+    expect(choice().value).toBe('google')
+    await choose(choice(), 'any')
+    expect(dialog().textContent).toContain('anna@gmail.com')
+    expect(dialog().textContent).toContain('password')
+    expect(pending).toHaveLength(0)
+    await click(action('Allow any method'))
+    expect(pending).toMatchObject([
+      {
+        name: 'profiles:update',
+        args: {
+          id: 'anna',
+          patch: { email: 'anna@gmail.com', sign_in_method: 'any' },
+          expected: {
+            email: 'anna@xn--bcher-kva.de',
+            sign_in_method: locked ? 'microsoft' : 'google',
+          },
+          expected_invitation: {
+            email: 'anna@xn--bcher-kva.de',
+            org_role: 'user',
+            sign_in_method: 'google',
+            ...(locked ? { original_domain_method: 'microsoft' } : {}),
+          },
+        },
+      },
+    ])
+    await act(async () => pending[0].resolve(null))
+  })
+
+  it.each([
+    ['google', 'Require Google'],
+    ['microsoft', 'Require Microsoft'],
+  ] as const)(
+    'sends one invitation update requiring %s when leaving a company domain',
+    async (method, label) => {
+      await load()
+      await show()
+      await act(async () => publishDomains([rule]))
+      expect(find<HTMLSelectElement>('[aria-label="Sign-in method for Anna Berg"]').disabled).toBe(
+        true,
+      )
+      await edit(true)
+      expect(choice().value).toBe('google')
+      if (method !== 'google') await choose(choice(), method)
+      expect(dialog().textContent).toContain('new invitation')
+      expect(dialog().textContent).not.toContain('password')
+      expect(pending).toHaveLength(0)
+      await click(action(label))
+      expect(pending).toMatchObject([
+        {
+          name: 'profiles:update',
+          args: {
+            id: 'anna',
+            patch: { email: 'anna@example.test', sign_in_method: method },
+            expected: { email: 'anna@xn--bcher-kva.de', sign_in_method: 'google' },
+          },
+        },
+      ])
+      await act(async () => pending[0].resolve(null))
+    },
+  )
+
+  it('asks before moving a pending invitation outside a required domain to Any method', async () => {
+    await load()
+    await show()
+    await act(async () => publishDomains([rule]))
+    const field = await edit()
+    await choose(choice(), 'any')
+    expect(pending).toHaveLength(0)
+    expect(dialog().textContent).toContain('anna@example.test')
+    expect(dialog().textContent).toContain('password')
+    await click(action('Cancel'))
+    expect(field.value).toBe('anna@xn--bcher-kva.de')
+    expect(pending).toHaveLength(0)
+    await edit()
+    expect(choice().value).toBe('google')
+    await choose(choice(), 'any')
+    await click(action('Allow any method'))
+    expect(pending).toMatchObject([
+      {
+        name: 'profiles:update',
+        args: {
+          id: 'anna',
+          patch: { email: 'anna@example.test', sign_in_method: 'any' },
+          expected: { email: 'anna@xn--bcher-kva.de', sign_in_method: 'google' },
+        },
+      },
+    ])
+    await act(async () => pending[0].resolve(null))
+  })
+
+  it('blocks a stale choice when the new domain now requires a work account', async () => {
+    await load()
+    await show()
+    await act(async () => publishDomains([rule]))
+    await edit()
+    await choose(choice(), 'any')
+    await act(async () => publishDomains([rule, { domain: 'example.test', method: 'microsoft' }]))
+    expect(choice().disabled).toBe(true)
+    expect(action('Allow any method').disabled).toBe(true)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+    await edit()
+    expect(pending).toHaveLength(1)
+    expect(pending[0].args.patch).toEqual({ email: 'anna@example.test' })
+    expect(pending[0].args.expected_invitation).toEqual({
+      email: 'anna@xn--bcher-kva.de',
+      org_role: 'user',
+      active: true,
+      can_create_projects: false,
+      sign_in_method: 'any',
+      original_domain_method: 'google',
+      new_domain_method: 'microsoft',
+    })
+    await act(async () => pending[0].resolve(null))
+  })
+
   it('sends nothing when the address is retyped with a Unicode domain', async () => {
     await load()
     await show()

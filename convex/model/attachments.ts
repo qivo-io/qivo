@@ -56,6 +56,7 @@ import {
   attachmentFileUrl,
   attachmentUploadUrl,
   FILE_TOKEN_TTL_SECONDS,
+  filePolicy,
   mintFileToken,
 } from '../lib/fileTokens'
 import { badRequest, conflict, notFound, rule } from '../lib/functions'
@@ -329,7 +330,8 @@ export async function openUploadTicket(
     size_bytes: a.size,
     expires_at: a.nowMs + UPLOAD_TICKET_TTL_MS,
   })
-  const token = await mintFileToken({ kind: 'attachment_upload', id, minter: me.id, exp })
+  const policy = await filePolicy(ctx, me)
+  const token = await mintFileToken({ kind: 'attachment_upload', id, minter: me.id, exp, policy })
   return {
     ticket: (await ctx.db.get(rowId)) as Doc<'attachment_uploads'>,
     uploadUrl: attachmentUploadUrl({ id, minter: me.id, exp, token }),
@@ -405,10 +407,17 @@ async function liveTicket(
  */
 export async function beginTicketUpload(
   ctx: MutationCtx,
-  a: { ticketId: string; minter: string; attempt: string; nowMs: number },
+  a: { ticketId: string; minter: string; attempt: string; nowMs: number; policy?: string },
 ): Promise<number> {
   const ticket = await liveTicket(ctx, a)
   if (ticket === null) throw notFound(UPLOAD_TICKET_MISSING)
+  const owner = await byId(ctx, 'profiles', ticket.profile_id)
+  if (
+    !owner?.active ||
+    owner.org_id !== ticket.org_id ||
+    (await filePolicy(ctx, owner)) !== a.policy
+  )
+    throw notFound(UPLOAD_TICKET_MISSING)
   const claimed =
     ticket.upload_started_at !== undefined && a.nowMs - ticket.upload_started_at < UPLOAD_CLAIM_MS
   if (ticket.storage_id !== undefined || claimed) {
@@ -685,29 +694,39 @@ export type AttachmentJson = {
   url_expires_at: string
 }
 
-/** When a download link minted now stops working, in unix seconds. */
-const linkExpiry = (): number => Math.floor(Date.now() / 1000) + FILE_TOKEN_TTL_SECONDS
+async function attachmentBatch(ctx: QueryCtx, reader: Doc<'profiles'>) {
+  return {
+    exp: Math.floor(Date.now() / 1000) + FILE_TOKEN_TTL_SECONDS,
+    names: new Map<string, string | null>(),
+    policy: await filePolicy(ctx, reader),
+  }
+}
 
 /**
  * One attachment as REST and MCP read it, with a download link minted for
- * `reader` that works until `exp` (unix seconds). The caller has already
- * resolved the attachment's task for `reader`; the gateway re-checks the
+ * `reader`. The caller has already resolved the attachment's task for
+ * `reader`; the gateway re-checks the
  * reader's active seat and sight of the project on every fetch, so a link
- * stops working once that access is gone. `names` caches uploader names
- * across a list.
+ * stops working once that access is gone.
  */
 export async function attachmentJson(
   ctx: QueryCtx,
   reader: Doc<'profiles'>,
   att: AttachmentRow,
-  exp: number = linkExpiry(),
-  names: Map<string, string | null> = new Map(),
+  batch?: Awaited<ReturnType<typeof attachmentBatch>>,
 ): Promise<AttachmentJson> {
+  const { exp, names, policy } = batch ?? (await attachmentBatch(ctx, reader))
   const uploader = att.uploaded_by
   if (uploader !== undefined && !names.has(uploader)) {
     names.set(uploader, (await byId(ctx, 'profiles', uploader))?.name ?? null)
   }
-  const token = await mintFileToken({ kind: 'attachment', id: att.id, minter: reader.id, exp })
+  const token = await mintFileToken({
+    kind: 'attachment',
+    id: att.id,
+    minter: reader.id,
+    exp,
+    policy,
+  })
   return {
     id: att.id,
     name: att.name,
@@ -749,9 +768,9 @@ export async function attachmentsJson(
   reader: Doc<'profiles'>,
   rows: readonly AttachmentRow[],
 ): Promise<AttachmentJson[]> {
-  const exp = linkExpiry()
-  const names = new Map<string, string | null>()
+  if (rows.length === 0) return []
+  const batch = await attachmentBatch(ctx, reader)
   const out: AttachmentJson[] = []
-  for (const att of rows) out.push(await attachmentJson(ctx, reader, att, exp, names))
+  for (const att of rows) out.push(await attachmentJson(ctx, reader, att, batch))
   return out
 }

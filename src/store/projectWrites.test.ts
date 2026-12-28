@@ -221,16 +221,25 @@ describe("a project's writes with what its Settings page showed", () => {
   })
 
   it('always sends the level the invite lookup found as expected', async () => {
-    void P.inviteToProject('away', 'new@example.test', 'viewer', { orgId: AWAY_ORG, level: null })
+    void P.inviteToProject('away', 'new@example.test', 'viewer', {
+      orgId: AWAY_ORG,
+      level: null,
+      person: null,
+    })
     expect(last('projects:inviteGuest')).toEqual({
       org_id: AWAY_ORG,
       project_id: 'away',
       email: 'new@example.test',
       level: 'viewer',
       expected: { level: null },
+      expected_target: null,
     })
     // the lookup's level, not the workspace's, for a seat it found
-    void P.inviteToProject(plan, 'leo@example.test', 'user', { orgId: org, level: 'viewer' })
+    void P.inviteToProject(plan, 'leo@example.test', 'user', {
+      orgId: org,
+      level: 'viewer',
+      person: { id: 'leo' },
+    })
     expect(last('projects:inviteGuest')).toMatchObject({ expected: { level: 'viewer' } })
     // without `shown` nothing names the organization, so nothing is sent
     expect(await P.inviteToProject(plan, 'someone@example.test', 'user')).toBeNull()
@@ -281,7 +290,14 @@ describe("a grant's removal from the Settings page", () => {
     const { grantRemoval } = await import('./planner')
     const change = grantRemoval('user', 'away', 'leo', AWAY_ORG, true)
     // the keys come in one order, whatever the kind
-    expect(Object.keys(change)).toEqual(['kind', 'projectId', 'userId', 'orgId', 'topLevel'])
+    expect(Object.keys(change)).toEqual([
+      'kind',
+      'projectId',
+      'userId',
+      'orgId',
+      'topLevel',
+      'expectedRecipient',
+    ])
     expect(Object.keys(grantRemoval('team', 'away', 'crew', AWAY_ORG, true))).toEqual([
       'kind',
       'projectId',
@@ -295,6 +311,7 @@ describe("a grant's removal from the Settings page", () => {
       org_id: AWAY_ORG,
       id: 'away',
       user_id: 'leo',
+      expected_recipient: null,
       on_held_tasks: 'leave',
     })
     // the change's organization does not count for the question

@@ -15,11 +15,15 @@
    Archive or delete window gives. Its portraits come from P.person, which
    the access editor names its people for (components/usePeople.ts). */
 import React, { useState as useStateS } from 'react'
+import { InviteMethod, InviteMethodError } from '@/components/InviteMethod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
+import { useInviteDomains } from '@/lib/inviteMethods'
+import { asciiEmail } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
 import { roundReviewHours } from '../../../convex/lib/review'
+import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import type { NavChildRow } from '../../../convex/model/projectNavReads'
 import { LeadPicker, ProjectAccessEditor } from '../../components/ProjectAccessEditor'
 import { Icon } from '../../components/qivo'
@@ -344,8 +348,20 @@ function ProjectSettingsFields({
   )
   const trackDelay = delayChosen ?? project.track_delay
   const lead = leadChosen ?? (answer.lead ? { id: answer.lead.id, name: answer.lead.name } : null)
-  const grant = (kind: 'team' | 'user', id: string, label?: string) =>
-    grantRemoval(kind, project.id, id, project.org_id, isMeta, label)
+  const setUserAccess = (
+    person: Pick<NonNullable<SettingsOk['lead']>, 'id' | 'invitation_revision'>,
+    role: AccessLevel,
+    previous: Exclude<AccessLevel, 'lead'> | null,
+  ) =>
+    P.setProjectAccess(project.id, person.id, role, {
+      ...shown,
+      expectedRecipient: person.invitation_revision ?? null,
+      level: previous,
+      leadId: project.lead_id,
+      effectiveLead: answer.lead,
+    })
+  const grant = (kind: 'team' | 'user', id: string, label?: string, revision?: string) =>
+    grantRemoval(kind, project.id, id, project.org_id, isMeta, label, revision)
   return (
     <>
       {read.afterFailure && !gone && (
@@ -471,17 +487,8 @@ function ProjectSettingsFields({
             disabled={!answer.can_change_lead || blocked}
             busy={leadChosen !== null}
             onPick={(person) => {
-              // a pick of the lead shown changes nothing, a legacy
-              // sub-project's inherited lead included, which a write would
-              // pin to the sub-project, dropping that person's grant on it
-              if (person.id === project.lead_id || person.id === answer.lead?.id) return
-              setLeadChosen(person)
-              void P.updateProject(
-                project.id,
-                { lead: person.id },
-                { seen: { lead_id: project.lead_id } },
-                shown,
-              ).then(() => setLeadChosen(null))
+              if (person.id !== answer.lead?.id) setLeadChosen(person)
+              void setUserAccess(person, 'lead', null).then(() => setLeadChosen(null))
             }}
           />
         </SettingsField>
@@ -542,22 +549,25 @@ function ProjectSettingsFields({
             current={!blocked}
             role={grantRole}
             onRoleChange={setGrantRole}
-            onLevel={(kind, id, level, was) =>
+            onLevel={(kind, target, level, was) =>
               kind === 'team'
-                ? P.setProjectTeamAccess(project.id, id, level === 'viewer' ? 'viewer' : 'user', {
-                    ...shown,
-                    level: was,
-                  })
-                : P.setProjectAccess(project.id, id, level, {
-                    ...shown,
-                    level: was,
-                    leadId: project.lead_id,
-                  })
+                ? P.setProjectTeamAccess(
+                    project.id,
+                    target.id,
+                    level === 'viewer' ? 'viewer' : 'user',
+                    { ...shown, level: was },
+                  )
+                : setUserAccess(target, level, was)
             }
-            onRemove={(kind, id, name) =>
-              removal.press(grant(kind, id, name), focusAfterAccessRemoval(kind, id))
+            onRemove={(kind, { id, name, invitation_revision }) =>
+              removal.press(
+                grant(kind, id, name, invitation_revision),
+                focusAfterAccessRemoval(kind, id),
+              )
             }
-            checking={(kind, id) => removal.checking(grant(kind, id))}
+            checking={(kind, { id, invitation_revision }) =>
+              removal.checking(grant(kind, id, undefined, invitation_revision))
+            }
             removing={(kind, id) => P.removingAccess(grant(kind, id))}
           />
           {removal.window}
@@ -745,40 +755,41 @@ function ReviewTimeField({
   )
 }
 
-/* Invite by email. The press asks the server which seat the address names
-   and the level that seat holds on the project (P.projectInviteTarget),
-   then sends the invitation with that level as its `expected`, so a seat or
-   grant made in between refuses it. Inviting… covers both calls, and the
-   field, the level and the button stay off until both answer. The form's
-   own level is User or Viewer; once the lookup finds an organization
-   viewer for the address, only Viewer for that address, which it says
-   rather than change the level unseen. The chosen level stays as it was,
-   so another address, or the next invitation, goes out with it again. A
-   lookup that fails or refuses sends nothing and toasts why. */
+/* Returning to a Viewer's address confirms the person named at the first
+   press. Clearing the field starts a fresh invitation, even to that address. */
 function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean }) {
   const { project } = answer
+  const orgName = P.orgs.find((org) => org.id === project.org_id)?.name
   const [email, setEmail] = useStateS('')
+  const [method, setMethod] = useStateS<SignInMethod>('any')
+  const methodId = React.useId()
+  const domains = useInviteDomains(answer.can_invite && email.trim() ? project.org_id : undefined)
+  const required = domains.required(email)
   const [level, setLevel] = useStateS<'user' | 'viewer'>('user')
-  // the address the lookup found an organization viewer for
-  const [viewerAddress, setViewerAddress] = useStateS<string | null>(null)
+  const [viewer, setViewer] = useStateS<{
+    address: string
+    id: string
+    revision?: string
+  } | null>(null)
   const [inviting, setInviting] = useStateS(false)
   const [note, setNote] = useStateS<string | null>(null)
   /* The seats this form's invitations emailed, newest last, for
      InviteOutcome. Each stays until the page closes, so a later invitation
      does not hide an earlier one's failed email. */
   const [emailed, setEmailed] = useStateS<{ seat: string; email: string }[]>([])
-  useUpdateBlocker(!!email || inviting)
+  useUpdateBlocker(!!email || inviting || method !== 'any')
   useUnsaved(!!email.trim(), 'email')
   const typed = email.trim()
-  const viewerOnly = viewerAddress !== null && viewerAddress === typed.toLowerCase()
+  const viewerOnly = viewer !== null && viewer.address === asciiEmail(typed)
   const sending = viewerOnly ? 'viewer' : level
   const canInvite = answer.can_invite && !blocked
   const change = (value: string) => {
     setEmail(value)
+    if (!value.trim()) setViewer(null)
     setNote(null)
   }
   const invite = async () => {
-    if (!canInvite || !typed || inviting) return
+    if (!canInvite || !typed || inviting || !domains.ready) return
     // the lookup would wait for the connection a pause lost
     if (P.refusePausedEdit()) return
     setInviting(true)
@@ -796,27 +807,47 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
       )
       return
     }
+    if (
+      viewerOnly &&
+      (found.person?.id !== viewer.id || found.person.invitation_revision !== viewer.revision)
+    ) {
+      setInviting(false)
+      window.showToast?.(
+        'The invitation recipient changed. Nothing was sent. Clear the address and enter it again.',
+        'error',
+      )
+      return
+    }
     if (found.person?.org_role === 'viewer' && sending !== 'viewer') {
       setInviting(false)
-      setViewerAddress(typed.toLowerCase())
+      setViewer({
+        address: asciiEmail(typed),
+        id: found.person.id,
+        revision: found.person.invitation_revision,
+      })
       setNote(
         `${found.person.name} is an organization viewer, so they can only be given Viewer. Invite again to give them Viewer.`,
       )
       return
     }
-    const invited = await P.inviteToProject(project.id, typed, sending, {
-      orgId: project.org_id,
-      level: found.level,
-    })
+    const invited = await P.inviteToProject(
+      project.id,
+      typed,
+      sending,
+      { orgId: project.org_id, level: found.level, person: found.person },
+      found.person || required || method === 'any' ? undefined : method,
+    )
     setInviting(false)
     if (!invited) return
     window.showToast?.(`${typed} was added to “${project.name}”`)
     const seat = invited.emailed
     if (seat) setEmailed((all) => [...all.filter((e) => e.seat !== seat), { seat, email: typed }])
-    setEmail('')
+    change('')
+    setMethod('any')
   }
   return (
     <SettingsGroup legend="Invite by email" className="settings-project-invite">
+      {orgName && <p className="mb-2 text-lg font-semibold [overflow-wrap:anywhere]">{orgName}</p>}
       <div className="[display:flex] [gap:8px]">
         <Input
           data-invite-email
@@ -847,13 +878,31 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
           type="button"
           data-invite-send
           aria-busy={inviting || undefined}
-          disabled={!canInvite || !typed || inviting}
+          disabled={!canInvite || !typed || inviting || !domains.ready}
           onClick={() => void invite()}
         >
           <Icon name="plus" size={16} />
           {inviting ? 'Inviting…' : 'Invite'}
         </Button>
       </div>
+      {answer.can_invite && !viewerOnly && (
+        <label
+          htmlFor={methodId}
+          className="mt-2 flex flex-wrap items-center gap-2 text-sm text-text-1"
+        >
+          Sign-in method for new guests
+          <InviteMethod
+            id={methodId}
+            label="Guest sign-in method"
+            className="w-40 max-w-full"
+            value={required ?? method}
+            disabled={blocked || inviting || !domains.ready}
+            locked={required && 'Required by the email domain.'}
+            onChange={setMethod}
+          />
+        </label>
+      )}
+      <InviteMethodError retry={domains.retry} />
       {note && (
         <p role="status" data-invite-note="" className="mt-2 text-sm text-text-2">
           {note}

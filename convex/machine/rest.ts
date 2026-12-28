@@ -93,7 +93,6 @@ import {
   type IssuePriority,
   type IssueStatus,
   type ProfileKind,
-  vCredentialAccess,
 } from '../lib/enums'
 import { badRequest, forbidden, notFound, type Refusal, rule } from '../lib/functions'
 import { limitedText } from '../lib/limitRules'
@@ -166,7 +165,14 @@ import {
   projectRead,
 } from './projects'
 import { RECORD_ROUTES } from './records'
-import { conflictRetrying, type MachineEntry, type Principal, runEntry } from './registry'
+import {
+  conflictRetrying,
+  type MachineEntry,
+  type Principal,
+  principalFor,
+  runEntry,
+  vPrincipal,
+} from './registry'
 import {
   REST_CALLER as CALLER,
   callerRef,
@@ -219,7 +225,7 @@ type Access = {
 /* Access for `callerId`, resolved to the live caller by asMachineCaller. */
 async function withAccess(
   ctx: QueryCtx,
-  callerId: string,
+  callerId: Principal['callerId'],
   access: CredentialAccess,
 ): Promise<Access> {
   return await catalogueAccess(ctx, await asMachineCaller(ctx, callerId, access), access)
@@ -463,8 +469,7 @@ function patchFrom(fields: Record<string, unknown>): IssuePatch {
  * absent. */
 export const listProjects = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     archived: v.optional(v.string()),
     search: v.optional(v.string()),
     limit: v.optional(v.string()),
@@ -495,7 +500,7 @@ export const listProjects = internalQuery({
  * completion nor milestones (machine/projects.ts projectRead, which reads
  * the project and the caller's access to it alone). */
 export const getProject = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string() },
+  args: { ...vPrincipal, ref: v.string() },
   handler: async (ctx, a): Promise<RestProjectDetailJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const project = await managedProject(ctx, me, a.ref)
@@ -514,8 +519,7 @@ export const getProject = internalQuery({
  * as absent. */
 export const listProjectUsers = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     limit: v.optional(v.string()),
     cursor: v.optional(v.string()),
@@ -540,7 +544,7 @@ export const listProjectUsers = internalQuery({
  * settings, the billing pause and the credential itself (lib/core.ts meCore,
  * shared with MCP's get_me). Only this function takes the credential row. */
 export const getMe = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, credential: vEventOwner },
+  args: { ...vPrincipal, credential: vEventOwner },
   handler: async (ctx, a): Promise<MeJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     return await meCore(ctx, me, a.access, a.credential)
@@ -555,8 +559,7 @@ export const getMe = internalQuery({
  * search counts as absent. */
 export const listUsers = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     search: v.optional(v.string()),
     limit: v.optional(v.string()),
     offset: v.optional(v.string()),
@@ -575,7 +578,7 @@ export const listUsers = internalQuery({
 
 /* GET /v1/users/{id} includes personal agents the caller can address. */
 export const getUser = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string() },
+  args: { ...vPrincipal, ref: v.string() },
   handler: async (ctx, a): Promise<RestUserJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const one = await visibleUser(ctx, me, a.ref)
@@ -591,7 +594,7 @@ export const getUser = internalQuery({
  * sentence for the app's toast; REST answers it 403 like any missing right.
  * No activity row, as in the app. */
 export const updateUser = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), body: v.string() },
+  args: { ...vPrincipal, ref: v.string(), body: v.string() },
   handler: async (ctx, a): Promise<RestUserJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const target = await orgProfile(ctx, me, a.ref)
@@ -634,8 +637,7 @@ export const updateUser = internalMutation({
  * UTC day, which active rows' delay is judged by. */
 export const listIssues = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     today: v.string(),
     project: v.optional(v.string()),
     status: v.optional(v.string()),
@@ -725,7 +727,7 @@ export const listIssues = internalQuery({
  * `today` is the HTTP action's UTC day, which the task's delay is judged
  * by. */
 export const getIssue = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, today: v.string(), ref: v.string() },
+  args: { ...vPrincipal, today: v.string(), ref: v.string() },
   handler: async (ctx, a): Promise<RestTaskJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const issue = await findIssue(ctx, me, a.ref)
@@ -739,7 +741,7 @@ export const getIssue = internalQuery({
  * answer reveals that a hidden project exists. The body's own refusals,
  * which name no project, come first. */
 export const createIssue = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, keyName: vKeyName, body: v.string() },
+  args: { ...vPrincipal, keyName: vKeyName, body: v.string() },
   handler: async (ctx, a): Promise<RestTaskJson> => {
     const { me, cat, readable, writable } = await withAccess(ctx, a.callerId, a.access)
     const b = needJson(a.body)
@@ -833,8 +835,7 @@ export const createIssue = internalMutation({
  * update_task uses too. */
 export const updateIssue = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     body: v.string(),
@@ -938,8 +939,7 @@ export const updateIssue = internalMutation({
  * exactly the provenance. */
 export const deleteIssue = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     credential: vEventOwner,
     ref: v.string(),
@@ -973,8 +973,7 @@ export const deleteIssue = internalMutation({
  * editors from their own profiles (machineActors). */
 export const listComments = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     limit: v.optional(v.string()),
     before: v.optional(v.string()),
@@ -1000,7 +999,7 @@ export const listComments = internalQuery({
  * BEFORE the write gate is consulted, never a 403 that would confirm it
  * exists. */
 export const addComment = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), body: v.string() },
+  args: { ...vPrincipal, ref: v.string(), body: v.string() },
   handler: async (ctx, a): Promise<RestCommentJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const issue = await findIssue(ctx, me, a.ref)
@@ -1032,8 +1031,7 @@ const linkKindSentence = `kind must be one of ${TASK_LINK_KINDS.join(', ')}`
  * {ref}. */
 export const addLink = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     body: v.string(),
@@ -1063,8 +1061,7 @@ export const addLink = internalMutation({
  * Writes no activity row, as in the app. */
 export const removeLink = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     kind: v.string(),
     other: v.string(),
@@ -1090,8 +1087,7 @@ export const removeLink = internalMutation({
  * raw strings; an empty cursor or search counts as absent. */
 export const listLabels = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     search: v.optional(v.string()),
     limit: v.optional(v.string()),
     offset: v.optional(v.string()),
@@ -1132,7 +1128,7 @@ function labelFields(
  * app's rule (model/labels.ts createLabelCore): an organization admin, or
  * a person or agent with the User role and Edit on a top-level project. */
 export const createLabel = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, keyName: vKeyName, body: v.string() },
+  args: { ...vPrincipal, keyName: vKeyName, body: v.string() },
   handler: async (ctx, a): Promise<RestLabelJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const creator = await assertLabelCreator(ctx, me)
@@ -1155,7 +1151,7 @@ export const createLabel = internalMutation({
  * nothing about which labels exist. {id} is a label id or name. No activity
  * row, as in the app. */
 export const updateLabel = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), body: v.string() },
+  args: { ...vPrincipal, ref: v.string(), body: v.string() },
   handler: async (ctx, a): Promise<RestLabelJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     assertLabelManager(me)
@@ -1821,8 +1817,6 @@ const restHandler = answerAfterBody(async (ctx, req) => {
         ? err(ORG_DELETING, 403)
         : err(CALLER[kind].gone, 401)
     if (!allowed) return rateLimited()
-    const callerId = res.cred.profileId
-    const access = res.cred.access
     // null for a personal token, whose writes name no token
     const keyName = res.cred.isAgent ? res.cred.keyName : null
 
@@ -1839,10 +1833,9 @@ const restHandler = answerAfterBody(async (ctx, req) => {
     if (found === null) return err('unknown route', 404)
     refuseUnknownParams(url.searchParams.keys(), found.route.query ?? [])
     const result = await runEntry(ctx, found.route, {
-      callerId,
-      access,
+      ...principalFor(res.cred),
       credential: {
-        profile_id: callerId,
+        profile_id: res.cred.profileId,
         credential_table: table,
         credential_id: res.cred.tokenId,
         credential_row_id: res.cred.rowId,

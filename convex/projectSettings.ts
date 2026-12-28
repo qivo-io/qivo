@@ -150,8 +150,8 @@ export const leadCandidates = orgQuery({
 })
 
 /** The seat `email` names in the organization and its grant on project
- * `project_id`, for the invite form's `expected`, for a caller who may
- * invite (model/projectSettings.ts inviteTargetOf). */
+ * `project_id`, for the invite form's recipient and level checks. Only a
+ * caller who may invite gets this information. */
 export const inviteTarget = orgQuery({
   args: { project_id: v.string(), email: v.string() },
   handler: (ctx, a): Promise<InviteTarget> => inviteTargetOf(ctx, ctx.me, a),

@@ -60,6 +60,7 @@ import {
 import { creatorGrant } from '../../convex/lib/projectGrants'
 import { reviewerOwns, reviewStamp, taskOwnerId } from '../../convex/lib/review'
 import type { DependencyAnswer, DependencyRow, RoadmapAnswer } from '../../convex/lib/roadmap'
+import type { SignInMethod } from '../../convex/lib/signInPolicy'
 import { firstSittingDay, SYNC_OWNERS_MAX } from '../../convex/lib/teamSync'
 import type { AgendaAnswer } from '../../convex/lib/teamSyncAgenda'
 import { WORK_GROUPS, type WorkGroup } from '../../convex/lib/workGroups'
@@ -6105,6 +6106,8 @@ type ErrData = {
   code?: string
   message?: string
   reason?: string
+  changed_recipient?: string
+  recipient_changed?: boolean
   changes?: FieldChange[]
   task_id?: string
 }
@@ -8689,9 +8692,22 @@ const cleanTitle = (t: unknown) => String(t ?? '').trim()
     Build a grant's change with grantRemoval, so a press and its `checking`
     name it alike. */
 export type AccessRemoval = (
-  | { kind: 'userGrant'; projectId: string; userId: string; orgId?: string; topLevel?: boolean }
+  | {
+      kind: 'userGrant'
+      projectId: string
+      userId: string
+      orgId?: string
+      topLevel?: boolean
+      expectedRecipient?: string | null
+    }
   | { kind: 'teamGrant'; projectId: string; teamId: string; orgId?: string; topLevel?: boolean }
-  | { kind: 'teamMember'; teamId: string; userId: string; orgId?: string }
+  | {
+      kind: 'teamMember'
+      teamId: string
+      userId: string
+      orgId?: string
+      expectedRecipient?: string | null
+    }
   | { kind: 'deleteTeam'; teamId: string; orgId?: string }
 ) & {
   /** the person's or team's name as the page showed it, which the removal
@@ -8717,11 +8733,12 @@ export function grantRemoval(
   orgId: string,
   topLevel: boolean,
   label?: string,
+  expectedRecipient: string | null = null,
 ): Extract<AccessRemoval, { kind: 'userGrant' | 'teamGrant' }> {
   const named = label === undefined ? {} : { label }
   return kind === 'team'
     ? { kind: 'teamGrant', projectId, teamId: id, orgId, topLevel, ...named }
-    : { kind: 'userGrant', projectId, userId: id, orgId, topLevel, ...named }
+    : { kind: 'userGrant', projectId, userId: id, orgId, topLevel, expectedRecipient, ...named }
 }
 
 /** The removal of member `userId` from team `teamId`, or with no member the
@@ -8735,10 +8752,19 @@ export function teamRemoval(
   orgId: string,
   label: string,
   team?: string,
+  expectedRecipient: string | null = null,
 ): Extract<AccessRemoval, { kind: 'teamMember' | 'deleteTeam' }> {
   return userId === null
     ? { kind: 'deleteTeam', teamId, orgId, label }
-    : { kind: 'teamMember', teamId, userId, orgId, label, ...(team === undefined ? {} : { team }) }
+    : {
+        kind: 'teamMember',
+        teamId,
+        userId,
+        orgId,
+        expectedRecipient,
+        label,
+        ...(team === undefined ? {} : { team }),
+      }
 }
 
 /** The server's preview of a removal (accessRemovals.preview,
@@ -8876,11 +8902,21 @@ function removalChange(
 ): FunctionArgs<typeof api.accessRemovals.preview>['change'] {
   switch (change.kind) {
     case 'userGrant':
-      return { kind: 'user_grant', project_id: change.projectId, user_id: change.userId }
+      return {
+        kind: 'user_grant',
+        project_id: change.projectId,
+        user_id: change.userId,
+        expected_recipient: change.expectedRecipient ?? null,
+      }
     case 'teamGrant':
       return { kind: 'team_grant', project_id: change.projectId, team_id: change.teamId }
     case 'teamMember':
-      return { kind: 'team_member', team_id: change.teamId, user_id: change.userId }
+      return {
+        kind: 'team_member',
+        team_id: change.teamId,
+        user_id: change.userId,
+        expected_recipient: change.expectedRecipient ?? null,
+      }
     case 'deleteTeam':
       return { kind: 'delete_team', team_id: change.teamId }
   }
@@ -8969,9 +9005,42 @@ const removalKey = (change: AccessRemoval): string =>
     'teamId' in change ? change.teamId : '',
     'userId' in change ? change.userId : '',
   ])
+
+type RemovalTarget = { to: string | null; expectedRecipient?: string | null }
+type RemovalChoice = { keep: true } | (RemovalTarget & { leave?: true })
+type RemovalSettlement = Pick<
+  FunctionArgs<typeof api.projects.removeAccess>,
+  'on_held_tasks' | 'expected_holders' | 'expected_taker' | 'expected_recipients'
+>
+
+function removalSettlement(
+  change: AccessRemoval,
+  choice: RemovalChoice,
+  shown?: RemovalAnswer,
+): RemovalSettlement {
+  const settlement: RemovalSettlement = { on_held_tasks: 'leave' }
+  if (!shown) return settlement
+  const expected = Object.fromEntries(
+    shown.people.map((person) => [person.id, person.invitation_revision ?? null]),
+  )
+  if ('keep' in choice && shown.people.length) settlement.on_held_tasks = 'keep_as_viewer'
+  if ('to' in choice) {
+    if (!choice.leave && shown.tasks) settlement.on_held_tasks = { reassign_to: choice.to }
+    if (choice.to !== null) {
+      settlement.expected_taker = choice.to
+      expected[choice.to] = choice.expectedRecipient ?? null
+    }
+  }
+  if (change.kind === 'teamGrant' || change.kind === 'deleteTeam') {
+    settlement.expected_holders = shown.people.map((person) => person.id)
+  }
+  settlement.expected_recipients = expected
+  return settlement
+}
+
 /* Removes a person's or a team's grant on one project, a member from a team,
    or a whole team, in one server write that settles the tasks it hides by
-   `held` (projects.removeAccess, teams.removeMember, teams.deleteDeep), and
+   `settlement` (projects.removeAccess, teams.removeMember, teams.deleteDeep), and
    paints the outcome at once; a refusal takes the paint away again. The
    server works out at commit which tasks leave their holders' sight
    (convex/model/projectAccess.ts findLost). The paint takes a member who
@@ -8985,14 +9054,14 @@ const removalKey = (change: AccessRemoval): string =>
    whether the server accepted it. */
 function removeAtOnce(
   change: AccessRemoval,
-  held: 'leave' | 'keep_as_viewer' | { reassign_to: string | null },
+  settlement: RemovalSettlement,
   stays: string,
 ): Promise<boolean> {
   const orgId = removalOrg(change)
   if (!orgId) return Promise.resolve(false)
   const key = removalKey(change)
   removing.add(key)
-  const sent = sendRemoval(change, held, stays, orgId)
+  const sent = sendRemoval(change, settlement, stays, orgId)
   emit()
   // a write's results reach the lists before its answer (lib/liveQueries.ts),
   // so an accepted removal's row has left them by now
@@ -9006,7 +9075,7 @@ function removeAtOnce(
 /* removeAtOnce's paint and write, for organization `orgId`. */
 function sendRemoval(
   change: AccessRemoval,
-  held: 'leave' | 'keep_as_viewer' | { reassign_to: string | null },
+  settlement: RemovalSettlement,
   stays: string,
   orgId: string,
 ): Promise<boolean> {
@@ -9032,6 +9101,7 @@ function sendRemoval(
     // HELD_TASKS_REFUSED) blames the tasks; a refused removal, a billing
     // pause or a lost connection says so itself
     const settling = errData(error).reason === 'held_tasks'
+    const held = settlement.on_held_tasks
     if (settling && typeof held === 'object') {
       toast(`${stays}, because not every task could be reassigned.`, 'error')
     } else if (
@@ -9047,16 +9117,11 @@ function sendRemoval(
     // store's team's; with neither nothing is sent
     const name = change.label ?? rows.teams.get(change.teamId)?.name
     if (name === undefined) return Promise.resolve(false)
-    return send(
-      api.teams.deleteDeep,
-      { org_id: orgId, id: change.teamId, on_held_tasks: held },
-      view,
-      {
-        onError,
-        over: overOf('teams', { id: change.teamId }, ['name'], { name }),
-        notice: { deletes: true },
-      },
-    )
+    return send(api.teams.deleteDeep, { org_id: orgId, id: change.teamId, ...settlement }, view, {
+      onError,
+      over: overOf('teams', { id: change.teamId }, ['name'], { name }),
+      notice: { deletes: true },
+    })
   }
   return change.kind === 'teamMember'
     ? send(
@@ -9065,7 +9130,8 @@ function sendRemoval(
           org_id: orgId,
           team_id: change.teamId,
           profile_id: change.userId,
-          on_held_tasks: held,
+          expected_recipient: change.expectedRecipient ?? null,
+          ...settlement,
         },
         view,
         { onError },
@@ -9076,9 +9142,9 @@ function sendRemoval(
           org_id: orgId,
           id: change.projectId,
           ...(change.kind === 'userGrant'
-            ? { user_id: change.userId }
+            ? { user_id: change.userId, expected_recipient: change.expectedRecipient ?? null }
             : { team_id: change.teamId }),
-          on_held_tasks: held,
+          ...settlement,
         },
         view,
         { onError },
@@ -10708,6 +10774,11 @@ export type AccessLevel = Row<'project_access'>['level'] | 'lead'
 /** A level a grant row stores; the lead is projects.lead_id instead. */
 type GrantLevel = Row<'project_access'>['level']
 export type TeamAccessLevel = Row<'project_team_access'>['level']
+export type ProjectRecipientRefusal = {
+  id: string
+  unavailable: boolean
+  recipientChanged: boolean
+}
 export type NewProjectInput = {
   type: Row<'projects'>['type']
   parent?: string
@@ -10720,6 +10791,7 @@ export type NewProjectInput = {
       (convex/lib/projectGrants.ts creatorGrant). */
   access?: Record<string, AccessLevel | null>
   teamAccess?: Record<string, TeamAccessLevel>
+  expectedRecipients?: Record<string, string | null>
 }
 /** A project and the project that owns it, for labels such as "Website,
     Design". owner is null for a project shown alone (see P.projectPlace). */
@@ -10782,6 +10854,7 @@ type TeamPatch = Partial<{
 export type NewUserInput = {
   name?: string
   email?: string | null
+  signInMethod?: SignInMethod
   kind?: Row<'profiles'>['kind']
   orgRole?: Row<'profiles'>['org_role']
   teams?: string[]
@@ -10795,6 +10868,7 @@ export type AddedPerson = SettingsPersonRow & { initials: string; color: string 
 export type UserPatch = Partial<{
   name: string
   email: string | null
+  signInMethod: SignInMethod
   orgRole: Row<'profiles'>['org_role']
   active: boolean
   teams: string[]
@@ -10838,7 +10912,7 @@ type TeamShown = { orgId: string; name: string }
 
 /** A member as a team's page showed them (teams.members): the team's
     organization and whether the page showed them leading the team. */
-type MemberShown = { orgId: string; isLeader: boolean }
+type MemberShown = { orgId: string; isLeader: boolean; expectedRecipient?: string | null }
 
 /** A label as Settings › Labels or the label picker showed it, from the
     server's answer, as the store holds no label: its organization, name
@@ -10849,7 +10923,12 @@ export type LabelShown = { orgId: string; name: string; color: string }
     project's organization, the level the grant held there (null for none)
     and, for a person's, the project's own lead (projects.lead_id, null for
     none), which the write decides and checks from. */
-type GrantShown = ProjectShown & { level: GrantLevel | null; leadId: string | null }
+type GrantShown = ProjectShown & {
+  level: GrantLevel | null
+  leadId: string | null
+  effectiveLead?: Pick<PersonRow, 'id' | 'invitation_revision'> | null
+  expectedRecipient?: string | null
+}
 
 /** The send() options of settings field save `save`: its callbacks, and for
     a field that keeps its draft the notice that asks for Keep mine. */
@@ -11056,7 +11135,7 @@ const PLANNER = {
   homeOrg: '',
   /* whether the login may create an organization now, as the server's
      createOrganization decides (convex/lib/billingAccess.ts OrgCreate): the
-     sidebar and the phone list offer it only for 'now' */
+     sidebar and the phone list offer it for 'now' and 'confirm_guest' */
   orgCreate: 'now' as OrgCreate,
   orgs: [] as OrgRefVM[],
   myProfileIds: [] as string[],
@@ -11491,6 +11570,7 @@ const PLANNER = {
   previewRemoval: async (
     change: AccessRemoval,
     reassignTo?: string,
+    expectedHolderRevision: string | null = null,
   ): Promise<RemovalPreview | null> => {
     const orgId = removalOrg(change)
     if (!orgId) return null
@@ -11498,7 +11578,9 @@ const PLANNER = {
       const answer = await convex.query(api.accessRemovals.preview, {
         org_id: orgId,
         change: removalChange(change),
-        ...(reassignTo === undefined ? {} : { reassign_to: reassignTo }),
+        ...(reassignTo === undefined
+          ? {}
+          : { reassign_to: reassignTo, expected_holder_revision: expectedHolderRevision }),
       })
       return readablePreview(answer, reassignTo !== undefined)
     } catch (e) {
@@ -11658,7 +11740,7 @@ const PLANNER = {
 
   /** The seat `email` names in organization `orgId` and its grant on
       project `projectId` (projectSettings.inviteTarget), which the invite
-      form sends as its `expected`. Read once, at the press. A rule the
+      form checks again on write. Read once per press. A rule the
       read refuses with, such as an address past LIMITS.email, answers as
       `refused` with the server's sentence; null when the read failed. */
   projectInviteTarget: async (
@@ -11776,8 +11858,13 @@ const PLANNER = {
       removal window (design-spec row 330), and for an organization admin
       while the organization is read-only (`leave_only`). Resolves whether
       the server accepted it. */
-  removeLeavingTasks: async (change: AccessRemoval, answer: RemovalAnswer): Promise<boolean> => {
-    const removed = await PLANNER.removeAccess(change, { to: null })
+  removeLeavingTasks: async (
+    change: AccessRemoval,
+    answer: RemovalAnswer,
+    shown?: RemovalAnswer,
+    target: RemovalTarget = { to: null },
+  ): Promise<boolean> => {
+    const removed = await PLANNER.removeAccess(change, { ...target, leave: true }, shown)
     if (removed && answer.tasks > 0) {
       const who = andList(answer.people.map((p) => p.name || 'Someone'))
       toast(
@@ -11852,6 +11939,7 @@ const PLANNER = {
       `shown`, the preview the person read there: keep its people as Viewers
       ('keep_as_viewer', when it names anyone), or hand every lost task to
       `to` (null clears them) when it counts any task, else leave them.
+      With `leave`, check the chosen person but leave the tasks in place.
       Without `shown` it sends 'leave' and paints the removal alone, as the
       staging check's cleanup and the write recipes call it. A person's or a
       team's grant, a member leaving a team, or a deleted team goes in one
@@ -11861,7 +11949,7 @@ const PLANNER = {
       server accepted the removal. */
   removeAccess: async (
     change: AccessRemoval,
-    choice: { keep: true } | { to: string | null },
+    choice: RemovalChoice,
     shown?: RemovalAnswer,
   ): Promise<boolean> => {
     if (refusePausedEdit()) return false
@@ -11880,17 +11968,7 @@ const PLANNER = {
     // the server refuses to delete the last team: Settings › Teams turns
     // Delete off from the server's count, and the preview refuses the last
     // team over the whole organization (assertNotLastTeam)
-    const held =
-      shown === undefined
-        ? ('leave' as const)
-        : 'keep' in choice
-          ? shown.people.length > 0
-            ? ('keep_as_viewer' as const)
-            : ('leave' as const)
-          : shown.tasks > 0
-            ? { reassign_to: choice.to }
-            : ('leave' as const)
-    const removed = await removeAtOnce(change, held, stays)
+    const removed = await removeAtOnce(change, removalSettlement(change, choice, shown), stays)
     if (removed && change.kind === 'deleteTeam' && teamName)
       toast(`Team “${teamName}” deleted`, 'success')
     return removed
@@ -11900,15 +11978,13 @@ const PLANNER = {
   orgBySlug: (slug: string) =>
     PLANNER.orgs.find((o) => o.slug === String(slug || '').toLowerCase()) || null,
 
-  /* Claim a home organization (0081) — the one-time door for a login with no
-     home seat, active or not, which the app offers while P.orgCreate is
-     'now'. The mutation creates the org, its first team, an admin profile
-     for the caller and its billing, and refuses while the login holds a
-     home seat; a full re-init then swaps the blend over to it (HOME_ORG, the
-     roster, the handle scheme). Resolves false on refusal. */
-  createOrg: async (name: string): Promise<boolean> => {
+  createOrg: async (name: string, acceptGuest = false): Promise<boolean> => {
     try {
-      await sendAwaited(api.identity.createOrganization, { name: name.trim() }, 'none')
+      await sendAwaited(
+        api.identity.createOrganization,
+        { name: name.trim(), ...(acceptGuest ? { accept_guest: true } : {}) },
+        'none',
+      )
     } catch (e) {
       const msg = errData(e).message || "couldn't create the organization"
       toast(msg.charAt(0).toUpperCase() + msg.slice(1))
@@ -11939,22 +12015,28 @@ const PLANNER = {
      `emailed` is the new seat that an invitation email goes to, or null when
      the server found a seat for the address and mailed nothing. `shown`
      is a page's lookup of the address on the server
-     (P.projectInviteTarget): the project's organization and the level the
-     address's seat holds there, null for none or no seat, which always goes
-     out as `expected`, so a seat or grant made since refuses. Without it,
+     (P.projectInviteTarget): the project's organization, the person at
+     that address and their grant, with null for no person or grant. Without it,
      as the write recipes call it, nothing is expected. */
   inviteToProject: async (
     metaId: string,
     email: string,
     level = 'user',
-    shown?: Omit<GrantShown, 'leadId'>,
+    shown?: ProjectShown & {
+      level: GrantLevel | null
+      person: Pick<PersonRow, 'id' | 'invitation_revision'> | null
+    },
+    signInMethod?: SignInMethod,
   ): Promise<{ emailed: string | null } | null> => {
     const org = shown?.orgId ?? orgOfProject(metaId)
     if (!org) return null
-    // the level the page's lookup found for the address's seat, so a change
-    // made meanwhile is not overwritten unseen; the store holds nobody else
-    // to look the address up in, so without a lookup nothing is expected
-    const expected = shown ? { expected: { level: shown.level } } : {}
+    const expected = shown && {
+      expected: { level: shown.level },
+      expected_target: shown.person && {
+        profile_id: shown.person.id,
+        invitation_revision: shown.person.invitation_revision ?? null,
+      },
+    }
     let invited: { id: string; emailed: boolean }
     try {
       invited = await sendAwaited(
@@ -11964,6 +12046,7 @@ const PLANNER = {
           project_id: metaId,
           email: email.trim(),
           level,
+          ...(signInMethod ? { sign_in_method: signInMethod } : {}),
           ...expected,
         },
         'none',
@@ -15968,8 +16051,9 @@ const PLANNER = {
       the server has stored it, with the create's answer (its id, number
       and key: the server keeps `p.key` while it is free, else the first
       free candidate of the name, model/projects.ts allocateKey) and the
-      organization the create went to. `onRefused`
-      runs after the refusal toast. `shown` is the organization the dialog
+      organization the create went to. `onRefused` runs after the refusal
+      toast with the changed or unavailable selection, if any.
+      `shown` is the organization the dialog
       that read the parent from the server showed it in (ProjectShown), or
       for a top-level project the home organization's; without it a
       sub-project's organization is the project cache's parent's, else the
@@ -15981,7 +16065,7 @@ const PLANNER = {
   addProject: (
     p: NewProjectInput,
     onSaved?: (created: ProjectCreated) => void,
-    onRefused?: () => void,
+    onRefused?: (changedRecipient?: ProjectRecipientRefusal) => void,
     shown?: ProjectShown,
   ) => {
     const what = `${p.type === 'meta' ? 'project' : 'sub-project'} “${p.name}”`
@@ -16013,6 +16097,7 @@ const PLANNER = {
         track_delay: true,
         access: p.access || {},
         team_access: p.teamAccess,
+        expected_recipients: p.expectedRecipients,
       },
       {},
       {
@@ -16022,7 +16107,10 @@ const PLANNER = {
         },
         onError: (error) => {
           toastCreateProjectError(error, what)
-          onRefused?.()
+          const { changed_recipient: id, reason, recipient_changed } = errData(error)
+          const unavailable = reason === 'recipient_unavailable'
+          const recipientChanged = !unavailable || recipient_changed === true
+          onRefused?.(id ? { id, unavailable, recipientChanged } : undefined)
         },
       },
     )
@@ -16049,7 +16137,7 @@ const PLANNER = {
     id: string,
     patch: ProjectPatch,
     save: FieldSave = {},
-    shown?: ProjectShown,
+    shown?: ProjectShown & { expectedRecipient?: string | null },
   ): Promise<boolean> => {
     if (!shown) {
       console.error('[qivo] a project change needs the page that showed the project')
@@ -16079,7 +16167,7 @@ const PLANNER = {
     const over = overOf('projects', { id }, fields, save.seen)
     return send(
       api.projects.update,
-      { org_id: shown.orgId, id, patch: wire },
+      { org_id: shown.orgId, id, patch: wire, expected_recipient: shown.expectedRecipient },
       {},
       { over, ...fieldSendOptions(save) },
     )
@@ -16382,7 +16470,11 @@ const PLANNER = {
       team's page keeps the added member in view from the picker's row
       until its list holds them, and asks the list whether it passed their
       place only once this resolved. */
-  addTeamMember: (teamId: string, uid: string, shown: { orgId: string }): Promise<boolean> => {
+  addTeamMember: (
+    teamId: string,
+    uid: string,
+    shown: { orgId: string; expectedRecipient?: string | null },
+  ): Promise<boolean> => {
     if (rows.teamMembers.some((m) => m.team_id === teamId && m.profile_id === uid))
       return Promise.resolve(false)
     if (refusePausedEdit()) return Promise.resolve(false)
@@ -16396,7 +16488,12 @@ const PLANNER = {
     }
     return send(
       api.teams.addMember,
-      { org_id: shown.orgId, team_id: teamId, profile_id: uid },
+      {
+        org_id: shown.orgId,
+        team_id: teamId,
+        profile_id: uid,
+        expected_recipient: shown.expectedRecipient,
+      },
       view,
     )
   },
@@ -16404,9 +16501,8 @@ const PLANNER = {
   /** Makes member `uid` of team `teamId` a leader or not, as the page
       showed them (`shown`, MemberShown): nothing when the page already
       showed them so, else to the page's organization, painting only where
-      the store holds the membership. teams.setLeader takes no expected
-      value. Answers whether the server accepted it, or undefined when
-      nothing was sent. */
+      the store holds the membership. Answers whether the server accepted
+      it, or undefined when nothing was sent. */
   setTeamLeader: (
     teamId: string,
     uid: string,
@@ -16422,7 +16518,13 @@ const PLANNER = {
     }
     return send(
       api.teams.setLeader,
-      { org_id: shown.orgId, team_id: teamId, profile_id: uid, is_leader: isLeader },
+      {
+        org_id: shown.orgId,
+        team_id: teamId,
+        profile_id: uid,
+        is_leader: isLeader,
+        expected_recipient: shown.expectedRecipient,
+      },
       view,
     )
   },
@@ -16484,6 +16586,7 @@ const PLANNER = {
         kind: isAgent ? 'agent' : 'person',
         color,
         teams,
+        ...(!isAgent && rec.signInMethod ? { sign_in_method: rec.signInMethod } : {}),
         ...(hours === undefined ? {} : { plannable_hours: hours }),
       },
       'none',
@@ -16505,6 +16608,7 @@ const PLANNER = {
       active: true,
       // an invitation until the person claims it; an agent never waits
       pending: !isAgent && !DEMO_MODE,
+      ...(!isAgent && !DEMO_MODE ? { sign_in_method: rec.signInMethod ?? 'any' } : {}),
       email,
       can_create_projects: false,
       // without hours the server stamps the organization's default week
@@ -16520,8 +16624,12 @@ const PLANNER = {
       again (api.invites.sendAgain), which counts against the organization's
       hourly cap. Resolves whether the server took it; a refusal, such as a
       full hour, is toasted. The seat's delivery row then shows the send. */
-  sendInvitationAgain: (orgId: string, profileId: string): Promise<boolean> =>
-    send(api.invites.sendAgain, { org_id: orgId, profile_id: profileId }, 'none'),
+  sendInvitationAgain: (orgId: string, profileId: string, email: string): Promise<boolean> =>
+    send(
+      api.invites.sendAgain,
+      { org_id: orgId, profile_id: profileId, expected_email: email },
+      'none',
+    ),
 
   /** Applies an admin's edit to one seat. Returns false when a client
       rule refused the whole patch (with a toast), so an inline editor can
@@ -16534,7 +16642,14 @@ const PLANNER = {
       `save.seen` over them. It paints only where the workspace holds the
       person. Answers whether anything was sent, or whether nothing needed
       sending. */
-  updateUser: (id: string, patch: UserPatch, save: FieldSave, shown: PersonShown): boolean => {
+  updateUser: (
+    id: string,
+    patch: UserPatch,
+    save: FieldSave,
+    shown: PersonShown,
+    requiredMethod?: (email: string) => Exclude<SignInMethod, 'any'> | undefined,
+    accessConfirmation?: string,
+  ): boolean => {
     // deactivation alone only takes access away, so it goes on while paused,
     // unless every seat is gone
     const deactivation = Object.keys(patch).length === 1 && patch.active === false
@@ -16542,6 +16657,8 @@ const PLANNER = {
     if (paused) return false
     // the page showed no value to send as expected for these
     if ('email' in patch && shown.email === undefined) return false
+    if ('signInMethod' in patch && (!shown.pending || shown.isAgent || !shown.signInMethod))
+      return false
     if ('canCreateProjects' in patch && shown.canCreateProjects === undefined) return false
     /* The client-predicted refusals stay audible first (the server states
        the same rules); a refusal here aborts the whole patch, matching the
@@ -16584,6 +16701,7 @@ const PLANNER = {
       org_role: shown.orgRole,
       active: shown.active,
       email: shown.email ?? null,
+      sign_in_method: shown.signInMethod,
       can_create_projects: shown.canCreateProjects ?? null,
       plannable_hours: shown.plannableHours,
     }
@@ -16675,19 +16793,54 @@ const PLANNER = {
     // Deactivation alone has its own door, which an admin can still use while
     // billing has paused editing. Every other change, reactivation included,
     // goes through update.
-    // a field sent with the value the page showed changes nothing the
-    // person chose, such as active: true for someone shown active, so it
-    // goes unsent and unchecked, and cannot undo a change someone else made
-    // to it
     for (const key of ['org_role', 'active', 'email', 'can_create_projects'] as const)
       if (key in wire && (wire[key] ?? null) === (shownRow[key] ?? null)) delete wire[key]
+    if (
+      patch.signInMethod &&
+      (wire.email !== undefined || patch.signInMethod !== shown.signInMethod)
+    ) {
+      wire.sign_in_method = patch.signInMethod
+    }
     const deactivateOnly = wire.active === false && Object.keys(wire).length === 1
-    if (deactivateOnly)
-      void send(api.profiles.deactivate, { org_id: shown.orgId, id }, view, fieldSendOptions(save))
-    else if (Object.keys(wire).length) {
+    const pending = shown.pending && !shown.isAgent
+    const target = { org_id: shown.orgId, id }
+    if (deactivateOnly) {
+      void send(
+        api.profiles.deactivate,
+        pending ? { ...target, expected_invitation_email: shown.email ?? null } : target,
+        view,
+        fieldSendOptions(save),
+      )
+    } else if (Object.keys(wire).length) {
       // teams is a list the server diffs, not a field the check compares
       const checked = Object.keys(wire).filter((key) => key !== 'teams')
-      void send(api.profiles.update, { org_id: shown.orgId, id, patch: wire }, view, {
+      const args: FunctionArgs<typeof api.profiles.update> = {
+        ...target,
+        patch: wire,
+      }
+      if (
+        pending &&
+        (wire.email !== undefined ||
+          wire.sign_in_method ||
+          wire.org_role ||
+          wire.active ||
+          wire.can_create_projects)
+      ) {
+        args.expected_invitation = {
+          email: shown.email ?? null,
+          org_role: shown.orgRole,
+          active: shown.active,
+          can_create_projects: shown.canCreateProjects === true,
+          sign_in_method: shown.signInMethod ?? 'any',
+          original_domain_method: requiredMethod?.(shown.email ?? ''),
+          new_domain_method: wire.email ? requiredMethod?.(wire.email) : undefined,
+        }
+        if (wire.email && accessConfirmation !== undefined)
+          args.access_confirmation = accessConfirmation
+      } else if (pending && (wire.can_create_projects === false || wire.active === false)) {
+        args.expected_invitation_email = shown.email ?? null
+      }
+      void send(api.profiles.update, args, view, {
         ...(checked.length
           ? { over: overOf('profiles', { id }, checked, { ...shownRow, ...save.seen }) }
           : {}),
@@ -16784,12 +16937,11 @@ const PLANNER = {
      copy names the id until they do. Archived tasks, comments, messages and
      the removed profile's subscriptions are cleared later in the background,
      and this client holds only its own subscriptions. The server also owns
-     the avatar bytes, so there is no client-side reap. `shown` is the
-     person's organization as the page showed it, which the removal goes to
-     whether or not the store holds the person; the store paints only where
-     it does. The server refuses the last admin over the whole organization
+     the avatar bytes, so there is no client-side reap. The page supplies
+     the organization and any pending recipient even when the store does
+     not hold the person. The server refuses the last admin over the whole organization
      (assertNotLastAdmin). Resolves whether the server accepted it. */
-  removeUser: (id: string, shown: { orgId: string }): Promise<boolean> => {
+  removeUser: (id: string, shown: PersonShown): Promise<boolean> => {
     if (id === CURRENT_USER) return Promise.resolve(false)
     // removal only takes access away, so it goes on while edits are paused,
     // unless every seat is gone
@@ -16803,7 +16955,12 @@ const PLANNER = {
     // the server clears the person from tasks, grants and leads in one
     // transaction, so the rows the workspace holds clear at once, though
     // the store holds the person only when they are the signed-in one
-    return send(api.profiles.remove, { org_id: shown.orgId, id }, view)
+    const target = { org_id: shown.orgId, id }
+    return send(
+      api.profiles.remove,
+      shown.pending ? { ...target, expected_invitation_email: shown.email ?? null } : target,
+      view,
+    )
   },
 
   /* Roles are viewer / user / lead; exactly one lead per project (the
@@ -16825,10 +16982,17 @@ const PLANNER = {
   ): Promise<boolean> => {
     if (!shown) return Promise.resolve(false)
     const lead = shown.leadId
-    // a handover: the server keeps the outgoing lead as User
-    // (convex/lib/projectGrants.ts grantsAfterHandover)
+    if (
+      shown.effectiveLead?.id === userId &&
+      shown.expectedRecipient !== undefined &&
+      shown.expectedRecipient !== (shown.effectiveLead.invitation_revision ?? null)
+    ) {
+      toast('The invitation recipient changed. Select the person again before saving.')
+      return Promise.resolve(false)
+    }
     if (role === 'lead') {
-      if (lead === userId) return Promise.resolve(true)
+      // Writing an inherited lead would pin them to the sub-project and drop their grant.
+      if (lead === userId || shown.effectiveLead?.id === userId) return Promise.resolve(true)
       return PLANNER.updateProject(metaId, { lead: userId }, { seen: { lead_id: lead } }, shown)
     }
     // the lead's access is the Lead field: hand it over first
@@ -16844,6 +17008,7 @@ const PLANNER = {
         user_id: userId,
         level: role,
         expected: { level },
+        expected_recipient: shown.expectedRecipient,
       },
       {},
     )
@@ -16855,7 +17020,7 @@ const PLANNER = {
     metaId: string,
     teamId: string,
     role: TeamAccessLevel,
-    shown?: Omit<GrantShown, 'leadId'>,
+    shown?: Omit<GrantShown, 'leadId' | 'effectiveLead'>,
   ): Promise<boolean> => {
     if (!shown || refusePausedEdit()) return Promise.resolve(false)
     const level = shown.level
@@ -17601,8 +17766,12 @@ function stopParts() {
  * Epoch guards prevent late write and file responses repopulating the cache. */
 export function disposeDemoStore() {
   if (!DEMO_MODE) return
+  discardRevokedWorkspace()
+}
+
+export function discardRevokedWorkspace() {
   storeEpoch++
-  demoDisposed = true
+  demoDisposed = DEMO_MODE
   // a bulk Inbox action, and the notice it waits on, end with the store,
   // and a press in the next demo waits on none of this demo's writes
   asking = null
@@ -17698,21 +17867,23 @@ export function disposeDemoStore() {
   drawnAnswer = null
   parentShaped = null
   familyShaped = null
-  preferences.dispose(myProfileSet)
+  preferences.dispose(DEMO_MODE ? myProfileSet : [])
   clearAvatarSources()
   // Settings hold only appearance mode and layout here, never image bytes or credentials.
-  try {
-    localStorage.removeItem('qivo-appearance-mode')
-    localStorage.removeItem('qivo-appearance-layout')
-  } catch {
-    /* storage unavailable */
+  if (DEMO_MODE) {
+    try {
+      localStorage.removeItem('qivo-appearance-mode')
+      localStorage.removeItem('qivo-appearance-layout')
+    } catch {
+      /* storage unavailable */
+    }
   }
   // every row, the server's and the paints'
   workspaceRows.reset()
   rows.comments = new Map()
   rows.threadEvents = []
   // the demo's seats end with it, and its sign-out is this disposal
-  unconfirmedNote.forgetAll()
+  if (DEMO_MODE) unconfirmedNote.forgetAll()
   unconfirmedReport = null
   HOME_ORG = ''
   CURRENT_USER = ''

@@ -689,6 +689,19 @@ independent of these choices.
 - **Change:** settings, archive and restore need managing the project. Archiving a
   project hides its tasks from default task lists; restore it before adding
   tasks.
+- When selecting a project lead or changing an individual's access, send
+  `expected_recipient` alongside the other arguments. Use the
+  `invitation_revision` from the selected `list_users` or `GET /v1/users`
+  row, or `null` if absent. This also applies to removals. Omit the field for
+  a team grant. If the recipient changed, ask the user to select the person
+  again before retrying.
+- When removing project access or a team member with `keep_as_viewer`
+  or `reassign_to`, also send `expected_recipients` alongside `on_held_tasks`.
+  Map the IDs of all people losing sight of open tasks and anyone taking
+  them over to their reviewed `invitation_revision` or `null` if absent.
+  You can include the whole team you reviewed. A missing or changed
+  recipient stops the removal. Confirm the affected people before retrying.
+  Omit the map for `leave`.
 - **Access and lead:** only a person who is an organization admin or the
   project's lead may change who has access or hand over the lead. An agent's
   credential is refused. Before removing someone, choose `on_held_tasks`:
@@ -719,6 +732,8 @@ independent of these choices.
 | Add a member, make or unmake a leader | `set_team_member` with `member: true` | `PUT /v1/teams/{id}/members/{user}` |
 | Remove a member | `set_team_member` with `member: false` | `DELETE /v1/teams/{id}/members/{user}` |
 
+- For membership and leadership changes, including removals, send
+  `expected_recipient` as for [project access](#projects-access-and-milestones).
 - **Who may:** only organization admins create teams. An organization admin
   or a leader of the team renames it and changes its members, and only a
   person may change members, so an agent's credential is refused. Only

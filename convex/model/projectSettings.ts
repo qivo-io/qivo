@@ -118,6 +118,7 @@ export type PersonRow = {
   kind: ProfileKind
   active: boolean
   pending: boolean
+  invitation_revision?: string
 }
 
 /** `profile` as a person row. */
@@ -129,6 +130,14 @@ export const personRow = (profile: Doc<'profiles'>): PersonRow => ({
   active: profile.active,
   pending: profile.kind === 'person' && !profile.auth_user_id,
 })
+
+export function accessPersonRow(profile: Doc<'profiles'>): PersonRow {
+  const row = personRow(profile)
+  if (profile.invitation_revision !== undefined) {
+    row.invitation_revision = profile.invitation_revision
+  }
+  return row
+}
 
 /** A project's effective lead as a person row, `inherited` when a legacy
  * sub-project without a lead of its own is led by its parent's. */
@@ -475,7 +484,7 @@ export async function projectSettingsOf(
       gate.parent === null
         ? DEFAULT_REVIEW_HOURS
         : resolveReviewHours(undefined, gate.parent.review_hours),
-    lead: lead === null ? null : { ...personRow(lead), inherited: p.lead_id === undefined },
+    lead: lead === null ? null : { ...accessPersonRow(lead), inherited: p.lead_id === undefined },
     level: gate.level,
     accessible: gate.accessible,
     ...settingsRights(me, gate),
@@ -659,7 +668,7 @@ export async function userGrantBatch(
       if (grant.profile_id === o.without || !matches(grant.name_key ?? '')) return null
       const profile = await guard.lookup(() => byId(ctx, 'profiles', grant.profile_id))
       if (profile === null || profile.org_id !== project.org_id) return null
-      return { ...personRow(profile), level: grant.level, ...choicesOf(profile) }
+      return { ...accessPersonRow(profile), level: grant.level, ...choicesOf(profile) }
     },
     limit: o.limit,
     ceiling: o.ceiling,
@@ -743,7 +752,9 @@ export async function projectUsersOf(
   const shown = lead !== null && allWordsMatcher(nameKey(ask.search))(nameKey(lead.name))
   return {
     ...batch,
-    lead: shown ? { ...personRow(lead), inherited: gate.project.lead_id === undefined } : null,
+    lead: shown
+      ? { ...accessPersonRow(lead), inherited: gate.project.lead_id === undefined }
+      : null,
   }
 }
 
@@ -904,7 +915,7 @@ export async function candidatesOf(
     if (!matches(nameKey(doc.name))) return null
     if (project !== null && (await guard.lookup(() => grantOn(ctx, project.id, doc.id))) !== null)
       return null
-    return { type: 'user', ...personRow(doc), ...choicesOf(doc) }
+    return { type: 'user', ...accessPersonRow(doc), ...choicesOf(doc) }
   }
   const batch = await listBatch(ctx, ask, {
     stream:
@@ -1031,7 +1042,7 @@ export async function leadCandidatesOf(
   const batch = await listBatch(ctx, ask, {
     stream: (reads) => mergeNamed(streams.map((stream) => stream(reads))),
     keep: async (profile: Doc<'profiles'>) =>
-      profile.active && matches(nameKey(profile.name)) ? personRow(profile) : null,
+      profile.active && matches(nameKey(profile.name)) ? accessPersonRow(profile) : null,
     limit: LIST_BATCH,
     ceiling: await namedCeiling(ctx),
   })
@@ -1054,10 +1065,10 @@ export type InviteTarget =
  * projectSettings.inviteTarget for `me`: the seat the project's invite form
  * would reach with `email`, found as projects.inviteGuest finds it, by the
  * address's stored form (lib/email.ts asciiEmail), and its grant on the
- * project, the level the form sends as `expected`. settingsGate first, then
- * refused unless `me` may invite (SettingsRights can_invite), with the
- * demo's sentence or the write's. Refuses an address longer than
- * LIMITS.email with that limit's sentence. Two index ranges past the gate.
+ * project. The form sends the person and level back with the invitation.
+ * After the project check, refuses unless `me` may invite, with the demo's
+ * sentence or the write's. Refuses an address longer than LIMITS.email
+ * with that limit's sentence. Two index ranges past the gate.
  */
 export async function inviteTargetOf(
   ctx: QueryCtx,
@@ -1076,5 +1087,5 @@ export async function inviteTargetOf(
     .first()
   if (seat === null) return { state: 'ready', person: null, level: null }
   const grant = await grantOn(ctx, gate.project.id, seat.id)
-  return { state: 'ready', person: personRow(seat), level: grant?.level ?? null }
+  return { state: 'ready', person: accessPersonRow(seat), level: grant?.level ?? null }
 }

@@ -26,16 +26,35 @@
    so its next write sends what it shows.
    Leaving the page drops every answer; the page remembers only its search
    and page starts (usersKept). */
+import type { FunctionReturnType } from 'convex/server'
+import { ConvexError } from 'convex/values'
 import React, { useEffect as useEffectS, useRef as useRefS, useState as useStateS } from 'react'
+import { InviteMethod, InviteMethodError } from '@/components/InviteMethod'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useClosingWords } from '@/lib/closingWords'
+import { convex } from '@/lib/convex'
+import { restoreFocus } from '@/lib/focusVisibility'
+import { personalMethod, useInviteDomains } from '@/lib/inviteMethods'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
+import { useWorkSignIn, type WorkMethod } from '@/lib/workSignIn'
 import { api } from '../../../convex/_generated/api'
 import { emailRefusal } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
+import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import { CopyValue } from '../../components/CopyValue'
 import { FilterSearch } from '../../components/FilterSearch'
 import { LimitedInput } from '../../components/LimitedField'
@@ -50,7 +69,7 @@ import { DEMO_MODE } from '../../lib/demoMode'
 import { cleanName, limitSentence, overLimit, sentence, wholeIn } from '../../lib/fieldLimits'
 import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
 import { type InviteReads, InviteRows, useInviteDeliveries } from '../../lib/inviteDeliveries'
-import { useUnsaved } from '../../lib/leaveGuard'
+import { holdUnsaved, useUnsaved } from '../../lib/leaveGuard'
 import { pageEnd, usePagedPages, useSettledSearch } from '../../lib/pagedList'
 import { useUpdateBlocker } from '../../lib/updateSafety'
 import { useConfirmArm } from '../../lib/useConfirmArm'
@@ -70,6 +89,7 @@ import { AvatarPicker } from './ProfileControls'
 import { RevokeWindow } from './RevokeWindow'
 import { type ChosenTeam, TeamsSelect } from './TeamsSelect'
 import {
+  type AddressChange,
   InviteLabel,
   PLANNABLE_HOURS_HINT,
   PlannableHoursInput,
@@ -81,7 +101,14 @@ import {
   UserRoleSelect,
   WAITING,
 } from './UserControls'
+import { useAccessFocus } from './useAccessFocus'
 import { agentEditAccess, useAgentAccess } from './useAgentAccess'
+import {
+  type InviteDomains,
+  invitationAccessChanged,
+  sameRecipient,
+  useInvitationCheck,
+} from './useInvitationCheck'
 import type { PersonSettingsRead } from './usePersonSettings'
 
 /* How long typing pauses before the Add row says why an address is refused. */
@@ -113,6 +140,7 @@ const shownOf = (answer: SettingsPersonRow): ShownPerson => ({
   active: answer.active,
   isAgent: answer.kind === 'agent',
   email: answer.email,
+  signInMethod: answer.pending ? personalMethod(answer) : undefined,
   pending: answer.pending,
   plannableHours: answer.plannable_hours,
   canCreateProjects: answer.can_create_projects,
@@ -415,6 +443,7 @@ function AgentKeyPanel({
 
 /** What the page tells a row, and what a row tells the page. */
 type RowContext = {
+  domains: InviteDomains
   pictures: {
     open?: string
     edit: (edit: PictureEdit) => void
@@ -434,13 +463,383 @@ type RowContext = {
   setOpenKeys: (id: string | null) => void
   onKeysChanged: () => void
   onUnsaved: (field: string) => (id: string, unsaved: boolean) => void
+  addressHeld: (id: string) => boolean
   /** Hides person `id`'s row while their removal `removal` is on its way
       and once the server accepted it, then runs `done`; a refused one
       shows the row again. */
-  onRemove: (id: string, removal: Promise<boolean>, done: () => void) => void
+  onRemove: (id: string, removal: Promise<boolean>, focusSearch: boolean, done: () => void) => void
   /** Keeps `fields`, the values the server accepted for person `id`, for
       the row a kept row shows (UserControls.tsx OnAccepted). */
   learn: (id: string, fields: Partial<SettingsPersonRow>) => void
+}
+
+type MethodChange = {
+  method: SignInMethod
+  expected: SignInMethod
+  email: string
+  user: ShownPerson
+  address?: AddressChange & {
+    required?: WorkMethod
+    destination?: WorkMethod
+    pickMethod: boolean
+    transfer: boolean
+  }
+}
+
+function PersonSignIn({
+  user,
+  answer,
+  waiting,
+  ctx,
+  addressCheck,
+}: {
+  user: ShownPerson
+  answer: SettingsPersonRow | null
+  waiting: boolean
+  ctx: RowContext
+  addressCheck?: ReturnType<typeof useInvitationCheck>
+}) {
+  const start = useWorkSignIn()
+  const [change, setChange] = useStateS<MethodChange>()
+  const [saving, setSaving] = useStateS(false)
+  const [error, setError] = useStateS('')
+  const methodId = React.useId()
+  const current = user.pending ? user.signInMethod : answer?.sign_in_method
+  const email = user.email ?? answer?.email ?? ''
+  const required = ctx.domains.required(email)
+  const addressHeld = ctx.addressHeld(user.id)
+  const methodDisabled = waiting || saving || addressHeld || !ctx.domains.ready
+  const focus = useAccessFocus(methodDisabled || !!required)
+  const invitation = useInvitationCheck(user, ctx.domains)
+  const self = user.id === P.CURRENT_USER
+  const stale =
+    change &&
+    (current !== change.expected ||
+      email !== change.email ||
+      user.pending !== change.user.pending ||
+      (change.user.pending && invitationAccessChanged(change.user, user)) ||
+      required !== change.address?.required ||
+      (change.address && ctx.domains.required(change.address.email) !== change.address.destination))
+  const blocked = !change
+    ? null
+    : waiting || !ctx.domains.ready
+      ? 'Wait for current sign-in settings or cancel and try again.'
+      : stale
+        ? change.user.pending
+          ? 'The invitation or sign-in settings changed. Cancel and check the invitation again.'
+          : 'Sign-in settings changed. Cancel and check the sign-in method again.'
+        : self && change.method !== 'any' && !start
+          ? 'Verify your email address first.'
+          : P.cannotSaveText()
+  useUpdateBlocker(!!change)
+  const cancel = useRefS<HTMLButtonElement>(null)
+  useFocusWhenGone(!blocked || saving, () => cancel.current)
+  const shown = useClosingWords(!!change, { change, saving, error: blocked || error })
+  const question = shown.change
+  const transfer = question?.address?.transfer
+
+  function beforeSave(address: AddressChange) {
+    if (!current) {
+      window.showToast?.('Wait for current sign-in settings and try again.', 'error')
+      return
+    }
+    const method = current === 'any' ? required : current
+    const destination = ctx.domains.required(address.email)
+    const pickMethod = !!method && !destination
+    if (!pickMethod && address.access === null) return address.save()
+    setError('')
+    setChange({
+      method: destination ?? method ?? current,
+      expected: current,
+      email,
+      user,
+      address: { ...address, required, destination, pickMethod, transfer: !pickMethod },
+    })
+  }
+
+  const emailField = addressCheck && user.orgRole !== 'guest' && (
+    <UserEmail
+      user={user}
+      domains={ctx.domains}
+      invitation={addressCheck}
+      waiting={waiting}
+      beforeSave={beforeSave}
+      onUnsaved={ctx.onUnsaved('email')}
+      onAccepted={(fields) => ctx.learn(user.id, fields)}
+    />
+  )
+  if (!current || DEMO_MODE || !P.isAdmin()) return emailField
+
+  function choose(method: SignInMethod) {
+    if (!current || method === current || required || methodDisabled) return
+    if (!invitation.current()) return
+    if (!user.pending || method === 'any') {
+      setError('')
+      setChange({ method, expected: current, email, user })
+      return
+    }
+    updateInvitation(method)
+  }
+
+  function updateInvitation(method: SignInMethod) {
+    setSaving(true)
+    const sent = P.updateUser(
+      user.id,
+      { signInMethod: method },
+      {
+        accepted: () =>
+          ctx.learn(user.id, {
+            sign_in_method: method,
+            sign_in_locked: undefined,
+            sign_in_fallback: undefined,
+          }),
+        onSettled: () => {
+          setSaving(false)
+          setChange(undefined)
+        },
+      },
+      user,
+      ctx.domains.required,
+    )
+    if (!sent) setSaving(false)
+  }
+
+  async function save() {
+    if (!change || saving || blocked || P.refusePausedEdit()) return
+    const { method, expected, address } = change
+    if (address) {
+      if (address.access !== null && !address.transfer) {
+        setChange({ ...change, address: { ...address, transfer: true } })
+        restoreFocus(cancel.current)
+        return
+      }
+      address.save(
+        address.pickMethod ? { method, expected: address.required ?? expected } : undefined,
+        address.access ?? undefined,
+      )
+      setChange(undefined)
+      return
+    }
+    if (change.user.pending) return updateInvitation(method)
+    setSaving(true)
+    setError('')
+    let result: FunctionReturnType<typeof api.signIn.setIndividual>
+    const release = holdUnsaved()
+    try {
+      result = await convex.mutation(api.signIn.setIndividual, {
+        org_id: user.orgId,
+        profile_id: user.id,
+        method,
+        expected,
+      })
+    } catch (cause) {
+      const message = cause instanceof ConvexError ? cause.data?.message : null
+      setError(
+        typeof message === 'string' ? message : 'Couldn’t save the sign-in method. Try again.',
+      )
+      return
+    } finally {
+      release()
+      setSaving(false)
+    }
+    if (result === null) {
+      ctx.learn(user.id, { sign_in_method: method })
+      window.showToast?.('Sign-in method updated')
+    } else if (self && method !== 'any' && start) {
+      start(method, result.ticket)
+    } else {
+      setError('Couldn’t start sign-in. Try again.')
+      return
+    }
+    setChange(undefined)
+  }
+
+  const provider = question?.method === 'google' ? 'Google' : 'Microsoft'
+  const workAccount =
+    question?.method === 'google' ? 'Google Workspace account' : 'Microsoft work or school account'
+  const allowAny = question?.method === 'any'
+  return (
+    <>
+      {emailField}
+      <label
+        htmlFor={methodId}
+        {...focus}
+        {...invitation.menu}
+        className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-xs text-text-2"
+      >
+        Sign-in method
+        <InviteMethod
+          id={methodId}
+          label={`Sign-in method for ${user.name}`}
+          value={required ?? current}
+          locked={required && 'Required by the email domain.'}
+          disabled={methodDisabled}
+          className="h-control-sm w-36 max-w-full"
+          onChange={choose}
+        />
+      </label>
+      {question && (
+        <AlertDialog
+          open={!!change}
+          onOpenChange={(open) => {
+            if (!open && !saving) {
+              change?.address?.cancel()
+              setChange(undefined)
+            }
+          }}
+        >
+          <AlertDialogContent
+            className="max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere]"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              const field = question.address?.field ?? document.getElementById(methodId)
+              const enabled = field?.isConnected && field.matches(':enabled')
+              restoreFocus(enabled ? field : ctx.pictures.focus(user.id))
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {transfer ? (
+                  'Transfer access?'
+                ) : (
+                  <>
+                    {allowAny ? 'Allow any sign-in method' : `Require ${provider}`} for{' '}
+                    {question.address?.email || question.email || user.name}?
+                  </>
+                )}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {transfer && question.address ? (
+                  <>
+                    This moves any project or team access on the invitation from{' '}
+                    <bdi className="font-semibold">{question.email || 'this invitation'}</bdi> to{' '}
+                    <bdi className="font-semibold">{question.address.email}</bdi>, including access
+                    to projects restored from Deleted items. Guests cannot join teams.
+                  </>
+                ) : question.user.pending ? (
+                  <>
+                    {question.user.active
+                      ? 'Qivo will try to send a new invitation to this address. '
+                      : 'Qivo won’t send an invitation while this user is Inactive. '}
+                    {allowAny
+                      ? 'The recipient can sign in with a password, even without a work account.'
+                      : `The recipient must sign in with a ${workAccount}.`}
+                  </>
+                ) : allowAny ? (
+                  'This allows sign-in with a password, even without a work account.'
+                ) : (
+                  <>
+                    {self && `You must sign in with your ${workAccount} first. `}
+                    Existing personal tokens, personal agent keys and assistant connections will
+                    stop working.
+                  </>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {question.address && !transfer && (
+              <label htmlFor={`${methodId}-address`} className="grid gap-1.5 text-sm">
+                Sign-in method
+                <InviteMethod
+                  id={`${methodId}-address`}
+                  value={question.method}
+                  disabled={!!blocked || shown.saving}
+                  onChange={(method) => {
+                    if (change && !blocked && !saving) setChange({ ...change, method })
+                  }}
+                />
+              </label>
+            )}
+            {!shown.saving && shown.error && (
+              <p role="alert" className="text-sm text-danger">
+                {shown.error}
+              </p>
+            )}
+            <AlertDialogFooter>
+              <AlertDialogCancel ref={cancel} disabled={shown.saving}>
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                disabled={!!blocked && !shown.saving}
+                aria-disabled={shown.saving || undefined}
+                onClick={(event) => {
+                  event.preventDefault()
+                  void save()
+                }}
+              >
+                {shown.saving
+                  ? 'Saving…'
+                  : transfer
+                    ? 'Transfer access'
+                    : allowAny
+                      ? 'Allow any method'
+                      : self
+                        ? `Sign in with ${provider}`
+                        : `Require ${provider}`}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+    </>
+  )
+}
+
+function RemoveUserButton({
+  user,
+  ctx,
+  blocked,
+}: {
+  user: ShownPerson
+  ctx: RowContext
+  blocked?: string
+}) {
+  const { id, pending, email, name } = user
+  const guest = user.orgRole === 'guest'
+  const { armed, disarm, press } = ctx.confirm
+  const key = JSON.stringify([user.orgId, id, guest, pending, pending ? email : null])
+  const previous = useRefS(key)
+  React.useLayoutEffect(() => {
+    if (armed === previous.current && (armed !== key || blocked)) disarm()
+    previous.current = key
+  }, [armed, blocked, disarm, key])
+  const arm = armed === key && !blocked
+  const label =
+    blocked ??
+    (guest
+      ? arm
+        ? 'Click again to remove this guest'
+        : 'Remove guest. They lose every project shared with them.'
+      : arm
+        ? 'Click again to confirm removal'
+        : 'Remove from the organization, or switch them to Inactive to keep their history intact')
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size={arm ? 'sm' : 'icon-sm'}
+      disabled={!!blocked}
+      style={{ color: arm ? 'var(--danger)' : undefined, opacity: blocked ? 0.35 : 1 }}
+      className="[flex-shrink:0]"
+      aria-label={label}
+      title={label}
+      onClick={(event) => {
+        if (blocked) return
+        press(key, () => {
+          const focusSearch = event.detail === 0 && document.activeElement === event.currentTarget
+          ctx.onRemove(id, P.removeUser(id, user), focusSearch, () =>
+            window.showToast?.(
+              guest
+                ? `${email || name} no longer has access`
+                : `${name} removed from the organization`,
+            ),
+          )
+        })
+      }}
+    >
+      <Icon name="trash" size={16} />
+      {arm && 'Delete?'}
+    </Button>
+  )
 }
 
 /* One person or agent of the list, by id. While the store holds the
@@ -468,14 +867,38 @@ function UserRow({
   ctx: RowContext
 }) {
   const u = rowShown(id, answer)
+  const addressCheck = useInvitationCheck(u, ctx.domains)
+  const [projectRight, setProjectRight] = useStateS<{ on: boolean; user: ShownPerson } | null>(null)
   if (!u) return null
+  const access =
+    projectRight && sameRecipient(projectRight.user, u)
+      ? { ...u, canCreateProjects: projectRight.on }
+      : u
+  const sendingRight = (on: boolean) => {
+    const sent = { on, user: u }
+    setProjectRight(sent)
+    return () => setProjectRight((latest) => (latest === sent ? null : latest))
+  }
   const waiting = forceWaiting
   const isSelf = id === P.CURRENT_USER
   const lastAdmin = u.orgRole === 'admin' && u.active && (ctx.admins === null || ctx.admins <= 1)
-  const blocked = isSelf || lastAdmin || waiting
-  const arm = ctx.confirm.armed === `u:${id}`
+  const removeBlocked = waiting
+    ? WAITING
+    : isSelf
+      ? "You can't remove yourself"
+      : lastAdmin
+        ? 'Add another admin first'
+        : ctx.addressHeld(id)
+          ? 'Save or discard the address edit before removing this person.'
+          : undefined
   const open = ctx.openKeys === id
   const learn = (fields: Partial<SettingsPersonRow>) => ctx.learn(id, fields)
+  const learnAccess = (fields: Partial<SettingsPersonRow>) => {
+    if (fields.active === false) addressCheck.acceptedReduction('active')
+    if (!fields.org_role && fields.can_create_projects === false)
+      addressCheck.acceptedReduction('canCreateProjects')
+    learn(fields)
+  }
   return (
     <>
       <div
@@ -504,11 +927,13 @@ function UserRow({
               <KeyLineText line={ctx.keyLine(id)} />
             </div>
           ) : (
-            <UserEmail
+            <PersonSignIn
+              key={id}
               user={u}
+              answer={answer}
               waiting={waiting}
-              onUnsaved={ctx.onUnsaved('email')}
-              onAccepted={learn}
+              ctx={ctx}
+              addressCheck={addressCheck}
             />
           )}
           {note && (
@@ -540,59 +965,26 @@ function UserRow({
           </Button>
         )}
         {ctx.rightColumn && (
-          <ProjectRightCell user={u} labelled={labelled} waiting={waiting} onAccepted={learn} />
+          <ProjectRightCell
+            user={access}
+            sending={sendingRight}
+            domains={ctx.domains}
+            addressHeld={ctx.addressHeld(id)}
+            labelled={labelled}
+            waiting={waiting}
+            onAccepted={learnAccess}
+          />
         )}
         <UserRoleSelect
-          user={u}
+          user={access}
+          domains={ctx.domains}
+          addressHeld={ctx.addressHeld(id)}
           isSelf={isSelf}
           lastAdmin={lastAdmin}
           waiting={waiting}
-          onAccepted={learn}
+          onAccepted={learnAccess}
         />
-        <Button
-          type="button"
-          variant="ghost"
-          size={arm ? 'sm' : 'icon-sm'}
-          disabled={blocked}
-          style={{
-            opacity: blocked ? 0.35 : 1,
-            color: arm ? 'var(--danger)' : undefined,
-          }}
-          className="[flex-shrink:0]"
-          aria-label={
-            waiting
-              ? WAITING
-              : isSelf
-                ? "You can't remove yourself"
-                : lastAdmin
-                  ? 'Add another admin first'
-                  : arm
-                    ? 'Click again to confirm removal'
-                    : 'Remove from the organization, or switch them to Inactive to keep their history intact'
-          }
-          title={
-            waiting
-              ? WAITING
-              : isSelf
-                ? "You can't remove yourself"
-                : lastAdmin
-                  ? 'Add another admin first'
-                  : arm
-                    ? 'Click again to confirm removal'
-                    : 'Remove from the organization, or switch them to Inactive to keep their history intact'
-          }
-          onClick={() => {
-            if (blocked) return
-            ctx.confirm.press(`u:${id}`, () =>
-              ctx.onRemove(id, P.removeUser(id, { orgId: u.orgId }), () =>
-                window.showToast?.(`${u.name} removed from the organization`),
-              ),
-            )
-          }}
-        >
-          <Icon name="trash" size={16} />
-          {arm && 'Delete?'}
-        </Button>
+        <RemoveUserButton user={u} ctx={ctx} blocked={removeBlocked} />
       </div>
       {u.isAgent && !DEMO_MODE && open && (
         <AgentKeyPanel agent={u} shownAt={ctx.shownAt} onKeysChanged={ctx.onKeysChanged} />
@@ -625,7 +1017,6 @@ function GuestRow({
   const u = rowShown(id, answer)
   if (!u) return null
   const waiting = forceWaiting
-  const arm = ctx.confirm.armed === `g:${id}`
   const projects = answer?.guest ?? null
   return (
     <div
@@ -659,6 +1050,7 @@ function GuestRow({
                 ? 'Projects not listed here.'
                 : 'no shared projects'}
         </div>
+        <PersonSignIn key={id} user={u} answer={answer} waiting={waiting} ctx={ctx} />
         {note && (
           <div data-kept-note className="pl-0 text-xs text-text-2 italic">
             {note}
@@ -672,41 +1064,7 @@ function GuestRow({
         onUnsaved={ctx.onUnsaved('hours')}
         onAccepted={(fields) => ctx.learn(id, fields)}
       />
-      {/* revoking the seat removes every grant with it; the two clicks
-          match every other destructive control */}
-      <Button
-        type="button"
-        variant="ghost"
-        size={arm ? 'sm' : 'icon-sm'}
-        disabled={waiting}
-        style={{ color: arm ? 'var(--danger)' : undefined, opacity: waiting ? 0.35 : 1 }}
-        className="[flex-shrink:0]"
-        aria-label={
-          waiting
-            ? WAITING
-            : arm
-              ? 'Click again to remove this guest'
-              : 'Remove guest. They lose every project shared with them.'
-        }
-        title={
-          waiting
-            ? WAITING
-            : arm
-              ? 'Click again to remove this guest'
-              : 'Remove guest. They lose every project shared with them.'
-        }
-        onClick={() => {
-          if (waiting) return
-          ctx.confirm.press(`g:${id}`, () =>
-            ctx.onRemove(id, P.removeUser(id, { orgId: u.orgId }), () =>
-              window.showToast?.(`${u.email || u.name} no longer has access`),
-            ),
-          )
-        }}
-      >
-        <Icon name="trash" size={16} />
-        {arm && 'Delete?'}
-      </Button>
+      <RemoveUserButton user={u} ctx={ctx} blocked={waiting ? WAITING : undefined} />
     </div>
   )
 }
@@ -816,6 +1174,8 @@ export function OrgUsersPage({
 }) {
   const [addName, setAddName] = useStateS('')
   const [addEmail, setAddEmail] = useStateS('')
+  const [addMethod, setAddMethod] = useStateS<SignInMethod>('any')
+  const addMethodId = React.useId()
   const [addRole, setAddRole] = useStateS<NewUserInput['orgRole']>('user')
   const [addKind, setAddKind] = useStateS<NonNullable<NewUserInput['kind']>>('person')
   // the typed hours, or null to follow the organization's default
@@ -830,6 +1190,7 @@ export function OrgUsersPage({
   useUpdateBlocker(
     !!addName ||
       !!addEmail ||
+      addMethod !== 'any' ||
       addRole !== 'user' ||
       addHours !== null ||
       addTeams.length > 0 ||
@@ -848,6 +1209,7 @@ export function OrgUsersPage({
   const search = useSettledSearch(text, LIMITS.search)
   const searchBox = useRefS<HTMLInputElement>(null)
   const org = P.homeOrg
+  const domains = useInviteDomains(admin && !DEMO_MODE ? org : undefined)
   // a seat that is not an admin reads nothing; the server refuses it too
   const listKey =
     admin && org && !personPage ? JSON.stringify(usersArgs(org, search.settled, null)) : null
@@ -887,8 +1249,8 @@ export function OrgUsersPage({
     () => new Map(),
   )
   const [adding, setAdding] = useStateS(false)
-  // the fields that hold their row, with unsaved text or a save the server
-  // has not answered (UserControls.tsx useHeldRow), by person
+  // the fields that hold their row until a draft is resolved or the row
+  // shows its accepted address (UserControls.tsx useHeldRow), by person
   const [drafts, setDrafts] = useStateS<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map())
   // the people removed here, hidden while the removal is on its way and
   // once the server accepted it; a refused one comes back
@@ -1089,6 +1451,7 @@ export function OrgUsersPage({
   )
 
   const ctx: RowContext = {
+    domains,
     pictures: {
       open: picture?.agent.id,
       edit: setPicture,
@@ -1104,7 +1467,9 @@ export function OrgUsersPage({
     setOpenKeys,
     onKeysChanged,
     onUnsaved,
-    onRemove: (id, removal, done) => {
+    addressHeld: (id) => drafts.get(id)?.has('email') ?? false,
+    onRemove: (id, removal, focusSearch, done) => {
+      if (focusSearch) restoreFocus(searchBox.current)
       setRemoved((was) => new Set(was).add(id))
       void removal.then((accepted) => {
         if (accepted) return done()
@@ -1120,6 +1485,7 @@ export function OrgUsersPage({
 
   /* ---- the add form ---- */
   const agentMode = addKind === 'agent'
+  const requiredMethod = domains.required(addEmail)
   // People need a claimable email: empty disables Add, malformed also marks
   // the field invalid. Agents have no email, so both checks must be bypassed.
   const emailMissing = !agentMode && !addEmail.trim()
@@ -1156,12 +1522,19 @@ export function OrgUsersPage({
   const hoursId = React.useId()
   const hoursWhyId = React.useId()
   const addBlocked =
-    !addName.trim() || nameTooLong || emailBad || emailMissing || hoursBad || adding
+    !addName.trim() ||
+    nameTooLong ||
+    emailBad ||
+    emailMissing ||
+    hoursBad ||
+    adding ||
+    (!agentMode && !domains.ready)
   // the add form as it reads now, for a create that answers after the
   // person typed on
   const form = {
     name: addName,
     email: addEmail,
+    method: addMethod,
     role: addRole,
     hours: addHours,
     hoursUnreadable,
@@ -1183,6 +1556,7 @@ export function OrgUsersPage({
         : {
             name: cleanName(addName),
             email: addEmail,
+            signInMethod: requiredMethod || addMethod === 'any' ? undefined : addMethod,
             orgRole: addRole,
             teams,
             ...(hours === null ? {} : { plannableHours: hours }),
@@ -1217,6 +1591,7 @@ export function OrgUsersPage({
     const typedOn = now.name !== submitted.name || now.email !== submitted.email
     if (now.name === submitted.name) setAddName('')
     if (now.email === submitted.email) setAddEmail('')
+    if (now.method === submitted.method) setAddMethod('any')
     if (!typedOn && now.role === submitted.role) setAddRole('user')
     if (
       !typedOn &&
@@ -1276,6 +1651,7 @@ export function OrgUsersPage({
         <div data-settings-user-detail={id ?? ''} data-person-state={person.state}>
           <BackLink to="Users" onClick={() => onBackPage('org-users')} />
           <PageTitle>{name ?? 'User'}</PageTitle>
+          <InviteMethodError retry={domains.retry} />
           {pictureNotice}
           {answer === null && person.state !== 'failed' && (
             <p className="text-sm text-text-2" role="status" data-person-loading>
@@ -1316,6 +1692,7 @@ export function OrgUsersPage({
                   />
                 ) : (
                   <UserRow
+                    key={id}
                     id={id}
                     answer={answer.person}
                     note={null}
@@ -1465,6 +1842,9 @@ export function OrgUsersPage({
           )}
           {!DEMO_MODE && (
             <SettingsGroup legend="Add a person or an agent">
+              {!agentMode && P.org.name && (
+                <p className="mb-2 text-lg font-semibold [overflow-wrap:anywhere]">{P.org.name}</p>
+              )}
               {/* Person or agent is the FIRST choice, because it decides what the rest
             of the form even means: a person is an address to sign in with, an
             agent is a key to hand to a machine. */}
@@ -1487,6 +1867,7 @@ export function OrgUsersPage({
                   onChange={(next) => {
                     setAddKind(next)
                     setAddEmail('')
+                    setAddMethod('any')
                     if (next === 'agent' && addRole === 'admin') setAddRole('user')
                     // the hours field unmounts, and its unreadable text with it
                     if (hoursUnreadable) {
@@ -1605,11 +1986,27 @@ export function OrgUsersPage({
                     {!agentMode && <option value="admin">{ORG_ROLE_LABELS.admin}</option>}
                   </NativeSelect>
                 </div>
+                {!agentMode && (
+                  <label
+                    htmlFor={addMethodId}
+                    className="col-start-2 row-start-2 flex items-center gap-2 text-sm text-text-1 max-sm:flex-col max-sm:items-start"
+                  >
+                    <span className="shrink-0">Sign-in method</span>
+                    <InviteMethod
+                      id={addMethodId}
+                      label="New person sign-in method"
+                      value={requiredMethod ?? addMethod}
+                      disabled={!domains.ready}
+                      locked={requiredMethod && 'Required by the email domain.'}
+                      onChange={setAddMethod}
+                    />
+                  </label>
+                )}
                 <div
                   data-add-line="teams"
                   className={cn(
-                    'row-start-2 flex items-center gap-2',
-                    agentMode ? 'col-span-2 col-start-1' : 'col-start-2',
+                    'col-span-2 col-start-1 flex items-center gap-2',
+                    agentMode ? 'row-start-2' : 'row-start-3',
                   )}
                 >
                   {/* no width of its own, so a long team name never widens
@@ -1641,6 +2038,7 @@ export function OrgUsersPage({
                   </Button>
                 </div>
               </div>
+              {!agentMode && <InviteMethodError retry={domains.retry} />}
               {/* always present, so a screen reader hears the note when it appears */}
               <div aria-live="polite">
                 {emailNote && (

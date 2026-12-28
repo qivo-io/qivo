@@ -73,6 +73,7 @@ import {
 } from './lib/namedPages'
 import { named, nameKey } from './lib/nameKey'
 import { allWordsMatcher } from './lib/search'
+import { signInRequirement } from './lib/signInPolicy'
 import { logActivity } from './model/activity'
 import { forgetStagingRunUsage } from './model/stagingRunUsage'
 
@@ -242,6 +243,7 @@ export async function insertAgentKey(
   ctx: MeCtx,
   agent: Doc<'profiles'>,
   { id, name, key_prefix, key_hash }: ObjectType<typeof agentKeyArgs>,
+  signInVersion?: string,
 ) {
   assertNewRowId(id)
   const now = new Date().toISOString()
@@ -263,6 +265,7 @@ export async function insertAgentKey(
     {
       id,
       profile_id: agent.id,
+      sign_in_version: signInVersion,
       personal_owner_id: agent.personal_owner_id,
       org_id: agent.org_id,
       ...named(keyName),
@@ -360,7 +363,7 @@ export const NOT_TOKENS_CURSOR =
 
 /** One personal token as MCP access lists it, without its hash, its
  * organization, its name key or its seat. */
-export type PersonalTokenRow = ReturnType<typeof pubToken>
+export type PersonalTokenRow = ReturnType<typeof pubToken> & { signInChanged?: true }
 
 /** One batch of the caller's personal tokens (personalTokens). */
 export type PersonalTokenBatch = ListBatch<PersonalTokenRow>
@@ -453,6 +456,7 @@ export async function personalTokensOf(
     after = { key: at.key, tie }
   }
   const seats = [...myProfiles.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))
+  const versions = new Map<string, string | undefined>()
   const matches = allWordsMatcher(nameKey(search))
   return await listBatch(
     ctx,
@@ -463,10 +467,19 @@ export async function personalTokensOf(
           seats.map((seat) => indexAfter(tokenIndex(ctx, seat.id), after, 'desc')(reads)),
           { order: 'desc' },
         ),
-      keep: async (t: Doc<'mcp_tokens'>) =>
-        search === '' || matches(`${nameKey(t.name)}\n${nameKey(t.token_prefix)}`)
-          ? pubToken(t)
-          : null,
+      keep: async (t: Doc<'mcp_tokens'>, guard) => {
+        if (search !== '' && !matches(`${nameKey(t.name)}\n${nameKey(t.token_prefix)}`)) return null
+        if (!versions.has(t.profile_id)) {
+          const seat = ownSeat(myProfiles, t.profile_id)
+          if (!seat) return null
+          versions.set(seat.id, (await signInRequirement(ctx, seat)).version)
+          await guard.settle()
+        }
+        const row: PersonalTokenRow = pubToken(t)
+        if (t.revoked_at === undefined && t.sign_in_version !== versions.get(t.profile_id))
+          row.signInChanged = true
+        return row
+      },
       limit: LIST_BATCH,
       ceiling: await namedCeiling(ctx, PERSONAL_TOKENS.reads),
       order: 'desc',
@@ -514,6 +527,7 @@ export const createMcpToken = authedMutation({
       {
         id,
         profile_id,
+        sign_in_version: (await signInRequirement(ctx, seat)).version,
         org_id: seat.org_id,
         ...named(tokenName),
         token_prefix,

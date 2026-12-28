@@ -19,6 +19,7 @@ import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
 import { authedQuery, forbidden, orgQuery, require } from './lib/functions'
 import { polarConfigured } from './lib/polar'
+import { seatAccess } from './lib/signInPolicy'
 import { billingDetailsOf, defaultPlan, usageFiguresOf } from './model/billing'
 import { accountNamesBatch, apiAccountsBatch } from './model/billingLists'
 import { storageProjectsBatch } from './model/billingStorage'
@@ -264,6 +265,7 @@ export const adminContext = internalQuery({
       .withIndex('by_org_auth', (q) => q.eq('org_id', org_id).eq('auth_user_id', identity.subject))
       .unique()
     require(me?.active && me.org_role === 'admin', forbidden('admin only'))
+    require((await seatAccess(ctx, me, identity.subject)).allowed, forbidden('admin only'))
     await assertOrgAvailable(ctx, org_id)
     const org = await byId(ctx, 'organizations', org_id)
     require(org, forbidden('organization unavailable'))

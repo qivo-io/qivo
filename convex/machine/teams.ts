@@ -37,7 +37,6 @@ import {
 } from '../_generated/server'
 import { isTeamLeader } from '../lib/access'
 import { asMachineCaller, type Caller } from '../lib/core'
-import { vCredentialAccess } from '../lib/enums'
 import { badRequest, notFound, type Refusal } from '../lib/functions'
 import { LIMITS } from '../lib/limits'
 import {
@@ -50,6 +49,7 @@ import {
   vExpected,
 } from '../model/expected'
 import { newUuid } from '../model/orgs'
+import { vRecipientRevision } from '../model/people'
 import {
   type AccessRemoval,
   type HeldTasks,
@@ -71,17 +71,23 @@ import {
   teamSummary,
   updateTeamCore,
 } from '../model/teams'
-import { HELD_TASKS_FIELDS, MEMBER_PUT_FIELDS } from './bodyFields'
+import { MEMBER_PUT_FIELDS, USER_ACCESS_DELETE_FIELDS } from './bodyFields'
 import type { TOOLS } from './mcp'
 import { orgProfile, orgTeam, removalJson } from './projects'
+import { vPrincipal } from './registry'
 import type { ROUTES, route as restRoute } from './rest'
 import {
+  EXPECTED_RECIPIENTS_SCHEMA,
   MCP_PROVENANCE,
   namedPaging,
   needJson,
   optionalJson,
+  parseExpectedRecipients,
+  parseRecipient,
+  recipientSchema,
   refuseUnknownFields,
   restProvenance,
+  settlement,
   toolText,
   vKeyName,
   writes,
@@ -130,6 +136,7 @@ const removeMember = (
     team: Doc<'teams'>
     member: Doc<'profiles'>
     held: HeldTasks
+    expectedRecipients?: Record<string, string | null>
     provenance: string
   },
 ): Promise<AccessRemoval> =>
@@ -138,6 +145,7 @@ const removeMember = (
     team: a.team,
     profileId: a.member.id,
     held: a.held,
+    expectedRecipients: a.expectedRecipients,
     now: new Date().toISOString(),
     provenance: a.provenance,
   })
@@ -160,8 +168,7 @@ const mcpUserMissing = (ref: string): ConvexError<Refusal> =>
  * (model/teams.ts teamSummary) and `created`. */
 export const mcpSetTeam = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     team_id: v.optional(v.string()),
     name: v.string(),
     expected: v.optional(vExpected),
@@ -193,13 +200,14 @@ export const mcpSetTeam = internalMutation({
  * in the app. */
 export const mcpSetTeamMember = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     team_id: v.string(),
     user_id: v.string(),
     member: v.boolean(),
     leader: v.optional(v.boolean()),
     on_held_tasks: v.optional(vHeldTasks),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
+    expected_recipient: v.optional(vRecipientRevision),
   },
   handler: async (ctx, a): Promise<string> => {
     const write = a.member ? 'change' : 'access_removal'
@@ -210,9 +218,10 @@ export const mcpSetTeamMember = internalMutation({
     if (a.member && a.on_held_tasks !== undefined) {
       throw badRequest('on_held_tasks applies only when member is false')
     }
+    const tasks = settlement(a.on_held_tasks, a.expected_recipients)
     const team = await orgTeam(ctx, me, a.team_id)
     if (team === null) throw mcpTeamMissing(a.team_id)
-    const member = await orgProfile(ctx, me, a.user_id)
+    const member = await orgProfile(ctx, me, a.user_id, a.expected_recipient)
     if (member === null) throw mcpUserMissing(a.user_id)
     const base = { team: named(team), user: named(member) }
     if (a.member) {
@@ -229,7 +238,7 @@ export const mcpSetTeamMember = internalMutation({
       me,
       team,
       member,
-      held: a.on_held_tasks ?? 'leave',
+      ...tasks,
       provenance: MCP_PROVENANCE,
     })
     return toolText({
@@ -252,8 +261,13 @@ async function restTeam(ctx: QueryCtx, me: Caller, ref: string): Promise<Doc<'te
 }
 
 /* A REST member path ref in the caller's organization, else the one 404. */
-async function restUser(ctx: QueryCtx, me: Caller, ref: string): Promise<Doc<'profiles'>> {
-  const profile = await orgProfile(ctx, me, ref)
+async function restUser(
+  ctx: QueryCtx,
+  me: Caller,
+  ref: string,
+  expectedRecipient: string | null | undefined,
+): Promise<Doc<'profiles'>> {
+  const profile = await orgProfile(ctx, me, ref, expectedRecipient)
   if (profile === null) throw notFound('user not found')
   return profile
 }
@@ -270,8 +284,7 @@ function restName(b: Record<string, unknown>): string | undefined {
  * raw strings; an empty cursor or search counts as absent. */
 export const restListTeams = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     search: v.optional(v.string()),
     limit: v.optional(v.string()),
     offset: v.optional(v.string()),
@@ -290,7 +303,7 @@ export const restListTeams = internalQuery({
 
 /* GET /v1/teams/{ref}: one team's summary, with no member rows. */
 export const restGetTeam = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string() },
+  args: { ...vPrincipal, ref: v.string() },
   handler: async (ctx, a): Promise<TeamSummaryJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     return await teamSummary(ctx, await restTeam(ctx, me, a.ref))
@@ -303,8 +316,7 @@ export const restGetTeam = internalQuery({
  * counts as absent. */
 export const restListTeamMembers = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     search: v.optional(v.string()),
     limit: v.optional(v.string()),
@@ -324,7 +336,7 @@ export const restListTeamMembers = internalQuery({
 
 /* POST /v1/teams {name}, answering the new team's summary. */
 export const restCreateTeam = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, body: v.string() },
+  args: { ...vPrincipal, body: v.string() },
   handler: async (ctx, a): Promise<TeamSummaryJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const b = needJson(a.body)
@@ -340,7 +352,7 @@ export const restCreateTeam = internalMutation({
 /* PATCH /v1/teams/{ref} {name}, answering the team's summary. Any other
  * field is refused. */
 export const restUpdateTeam = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), body: v.string() },
+  args: { ...vPrincipal, ref: v.string(), body: v.string() },
   handler: async (ctx, a): Promise<TeamSummaryJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const team = await restTeam(ctx, me, a.ref)
@@ -360,13 +372,10 @@ export const restUpdateTeam = internalMutation({
   },
 })
 
-/* PUT /v1/teams/{ref}/members/{user}, with an optional body {leader}. Any
- * other body field is refused (refuseUnknownFields). The body is checked
- * before the path, as on DELETE. */
+/* The body is checked before the path, as on DELETE. */
 export const restPutMember = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     user: v.string(),
@@ -376,11 +385,12 @@ export const restPutMember = internalMutation({
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const b = optionalJson(a.body)
     refuseUnknownFields(b, MEMBER_PUT_FIELDS)
+    const recipient = parseRecipient(b.expected_recipient)
     if ('leader' in b && typeof b.leader !== 'boolean') {
       throw badRequest('leader must be a boolean')
     }
     const team = await restTeam(ctx, me, a.ref)
-    const member = await restUser(ctx, me, a.user)
+    const member = await restUser(ctx, me, a.user, recipient)
     const put = await putMember(ctx, {
       me,
       team,
@@ -392,14 +402,10 @@ export const restPutMember = internalMutation({
   },
 })
 
-/* DELETE /v1/teams/{ref}/members/{user}, with an optional body
- * {on_held_tasks}. Any other body field is refused (refuseUnknownFields),
- * so a misspelled choice never falls back to `leave`. An access removal for
- * the read-only gate (asMachineCaller), as in the app. */
+/* An access removal for the read-only gate (asMachineCaller), as in the app. */
 export const restDeleteMember = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     user: v.string(),
@@ -408,15 +414,19 @@ export const restDeleteMember = internalMutation({
   handler: async (ctx, a) => {
     const me = await asMachineCaller(ctx, a.callerId, a.access, 'access_removal')
     const b = optionalJson(a.body)
-    refuseUnknownFields(b, HELD_TASKS_FIELDS)
-    const held = parseHeldTasks(b.on_held_tasks)
+    refuseUnknownFields(b, USER_ACCESS_DELETE_FIELDS)
+    const recipient = parseRecipient(b.expected_recipient)
+    const tasks = settlement(
+      parseHeldTasks(b.on_held_tasks),
+      parseExpectedRecipients(b.expected_recipients),
+    )
     const team = await restTeam(ctx, me, a.ref)
-    const member = await restUser(ctx, me, a.user)
+    const member = await restUser(ctx, me, a.user, recipient)
     const removal = await removeMember(ctx, {
       me,
       team,
       member,
-      held,
+      ...tasks,
       provenance: restProvenance(a.keyName),
     })
     return {
@@ -496,24 +506,29 @@ export const TEAM_TOOLS: McpTool[] = [
             type: 'boolean',
           },
           on_held_tasks: ON_HELD_TASKS_SCHEMA,
+          expected_recipients: EXPECTED_RECIPIENTS_SCHEMA,
+          expected_recipient: recipientSchema('user_id'),
         },
         required: ['team_id', 'user_id', 'member'],
       },
       annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
-      const { on_held_tasks, ...rest } = args as {
+      const { on_held_tasks, expected_recipients, ...rest } = args as {
         team_id: string
         user_id: string
         member: boolean
         leader?: boolean
         on_held_tasks?: unknown
+        expected_recipients?: unknown
+        expected_recipient?: string | null
       }
       return r.runMutation(internal.machine.teams.mcpSetTeamMember, {
         callerId,
         access,
         ...rest,
         ...(on_held_tasks === undefined ? {} : { on_held_tasks: parseHeldTasks(on_held_tasks) }),
+        expected_recipients: parseExpectedRecipients(expected_recipients),
       })
     },
   },

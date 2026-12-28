@@ -87,7 +87,7 @@
  * deletes them. */
 
 import { makeFunctionReference } from 'convex/server'
-import { v } from 'convex/values'
+import { type ObjectType, v } from 'convex/values'
 import { deflateSync } from 'fflate/browser'
 import type { Doc, Id } from './_generated/dataModel'
 import {
@@ -102,7 +102,7 @@ import { crc32 } from './lib/crc32'
 import { byId } from './lib/db'
 import { demoForOrg, isDemoDeployment, uncountedWriter } from './lib/demo'
 import type { OrgExportState } from './lib/enums'
-import { exportFileUrl, mintFileToken } from './lib/fileTokens'
+import { exportFileUrl, filePolicy, mintFileToken } from './lib/fileTokens'
 import { authedMutation, forbidden, notFound, orgQuery, require, rule } from './lib/functions'
 import {
   archiveFileName,
@@ -396,7 +396,14 @@ export const claimDownload = authedMutation({
     // uuid, so a later profile that takes a removed admin's uuid within
     // that second still matches nothing (deliverable).
     const exp = Math.floor(Date.now() / 1000) + 1 + DELIVERY.tokenSeconds
-    const token = await mintFileToken({ kind: 'org_export', id: export_id, minter: me._id, exp })
+    const policy = await filePolicy(ctx, me)
+    const token = await mintFileToken({
+      kind: 'org_export',
+      id: export_id,
+      minter: me._id,
+      exp,
+      policy,
+    })
     return {
       url: exportFileUrl({ id: export_id, minter: me._id, exp, token }),
       expires_at: new Date(exp * 1000).toISOString(),
@@ -411,7 +418,14 @@ const requestOf = (ctx: QueryCtx, exportId: string, profileId: string) =>
     .withIndex('by_export_profile', (q) => q.eq('export_id', exportId).eq('profile_id', profileId))
     .first()
 
-/* The ready job `exportId` with its organization while the profile
+const deliveryArgs = {
+  export_id: v.string(),
+  minter: v.string(),
+  exp: v.number(),
+  policy: v.optional(v.string()),
+}
+
+/* The ready job `export_id` with its organization while the profile
  * document `minter` (its Convex id, which claimDownload signs into the
  * link) may still download it through a link that expires at `exp` (unix
  * seconds), else null. The job is ready with an archive and has not
@@ -422,10 +436,13 @@ const requestOf = (ctx: QueryCtx, exportId: string, profileId: string) =>
  * reads it (model/demoUploads.ts demoCanRead). A later profile that takes
  * a removed admin's uuid is another document, so it never matches, also
  * when it was created within the second the claim rounds the mint up to.
- * Reads the job, the profile, the removal, the organization and on the
- * demo two receipts. */
-async function deliverable(ctx: QueryCtx, exportId: string, minter: string, exp: number) {
-  const job = await exportOf(ctx, exportId)
+ * Reads the job, the profile, its sign-in policy, the removal, the
+ * organization and on the demo two receipts. */
+async function deliverable(
+  ctx: QueryCtx,
+  { export_id, minter, exp, policy }: ObjectType<typeof deliveryArgs>,
+) {
+  const job = await exportOf(ctx, export_id)
   if (
     job?.state !== 'ready' ||
     job.archive === undefined ||
@@ -444,6 +461,7 @@ async function deliverable(ctx: QueryCtx, exportId: string, minter: string, exp:
     profile._creationTime >= (exp - DELIVERY.tokenSeconds) * 1000
   )
     return null
+  if ((await filePolicy(ctx, profile)) !== policy) return null
   if (await deletionBegun(ctx, job.org_id)) return null
   if (isDemoDeployment()) {
     if ((await demoForOrg(ctx, job.org_id))?.status === 'deleting') return null
@@ -494,11 +512,8 @@ async function deliverableParts(
  * just under Convex's 4,096 ranges; convex/tests/orgExportDelivery.test.ts
  * checks the growth a part at a lowered cap. deliveryOf runs it for
  * the route. */
-export async function readDelivery(
-  ctx: QueryCtx,
-  { export_id, minter, exp }: { export_id: string; minter: string; exp: number },
-) {
-  const allowed = await deliverable(ctx, export_id, minter, exp)
+export async function readDelivery(ctx: QueryCtx, link: ObjectType<typeof deliveryArgs>) {
+  const allowed = await deliverable(ctx, link)
   if (allowed === null) return null
   const parts = await deliverableParts(ctx, allowed.job, allowed.archive)
   if (parts === null) return { missing: true as const }
@@ -520,7 +535,7 @@ export async function readDelivery(
 
 /** The ready archive the route serves (readDelivery). */
 export const deliveryOf = internalQuery({
-  args: { export_id: v.string(), minter: v.string(), exp: v.number() },
+  args: deliveryArgs,
   handler: readDelivery,
 })
 
@@ -529,9 +544,8 @@ export const deliveryOf = internalQuery({
  * deletion that begins or the archive's end stop a download under way. A
  * handful of reads, whatever the archive's size. */
 export const canDeliver = internalQuery({
-  args: { export_id: v.string(), minter: v.string(), exp: v.number() },
-  handler: async (ctx, { export_id, minter, exp }): Promise<boolean> =>
-    (await deliverable(ctx, export_id, minter, exp)) !== null,
+  args: deliveryArgs,
+  handler: async (ctx, link): Promise<boolean> => (await deliverable(ctx, link)) !== null,
 })
 
 /** A lease for one download of export `export_id`, taken just before the
@@ -541,12 +555,12 @@ export const canDeliver = internalQuery({
  * demo DELIVERY.demoStreams on the whole deployment. A lease the route
  * never releases runs out after DELIVERY.streamMs. */
 export const leaseDelivery = internalMutation({
-  args: { export_id: v.string(), minter: v.string(), exp: v.number() },
+  args: deliveryArgs,
   handler: async (
     ctx,
-    { export_id, minter, exp },
+    link,
   ): Promise<{ stream: string } | { busy: true; retry_after: number } | null> => {
-    const allowed = await deliverable(ctx, export_id, minter, exp)
+    const allowed = await deliverable(ctx, link)
     if (allowed === null) return null
     const now = Date.now()
     const live = liveStreams(allowed.job, now)

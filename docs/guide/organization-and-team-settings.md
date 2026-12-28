@@ -1,6 +1,6 @@
 Open **Settings → Organization → General** to change the organization's name,
-address, attachment limit, calendar, who can create projects and default
-planning hours. Organization, team, project and milestone names allow up to
+address, attachment limit, calendar, sign-in requirements, who can create
+projects and default planning hours. Organization, team, project and milestone names allow up to
 80 characters ([Limits](./limits.md)). If someone else changes the name,
 address or a number while you edit it, your text stays and the field saves
 nothing until you choose **Use saved** or **Keep mine**
@@ -34,6 +34,66 @@ Attachments are for images, PDF files and similar documents that belong
 with a task. Qivo is not a file store, so 20 MiB is the most any
 organization can choose, and a task holds at most 100 attachments,
 description images included.
+
+## Sign-in
+
+By default, existing organizations allow **Any method**. An organization
+admin can choose a [sign-in method on an invitation](./working-together.md#who-a-person-is)
+or change it after the person joins.
+
+For a member or guest, open **Settings → Organization → Users**. Find the
+person, change **Sign-in method** and confirm.
+
+- Choose **Microsoft** to require a work or school account or **Google**
+  to require a Google Workspace account. If you're changing your own method,
+  Qivo verifies that you can sign in with the selected work account before
+  saving the change. Sign in with it if prompted. If sign-in fails, return
+  to **Users** with your previous account and check the setting before
+  trying again.
+- Choose **Any method** and confirm with **Allow any method** to let the
+  person sign in with a password even without a work account.
+
+For an individual requirement, the first qualifying work sign-in sets the
+Microsoft directory or Google Workspace domain that person must keep
+using. To specify the company in advance, set a domain rule.
+
+A domain rule takes priority and locks the choice for everyone with a
+matching address, including guests and future invitees. To set one, open
+**Settings → Organization → General → Sign-in**. Under **Require a method
+for an email domain**, Qivo suggests the method chosen for the first
+admins in Qivo Admin, or **Any method** by default. Choose the provider.
+If prompted, sign in to Qivo with that work account first.
+
+- **Microsoft**. Use your work or school account. Enter the email domain,
+  for example `example.com`, choose **Require Microsoft** and confirm.
+  Microsoft checks that the domain belongs to your directory. Repeat for
+  other domains in the same directory.
+- **Google**. Check the managed domain Google confirms for your current
+  Google Workspace account, choose **Require Google** and confirm. For
+  each additional domain, a Qivo organization admin must sign in with a
+  Google Workspace account from that domain.
+
+You don't need to change your domain's DNS records or grant additional
+permissions. The rule applies only in this Qivo organization. People still
+need invitations to join. The domain must match the part after `@` exactly,
+so `example.com` leaves `sales.example.com` unchanged.
+
+Requiring a work account for a person or domain takes effect immediately.
+Tell affected people to [sign in with the required account](./working-together.md#required-sign-ins)
+and [reconnect their assistants](./automation-ai-the-rest-api-and-the-mcp-server.md).
+They must also replace any personal access tokens and personal agent keys
+for this organization. Allowing **Any method** keeps current credentials
+working but won't restore old ones. Organization agent keys keep working.
+
+To remove a domain rule, choose **Remove** beside the domain, then
+**Remove requirement**. Individual requirements apply again. People who
+now need a different provider or company account must replace their
+personal credentials and reconnect assistants.
+
+If your own earlier requirement would lock you out, the confirmation
+explains that Qivo will keep your current work account as your individual
+requirement. You keep access, but you must replace your personal
+credentials and reconnect assistants.
 
 ## Who can create projects
 
@@ -108,7 +168,8 @@ It leaves out the contents of files: attachment files, images in descriptions
 and comments, and profile pictures. Their names and references stay, but the
 export cannot bring those files back. It also leaves out personal inboxes,
 who follows which task, preferences, project favorites, private backgrounds, login
-data, OAuth connections and credentials. Agent-key metadata contains neither
+data, sign-in requirements for domains and individuals, OAuth connections
+and credentials. Agent-key metadata contains neither
 the key nor its hash. Billing plans, subscriptions, usage and delivery records
 are also excluded. Review current usage in **Billing** and invoices through
 **Manage billing**.
@@ -286,19 +347,32 @@ team leaders can manage the team. Only people can lead a team. Organization
 agents can join teams. Personal agents use their owner's access to team
 projects without joining the team. A team can have no leader, and
 organization admins still manage it. Members receive access to projects shared
-with their team ([Project access](./who-sees-what-the-access-model.md)). Team leadership alone does not grant project authority.
-When you can share the team's projects and edit their tasks, removing a member
-or deleting a team first asks whether to keep people as Viewers or reassign
-open tasks they would no longer see. Qivo works out on the server which open
-tasks the removal takes out of sight, over every task, so the Teams pages open
-at once. The window lists up to 120 of those
-tasks and says how many more there are. **Reassign** lists 25 people at a time
-who could take every listed task once the access is gone, with a search and
-**Load more**. Deleting a team removes at most 3,000 of
+with their team. Team leadership alone does not grant project authority.
+
+If you lead a team and aren't an organization admin, removing yourself
+or clearing your own **Leader** checkbox closes the team's settings.
+If you have unsaved edits, choose **Keep editing** to resolve them first
+or **Discard** to continue without them. While Qivo processes your
+request, you can't edit the team name or anyone's plannable hours.
+
+Only organization admins can delete a team. While editing is paused,
+only admins can remove members, and nobody can delete a team.
+
+When you remove a member or delete a team, Qivo checks who would lose
+sight of open tasks they are assigned to or reviewing. If someone would
+lose access, Qivo asks you to review [what happens to those tasks](./who-sees-what-the-access-model.md)
+when editing is enabled and you can manage sharing on every project
+where that person needs Viewer access.
+
+If you remove a member without that sharing permission or while editing
+is paused, the member leaves the team at once and keeps their assignments
+and reviews. A message counts any tasks they can no longer see so a
+project lead can reassign them later.
+
+Deleting a team removes at most 3,000 of
 its memberships, project shares and their access entries at once, one or two
 entries for each share, so remove some of its members or project shares
-before you delete a larger one. Otherwise the member is removed at once
-and a message says who can no longer see how many tasks.
+before you delete a larger one.
 
 ## Labels
 

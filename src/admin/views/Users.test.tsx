@@ -98,7 +98,12 @@ const server = vi.hoisted(() => ({
 const sent = server.sent
 vi.mock('../../lib/convex', () => ({ convex: {} }))
 vi.mock('../convex', () => ({
-  sendMutation: vi.fn(),
+  sendMutation: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    const name = getFunctionName(ref)
+    server.sent.push([name, args])
+    if (server.held.has(name))
+      return new Promise((resolve, reject) => server.held.set(name, { resolve, reject }))
+  },
   runAction: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref)
     if (server.held.has(name))
@@ -219,6 +224,41 @@ describe('the Users page', () => {
     // Better Auth refuses a self-ban, on either kind of row.
     expect(buttons('Spare')).toEqual(['Recovery link'])
     expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link'])
+  })
+
+  it('checks the displayed seat before promotion and keeps focus on refusal', async () => {
+    hold('admin:promoteOrgAdmin')
+    const promote = row('Ada').querySelector('button')!
+    promote.focus()
+    await click('Ada', 'Make org admin')
+    await act(async () => promote.click())
+    expect(sent).toEqual([
+      [
+        'admin:promoteOrgAdmin',
+        {
+          profile_id: 'p-ada',
+          expected: {
+            name: 'Ada',
+            email: 'ada@pine.test',
+            org_role: 'user',
+            active: true,
+            sign_in_method: null,
+          },
+        },
+      ],
+    ])
+    await answer('admin:promoteOrgAdmin', (held) => held.reject(new Error('Seat changed.')))
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Seat changed.')
+    expect(document.activeElement).toBe(promote)
+    expect(promote.textContent).toBe('Make org admin')
+  })
+
+  it('returns focus to search when a promotion clears the table for reload', async () => {
+    const promote = row('Ada').querySelector('button')!
+    await act(async () => promote.focus())
+    await click('Ada', 'Make org admin')
+    expect(names()).toEqual([])
+    expect(document.activeElement).toBe(host.querySelector('[aria-label="Search users"]'))
   })
 
   it('names the login of a row with no organization, and the seat of a seat row', async () => {

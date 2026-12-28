@@ -24,7 +24,7 @@ import { LegalLink } from '../components/LegalLink'
 import { LimitedInput, LimitedTextarea } from '../components/LimitedField'
 import { MilestoneSectionPart } from '../components/MilestoneSectionPart'
 import { LeadPicker } from '../components/ProjectAccessEditor'
-import { ProjectAccessSelect } from '../components/ProjectAccessSelect'
+import { type PickedPerson, ProjectAccessSelect } from '../components/ProjectAccessSelect'
 import { ChoiceEnd, PickerList, PickerSearch } from '../components/pickerParts'
 import { type ChoiceWords, escapeClearsFirst, TARGET_WORDS } from '../components/pickerWords'
 import { Avatar, DateSelect, Icon, MenuItem, Popover, ProjectName } from '../components/qivo'
@@ -38,6 +38,7 @@ import { relativeWeek, weekToISO } from '../lib/dates'
 import { closeOrAsk } from '../lib/discardQuestion'
 import { limitSentence, overLimit, sentence } from '../lib/fieldLimits'
 import { restoreFocus } from '../lib/focusVisibility'
+import { useFocusWhenGone } from '../lib/focusWhenGone'
 import { isLandscapeRoadmapOpen } from '../lib/landscape'
 import { UnsentScopeContext, useTypedUnsaved, useUnsaved, useUnsentScope } from '../lib/leaveGuard'
 import {
@@ -55,6 +56,7 @@ import { useLatest } from '../lib/useLatest'
 import { useMobile, useMobileBackLayer } from '../lib/useMobile'
 import { useViewVisibility } from '../lib/viewVisibility'
 import { exactWeekForDate } from '../lib/weekDrafts'
+import { PENDING_INVITATION_WARNING } from '../lib/workSignIn'
 import {
   type AccessRemoval,
   andList,
@@ -67,6 +69,7 @@ import {
   type NewTaskInit,
   P,
   type ProjectFacts,
+  type ProjectRecipientRefusal,
   type ProjectRemovalSummary,
   type ProjectShown,
   REMOVAL_UNCHECKED,
@@ -119,6 +122,7 @@ function ModalShell({
   keepOnOutsideClick = false,
   savesAsYouGo = false,
   busy = false,
+  submitting = false,
   unsent = [],
   children,
 }: {
@@ -156,6 +160,7 @@ function ModalShell({
   /** refuses every close without asking, for a dialog waiting for the
    * server; a phone keeps its Back step */
   busy?: boolean
+  submitting?: boolean
   /** names of the text the dialog's own fields hold unsent, such as "title",
    * with false for a field that holds none. Fields in the children hold
    * their own leases (useUnsaved) */
@@ -195,6 +200,10 @@ function ModalShell({
     cancelling.current = true
     closeLayer()
   }
+  const cancelRef = useRefM<HTMLButtonElement>(null)
+  useEffectM(() => {
+    if (submitting) cancelRef.current?.focus()
+  }, [submitting])
   const returnFocusRef = useRefM<HTMLElement | null>(
     typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null),
   )
@@ -276,9 +285,9 @@ function ModalShell({
         {/* the 24px bottom is INSIDE the scroller on purpose: with no rule and
             no band under it, a body scrolled to its end has to come to rest
             clear of the buttons rather than butting into them */}
-        <div data-modal-scroll className="overflow-y-auto px-5 pt-6 pb-6">
+        <div data-modal-scroll inert={submitting} className="overflow-y-auto px-5 pt-6 pb-6">
           <UnsentScopeContext.Provider value={scope}>
-            {unsent.map((what) => what && <HoldUnsent key={what} what={what} />)}
+            {!submitting && unsent.map((what) => what && <HoldUnsent key={what} what={what} />)}
             {children}
           </UnsentScopeContext.Provider>
         </div>
@@ -301,8 +310,14 @@ function ModalShell({
               >
                 {footerLeft}
               </div>
-              <Button type="button" variant="ghost" onClick={cancel} className="text-text-1">
-                Cancel
+              <Button
+                ref={cancelRef}
+                type="button"
+                variant="ghost"
+                onClick={cancel}
+                className="text-text-1"
+              >
+                {submitting ? 'Close' : 'Cancel'}
               </Button>
               <Button
                 type="button"
@@ -556,6 +571,66 @@ function NameRow({ nameRef, name, setName, submit }) {
   )
 }
 
+type LeadPick = { id: string; name: string; invitation_revision?: string }
+
+type ProjectCreationState = {
+  creating?: boolean
+  changedRecipient?: ProjectRecipientRefusal & { revision: string | null }
+  onReselect?: (id: string) => void
+}
+
+function leadChanged(lead: LeadPick, changed: ProjectCreationState['changedRecipient']) {
+  return changed?.id === lead.id && changed.revision === (lead.invitation_revision ?? null)
+    ? changed
+    : undefined
+}
+
+function RecipientNote({
+  name,
+  lead = false,
+  change: { unavailable, recipientChanged },
+}: {
+  name: string
+  lead?: boolean
+  change: ProjectRecipientRefusal
+}) {
+  const note = useRefM<HTMLParagraphElement>(null)
+  useEffectM(() => {
+    note.current?.parentElement?.querySelector<HTMLElement>('[data-field-trigger]')?.focus()
+  }, [])
+  return (
+    <p ref={note} role="alert" className="mt-2 wrap-anywhere text-sm text-danger">
+      {recipientChanged && <>The invitation recipient for {name} changed. </>}
+      {unavailable && recipientChanged ? (
+        lead ? (
+          <>The new recipient can’t lead. Choose another lead.</>
+        ) : (
+          <>
+            The new recipient can’t receive this access. Remove them from Selected or check who
+            should have access before selecting again under Users.
+          </>
+        )
+      ) : unavailable ? (
+        lead ? (
+          <>{name} can no longer lead. Choose another lead.</>
+        ) : (
+          <>
+            {name} can no longer receive this access. Remove them from Selected or select them again
+            if listed under Users.
+          </>
+        )
+      ) : lead ? (
+        'Choose the lead again.'
+      ) : (
+        'Select them again under Users or remove them from Selected.'
+      )}
+    </p>
+  )
+}
+
+const leadRecipient = (lead: LeadPick, creator: string): Record<string, string | null> =>
+  lead.id === creator ? {} : { [lead.id]: lead.invitation_revision ?? null }
+
 /* New top-level project (program). A project is an organization-wide
    container, so it has a lead but no owning/managing team. Teams can still be
    added through the access picker below; sub-projects use the same model.
@@ -573,19 +648,23 @@ function NameRow({ nameRef, name, setName, submit }) {
    (firstKey). */
 function NewProjectModal({
   init: _init = {},
+  creating,
+  changedRecipient,
+  onReselect,
   onClose,
   onCreate,
-}: {
+}: ProjectCreationState & {
   init?: { team?: string }
   onClose: () => void
   onCreate: (p: NewProjectInput) => void
 }) {
   const creatorName = P.user(P.CURRENT_USER)?.name ?? ''
   const [name, setName] = useStateM('')
-  const [lead, setLead] = useStateM({ id: P.CURRENT_USER, name: creatorName })
+  const [lead, setLead] = useStateM<LeadPick>({ id: P.CURRENT_USER, name: creatorName })
   const [desc, setDesc] = useStateM('')
   const [teamAccess, setTeamAccess] = useStateM<Record<string, TeamAccessLevel>>({})
   const [draft, setDraft] = useStateM<AccessDraft>({ access: {}, self: 'none' })
+  const [people, setPeople] = useStateM(new Map<string, PickedPerson>())
   const access = draft.access
   const nameRef = useRefM(null)
   useEffectM(() => {
@@ -593,11 +672,22 @@ function NewProjectModal({
   }, [])
 
   const creator = { id: P.CURRENT_USER, admin: P.isAdmin() }
-  const changeLead = (next: { id: string; name: string }) => {
+  const changeLead = (next: LeadPick) => {
+    onReselect?.(next.id)
     setLead(next)
     setDraft((current) => afterLeadChange(current, next.id, creator))
   }
+  const checkLead = leadChanged(lead, changedRecipient)
+  const checkAccess =
+    changedRecipient &&
+    access[changedRecipient.id] &&
+    changedRecipient.revision === (people.get(changedRecipient.id)?.invitation_revision ?? null)
+      ? changedRecipient
+      : undefined
   const canSave =
+    !creating &&
+    !checkLead &&
+    !checkAccess &&
     name.trim().length > 0 &&
     !overLimit(LIMITS.projectName, name) &&
     !overLimit(LIMITS.projectDescription, desc) &&
@@ -614,11 +704,16 @@ function NewProjectModal({
 
   const submit = () => {
     if (!canSave) return
+    const expectedRecipients = leadRecipient(lead, creator.id)
+    for (const id of Object.keys(access)) {
+      if (id !== creator.id) expectedRecipients[id] = people.get(id)?.invitation_revision ?? null
+    }
     onCreate({
       key: firstKey(name),
       name: name.trim(),
       type: 'meta',
       lead: lead.id || undefined,
+      expectedRecipients,
       description: desc.trim() || undefined,
       teamAccess,
       access: requestedAccess(draft, creator),
@@ -633,7 +728,8 @@ function NewProjectModal({
       unsent={[!!name.trim() && 'name', !!desc.trim() && 'description']}
       onSubmit={submit}
       canSubmit={canSave}
-      submitLabel="Create project"
+      submitting={creating}
+      submitLabel={creating ? 'Creating…' : 'Create project'}
       width={480}
       footerLeft={<CreatorNote note={note} leadName={lead.name} />}
     >
@@ -649,6 +745,7 @@ function NewProjectModal({
           modal
           onPick={changeLead}
         />
+        {checkLead && <RecipientNote lead name={lead.name} change={checkLead} />}
       </MField>
       <MField label="Description">
         <LimitedInput
@@ -664,6 +761,9 @@ function NewProjectModal({
           on={{ org_id: P.homeOrg, lead_id: lead.id }}
           teamAccess={teamAccess}
           access={access}
+          people={people}
+          changedRecipient={checkAccess}
+          onReselect={onReselect}
           you={P.CURRENT_USER}
           youName={creatorName}
           onTeamChange={(teamId, level) => {
@@ -674,10 +774,17 @@ function NewProjectModal({
               return updated
             })
           }}
-          onUserChange={(userId, level) => {
+          onUserChange={(userId, level, picked) => {
+            if (picked) setPeople((current) => new Map(current).set(userId, picked))
             setDraft((current) => afterAccessChange(current, userId, level, creator))
           }}
         />
+        {checkAccess && (
+          <RecipientNote
+            name={people.get(checkAccess.id)?.name ?? 'This person'}
+            change={checkAccess}
+          />
+        )}
         <p className="mt-2 text-sm leading-normal text-text-2">
           Team access includes future members. Add each team that should see this project.
         </p>
@@ -764,10 +871,13 @@ export type SubProjectOptions = {
    name's first candidate (firstKey). */
 function NewSubProjectModal({
   init = {},
+  creating,
+  changedRecipient,
+  onReselect,
   onClose,
   onCreate,
   focusAfterClose,
-}: {
+}: ProjectCreationState & {
   init?: { parent?: string }
   onClose: () => void
   onCreate: (p: NewProjectInput, opts: SubProjectOptions) => void
@@ -775,7 +885,7 @@ function NewSubProjectModal({
 }) {
   const [name, setName] = useStateM('')
   const [parent, setParent] = useStateM<ParentPick | null>(init.parent ? { id: init.parent } : null)
-  const [picked, setPicked] = useStateM<{ id: string; name: string; org: string } | null>(null)
+  const [picked, setPicked] = useStateM<(LeadPick & { org: string }) | null>(null)
   const nameRef = useRefM(null)
   useEffectM(() => {
     nameRef.current?.focus()
@@ -811,7 +921,10 @@ function NewSubProjectModal({
     !!answer &&
     answer.project.id === parent.id &&
     answer.can_create_sub_project
+  const checkLead = leadChanged(lead, changedRecipient)
   const canSave =
+    !creating &&
+    !checkLead &&
     name.trim().length > 0 &&
     !overLimit(LIMITS.projectName, name) &&
     mayCreate &&
@@ -837,6 +950,7 @@ function NewSubProjectModal({
         type: 'project',
         parent: parent.id,
         lead: lead.id,
+        expectedRecipients: leadRecipient(lead, seat),
       },
       {
         shown: { orgId: answer.project.org_id },
@@ -854,7 +968,8 @@ function NewSubProjectModal({
       unsent={[!!name.trim() && 'name']}
       onSubmit={submit}
       canSubmit={canSave}
-      submitLabel="Create sub-project"
+      submitting={creating}
+      submitLabel={creating ? 'Creating…' : 'Create sub-project'}
       width={480}
       footerLeft={
         <CreatorNote
@@ -886,8 +1001,12 @@ function NewSubProjectModal({
             disabled={!org || !parent}
             busy={false}
             modal
-            onPick={(person) => setPicked({ ...person, org })}
+            onPick={(person) => {
+              onReselect?.(person.id)
+              setPicked({ ...person, org })
+            }}
           />
+          {checkLead && <RecipientNote lead name={lead.name} change={checkLead} />}
         </MField>
       </div>
       {note && (
@@ -1222,10 +1341,10 @@ function MoveIssueModal({
    check that fails or that the server cannot answer removes nothing and
    says so. If a write is refused the access stays and so does the window,
    with the answer the server gives then. If someone else removed the
-   access meanwhile, it closes and says so. If the organization turns
-   read-only for its admin meanwhile, the window closes and the removal goes
-   ahead, leaving the tasks (P.removeLeavingTasks); a removal the read-only
-   organization refuses closes it with the server's sentence. */
+   access meanwhile, it closes and says so. During a pause an admin
+   can still remove a grant or member, leaving the tasks in place, but
+   cannot delete a team. Never retry a refused team grant removal or
+   team deletion automatically, even if the choices changed. */
 
 /* What the window compares before it saves: each listed holding, the
    people who lose sight (also of tasks it does not list, whom Keep as
@@ -1248,7 +1367,7 @@ const removalKey = (a: RemovalAnswer): string =>
 
 /** The person Reassign hands the tasks to, as the picker named them, null
     for Unassigned. */
-type Taker = { id: string; name: string } | null
+type Taker = ReassignChoice | null
 
 function AccessRemovalModal({
   change,
@@ -1268,15 +1387,26 @@ function AccessRemovalModal({
       of the button that opened it away before the server accepts it */
   focusAfterClose?: () => HTMLElement | null
 }) {
-  const [shown, setShown] = useStateM(answer)
-  const [changed, setChanged] = useStateM(false)
+  const [review, setReview] = useStateM<{ answer: RemovalAnswer; message: string } | null>(null)
+  const shown = review?.answer ?? answer
+  const names = shown.people.map((p) => p.name || 'Someone')
+  const listPeople = names.length > 3
+  const notice = useRefM<HTMLDivElement>(null)
+  const details = useRefM<HTMLElement>(null)
+  useEffectM(() => {
+    if (!review) return
+    if (listPeople && details.current) details.current.scrollTop = 0
+    notice.current?.focus()
+  }, [review, listPeople])
   const [saving, setSaving] = useStateM(false)
+  const beforeSave = useRefM<HTMLElement | null>(null)
+  useFocusWhenGone(saving, () => beforeSave.current)
   const keepOk = shown.keep.offered && shown.keep.allowed
   const reassignOk = shown.reassign.allowed
   const [keep, setKeep] = useStateM(answer.keep.offered && answer.keep.allowed)
   const [to, setTo] = useStateM<Taker>(null)
-  // the name of the chosen person the server said can no longer take the
-  // tasks, until a new choice in the picker
+  const taker = keep ? null : to
+  const preview = () => P.previewRemoval(change, taker?.id, taker?.invitation_revision)
   const [dropped, setDropped] = useStateM<string | null>(null)
   // when the window last asked again: the click right after (a double click,
   // a repeated Enter) must not apply to an answer nobody has read yet
@@ -1289,7 +1419,6 @@ function AccessRemovalModal({
       open.current = false
     }
   }, [])
-  const names = shown.people.map((p) => p.name || 'Someone')
   const count = shown.tasks
   const tasks = `${count} task${count === 1 ? '' : 's'}`
   // "the task" and "this task" read better than "the 1 task"
@@ -1312,6 +1441,7 @@ function AccessRemovalModal({
   const placesShown = places.length > 3 ? places.slice(0, 2) : places
   const more = places.length - placesShown.length
   const deleting = change.kind === 'deleteTeam'
+  const wholeTeam = deleting || change.kind === 'teamGrant'
   // the distinct tasks listed, the rest the caller may read, and those in
   // projects the caller cannot see, which the list never names
   const listed = new Set(shown.items.map((i) => i.task_id)).size
@@ -1332,61 +1462,104 @@ function AccessRemovalModal({
         : 'Change to Viewer'
   // Reassign waits for a new choice once the chosen person was dropped
   const choosing = keep ? keepOk : reassignOk && dropped === null
-  // what the window shows after a refused write or a changed answer, with
-  // the choice moved to the other one when the new answer refuses it
-  const showAgain = (next: RemovalAnswer, eligible: boolean) => {
-    askedAt.current = Date.now()
-    setShown(next)
-    setChanged(true)
-    if (!eligible) {
-      setDropped(to?.name || 'Someone')
-      setTo(null)
+  const askAgain = (next: RemovalAnswer, refused?: 'leave' | 'settle') => {
+    const seen = new Map(shown.people.map((p) => [p.id, p.invitation_revision]))
+    const peopleChanged =
+      wholeTeam && (next.people.length !== seen.size || next.people.some((p) => !seen.has(p.id)))
+    const changed = next.people
+      .filter((p) => seen.has(p.id) && seen.get(p.id) !== p.invitation_revision)
+      .map((p) => p.name || 'Someone')
+    const ineligible = taker !== null && !next.reassign.holder_eligible
+    const replaced =
+      taker !== null &&
+      (next.reassign.holder_changed ||
+        (!ineligible && taker.invitation_revision !== next.reassign.holder_revision))
+    const recipientsChanged = peopleChanged || changed.length > 0 || replaced
+    if (!recipientsChanged && (next.leave_only || next.tasks === 0)) {
+      if (!refused || (refused === 'settle' && !wholeTeam && next.leave_only)) return false
     }
+    const otherChanges = removalKey(next) !== removalKey(shown)
+    if (!refused && !recipientsChanged && !ineligible && !otherChanges) return false
+    askedAt.current = Date.now()
+    beforeSave.current = null
     const nextKeep = next.keep.offered && next.keep.allowed
     setKeep((chosen) =>
       chosen ? nextKeep || !next.reassign.allowed : !next.reassign.allowed && nextKeep,
     )
+    const invitations = changed.length
+      ? `The invitation recipient${changed.length === 1 ? '' : 's'} for ${new Intl.ListFormat('en-GB').format(changed)} changed. `
+      : ''
+    const holders = (peopleChanged ? 'The list of affected people changed. ' : '') + invitations
+    const name = taker?.name || 'Someone'
+    const warning = replaced ? `The invitation recipient for ${name} changed. ` : ''
+    const cancel =
+      next.leave_only || next.tasks === 0
+        ? 'Only Cancel is available. Start the removal again from Settings to continue.'
+        : 'Only Cancel is available.'
+    if (next.tasks === 0) {
+      setReview({
+        answer: next,
+        message: `${holders}${warning}No tasks need reassignment. ${cancel}`,
+      })
+      return true
+    }
+    const pickAgain = 'Choose a person again or select Unassigned.'
+    if (!next.reassign.allowed && (shown.reassign.allowed || !nextKeep)) {
+      const lost = shown.reassign.allowed ? 'Reassign' : 'Keep as Viewer'
+      const choice = nextKeep ? 'Choose Keep as Viewer or Cancel.' : cancel
+      setReview({
+        answer: next,
+        message: `${holders}${warning}${lost} is no longer available. ${choice}`,
+      })
+      if (to !== null || dropped !== null) setDropped(pickAgain)
+      setTo(null)
+      return true
+    }
+    const message = holders
+      ? `${holders}Check the people and tasks before saving.`
+      : replaced && !otherChanges
+        ? ''
+        : 'Access or tasks changed while this window was open. Check them and choose again.'
+    setReview({ answer: next, message })
+    if (ineligible || replaced) {
+      const choice = ineligible
+        ? `${name} can no longer take ${next.tasks === 1 ? 'the task' : 'these tasks'}. Choose someone else or Unassigned.`
+        : pickAgain
+      setDropped(warning + choice)
+      setTo(null)
+    }
+    return true
   }
-  /* The removal that leaves the tasks, once a read-only organization
-     allows only that, reported once the server accepts it. */
-  const leaveTasks = (now: RemovalAnswer) => {
-    onClose()
-    void P.removeLeavingTasks(change, now).then((removed) => {
-      if (removed) onRemoved?.()
-    })
-  }
-  /* After a refused write, the window asks the server again: an answer it
-     cannot read keeps the window with its lists, a refusal closes it, as the
-     write's own message already said why, and a read-only organization
-     hands over to the removal that leaves the tasks. */
-  const finish = (removal: Promise<boolean>) => {
-    setSaving(true)
+  const finish = (checked: RemovalAnswer) => {
+    const target = { to: taker?.id ?? null, expectedRecipient: taker?.invitation_revision ?? null }
+    const leave = checked.leave_only || checked.tasks === 0
+    const removal = leave
+      ? P.removeLeavingTasks(change, checked, shown, target)
+      : P.removeAccess(change, keep ? { keep: true } : target, shown)
     void removal.then(async (removed) => {
       if (removed) {
         onRemoved?.()
         return onClose()
       }
-      const now = await P.previewRemoval(change)
+      const now = await preview()
       if (!open.current) return
-      setSaving(false)
-      if (now === null || now.state === 'too_large') return
+      if (now === null || now.state === 'too_large') return setSaving(false)
       if (now.state === 'refused') return onClose()
       if (now.state === 'unavailable' || !now.pending) {
         onRemoved?.()
         return onClose()
       }
-      if (now.leave_only) return leaveTasks(now)
-      // a refused removal whose tasks are now covered keeps its answer, so
-      // a retry checks again and takes the plain removal
-      if (now.tasks > 0) showAgain(now, true)
+      if (!askAgain(now, leave ? 'leave' : 'settle')) return finish(now)
+      setSaving(false)
     })
   }
   const submit = () => {
     if (saving || !choosing || Date.now() - askedAt.current < 1000) return
     if (P.refusePausedEdit()) return
-    const taker = !keep && to !== null ? to.id : undefined
+    const active = document.activeElement
+    beforeSave.current = active instanceof HTMLElement ? active : null
     setSaving(true)
-    void P.previewRemoval(change, taker).then((now) => {
+    void preview().then((now) => {
       if (!open.current) return
       if (now === null) {
         setSaving(false)
@@ -1412,20 +1585,36 @@ function AccessRemovalModal({
         window.showToast?.(sentence(now.message), 'error')
         return
       }
-      if (now.leave_only) return leaveTasks(now)
-      // nobody loses sight of anything any more, so the plain removal applies
-      if (now.tasks === 0) {
-        finish(P.removeAccess(change, { to: null }))
-        return
-      }
-      const eligible = taker === undefined || now.reassign.holder_eligible === true
-      if (!eligible || removalKey(now) !== removalKey(shown)) {
-        setSaving(false)
-        showAgain(now, eligible)
-        return
-      }
-      finish(P.removeAccess(change, keep ? { keep: true } : { to: to?.id ?? null }, now))
+      if (askAgain(now)) return setSaving(false)
+      finish(now)
     })
+  }
+  if (count === 0) {
+    return (
+      <ModalShell
+        icon="warning"
+        title={title}
+        onClose={onClose}
+        focusAfterClose={focusAfterClose}
+        footer={(close) => (
+          <Button type="button" variant="ghost" className="ml-auto" onClick={close}>
+            Cancel
+          </Button>
+        )}
+      >
+        <div data-access-removal>
+          <div
+            ref={notice}
+            tabIndex={-1}
+            role="status"
+            data-access-removal-notice
+            className="wrap-anywhere text-sm text-danger"
+          >
+            {review?.message}
+          </div>
+        </div>
+      </ModalShell>
+    )
   }
   const option = (selected: boolean, enabled: boolean) =>
     cn(
@@ -1456,8 +1645,9 @@ function AccessRemovalModal({
       width={500}
     >
       <div data-access-removal className="flex flex-col gap-3">
-        <p className="[font-size:var(--fs-base)] [color:var(--text-2)] [line-height:1.5]">
-          {andList(names)} {names.length === 1 ? 'is' : 'are'} assigned to or reviewing {tasks}
+        <p className="wrap-anywhere [font-size:var(--fs-base)] [color:var(--text-2)] [line-height:1.5]">
+          {listPeople ? `${names.length} people` : andList(names)}{' '}
+          {names.length === 1 ? 'is' : 'are'} assigned to or reviewing {tasks}
           {placesShown.length > 0 && ' in '}
           {placesShown.map((p, i) => (
             <Fragment key={p.id}>
@@ -1469,20 +1659,36 @@ function AccessRemovalModal({
         </p>
         {/* a live region from the start, so a screen reader reads each
             notice as the window asks again; no gap of its own while empty */}
-        <div role="status" data-access-removal-notice className="-mt-3">
-          {changed && (
-            <p className="mt-3 text-sm [color:var(--danger)]">
-              Access or tasks changed while this window was open. Check them and choose again.
-            </p>
+        <div
+          ref={notice}
+          tabIndex={-1}
+          role="status"
+          data-access-removal-notice
+          className="-mt-3 wrap-anywhere"
+        >
+          {review?.message && (
+            <p className="mt-3 text-sm [color:var(--danger)]">{review.message}</p>
           )}
-          {dropped !== null && (
-            <p className="mt-1 text-sm [color:var(--danger)]">
-              {dropped} can no longer take {count === 1 ? 'the task' : 'these tasks'}. Choose
-              someone else or Unassigned.
+          {reassignOk && dropped !== null && (
+            <p className={cn('text-sm text-danger', review?.message ? 'mt-1' : 'mt-3')}>
+              {dropped}
             </p>
           )}
         </div>
-        <div className="max-h-48 overflow-auto rounded-lg border border-border">
+        <section
+          ref={details}
+          aria-label="Affected people and tasks"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the list must scroll by keyboard
+          tabIndex={0}
+          className="max-h-48 overflow-auto rounded-lg border border-border"
+        >
+          {listPeople && (
+            <ul className="wrap-anywhere px-3 py-2 text-sm text-text-1">
+              {shown.people.map((p) => (
+                <li key={p.id}>{p.name || 'Someone'}</li>
+              ))}
+            </ul>
+          )}
           {shown.items.map((i) => {
             const holder = shown.people.find((p) => p.id === i.holder_id)
             return (
@@ -1515,7 +1721,7 @@ function AccessRemovalModal({
               {shown.hidden} task{shown.hidden === 1 ? '' : 's'} in projects you can't see
             </div>
           )}
-        </div>
+        </section>
         {shown.keep.offered && (
           <div className={option(keep, keepOk)} data-access-removal-keep>
             <Label
@@ -1714,11 +1920,11 @@ function ReassignChoiceList({
         {list.rows.map((person) => (
           <MenuItem
             key={person.id}
-            active={to?.id === person.id}
+            active={to?.id === person.id && to.invitation_revision === person.invitation_revision}
             onClick={() => {
               // a pick outlives the list, so its row is kept as a name
               P.takePeople(change.orgId ?? P.homeOrg, [person])
-              onPick({ id: person.id, name: person.name })
+              onPick(person)
             }}
             data-reassign-choice={person.id}
           >
@@ -3541,11 +3747,6 @@ function MilestoneEditor({
   )
 }
 
-/* ---------- Create your organization ----------
-   Only reachable for a login that has NO home organization of its own — it
-   signed up and was invited straight into someone else's project as a guest
-   (0081). One home organization per login, forever, so this is a one-time
-   door; `create_organization` refuses a second. */
 function CreateOrgModal({
   onClose,
   focusAfterClose,
@@ -3557,16 +3758,22 @@ function CreateOrgModal({
 }) {
   const [name, setName] = useStateM('')
   const [busy, setBusy] = useStateM(false)
+  const [acceptGuest, setAcceptGuest] = useStateM(false)
+  const confirmGuest = P.orgCreate === 'confirm_guest'
   const ref = useRefM<HTMLInputElement>(null)
   useEffectM(() => {
     ref.current?.focus()
   }, [])
-  const canSave = name.trim().length > 0 && !overLimit(LIMITS.orgName, name) && !busy
+  const canSave =
+    (P.orgCreate === 'now' || (confirmGuest && acceptGuest)) &&
+    name.trim().length > 0 &&
+    !overLimit(LIMITS.orgName, name) &&
+    !busy
   const submit = async () => {
     if (!canSave) return
     setBusy(true)
     try {
-      if (await P.createOrg(name.trim())) {
+      if (await P.createOrg(name.trim(), confirmGuest && acceptGuest)) {
         window.showToast?.(`“${name.trim()}” is yours. You're its first admin.`)
         onClose()
       }
@@ -3604,6 +3811,24 @@ function CreateOrgModal({
           className={ctlClass}
         />
       </MField>
+      {confirmGuest && (
+        <div className="mb-6">
+          <p id="guest-warning" className="mb-3 text-base leading-normal text-text-1">
+            {PENDING_INVITATION_WARNING}
+          </p>
+          <Label htmlFor="accept-guest" className="cursor-pointer gap-2 text-base">
+            <Checkbox
+              id="accept-guest"
+              required
+              checked={acceptGuest}
+              disabled={busy}
+              aria-describedby="guest-warning"
+              onCheckedChange={(value) => setAcceptGuest(value === true)}
+            />
+            I understand and accept guest access
+          </Label>
+        </div>
+      )}
       <p data-org-terms className="text-sm text-text-2">
         By creating an organization you accept the <LegalLink page="terms" /> on its behalf.
       </p>

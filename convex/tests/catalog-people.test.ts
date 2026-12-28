@@ -777,6 +777,33 @@ describe('profiles.update and the project-creation right', () => {
   })
 })
 
+describe('pending invitation access reductions', () => {
+  it.each(['deactivate', 'revoke'] as const)(
+    'refuses to %s after the invitation was corrected or claimed',
+    async (action) => {
+      const t = newT()
+      const { admin, org, user } = await withReadingAdmin(t)
+      const org_id = org.id
+      const email = 'elin.strand@example.se'
+      const { id } = await plantSeat(t, { org_id, email, can_create_projects: true })
+      const caller = as(t, admin)
+      const reduce = (id: string, expected_invitation_email: string) => {
+        const args = { org_id, id, expected_invitation_email }
+        return action === 'deactivate'
+          ? caller.mutation(api.profiles.deactivate, args)
+          : caller.mutation(api.profiles.update, { ...args, patch: { can_create_projects: false } })
+      }
+      await expectRefusal(reduce(id, 'elin@example.se'), 'rule', /invitation changed/i)
+      expect(await profileById(t, id)).toMatchObject({ active: true, can_create_projects: true })
+      await expectRefusal(reduce(user.id, user.email!), 'rule', /invitation changed/i)
+      await reduce(id, email)
+      const saved = await profileById(t, id)
+      expect(saved?.active).toBe(action !== 'deactivate')
+      expect(saved?.can_create_projects).toBe(action === 'revoke' ? undefined : true)
+    },
+  )
+})
+
 describe('profiles.deactivate', () => {
   it("switches a seat off with update's guards and refuses a non-admin", async () => {
     const t = newT()
@@ -798,6 +825,37 @@ describe('profiles.deactivate', () => {
 })
 
 describe('profiles.remove', () => {
+  it('keeps a corrected invitation until removal names its current recipient', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const org_id = f.org.id
+    const email = 'elin.strand@example.se'
+    const { id } = await plantSeat(t, { org_id, name: 'Elin Strand', email })
+    const remove = (expected_invitation_email: string) =>
+      as(t, f.admin).mutation(api.profiles.remove, { org_id, id, expected_invitation_email })
+    await expectRefusal(remove('elin@example.se'), 'rule', /invitation changed/)
+    expect(await profileById(t, id)).toMatchObject({ email })
+    await remove(email)
+    expect(await profileById(t, id)).toBeNull()
+  })
+
+  it('keeps a guest who claimed the invitation at the same address', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const org_id = f.org.id
+    const { id, email } = f.guest
+    await expectRefusal(
+      as(t, f.admin).mutation(api.profiles.remove, {
+        org_id,
+        id,
+        expected_invitation_email: email,
+      }),
+      'rule',
+      /invitation changed/,
+    )
+    expect(await profileById(t, id)).toMatchObject({ auth_user_id: f.guest.auth_user_id })
+  })
+
   it('folds no-row/foreign/non-admin into ONE sentence; self refused; cascade + removed narration', async () => {
     vi.useFakeTimers()
     onTestFinished(() => {

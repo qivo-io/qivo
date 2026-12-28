@@ -294,6 +294,7 @@ export function teamSettingsStandIn(
     kind: p.kind,
     active: p.active,
     pending: p.kind === 'person' && !p.auth_user_id,
+    ...(p.invitation_revision !== undefined && { invitation_revision: p.invitation_revision }),
   })
   if (name === 'teams:members') {
     const ask = open('teams.members', [org, String(args.team_id ?? '')])

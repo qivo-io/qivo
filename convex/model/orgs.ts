@@ -460,12 +460,16 @@ export function tallyRow(
     : tallyRows(ctx, table, [[before, after]])
 }
 
-/** Deletes the organization's org_counters and org_ready rows, its
+/** Deletes the organization's sign-in domains, org_counters and org_ready rows, its
  * stored-byte totals row (model/storageTotals.ts) and its running label
  * and overview counts (label_count_runs, overview_count_runs), if any. Every organization delete
  * (model/cascade.ts deleteOrgDeep, the last step of model/orgDeletion.ts,
  * the demo purge) calls it before it deletes the organization row. */
 export async function deleteOrgBookkeeping(ctx: MutationCtx, orgId: string): Promise<void> {
+  const domains = ctx.db
+    .query('sign_in_domains')
+    .withIndex('by_org_domain', (q) => q.eq('org_id', orgId))
+  for await (const domain of domains) await ctx.db.delete(domain._id)
   const counters = await countersRow(ctx, orgId)
   if (counters !== null) await ctx.db.delete(counters._id)
   const ready = await readyRow(ctx, orgId)

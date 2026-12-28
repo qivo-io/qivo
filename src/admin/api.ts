@@ -117,8 +117,17 @@ export const orgUsagePeople = (orgId: string, month: string): Promise<UsagePeopl
   runAction(api.usage.orgPeople, { org_id: orgId, month }).catch(mapError)
 export const demoMetrics = (): Promise<DemoMetricsResult> =>
   convex.query(api.adminDemo.metrics, {}).catch(mapError)
-export const promoteOrgAdmin = (profileId: string): Promise<null> =>
-  sendMutation(api.admin.promoteOrgAdmin, { profile_id: profileId }).catch(mapError)
+
+export function roleTarget(member: OrgMember | SeatRow) {
+  const { profile_id, name, email, org_role, active, sign_in_method } = member
+  return {
+    profile_id,
+    expected: { name, email, org_role, active, sign_in_method: sign_in_method ?? null },
+  }
+}
+
+export const promoteOrgAdmin = (seat: SeatRow): Promise<null> =>
+  sendMutation(api.admin.promoteOrgAdmin, roleTarget(seat)).catch(mapError)
 
 export const listPlans = (): Promise<BillingPlans> =>
   convex.query(api.adminBilling.listPlans, {}).catch(mapError)
@@ -137,19 +146,22 @@ export const createOrganization = (input: NewOrganization) =>
   runAction(api.adminOrgs.createOrganization, input).catch(mapError)
 export const invitePeople = (orgId: string, people: PersonInput[]) =>
   runAction(api.adminOrgs.invitePeople, { org_id: orgId, people }).catch(mapError)
-export const resendInvite = (profileId: string): Promise<InviteResult> =>
-  runAction(api.adminOrgs.resendInvite, { profile_id: profileId }).catch(mapError)
-/* sent is null when the address did not change and no email went out. */
-export const editInvite = (profileId: string, name: string, email: string) =>
-  runAction(api.adminOrgs.editInvite, { profile_id: profileId, name, email }).catch(mapError)
-export const cancelInvite = (profileId: string): Promise<null> =>
-  sendMutation(api.adminOrgs.cancelInvite, { profile_id: profileId }).catch(mapError)
-export const setMemberRole = (profileId: string, role: InviteRole): Promise<null> =>
-  sendMutation(api.adminOrgs.setMemberRole, { profile_id: profileId, role }).catch(mapError)
+export const resendInvite = (profileId: string, email: string): Promise<InviteResult> =>
+  runAction(api.adminOrgs.resendInvite, { profile_id: profileId, expected_email: email }).catch(
+    mapError,
+  )
+export const invitationAccess = (args: FunctionArgs<typeof api.adminOrgs.invitationAccess>) =>
+  convex.query(api.adminOrgs.invitationAccess, args).catch(mapError)
+type InviteEdit = FunctionArgs<typeof api.adminOrgs.editInvite>
+export const editInvite = (input: InviteEdit & { expected: NonNullable<InviteEdit['expected']> }) =>
+  runAction(api.adminOrgs.editInvite, input).catch(mapError)
+export const cancelInvite = (member: OrgMember): Promise<null> =>
+  sendMutation(api.adminOrgs.cancelInvite, roleTarget(member)).catch(mapError)
+export const setMemberRole = (member: OrgMember, role: InviteRole): Promise<null> =>
+  sendMutation(api.adminOrgs.setMemberRole, { ...roleTarget(member), role }).catch(mapError)
 
-/* Where an invited person signs up or signs in. The console and the app share
-   one origin, so the link is built here rather than asked of the server. */
-export const signupLink = (): string => `${location.origin}/app#signup`
+export const inviteLink = (args: FunctionArgs<typeof api.adminOrgs.inviteLink>) =>
+  convex.query(api.adminOrgs.inviteLink, args).catch(mapError)
 
 // Auth-account operations run as session-bound Convex actions (the server
 // re-verifies the caller as a platform operator and audits as them). A login

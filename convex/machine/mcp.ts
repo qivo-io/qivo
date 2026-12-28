@@ -82,13 +82,7 @@ import {
 } from '../lib/core'
 import { byId } from '../lib/db'
 import { isDemoDeployment } from '../lib/demo'
-import {
-  type CredentialAccess,
-  ISSUE_STATUSES,
-  vCredentialAccess,
-  vIssuePriority,
-  vIssueStatus,
-} from '../lib/enums'
+import { type CredentialAccess, ISSUE_STATUSES, vIssuePriority, vIssueStatus } from '../lib/enums'
 import { badRequest, forbidden, notFound, type Refusal } from '../lib/functions'
 import { limitedText } from '../lib/limitRules'
 import {
@@ -173,7 +167,9 @@ import {
   type MachineEntry,
   needsWrite,
   type Principal,
+  principalFor,
   runEntry,
+  vPrincipal,
 } from './registry'
 import {
   CALLER_ME,
@@ -494,7 +490,7 @@ export const TOOLS: McpTool[] = [
     def: {
       name: 'list_users',
       title: 'List users',
-      description: `People and organization agents, one page in name order, ignoring case and accents. For personal agents, use \`get_me\`. \`search\` keeps users whose name holds every word of it, in any order. The answer is \`{next_cursor, users}\`; pass \`next_cursor\` back as \`cursor\`, with the same \`search\`, until it is null, because a page may hold fewer than \`limit\` users (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listUsers.max}), even none. \`offset\` is refused unless 0. A user missing from the pages you have read is not gone until \`next_cursor\` is null. Check assignment eligibility with \`list_project_users\` for the destination project and select a row with \`assignable: true\`. \`kind\` is "person" or "agent", and organization agents use the API. An assignee must be active and have effective User or Lead access to the destination project. Users with Viewer access cannot be assigned work, including when their organization role is "user" or "guest". Reporters may be inactive or viewers when they can see the project. \`plannable_hours\` is the whole hours per week they have for planned project work, the work week minus meetings and other overhead. It is what the planner divides by, so plan someone at most that many hours in a week, and remember the week is shared across every project they work on, not just yours. It is null for organization agents, which have no weekly limit. Work delegated to a personal agent still counts against its human owner.`,
+      description: `People and organization agents, one page in name order, ignoring case and accents. For personal agents, use \`get_me\`. \`search\` keeps users whose name holds every word of it, in any order. The answer is \`{next_cursor, users}\`; pass \`next_cursor\` back as \`cursor\`, with the same \`search\`, until it is null, because a page may hold fewer than \`limit\` users (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listUsers.max}), even none. \`offset\` is refused unless 0. A user missing from the pages you have read is not gone until \`next_cursor\` is null. When selecting a project lead or changing individual access or team membership, pass the selected row’s optional \`invitation_revision\` as \`expected_recipient\`, or null if absent. Check assignment eligibility with \`list_project_users\` for the destination project and select a row with \`assignable: true\`. \`kind\` is "person" or "agent", and organization agents use the API. An assignee must be active and have effective User or Lead access to the destination project. Users with Viewer access cannot be assigned work, including when their organization role is "user" or "guest". Reporters may be inactive or viewers when they can see the project. \`plannable_hours\` is the whole hours per week they have for planned project work, the work week minus meetings and other overhead. It is what the planner divides by, so plan someone at most that many hours in a week, and remember the week is shared across every project they work on, not just yours. It is null for organization agents, which have no weekly limit. Work delegated to a personal agent still counts against its human owner.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -1954,8 +1950,7 @@ const mustWrite = async (ctx: QueryCtx, me: Caller, projectId: string): Promise<
  * bytes. */
 
 /* --------------------------------------------------- the tool internal fns
- * One per tool, `callerId` and `access` first (the profile uuid the auth
- * query resolved and what its credential may do). asMachineCaller
+ * One per tool, with the authenticated principal first. asMachineCaller
  * re-asserts the profile, closing the auth-to-dispatch race, and refuses a
  * write from a read-only credential before any ref resolves.
  * Refusal sentences are MCP's: the uniform not-found, the
@@ -1965,7 +1960,7 @@ const mustWrite = async (ctx: QueryCtx, me: Caller, projectId: string): Promise<
 /* get_me runs lib/core.ts meCore, shared with REST's GET /v1/me. Only this
  * function takes the credential row. */
 export const getMe = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, credential: vEventOwner },
+  args: { ...vPrincipal, credential: vEventOwner },
   handler: async (ctx, { callerId, access, credential }): Promise<string> => {
     const me = await asMachineCaller(ctx, callerId, access)
     return toolText(await meCore(ctx, me, access, credential))
@@ -1985,7 +1980,7 @@ const vNamedPaging = {
  * The answer's cursor comes first, so a truncated tool result still shows
  * it. */
 export const listTeams = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ...vNamedPaging },
+  args: { ...vPrincipal, ...vNamedPaging },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     return toolText(await teamPage(ctx, me, namedPaging(LIMITS.listTeams, 'teams', a)))
@@ -1996,7 +1991,7 @@ export const listTeams = internalQuery({
  * GET /v1/teams/{id}/members, for a team of the caller's organization by
  * uuid, checked after the paging, as on REST. */
 export const listTeamMembers = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, team_id: v.string(), ...vNamedPaging },
+  args: { ...vPrincipal, team_id: v.string(), ...vNamedPaging },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const paging = namedPaging(LIMITS.listTeamMembers, 'team members', a)
@@ -2010,8 +2005,7 @@ export const listTeamMembers = internalQuery({
  * GET /v1/projects, the cursor first. */
 export const listProjects = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     archived: v.optional(v.boolean()),
     ...vNamedPaging,
   },
@@ -2027,7 +2021,7 @@ export const listProjects = internalQuery({
 /* list_users runs lib/core.ts userPage, shared with REST's GET /v1/users,
  * the cursor first. */
 export const listUsers = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ...vNamedPaging },
+  args: { ...vPrincipal, ...vNamedPaging },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     return toolText(await userPage(ctx, me, namedPaging(LIMITS.listUsers, 'users', a)))
@@ -2040,8 +2034,7 @@ export const listUsers = internalQuery({
  * REST's GET /v1/projects/{ref}/users), the cursor first. */
 export const listProjectUsers = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     limit: v.optional(v.number()),
     offset: v.optional(v.number()),
@@ -2060,8 +2053,7 @@ export const listProjectUsers = internalQuery({
 
 export const updateUser = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     user_id: v.string(),
     plannable_hours: v.number(),
     expected: v.optional(vExpected),
@@ -2094,8 +2086,7 @@ export const updateUser = internalMutation({
  * `include_description: true`. */
 export const listIssues = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     today: v.string(),
     project: v.optional(v.string()),
     status: v.optional(v.union(vIssueStatus, v.array(vIssueStatus))),
@@ -2180,7 +2171,7 @@ export const listIssues = internalQuery({
  * its cursor before it (lib/core.ts taskOut). `today` is the HTTP action's
  * UTC day, which the task's delay is judged by. */
 export const getIssue = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, today: v.string(), ref: v.string() },
+  args: { ...vPrincipal, today: v.string(), ref: v.string() },
   handler: async (ctx, { callerId, access, today, ref }) => {
     const me = await asMachineCaller(ctx, callerId, access)
     const issue = await mustFindIssue(ctx, me, ref)
@@ -2195,8 +2186,7 @@ export const getIssue = internalQuery({
  * pageLimit). */
 export const listComments = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     limit: v.optional(v.number()),
     before: v.optional(v.string()),
@@ -2216,7 +2206,7 @@ export const listComments = internalQuery({
 })
 
 export const addComment = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), body: v.string() },
+  args: { ...vPrincipal, ref: v.string(), body: v.string() },
   handler: async (ctx, { callerId, access, ref, body }) => {
     const now = new Date().toISOString()
     const me = await asMachineCaller(ctx, callerId, access)
@@ -2235,8 +2225,7 @@ export const addComment = internalMutation({
 
 export const createIssue = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     sub_project: v.optional(v.string()),
     title: v.string(),
@@ -2337,8 +2326,7 @@ export const createIssue = internalMutation({
  * PATCH uses too. */
 export const updateIssue = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     title: v.optional(v.string()),
     description: v.optional(v.string()),
@@ -2505,8 +2493,7 @@ export const updateIssue = internalMutation({
  * detail stays `via MCP`. */
 export const deleteIssue = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     credential: vEventOwner,
     ref: v.string(),
   },
@@ -2534,8 +2521,7 @@ export const deleteIssue = internalMutation({
  * call did. Adding writes the 'linked' activity row, signed via MCP. */
 export const setTaskLink = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     other: v.string(),
     kind: vTaskLinkKind,
@@ -2571,7 +2557,7 @@ export const setTaskLink = internalMutation({
  * order, the same pages as REST's GET /v1/labels (model/labels.ts
  * labelPage), the cursor first. */
 export const listLabels = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ...vNamedPaging },
+  args: { ...vPrincipal, ...vNamedPaging },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     return toolText(await labelPage(ctx, me, namedPaging(LIMITS.listLabels, 'labels', a)))
@@ -2585,8 +2571,7 @@ export const listLabels = internalQuery({
  * `created` tells which. */
 export const setLabel = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     label: v.optional(v.string()),
     name: v.optional(v.string()),
     color: v.optional(v.string()),
@@ -2880,13 +2865,7 @@ async function mcpResponse(ctx: ActionCtx, request: Request): Promise<Response> 
           const scope = toolWrites(name) ? 'qivo:write' : 'qivo:read'
           if (!live.scopes.includes(scope))
             throw forbidden(`This connection does not have the ${scope} scope.`)
-          return runTool(
-            ctx,
-            { callerId: live.profileId, access: live.access },
-            oauthOwner(live),
-            name,
-            args,
-          )
+          return runTool(ctx, principalFor(live), oauthOwner(live), name, args)
         },
       })
     } catch (error) {
@@ -2933,8 +2912,7 @@ async function mcpResponse(ctx: ActionCtx, request: Request): Promise<Response> 
     return await dispatchMcp({
       headers: request.headers,
       bodyText: body.text,
-      runTool: (name, args) =>
-        runTool(ctx, { callerId: cred.profileId, access: cred.access }, owner, name, args),
+      runTool: (name, args) => runTool(ctx, principalFor(cred), owner, name, args),
       runEvent: async (method, params) => {
         const params_json = eventParamsJson(params)
         if (params_json === null) return EVENT_PARAMS_NOT_FINITE

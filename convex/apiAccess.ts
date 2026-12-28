@@ -32,7 +32,12 @@
 import { compareValues, v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import type { QueryCtx } from './_generated/server'
-import { credentialAccess, findOAuthClient, tokenExpired } from './lib/access'
+import {
+  credentialAccess,
+  credentialSignInCurrent,
+  findOAuthClient,
+  tokenExpired,
+} from './lib/access'
 import { openCursorText, sealCursorText } from './lib/archiveCursorSeal'
 import type { ReadCeiling } from './lib/archivedTasks'
 import { billingEnabled, subscriptionFor } from './lib/billingAccess'
@@ -68,6 +73,7 @@ import { nameKey } from './lib/nameKey'
 import { connectionCollected } from './lib/oauth'
 import { activeAgent, isPersonalAgentOwner } from './lib/personalAgents'
 import { allWordsMatcher } from './lib/search'
+import { signInRequirement } from './lib/signInPolicy'
 import { logActivity } from './model/activity'
 import { usageAllowance } from './model/billing'
 import {
@@ -499,7 +505,15 @@ const usageCredential = (doc: CredentialDoc) =>
 function pageJoins(ctx: QueryCtx, orgId: string) {
   const profiles = new Map<string, Promise<Doc<'profiles'> | null>>()
   const clients = new Map<string, Promise<boolean>>()
+  const versions = new Map<string, string | undefined>()
   return {
+    async version(owner: Doc<'profiles'>, guard: ReadGuard) {
+      if (!versions.has(owner.id)) {
+        versions.set(owner.id, (await signInRequirement(ctx, owner)).version)
+        await guard.settle()
+      }
+      return versions.get(owner.id)
+    },
     /** The profile `id` when it belongs to the organization, else null:
      * gone, or another organization's. */
     member(id: string, guard: ReadGuard): Promise<Doc<'profiles'> | null> {
@@ -616,7 +630,10 @@ async function liveState(
   joins: PageJoins,
   guard: ReadGuard,
 ): Promise<ApiCredential> {
-  if (!('client_id' in doc) || row.state === 'deleted' || doc.revoked_at !== undefined) return row
+  if (row.state === 'deleted' || doc.revoked_at !== undefined) return row
+  if (owner.kind === 'person' && doc.sign_in_version !== (await joins.version(owner, guard)))
+    return { ...row, state: 'revoked' }
+  if (!('client_id' in doc)) return row
   if (!(await joins.clientExists(doc.client_id, guard))) return { ...row, state: 'deleted' }
   const agent = await connectionAgent(doc, owner, (id) => joins.member(id, guard))
   if (agent && agent.state !== 'active' && agent.state !== 'inactive')
@@ -1396,7 +1413,7 @@ export const revoke = accessRemovalMutation({
     // an OAuth row whose app never collected its access is an unfinished
     // authorization, not a credential
     if ('client_id' in row && !connectionCollected(row)) throw notFound('credential not found')
-    if (row.revoked_at !== undefined) return false
+    if (row.revoked_at !== undefined || !(await credentialSignInCurrent(ctx, row))) return false
     const now = new Date().toISOString()
     let detail: string
     if ('key_hash' in row) {

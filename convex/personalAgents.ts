@@ -10,6 +10,7 @@ import { authedMutation, forbidden, notFound, orgMutation, orgQuery, rule } from
 import { DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS } from './lib/limits'
 import { named, nameKey } from './lib/nameKey'
 import { isPersonalAgent, isPersonalAgentOwner, personalAgentsOf } from './lib/personalAgents'
+import { signInRequirement } from './lib/signInPolicy'
 import { logActivity } from './model/activity'
 import { REMOVAL_BUDGET, sweep } from './model/cascade'
 import { nameInitials, newUuid } from './model/orgs'
@@ -46,7 +47,7 @@ function agentName(raw: string, siblings: Profile[], exceptId?: string) {
   return { ...fields, initials: nameInitials(name) }
 }
 
-async function activeKeys(ctx: QueryCtx, agent: Profile) {
+async function unrevokedKeys(ctx: QueryCtx, agent: Profile) {
   const keys = await ctx.db
     .query('agent_keys')
     .withIndex('by_profile_revoked', (q) =>
@@ -63,6 +64,7 @@ export const list = orgQuery({
   handler: async (ctx) => {
     refuseDemoFeature()
     const agents = await personalAgentsOf(ctx, ctx.me)
+    const { version } = await signInRequirement(ctx, ctx.me)
     return {
       eligible: isPersonalAgentOwner(ctx.me),
       agents: await Promise.all(
@@ -74,10 +76,11 @@ export const list = orgQuery({
           avatar: agent.avatar_storage_id ?? null,
           portrait: agent.agent_portrait ?? null,
           picture_version: agentPictureVersion(agent),
-          keys: (await activeKeys(ctx, agent)).map((key) => ({
+          keys: (await unrevokedKeys(ctx, agent)).map((key) => ({
             id: key.id,
             name: key.name,
             prefix: key.key_prefix,
+            ...(key.sign_in_version !== version && { signInChanged: true as const }),
           })),
         })),
       ),
@@ -159,9 +162,14 @@ export const createKey = orgMutation({
   args: agentKeyArgs,
   handler: async (ctx, args) => {
     const agent = ownAgent(await personalAgentsOf(ctx, requireOwner(ctx.me)), args.agent_id)
-    const keys = await activeKeys(ctx, agent)
-    if (keys.length >= LIMITS.personalAgentKeys.max) throw rule(LIMITS.personalAgentKeys.refusal)
-    return insertAgentKey(ctx, agent, args)
+    const { version } = await signInRequirement(ctx, ctx.me)
+    const keys = await unrevokedKeys(ctx, agent)
+    const stale = keys.filter((key) => key.sign_in_version !== version)
+    if (keys.length - stale.length >= LIMITS.personalAgentKeys.max)
+      throw rule(LIMITS.personalAgentKeys.refusal)
+    const revoked_at = new Date().toISOString()
+    for (const key of stale) await ctx.db.patch(key._id, { revoked_at })
+    return insertAgentKey(ctx, agent, args, version)
   },
 })
 
@@ -252,7 +260,7 @@ export const retire = authedMutation({
     const owner = requireOwner(ctx.myProfiles.get(org_id))
     const agent = ownAgent(await personalAgentsOf(ctx, owner), agent_id)
     const revoked_at = new Date().toISOString()
-    const keys = await activeKeys(ctx, agent)
+    const keys = await unrevokedKeys(ctx, agent)
     for (const key of keys) {
       await ctx.db.patch(key._id, { revoked_at })
     }

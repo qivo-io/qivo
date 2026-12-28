@@ -53,7 +53,6 @@ import {
   UUID,
 } from '../lib/core'
 import { byId } from '../lib/db'
-import { vCredentialAccess } from '../lib/enums'
 import { badRequest, notFound, type Refusal, rule } from '../lib/functions'
 import { DEFAULT_PAGE_SIZE, LIMITS } from '../lib/limits'
 import { CURSOR_REFUSAL, filtersKey, listCursorText, openListCursor } from '../lib/listCursor'
@@ -82,6 +81,7 @@ import {
   unfollowTask,
 } from '../model/messages'
 import type { TOOLS } from './mcp'
+import { vPrincipal } from './registry'
 import type { ROUTES, route as restRoute } from './rest'
 import {
   cursorPaging,
@@ -512,8 +512,7 @@ const setFollowing = async (
  * changed. */
 export const mcpUpdateComment = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     comment: v.string(),
     body: v.string(),
     expected: v.optional(vExpected),
@@ -539,8 +538,7 @@ export const mcpUpdateComment = internalMutation({
 /* delete_comment runs model/comments.ts deleteComment, by the same rule. */
 export const mcpDeleteComment = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     comment: v.string(),
     expected: v.optional(vExpected),
   },
@@ -558,8 +556,7 @@ export const mcpDeleteComment = internalMutation({
  * `offset` checked as REST checks them (shared.ts cursorPaging). */
 export const mcpListInbox = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     unread_only: v.optional(v.boolean()),
     include_snoozed: v.optional(v.boolean()),
     limit: v.optional(v.number()),
@@ -581,8 +578,7 @@ export const mcpListInbox = internalQuery({
 /* update_inbox applies one action to the named items, or to every item. */
 export const mcpUpdateInbox = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     action: vInboxAction,
     tasks: v.optional(v.array(v.string())),
     all: v.optional(v.boolean()),
@@ -599,8 +595,7 @@ export const mcpUpdateInbox = internalMutation({
 /* set_following follows or stops following one task. */
 export const mcpSetFollowing = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     following: v.boolean(),
   },
@@ -617,7 +612,7 @@ export const mcpSetFollowing = internalMutation({
 
 /* PATCH /v1/comments/{id} {body}: the edited comment. */
 export const restUpdateComment = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), body: v.string() },
+  args: { ...vPrincipal, ref: v.string(), body: v.string() },
   handler: async (ctx, a): Promise<RestCommentJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const found = await findComment(ctx, me, a.ref)
@@ -643,8 +638,7 @@ export const restUpdateComment = internalMutation({
  * caller read, because Deleted items cannot bring a comment back. */
 export const restDeleteComment = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     body: v.optional(v.string()),
   },
@@ -666,8 +660,7 @@ export const restDeleteComment = internalMutation({
  * own refusals. An empty cursor is taken as absent. */
 export const restListInbox = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     unread_only: v.optional(v.string()),
     include_snoozed: v.optional(v.string()),
     limit: v.optional(v.string()),
@@ -687,7 +680,7 @@ export const restListInbox = internalQuery({
 })
 
 /* The arguments of each POST /v1/inbox/{action} function. */
-const vRestInboxArgs = { callerId: v.string(), access: vCredentialAccess, body: v.string() }
+const vRestInboxArgs = { ...vPrincipal, body: v.string() }
 
 /* POST /v1/inbox/{read|unread|remove|snooze} {tasks | all, until?,
  * before?}, which each action's own internal function below runs, so every
@@ -733,8 +726,7 @@ export const restSnoozeInbox = internalMutation({
 
 /* The arguments of PUT and DELETE /v1/tasks/{ref}/following. */
 const vRestFollowingArgs = {
-  callerId: v.string(),
-  access: vCredentialAccess,
+  ...vPrincipal,
   ref: v.string(),
   body: v.optional(v.string()),
 }

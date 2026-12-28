@@ -28,7 +28,7 @@ import { ConvexError, v } from 'convex/values'
 import { internal } from '../_generated/api'
 import type { Id } from '../_generated/dataModel'
 import { internalMutation } from '../_generated/server'
-import { verifyFileToken } from '../lib/fileTokens'
+import { verifiedFileLink } from '../lib/fileTokens'
 import { badRequest, type Refusal } from '../lib/functions'
 import { LIMITS, overText } from '../lib/limits'
 import { answerAfterBody, readLimitedBody } from '../lib/requestBody'
@@ -83,12 +83,18 @@ declare const crypto: { randomUUID(): string }
 
 /* Claims the ticket's one POST (model/attachments.ts beginTicketUpload). */
 export const begin = internalMutation({
-  args: { ticket: v.string(), minter: v.string(), attempt: v.string() },
+  args: {
+    ticket: v.string(),
+    minter: v.string(),
+    attempt: v.string(),
+    policy: v.optional(v.string()),
+  },
   handler: (ctx, a) =>
     beginTicketUpload(ctx, {
       ticketId: a.ticket,
       minter: a.minter,
       attempt: a.attempt,
+      policy: a.policy,
       nowMs: Date.now(),
     }),
 })
@@ -170,15 +176,11 @@ const receive = answerAfterBody(async (ctx, request) => {
   const minter = url.searchParams.get('m')
   const token = url.searchParams.get('t')
   const exp = Number(url.searchParams.get('e'))
-  if (
-    ticket === '' ||
-    ticket.includes('/') ||
-    minter === null ||
-    token === null ||
-    !(await verifyFileToken({ kind: 'attachment_upload', id: ticket, minter, exp, token }))
-  ) {
+  if (ticket === '' || ticket.includes('/') || minter === null || token === null) {
     return answer(404, { error: UPLOAD_TICKET_MISSING })
   }
+  const link = await verifiedFileLink({ kind: 'attachment_upload', id: ticket, minter, exp, token })
+  if (!link) return answer(404, { error: UPLOAD_TICKET_MISSING })
   // the confirm refuses a longer media type, and the URL would be spent by
   // then, so this POST is refused before it claims anything
   const type = request.headers.get('Content-Type') ?? ''
@@ -195,6 +197,7 @@ const receive = answerAfterBody(async (ctx, request) => {
       ticket,
       minter,
       attempt,
+      policy: link.policy,
     })
     claimed = true
     const bytes = await readExactly(request, size)

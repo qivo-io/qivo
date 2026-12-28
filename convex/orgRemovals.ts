@@ -74,6 +74,7 @@ import {
   polarConfigured,
   revokePolarSubscription,
 } from './lib/polar'
+import { seatAccess } from './lib/signInPolicy'
 import { sendDeletionNotice } from './mail'
 import { audit } from './model/admin'
 import { hasPendingCheckout } from './model/billing'
@@ -602,6 +603,7 @@ export const recordRequest = internalMutation({
       .withIndex('by_org_auth', (q) => q.eq('org_id', org_id).eq('auth_user_id', auth_user_id))
       .unique()
     require(me?.active && me.org_role === 'admin', forbidden('admin only'))
+    require((await seatAccess(ctx, me, auth_user_id)).allowed, forbidden('admin only'))
     const removal = await scheduleRemoval(ctx, {
       orgId: org_id,
       reason: 'requested',

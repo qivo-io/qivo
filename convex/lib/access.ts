@@ -21,6 +21,7 @@ import {
   personalOwner,
   personalOwnerIncludingInactive,
 } from './personalAgents'
+import { signInRequirement } from './signInPolicy'
 import type { EventOwner } from './taskEvents'
 import { inWorkingSet } from './workingSet'
 
@@ -2228,6 +2229,19 @@ export function credentialActorId(row: Doc<EventOwner['credential_table']>): str
     : row.profile_id
 }
 
+export async function credentialSignInCurrent(
+  ctx: QueryCtx,
+  row: Doc<EventOwner['credential_table']>,
+  seat?: Doc<'profiles'>,
+): Promise<boolean> {
+  const ownerId = 'key_hash' in row ? row.personal_owner_id : row.profile_id
+  if (ownerId === undefined) return true
+  const owner = seat ?? (await byId(ctx, 'profiles', ownerId))
+  return (
+    owner?.id === ownerId && (await signInRequirement(ctx, owner)).version === row.sign_in_version
+  )
+}
+
 /** A deactivated owner normally stops the grant. During organization
  * deletion it keeps the deletion response. A retired agent never does. */
 export async function oauthBinding(
@@ -2240,7 +2254,8 @@ export async function oauthBinding(
     owner.personal_owner_id !== undefined ||
     !owner.auth_user_id ||
     owner.auth_user_id !== row.auth_user_id ||
-    owner.org_id !== row.org_id
+    owner.org_id !== row.org_id ||
+    !(await credentialSignInCurrent(ctx, row, owner))
   )
     return null
   if (row.personal_agent_id === undefined) {
@@ -2262,7 +2277,8 @@ export async function oauthActor(ctx: QueryCtx, row: Doc<'oauth_connections'>) {
  * The credential row a machine request or webhook subscription is bound to,
  * while it still authorizes. It must be the exact record the lookup found
  * (app uuids may be reused after deletion), still belong to the same
- * profile, not be revoked and, for a personal token, not have expired at
+ * profile, still match its owner's sign-in requirement, not be revoked
+ * and, for a personal token, not have expired at
  * `now` (epoch milliseconds). Null otherwise. touchCredential, get_me and
  * webhook ownership all use this one check.
  */
@@ -2282,7 +2298,8 @@ export async function liveCredentialRow(
     row._id !== owner.credential_row_id ||
     credentialActorId(row) !== owner.profile_id ||
     row.revoked_at !== undefined ||
-    ('token_hash' in row && tokenExpired(row, now))
+    ('token_hash' in row && tokenExpired(row, now)) ||
+    !(await credentialSignInCurrent(ctx, row))
   )
     return null
   return row
@@ -2317,13 +2334,27 @@ export async function personalOwnerAccess(
   ctx: QueryCtx,
   profile: Doc<'profiles'>,
   now: number,
-  key?: Doc<'agent_keys'>,
-): Promise<'allowed' | 'deactivated' | 'denied'> {
-  if (key && key.personal_owner_id !== profile.personal_owner_id) return 'denied'
+  key: Doc<'agent_keys'>,
+): Promise<'allowed' | 'deactivated' | 'denied' | 'revoked'> {
+  if (key.personal_owner_id !== profile.personal_owner_id) return 'denied'
   if (profile.personal_owner_id === undefined) return 'allowed'
-  if (key && key.org_id !== profile.org_id) return 'denied'
+  if (key.org_id !== profile.org_id) return 'denied'
+  return machineSignInAccess(ctx, profile, now, key.sign_in_version)
+}
+
+export async function machineSignInAccess(
+  ctx: QueryCtx,
+  profile: Doc<'profiles'>,
+  now: number,
+  signInVersion: string | undefined,
+): Promise<'allowed' | 'deactivated' | 'denied' | 'revoked'> {
+  if (profile.personal_owner_id === undefined) {
+    if (profile.kind === 'agent') return 'allowed'
+    return (await signInRequirement(ctx, profile)).version === signInVersion ? 'allowed' : 'revoked'
+  }
   const owner = await personalOwnerIncludingInactive(ctx, profile)
   if (!owner?.auth_user_id) return 'denied'
+  if ((await signInRequirement(ctx, owner)).version !== signInVersion) return 'revoked'
   const login = await findAuthUser(ctx, owner.auth_user_id)
   if (login === null || loginBanned(login, now)) return 'denied'
   return profile.active && owner.active ? 'allowed' : 'deactivated'
@@ -2333,7 +2364,7 @@ export async function personalOwnerAllowsAccess(
   ctx: QueryCtx,
   profile: Doc<'profiles'>,
   now: number,
-  key?: Doc<'agent_keys'>,
+  key: Doc<'agent_keys'>,
 ): Promise<boolean> {
   return (await personalOwnerAccess(ctx, profile, now, key)) === 'allowed'
 }

@@ -136,6 +136,7 @@ async function fixture(role: 'user' | 'viewer' = 'user') {
     ...f,
     profile,
     userId: user._id as string,
+    sessionId,
     cookie: cookie!,
     as: t.withIdentity({ subject: user._id as string, sessionId }),
   }
@@ -1709,6 +1710,106 @@ describe('OAuth personal agent approval', () => {
       org_role: 'guest',
       email: f.profile.email,
     })
+
+  async function requireGoogle(f: Fx) {
+    return f.t.run((ctx) =>
+      ctx.db.insert('sign_in_domains', {
+        org_id: f.org.id,
+        domain: 'testbed.test',
+        requirement: { method: 'google', company: 'testbed.test' },
+        version: uuid(),
+      }),
+    )
+  }
+
+  async function attestGoogle(f: Fx) {
+    const accountId = uuid()
+    const account = { userId: f.userId, providerId: 'google' as const, accountId }
+    await runInAuth(f.t, (ctx) =>
+      ctx.db.insert('account', { ...account, createdAt: Date.now(), updatedAt: Date.now() }),
+    )
+    await f.t.mutation(components.betterAuth.sessions.attestWorkIdentity, {
+      ...account,
+      sessionId: f.sessionId,
+      company: 'testbed.test',
+    })
+  }
+
+  it('requires work sign-in for the home organization even with a guest seat elsewhere', async () => {
+    const f = await fixture()
+    await addGuestSeat(f)
+    await requireGoogle(f)
+    const request = await authorization(f, await register(f))
+    request.query.delete('prompt')
+    const oauth_query = await consentPage(request)
+    await expectRefusal(
+      f.as.mutation(api.oauthConnections.getContext, { oauth_query }),
+      'forbidden',
+      /Google/,
+    )
+    expect(await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())).toEqual([])
+    await attestGoogle(f)
+    const issued = await connect(f)
+    expect(await storedConnection(f, await connectionOf(f, issued.access_token))).toMatchObject({
+      org_id: f.org.id,
+      profile_id: f.profile.id,
+    })
+  })
+
+  it('rechecks work sign-in when approving an open authorization with or without a choice', async () => {
+    const f = await fixture()
+    const page = await open(f)
+    await requireGoogle(f)
+    await oauthRefusal(await page.decide({ kind: 'create', name: 'Research' }), ['access_denied'])
+    await oauthRefusal(await consent(page.request, page.oauthQuery), ['access_denied'])
+    await attestGoogle(f)
+    expect((await page.context()).personalAgents).toEqual([])
+    const code = await page.approve({ kind: 'create', name: 'Research' })
+    await tokens(await exchange(page.request, code))
+    expect(await connectedApps(f.as)).toMatchObject([{ personalAgent: { name: 'Research' } }])
+  })
+
+  it('requires work sign-in to list or remove a restricted connected app', async () => {
+    const f = await fixture()
+    const page = await open(f)
+    const code = await page.approve({ kind: 'create', name: 'Research' })
+    await tokens(await exchange(page.request, code))
+    const [app] = await connectedApps(f.as)
+    await requireGoogle(f)
+    expect(await connectedApps(f.as)).toEqual([])
+    await expectRefusal(f.as.mutation(api.oauthConnections.revoke, { id: app.id }), 'not_found')
+    await attestGoogle(f)
+    expect(await connectedApps(f.as)).toMatchObject([{ id: app.id }])
+    await f.as.mutation(api.oauthConnections.revoke, { id: app.id })
+    expect(await connectedApps(f.as)).toEqual([])
+  })
+
+  it('ends access, renewals and unused approvals when work sign-in changes, even after removal', async () => {
+    const f = await fixture()
+    const first = await connect(f, READ)
+    const clientId = first.request.clientId
+    const next = await tokens(await refresh(f, clientId, first.refresh_token))
+    const pending = await open(f, clientId)
+    const choice = { kind: 'create', name: 'Research' }
+    const code = await pending.approve(choice)
+    const policy = await requireGoogle(f)
+    await deniedAccess(f, next.access_token)
+    await oauthRefusal(await refresh(f, clientId, first.refresh_token), ['invalid_grant'])
+    await oauthRefusal(await refresh(f, clientId, next.refresh_token), ['invalid_grant'])
+    await oauthRefusal(await exchange(pending.request, code), ['invalid_grant'])
+    await attestGoogle(f)
+    await oauthRefusal(await pending.decide(choice), ['access_denied'])
+    expect(await connectedApps(f.as)).toMatchObject([{ signInChanged: true }])
+    const replacement = await connect(f, READ, clientId)
+    await f.t.run((ctx) => ctx.db.patch(policy, { requirement: undefined }))
+    await deniedAccess(f, next.access_token)
+    const renewed = await tokens(await refresh(f, clientId, replacement.refresh_token))
+    expect(await projectRows(await mcp(f, renewed.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
+    await f.t.run((ctx) => ctx.db.patch(policy, { version: uuid() }))
+    await deniedAccess(f, renewed.access_token)
+  })
 
   it('refuses to reopen a consent page during and after deletion of its organization', async () => {
     const f = await fixture()

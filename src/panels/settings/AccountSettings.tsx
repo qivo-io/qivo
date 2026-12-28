@@ -18,6 +18,7 @@ import {
   type PersonalSettingsPage,
   personalSettings,
 } from '../../lib/personalSettings'
+import { WorkSignInContext } from '../../lib/workSignIn'
 import type { UserVM } from '../../store/planner'
 import { P } from '../../store/planner'
 import { usePlannerVersion } from '../../store/usePlannerVersion'
@@ -66,6 +67,7 @@ export function AccountPage({
   onBackPage?: (page: string) => void
 }) {
   const [signingOut, setSigningOut] = useState(false)
+  const workSignIn = useContext(WorkSignInContext)
   const pageScope = useContext(UnsentScopeContext)
   // P.rootStale, read below, changes with the store's health
   usePlannerVersion('health')
@@ -163,6 +165,13 @@ export function AccountPage({
               </Button>
             </div>
           </SettingsField>
+          {workSignIn?.required && (
+            <SettingsField label="Organization access" width={400}>
+              <Button onClick={() => workSignIn.start('required')} disabled={signingOut}>
+                View required sign-ins
+              </Button>
+            </SettingsField>
+          )}
           {profile && (
             <div className="settings-profile-fields grid w-full max-w-[470px] grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-6 [&>.settings-field]:mb-0">
               <AvatarField user={profile} />

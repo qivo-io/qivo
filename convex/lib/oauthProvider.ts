@@ -69,6 +69,7 @@ const ensureRef = makeFunctionReference<
   {
     authorizationHash: string
     authUserId: string
+    sessionId: string
     clientId: string
     clientName: string
     resource: string
@@ -80,9 +81,11 @@ const ensureRef = makeFunctionReference<
   },
   string | null
 >('oauthConnections:ensure')
-const hasHomeRef = makeFunctionReference<'query', { authUserId: string }, boolean>(
-  'oauthConnections:hasHome',
-)
+const hasHomeRef = makeFunctionReference<
+  'query',
+  { authUserId: string; sessionId: string },
+  boolean
+>('oauthConnections:hasHome')
 const claimRef = makeFunctionReference<
   'mutation',
   {
@@ -218,9 +221,9 @@ export function qivoOAuthProvider(ctx: GenericCtx<DataModel>, siteUrl: string, s
       // reason and the next step. Answering the authorization or the sign-in
       // that resumes it with consentReferenceId's refusal would show a bare
       // error page or "Sign-in failed". Consent refuses the login anyway.
-      shouldRedirect: async ({ user }) =>
-        !(await ctx.runQuery(hasHomeRef, { authUserId: user.id })),
-      consentReferenceId: async ({ user, scopes }) => {
+      shouldRedirect: async ({ user, session }) =>
+        !(await ctx.runQuery(hasHomeRef, { authUserId: user.id, sessionId: session.id })),
+      consentReferenceId: async ({ user, session, scopes }) => {
         const endpoint = await getCurrentAuthContext()
         const state = await getOAuthProviderState()
         // On consent the provider validates and loads the signed query before
@@ -247,6 +250,7 @@ export function qivoOAuthProvider(ctx: GenericCtx<DataModel>, siteUrl: string, s
         const id = await ensureConnection(ctx, {
           authorizationHash: await authorizationHash(user.id, query),
           authUserId: user.id,
+          sessionId: session.id,
           clientId,
           clientName: clientDisplayName(client?.name),
           resource,

@@ -75,7 +75,7 @@ in their organization. Only the owner can create a personal agent's keys.
 Under **Settings → Account → MCP access → Personal agents**,
 select the agent's name and choose **New key** under **Manual keys**.
 Each agent can have up to 50 active keys. The same key works with MCP.
-Adding or revoking a key leaves other keys and OAuth connections intact.
+Adding or revoking a key leaves other active keys and OAuth connections intact.
 Requests and task event deliveries require an active, eligible owner
 who can sign in. Retiring the agent revokes all its keys
 and permanently stops its app connections, renewals and event deliveries.
@@ -108,8 +108,25 @@ offers **Never** or a last day, and a token with a last day expires when that
 day ends in the creator's time zone.
 `GET /v1/me` reports which credential a request used and what it may do.
 
-`401` means the credential is missing, unknown, revoked, expired or belongs to
-a deactivated user. Once an organization's deletion begins, a key or token of
+When an admin [requires a work account](https://qivo.io/docs/organization-and-team-settings/#sign-in)
+for a person or email domain, or switches a person's required provider,
+existing personal access tokens, personal agent keys and OAuth connections
+for affected people stop working in that organization. At lookup, these
+tokens and keys get the same `401` as a revoked credential.
+
+Removing a domain rule invalidates credentials issued under it for anyone
+whose individual requirement now calls for a different provider or company
+account. This includes the admin removing the rule if Qivo keeps their
+current work account to prevent a lockout. Other current credentials keep
+working. Allowing **Any method** preserves current credentials. Neither
+change restores invalidated credentials. Organization agent keys are unaffected.
+
+Sign in with the required account, replace affected tokens and keys,
+reconnect OAuth clients and register task event subscriptions again.
+
+`401` means the credential is missing, unknown, revoked, expired or
+invalidated by a sign-in change, or the user is deactivated.
+Once an organization's deletion begins, a key or token of
 that organization that would otherwise work, also one the deletion has
 already removed or one of a user deactivated there, gets `403` with
 `this organization is being deleted` instead. The sentence of a `401` depends
@@ -119,7 +136,7 @@ on the credential:
 |---|---|---|
 | missing or unrecognized | `missing agent key (Authorization: Bearer qva_…)` | the same |
 | unknown | `unknown agent key` | `unknown personal access token` |
-| revoked or expired | `this agent key has been revoked` | `this personal access token has been revoked or has expired` |
+| revoked, expired or invalidated by a sign-in change | `this agent key has been revoked` | `this personal access token has been revoked or has expired` |
 | user deactivated | `this agent has been deactivated` | `this account has been deactivated` |
 
 A request without a recognizable credential cannot be told apart, so it keeps
@@ -417,7 +434,7 @@ into the range.
 | People mentioned in one text | 100 people | a text can mention at most 100 people. Remove some mentions and save again. |
 | Milestones per project week | 1 milestone in each calendar week, for a project and its sub-projects together | this project already has a milestone in that week, and a project can have at most 1 milestone a week. Pick another week, or move that milestone first. |
 | Tasks one access removal reassigns | 120 tasks | a removal can reassign at most 120 tasks at once, fewer when the change is too large for one request. Keep the people as Viewers or reassign some of the tasks first. |
-| People with open tasks one access removal settles | 700 people | a removal that keeps people as Viewers or reassigns their tasks can take access from at most 700 people with open tasks at once. Leave the tasks with them, or remove some of the team's members first. |
+| Team members with open tasks checked for one access removal | 700 people | more than 700 active team members are assigned to or reviewing open tasks in the projects being checked. Members who keep access count too. To keep people as Viewers or reassign tasks during removal, first finish or reassign work so at most 700 members have open tasks. Ask a project lead with access for help if needed. |
 | Sub-projects and access entries one project archive, restore, rename or key change updates | 2,000 sub-projects and access entries | archiving, restoring or renaming a project, or changing its key, can update at most 2,000 sub-projects and access entries at once. Each sub-project counts, and each person or team with access counts once for the project and once for each sub-project they have their own access to. Archive all of its sub-projects on their own first, or remove some access. |
 
 ### Numbers and settings
@@ -900,10 +917,12 @@ is the same fact as a boolean.
 
 ```
 POST /v1/projects  {"name": "Luma Mount", "parent": "SENS", "lead_id": "…uuid…",
-                    "description": "Housing and optics"}
+                    "description": "Housing and optics", "expected_recipient": null}
 ```
 
-Only `name` is required. Without `parent` the request creates a top-level
+Only `name` is required. With an explicit `lead_id`, you can
+[check the recipient](#checking-the-invitation-recipient) with `expected_recipient`.
+Without `parent` the request creates a top-level
 project, and with `parent` (a project number, key or uuid) a sub-project
 under it. Qivo picks the id, the number, the key (from the name, as in the
 app) and the position in the list. The answer is the `201` single-project
@@ -953,7 +972,8 @@ refusal of a stopped access check described above, the request is that
 ```
 PATCH /v1/projects/{ref}  {"name": "…", "description": "…", "review_hours": 3,
                            "track_delay": false, "lead_id": "…uuid…",
-                           "archived": true, "expected": {"name": "…"}}
+                           "archived": true, "expected": {"name": "…"},
+                           "expected_recipient": null}
 ```
 
 Every field is optional, and the answer is the single-project read. Where
@@ -989,6 +1009,8 @@ project`.
   archiving a task asks for one. A body with `archive_reason` is a `400`
   (`only tasks take an archive reason; archive a project with archived
   alone`), and nothing changes.
+- With `lead_id`, you can [check the recipient](#checking-the-invitation-recipient)
+  with `expected_recipient`.
 - `lead_id` hands over the lead. Only a person may do it; an agent is refused
   with `only people can change who has access, not agents`. The outgoing lead
   keeps User access, and the new lead's own grant goes, because the lead role
@@ -1022,11 +1044,13 @@ GET    /v1/projects/{ref}/access/users?limit=&cursor=
 GET    /v1/projects/{ref}/access/teams?limit=&cursor=
                                                → one page of its team grants
 PUT    /v1/projects/{ref}/access/users/{user}  {"level": "user" | "viewer",
+                                                "expected_recipient"?: …,
                                                 "expected"?: {"level": …}}
-DELETE /v1/projects/{ref}/access/users/{user}  [{"on_held_tasks": …}]
+DELETE /v1/projects/{ref}/access/users/{user}  [{"on_held_tasks"?: …, "expected_recipient"?: …,
+                                                "expected_recipients"?: …}]
 PUT    /v1/projects/{ref}/access/teams/{team}  {"level": "user" | "viewer",
                                                 "expected"?: {"level": …}}
-DELETE /v1/projects/{ref}/access/teams/{team}  [{"on_held_tasks": …}]
+DELETE /v1/projects/{ref}/access/teams/{team}  [{"on_held_tasks": …, "expected_recipients"?: …}]
 ```
 
 The two lists answer `{next_cursor, user_grants}` and `{next_cursor,
@@ -1081,10 +1105,14 @@ what happens to them:
   unassigned. The new holder must be able to work on each task once the
   access is gone, by the usual assignee rules.
 
-`PUT` takes only `level` and `expected`, and `DELETE` only `on_held_tasks`.
-Any other field is refused with `400`, such as `unknown field
-"on_held_task"; this request takes on_held_tasks`, so a misspelled choice
-never falls back to `leave`.
+`PUT` takes `level` and `expected`. `DELETE` takes `on_held_tasks`.
+For a user grant, both also accept
+[`expected_recipient`](#checking-the-invitation-recipient). Omit it for a team
+grant. For either kind of grant, `DELETE` also accepts
+[`expected_recipients`](#checking-the-invitation-recipient) when keeping
+people as Viewers, reassigning tasks or leaving them unassigned.
+Any other field is refused with `400`, so a misspelled choice never
+falls back to `leave`.
 Both check the body before the path, so a bad body is a `400` even when the
 project, user or team is unknown.
 
@@ -1098,12 +1126,17 @@ Viewers or reassign some of the tasks first.` (without the Viewer choice when
 you cannot give it) and nothing changes. Keeping people as Viewers is refused
 the same way when their grants do not fit in one request, with `a removal can
 keep only as many people as Viewers as fit in one request, so remove some of
-these people first or reassign the tasks`. A team's removal that keeps people
-as Viewers or reassigns their tasks is a `400` when more than 700 of its
-members hold open tasks in those projects, with
-`a removal that keeps people as Viewers or reassigns their tasks can take
-access from at most 700 people with open tasks at once. Leave the tasks
-with them, or remove some of the team's members first.` Leaving the tasks has no such number. Any removal whose
+these people first or reassign the tasks`. When removing a team's access,
+you can also get a `400` with
+`more than 700 active team members are assigned to or reviewing open tasks
+in the projects being checked. Members who keep access count too. To keep
+people as Viewers or reassign tasks during removal, first finish or reassign
+work so at most 700 members have open tasks. Ask a project lead with access
+for help if needed.`
+For a group, only its assignee counts, and only while at least one active
+subtask is open. Qivo ignores the group's stored status and reviewer and
+checks each open subtask separately. The 700-member limit does not apply
+to `"leave"`. Any removal whose
 people and tasks are too many to check in one request is a `400` with
 `a removal can check only as many people and tasks as fit in one request, so
 remove fewer people at once, such as some of a team's members, or reassign
@@ -1198,8 +1231,9 @@ GET    /v1/teams/{id}                                 → one team
 GET    /v1/teams/{id}/members?search=&limit=&cursor=  → one page of the team's members
 POST   /v1/teams                                      {"name": "…"}
 PATCH  /v1/teams/{id}                                 {"name": "…", "expected"?: {"name": "…"}}
-PUT    /v1/teams/{id}/members/{user}                  [{"leader": true | false}]
-DELETE /v1/teams/{id}/members/{user}                  [{"on_held_tasks": …}]
+PUT    /v1/teams/{id}/members/{user}                  [{"leader"?: true | false, "expected_recipient"?: …}]
+DELETE /v1/teams/{id}/members/{user}                  [{"on_held_tasks"?: …, "expected_recipient"?: …,
+                                                       "expected_recipients"?: …}]
 ```
 
 A team is `{"id", "name", "member_count"}` in the list, in `GET
@@ -1312,9 +1346,11 @@ access](#project-access):
 - `{"reassign_to": "<user uuid>"}` or `{"reassign_to": null}` hands the tasks
   over, by the usual assignee rules.
 
-`PUT` takes only `leader` and `DELETE` only `on_held_tasks`, as for project
-access. Any other field is refused with `400`, such as `unknown field
-"leadr"; this request takes leader`, and the request changes nothing. As for
+`PUT` takes `leader` and `DELETE` takes `on_held_tasks`. Both also accept
+[`expected_recipient`](#checking-the-invitation-recipient).
+`DELETE` also accepts [`expected_recipients`](#checking-the-invitation-recipient)
+when keeping the person as a Viewer, reassigning tasks or leaving them unassigned.
+Any other field is refused with `400` and the request changes nothing. As for
 project access, the body is checked before the team and user.
 
 The removal and its choice land together or not at all. One removal
@@ -1426,7 +1462,13 @@ own identity. `org_role` is the
 a project role. What someone holds on a given project is that project's
 `access` flags.
 
-That is the whole shape. It carries **no email address**, no auth id, and no
+User rows can also include [`invitation_revision`](#checking-the-invitation-recipient),
+a string that changes when an admin corrects an invitation's email address.
+A new user can already have a revision. Keep the value you read with the
+ID when selecting someone. If the field is absent, use `null` for the
+recipient check.
+
+The row carries **no email address**, no auth id, and no
 profile picture, deliberately: a roster of addresses is exactly the sort of
 thing a key holder should not be handed in bulk. (`job_role`, a free-text profession, was
 part of this payload until migration 0096 dropped the column — nothing read
@@ -3297,6 +3339,45 @@ at https://qivo.io/app.
 - The **Last sync** time on the Team sync page. Changes over REST and MCP do
   not update it.
 
+## Checking the invitation recipient
+
+An admin can correct an invitation's email address without changing its
+user ID. When selecting a user from `GET /v1/users`, `GET /v1/users/{id}`
+or a project's user list, keep the optional `invitation_revision` string
+with the ID. It contains no email address.
+
+Send that string as `expected_recipient` in the request body, or send
+`null` if the user row had no revision. For example, to grant Viewer
+access to a user who had no revision and no grant, send
+`{"level":"viewer","expected":{"level":null},"expected_recipient":null}`.
+The recipient check works independently of `expected`. It applies when
+you specify a project lead, change or remove an individual project grant,
+or change team membership or leadership. Omitting `expected_recipient`
+skips the check, so existing clients keep working.
+
+When removing access or a team membership, you can separately check the
+people affected by `on_held_tasks`. Send `expected_recipients` alongside
+`"keep_as_viewer"` or a `reassign_to` choice, including `null` to unassign.
+Use an object mapping user IDs to their revisions or `null`. Include everyone
+who will lose sight of an open task and the person taking over, if any.
+For example, to move work from one person to another, send
+
+```json
+{
+  "on_held_tasks": {"reassign_to": "<new holder ID>"},
+  "expected_recipients": {"<current holder ID>": null, "<new holder ID>": "<revision>"}
+}
+```
+
+For a team grant you can include the entire team you reviewed. Extra IDs
+are ignored. A missing or mismatched entry for an affected person stops the
+removal and leaves the tasks unchanged. Omit the map for `"leave"`.
+
+If the address changed after selection, Qivo saves nothing and returns
+`400` with `The invitation recipient changed. Select the person again before saving.`
+Ask the user to confirm the intended person before retrying. Fetching a new
+revision and retrying automatically could give access to someone else.
+
 ## Refusing a change when a field changed since you read it
 
 Two callers can read the same task and both change it, and the second change
@@ -3665,13 +3746,15 @@ authenticated request.
   answer MCP gives and the answer the app gives are one computation rather
   than three kept in step.
 
-Authentication is the one step that cannot run as the caller — you need the
-row to learn who you are — so credential lookup is its own internal query
-(`convex/machine/auth.ts`), run before dispatch; the endpoint function then
-re-asserts the profile it was handed, so a user deleted or deactivated
-between lookup and dispatch still answers `401`, in that credential's own
-sentence, or `403` with `this organization is being deleted` when the
-organization's deletion removed or stopped it. The old `api_keys` and
+Credential lookup runs before dispatch in a separate query
+(`convex/machine/auth.ts`). The endpoint checks the caller's profile and
+the owner's current sign-in requirement again in its own transaction.
+If a sign-in change invalidates a credential between lookup and dispatch,
+the request fails with `401` and the message for an unknown key or token.
+Deleting or deactivating the user in that
+interval also returns `401` with the message for that credential, or
+`403` with `this organization is being deleted` when organization deletion
+removed or stopped the user. The old `api_keys` and
 `api_key_project_access` tables — the `qv_` keys and their separate
 per-project grant list — were dropped by migration 0100.
 
@@ -3960,8 +4043,9 @@ of a disabled subscription clears the streak and re-enables delivery, while
 retaining previous success, failure and HTTP-status history. Quiet callbacks
 are not probed. Finite subscriptions must be renewed before expiry to remain
 active through the health window. Registration removes expired registrations
-and reclaims quota held by revoked, expired or deleted credentials, removed
-accounts and connected apps that no longer exist in Qivo. A personal token's
+and reclaims quota held by revoked, expired or deleted credentials, credentials
+invalidated by a sign-in change, removed accounts and
+connected apps that no longer exist in Qivo. A personal token's
 subscriptions stop delivering when the token expires.
 Deleting then registering again cannot revive the deleted registration's
 queued events. Registering after expiry also starts fresh.
@@ -3988,8 +4072,9 @@ quota, including callbacks owned by inactive users. They do not expose signing
 keys or transfer subscription ownership. Each listed subscription also has
 `owner` with `profile_id`, `credential_type` and `credential_id`. The list
 shows `status: "unauthorized"` for a subscription whose owner can no longer
-authorize it, because its credential was revoked, expired or deleted, its
-account was removed, or its connected app no longer exists in Qivo. Such a
+authorize it, because its credential was revoked, expired, deleted or
+invalidated by a sign-in change, its account was removed,
+or its connected app no longer exists in Qivo. Such a
 subscription receives no events and holds no quota, and the next registration
 in the organization removes it. The list shows `status: "suspended"` for an
 active subscription whose owner Qivo refuses for now, for example because the

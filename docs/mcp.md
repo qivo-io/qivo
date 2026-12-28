@@ -642,6 +642,13 @@ comments from their own personal agents separately from comments by
 others. See [Comments, inbox and following](#comments-inbox-and-following)
 for notification defaults.
 
+Refresh the tool list to use the optional
+[`expected_recipient` argument](#checking-the-invitation-recipient) on
+`create_project`, `update_project`, `set_project_access` and
+`set_team_member`. The two removal tools also accept `expected_recipients`
+when keeping people as Viewers, reassigning tasks or leaving them unassigned.
+Existing calls still work. User rows can now include `invitation_revision`.
+
 ## Access model: the credential is a user
 
 Each connection acts as **one user** in one organization. Prefer **OAuth**
@@ -701,12 +708,14 @@ no key and uses none of those 50 slots.
 In **Settings → Account → MCP access → Personal agents**, select
 an agent's name to see its **Connected apps** and **Manual keys**.
 **New key** adds a key for REST or manual MCP setup. Creating or revoking a
-key leaves all OAuth connections and other keys intact.
+key leaves all OAuth connections and other active keys intact.
 
 The **Connected apps** list below **Personal agents** shows connections
 approved as **Me** and any whose agent isn't listed, including retired
-agents and agents in other organizations. Each connection appears in one
-list and shows who the app acts as. **Delete** stops access and renewal
+agents and agents in other organizations. Connections for an organization
+that requires a different sign-in stay hidden until you sign in with the
+required account. Each connection appears in one list and shows who the
+app acts as. **Delete** stops access and renewal
 for that connection alone and removes it from the list. Previously revoked
 connections can also be deleted.
 
@@ -722,6 +731,23 @@ The owner must remain eligible and able to sign in for calls and event
 deliveries to continue. Retiring the agent permanently ends all its
 connections, renewals and event deliveries
 and revokes all its keys. Reusing the name cannot restore access.
+
+When an admin [requires a work account](https://qivo.io/docs/organization-and-team-settings/#sign-in)
+for a person or email domain, or switches a person's required provider,
+existing OAuth connections, personal access tokens and personal agent keys
+for affected people stop working in that organization.
+
+Removing a domain rule invalidates credentials issued under it for anyone
+whose individual requirement now calls for a different provider or company
+account. This includes the admin removing the rule if Qivo keeps their
+current work account to prevent a lockout. Other current credentials keep
+working. Allowing **Any method** preserves current credentials. Neither
+change restores invalidated credentials. Organization agent keys are unaffected.
+
+Sign in with the required account and reconnect each affected OAuth client,
+whether it acts as **Me** or a personal agent. For manual setup, replace
+the token or personal agent key. Register task event subscriptions again
+with the new credentials.
 
 Organization admins see all three kinds for every member under **Settings →
 Organization → API access**, with each credential's owner, access, last use
@@ -762,6 +788,9 @@ user to **Inactive**, which stops every key or token they hold at once
 without anything having to be revoked one by one: both the credential row
 and the profile behind it are read fresh on every request. A request already
 accepted when its credential is revoked or expires can still finish.
+Qivo checks the owner's sign-in requirement again when each tool runs.
+If a change invalidates the credential between calls in a batch, the
+next tool can't use it.
 
 **Read-only credentials.** Every credential either can make changes or can
 only read. One shared rule decides it (`credentialAccess` in
@@ -1014,7 +1043,7 @@ the range.
 | People mentioned in one text | 100 people | a text can mention at most 100 people. Remove some mentions and save again. |
 | Milestones per project week | 1 milestone in each calendar week, for a project and its sub-projects together | this project already has a milestone in that week, and a project can have at most 1 milestone a week. Pick another week, or move that milestone first. |
 | Tasks one access removal reassigns | 120 tasks | a removal can reassign at most 120 tasks at once, fewer when the change is too large for one request. Keep the people as Viewers or reassign some of the tasks first. |
-| People with open tasks one access removal settles | 700 people | a removal that keeps people as Viewers or reassigns their tasks can take access from at most 700 people with open tasks at once. Leave the tasks with them, or remove some of the team's members first. |
+| Team members with open tasks checked for one access removal | 700 people | more than 700 active team members are assigned to or reviewing open tasks in the projects being checked. Members who keep access count too. To keep people as Viewers or reassign tasks during removal, first finish or reassign work so at most 700 members have open tasks. Ask a project lead with access for help if needed. |
 | Sub-projects and access entries one project archive, restore, rename or key change updates | 2,000 sub-projects and access entries | archiving, restoring or renaming a project, or changing its key, can update at most 2,000 sub-projects and access entries at once. Each sub-project counts, and each person or team with access counts once for the project and once for each sub-project they have their own access to. Archive all of its sub-projects on their own first, or remove some access. |
 
 ### Numbers and settings
@@ -1362,9 +1391,12 @@ it names and send the request again.
 Each approval binds the signed-in person, the selected person or agent,
 the organization, client and resource for the life of the connection,
 including renewals. Changing identity requires a new approval. Qivo checks
-revocation, current membership and token expiry on each request. Deleting a
-connection prevents access and refresh and hides the grant from the person's
-list. Signing out of the browser session that approved a connection ends the
+revocation, current membership, sign-in requirements and token expiry on
+each request. A change to an individual or domain sign-in requirement that
+invalidates credentials ends both access and renewal for
+affected connections. Deleting a connection prevents access and refresh
+and hides the grant from the person's list. Signing out of the browser
+session that approved a connection ends the
 access tokens issued in that session, so the client's next request gets HTTP
 `401`; its refresh token renews access without a new approval. Apart from
 the account checks and the replay rules this section names, a connection
@@ -1676,8 +1708,9 @@ or OAuth connection at most 20. Delete an unused subscription first.` REST
 answers it as HTTP `409`.
 Delete unwanted subscriptions to release that capacity. Registration automatically
 removes expired registrations and reclaims capacity held by subscriptions whose
-credential was revoked, expired or deleted, whose account was removed, or whose
-connected app no longer exists in Qivo. Temporary
+credential was revoked, expired, deleted or invalidated by a sign-in
+change, whose account was removed, or whose connected app no
+longer exists in Qivo. Register again with the replacement credential. Temporary
 deactivation and lost project access do not remove subscriptions. A personal
 token's subscriptions stop delivering when the token expires, and the next
 registration in the organization removes them.
@@ -1929,7 +1962,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `delete_milestone` | Delete a `milestone` of a `project`. `expected` holds the `name` and `date` you last read, either or both. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_team` | Without `team_id`, create a team called `name` (at most 80 characters, organization admins only); with `team_id`, rename it (an organization admin or a leader of the team), and then `expected` holds the `name` you last read. Answers the team as `list_teams` lists it, `{id, name, member_count}`, with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_team_member` | Add (`member: true`) or remove (`member: false`) one `user_id` in a team, and with `member: true` make or unmake them a leader (`leader`). People only, as an organization admin or a leader of the team. A removal settles the user's open tasks by `on_held_tasks` |
-| `list_users` | One page of people and organization agents, for general roster discovery, as `{next_cursor, users}` in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). The row is `id`, `name`, `org_role`, `kind`, `active` and `plannable_hours`, with no email address and no profile picture. Presence here does **not** prove access to a destination project; use `list_project_users` to check eligibility and `get_me` for [delegation](#personal-agent-delegation). `plannable_hours` is the **whole** hours a week that user has for **planned project work** (the work week minus meetings and other overhead). It is what the planner divides by, so plan someone at most that many hours in a week, shared across every project they work on (0092). For an organization agent it is `null`, meaning no weekly limit. A user missing from the pages you have read is not gone until `next_cursor` is `null` |
+| `list_users` | One page of people and organization agents, for general roster discovery, as `{next_cursor, users}` in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). The row is `id`, `name`, `org_role`, `kind`, `active`, `plannable_hours` and an optional [`invitation_revision`](#checking-the-invitation-recipient), with no email address and no profile picture. Presence here does **not** prove access to a destination project; use `list_project_users` to check eligibility and `get_me` for [delegation](#personal-agent-delegation). `plannable_hours` is the **whole** hours a week that user has for **planned project work** (the work week minus meetings and other overhead). It is what the planner divides by, so plan someone at most that many hours in a week, shared across every project they work on (0092). For an organization agent it is `null`, meaning no weekly limit. A user missing from the pages you have read is not gone until `next_cursor` is `null` |
 | `list_project_users` | One page of people and organization agents with access to `project` (number/key/uuid), and therefore valid non-null `reporter_id` values, as `{next_cursor, users}` in name order, with `limit` (50 by default, at most 200) and `cursor`; a user missing from the pages you have read is not ineligible until `next_cursor` is `null`. On a parent project these are the people with access to the parent itself (its lead and the people its individual or team grants reach, an organization admin only through these); someone who reaches the parent only through one of its sub-projects is listed under that sub-project. It returns the `list_users` shape plus `assignable`: only active users with effective User or Lead access to the project have `assignable: true` and are valid new `assignee_id` or `reviewer_id` selections. An eligible person can also [delegate either role](#personal-agent-delegation). Inactive users and users with only Viewer access remain valid reporters when they can see the project, because reporter is attribution rather than work or permission |
 | `get_task` | One task with full description and reporter, assignee and reviewer, `progress` for a group, `delay` and `last_comment_at`, plus its `labels`, whether you follow it (`following`), the first 50 of each of its `subtasks`, `links`, `followers` and `attachments` (with download links), each with its cursor before it (`subtasks_next_cursor` and so on, `null` when the list ends there, and `has_more_subtasks` when the subtasks go on), and, for a group, `group_remaining_hours` (see [Task results](#task-results)); `ref` is `QN-482`, `482`, or a uuid. It resolves archived tasks too (`archived_at` is non-null on them) |
 | `list_task_related` | One page of one of a task's lists, `list` being `subtasks`, `links`, `followers` or `attachments`, as `{next_cursor, <list>}` with the rows of `get_task`'s same list, in its order, `limit` of them (50 by default, at most 200). Pass `get_task`'s `<list>_next_cursor`, or the page's `next_cursor`, as `cursor` with the same `ref` and `list` until it is `null`. An archived group's subtask page can hold fewer rows than `limit`, or none, while `next_cursor` is set. `offset` is refused unless `0`. Download links are minted for the page's files alone. See [Task results](#task-results) |
@@ -1998,6 +2031,35 @@ They change nothing about what a credential may do.
   whose `all: true` changes one more batch on each call.
 - `openWorldHint` is `false` on every tool, because each acts on Qivo's own
   data alone.
+
+### Checking the invitation recipient
+
+An admin can correct an invitation's email address without changing its
+user ID. When selecting a person in `list_users` or `list_project_users`,
+keep the optional `invitation_revision` string with their ID. Send that
+string as `expected_recipient`, or send `null` if the row had no revision.
+A new user can already have a revision. Always use the value you read,
+even if the address has never changed. Omitting the argument skips this check.
+
+Use it with an explicit `lead_id` on `create_project` or `update_project`,
+with a `user_id` on `set_project_access` (including removal), and on
+`set_team_member` for membership and leadership changes. Omit it for a
+team grant. The check is independent of `expected`, which checks fields
+such as the grant level.
+
+For `set_project_access` or `set_team_member`, you can also check who
+keeps access or hands over work. When removing access with `on_held_tasks`
+set to `"keep_as_viewer"` or a `reassign_to` choice, pass
+`expected_recipients` alongside it. Map each affected user's ID to the
+`invitation_revision` you reviewed or `null` if absent. Include everyone
+losing sight of an open task and the person taking over, if any. You can
+include all reviewed team members. Qivo ignores extra entries and stops
+the whole removal if a required entry is missing or stale. Omit the map
+for `"leave"`. When unassigning tasks, include the current holders only.
+
+If Qivo says `The invitation recipient changed. Select the person again before saving.`,
+nothing changed. Ask the user to confirm the intended person before
+retrying. Never retry automatically with a new revision.
 
 ### Refusing a change when a field changed since you read it
 
@@ -2557,15 +2619,22 @@ without subtasks) and can no longer see afterwards are settled by
   `{"reassign_to": null}` unassigns them; the new holder must be able to work
   on each task once the access is gone.
 
-The removal and its choice land together or not at all. One removal reassigns
+When keeping people as Viewers or handing over tasks, you can
+[check the recipients](#checking-the-invitation-recipient) with
+`expected_recipients`. The removal and its choice land together or not at all. One removal reassigns
 at most 120 tasks, and fewer when the change is too large for one call. Their
 followers' inbox messages arrive moments after the removal. A larger handover,
-or Viewer grants too many for one call, is refused and nothing changes. A
-team's removal that keeps people as Viewers or reassigns their tasks is
-refused the same way when more than 700 of its members hold open tasks in
-those projects, with `a removal that keeps people as Viewers or reassigns their tasks can take
-access from at most 700 people with open tasks at once. Leave the tasks
-with them, or remove some of the team's members first.` Leaving the tasks has no such number.
+or Viewer grants too many for one call, is refused and nothing changes.
+Removing a team's access can also be refused with
+`more than 700 active team members are assigned to or reviewing open tasks
+in the projects being checked. Members who keep access count too. To keep
+people as Viewers or reassign tasks during removal, first finish or reassign
+work so at most 700 members have open tasks. Ask a project lead with access
+for help if needed.`
+For a group, only its assignee counts, and only while at least one active
+subtask is open. Qivo ignores the group's stored status and reviewer and
+checks each open subtask separately. The 700-member limit does not apply
+to `"leave"`.
 Any removal whose people and tasks are too many to check in one call is
 refused with `a removal can check only as many people and tasks as fit in one request, so
 remove fewer people at once, such as some of a team's members, or reassign
@@ -2744,7 +2813,9 @@ person who is an organization admin or a leader of the team; an agent gets
   `"keep_as_viewer"` gives the user a Viewer grant on the project the team
   shared that showed each task (the task's own sub-project when the team
   shares it, else its top-level project), and `{"reassign_to": user id or
-  null}` hands them over. Keeping someone as a Viewer needs the right to
+  null}` hands them over. For these choices you can
+  [check the recipients](#checking-the-invitation-recipient) with
+  `expected_recipients`. Keeping someone as a Viewer needs the right to
   manage that project's users, so a team leader without it is refused with
   `no permission to manage users on this project` and can still leave the
   tasks. The removal and its choice land together or not at all. One removal
@@ -3987,12 +4058,12 @@ layer looks like the object not existing, matching the app.
 ## Implementation notes
 
 - Hand-rolled stateless JSON-RPC over one POST route — a Convex HTTP action
-  (`convex/machine/mcp.ts`), no MCP SDK. The credential is resolved before
-  dispatch; OAuth additionally rechecks the live grant and scopes before each
-  tool, including every call in a batch. Every tool is one internal Convex
-  function that takes the resolved user and the credential's access
-  explicitly and re-asserts them, and a writing tool refuses a read-only
-  credential first. `get_me` also takes the credential row that authenticated
+  (`convex/machine/mcp.ts`), no MCP SDK. Qivo resolves the credential before
+  dispatch. Each tool checks the caller's profile, access and the owner's
+  current sign-in requirement in its own transaction. OAuth also rechecks
+  the live grant and scopes before each call. A writing tool refuses a
+  read-only credential first.
+  `get_me` also takes the credential row that authenticated
   the request, and shares its read with REST's `GET /v1/me`. For an uploaded
   picture, `set_my_picture` checks access before decoding the file, then
   checks access and the picture version when saving it. Ref resolution, the rules a write must satisfy, the write

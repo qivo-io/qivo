@@ -4,7 +4,7 @@
    role control and no invitation actions. A signed-in guest keeps Recovery
    link and Ban. */
 import { UserPlus } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -23,11 +23,12 @@ import {
   cancelInvite,
   fmtWhen,
   type InviteRole,
+  inviteLink,
   isBanned,
   type OrgMember,
   resendInvite,
+  roleTarget,
   setMemberRole,
-  signupLink,
 } from '../api'
 import type { BeginRecoveryLink } from '../recoveryLink'
 import { Badge, ConfirmAction, StableLabel } from '../ui'
@@ -139,6 +140,7 @@ export function OrgPeople({
       {editing && (
         <EditInviteDialog
           orgId={orgId}
+          orgName={orgName}
           member={editing}
           onClose={() => setEditing(null)}
           onSaved={async () => {
@@ -201,9 +203,27 @@ function PersonRow({
 }) {
   const [busy, setBusy] = useState('')
   const [pendingRole, setPendingRole] = useState<InviteRole | null>(null)
-  const link = signupLink()
-  const { copy, copied } = useLinkCopy(link)
+  const { profile_id, email } = m
+  const at = m.invite?.at
+  const getLink = useCallback(async () => {
+    if (!email || !at) throw new Error('Invitation not found.')
+    return inviteLink({ profile_id, email, at })
+  }, [profile_id, email, at])
+  const { copy, copied } = useLinkCopy(getLink)
   const rowRef = useRef<HTMLTableRowElement>(null)
+  const targetKey = JSON.stringify(roleTarget(m))
+  const roleHadFocus = useRef(false)
+  const roleCell = useCallback((cell: HTMLTableCellElement | null) => {
+    if (!cell) return
+    if (roleHadFocus.current && focusLost()) {
+      restoreFocus(
+        firstControl(cell.parentElement) ?? firstControl(cell.closest('[data-org-people]')),
+      )
+    }
+    return () => {
+      roleHadFocus.current = cell.contains(document.activeElement)
+    }
+  }, [])
   /* A write disables the row's controls, which drops keyboard focus. These
      remember the focused control to return to afterwards, and where to go
      when a cancelled invite takes the row away. */
@@ -214,7 +234,7 @@ function PersonRow({
     const target = returnFocus.current
     if (busy !== '' || !target) return
     returnFocus.current = null
-    if (focusLost()) restoreFocus(target)
+    if (focusLost()) restoreFocus(target.isConnected ? target : fallbackFocus.current())
   }, [busy])
   useEffect(
     () => () => {
@@ -230,12 +250,13 @@ function PersonRow({
     returnFocus.current = active instanceof HTMLElement && row?.contains(active) ? active : null
     const neighbor = row?.nextElementSibling ?? row?.previousElementSibling
     const card = row?.closest('[data-org-people]')
-    fallbackFocus.current = () => firstControl(neighbor) ?? firstControl(card)
+    fallbackFocus.current = () =>
+      firstControl(rowRef.current) ?? firstControl(neighbor) ?? firstControl(card)
     const release = beginUpdateBlock()
     setBusy(label)
     onError('')
     work()
-      .then(() => onChanged())
+      .then(() => (label === 'copy' ? undefined : onChanged()))
       .catch((cause: Error) => onError(cause.message))
       .finally(() => {
         setBusy('')
@@ -245,8 +266,7 @@ function PersonRow({
   }
 
   const copyLink = () => {
-    onError('')
-    void copy(() => onError(`Could not copy. The sign-up link is ${link}.`))
+    run('copy', () => copy(() => onError('Could not copy. Allow clipboard access and try again.')))
   }
 
   const pending = m.kind === 'person' && !m.has_login && m.active && m.org_role !== 'guest'
@@ -255,7 +275,7 @@ function PersonRow({
     <TableRow ref={rowRef} data-person={m.email ?? m.profile_id}>
       <TableCell className="font-semibold">{m.name}</TableCell>
       <TableCell className="text-sm text-text-1">{m.email}</TableCell>
-      <TableCell>
+      <TableCell key={targetKey} ref={roleCell}>
         {m.org_role === 'guest' ? (
           <Badge kind="muted">{ORG_ROLE_LABELS.guest}</Badge>
         ) : soleAdmin ? (
@@ -269,7 +289,7 @@ function PersonRow({
             className="w-[148px]"
             onChange={(role) => {
               setPendingRole(role)
-              run('role', () => setMemberRole(m.profile_id, role))
+              run('role', () => setMemberRole(m, role))
             }}
           />
         )}
@@ -282,11 +302,9 @@ function PersonRow({
           <UserActions
             email={m.email}
             profileId={m.profile_id}
-            orgRole={m.org_role}
             hasLogin={m.has_login}
             banned={isBanned(m.banned_until)}
             ownLogin={m.own_login}
-            promote={false}
             beginLink={beginLink}
             onChanged={() => void onChanged()}
             onError={onError}
@@ -294,7 +312,7 @@ function PersonRow({
         ) : (
           pending && (
             <span className="inline-flex flex-wrap justify-end gap-2">
-              {m.invite && !m.invite.sent && (
+              {email && m.invite && !m.invite.sent && (
                 <Button
                   type="button"
                   size="sm"
@@ -303,8 +321,8 @@ function PersonRow({
                   onClick={copyLink}
                 >
                   <StableLabel
-                    labels={['Copy sign-up link', 'Copied']}
-                    current={copied ? 'Copied' : 'Copy sign-up link'}
+                    labels={['Copy sign-up link', 'Copying…', 'Copied']}
+                    current={busy === 'copy' ? 'Copying…' : copied ? 'Copied' : 'Copy sign-up link'}
                   />
                 </Button>
               )}
@@ -317,26 +335,29 @@ function PersonRow({
               >
                 Edit
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                className="px-2"
-                disabled={busy !== ''}
-                onClick={() => run('resend', () => resendInvite(m.profile_id))}
-              >
-                <StableLabel
-                  labels={['Resend invite', 'Sending…']}
-                  current={busy === 'resend' ? 'Sending…' : 'Resend invite'}
-                />
-              </Button>
+              {email && (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="px-2"
+                  disabled={busy !== ''}
+                  onClick={() => run('resend', () => resendInvite(profile_id, email))}
+                >
+                  <StableLabel
+                    labels={['Resend invite', 'Sending…']}
+                    current={busy === 'resend' ? 'Sending…' : 'Resend invite'}
+                  />
+                </Button>
+              )}
               <ConfirmAction
+                confirmKey={targetKey}
                 label="Cancel invite"
                 confirmLabel="Click again to cancel"
                 busyLabel="Cancelling…"
                 busy={busy === 'cancel'}
                 disabled={busy !== ''}
                 blockedReason={cancelBlocked ? ANOTHER_ADMIN : undefined}
-                onConfirm={() => run('cancel', () => cancelInvite(m.profile_id))}
+                onConfirm={() => run('cancel', () => cancelInvite(m))}
               />
             </span>
           )

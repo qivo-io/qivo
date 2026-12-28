@@ -6,6 +6,7 @@
 
 import { v } from 'convex/values'
 import { orgQuery } from './lib/functions'
+import { vRecipientRevision } from './model/people'
 import {
   previewRemoval,
   type ReassignChoices,
@@ -28,9 +29,12 @@ import {
  * RemovalEffect). Reassigning is answered for a new holder who can take
  * every task once the access is gone; the write checks the new holder's
  * standing on each task's project before the caller's Edit access. With
- * `reassign_to`, the
- * answer says whether that person can take them
+ * `reassign_to`, the answer says whether that person can take them
  * (reassign.holder_eligible), by the rule reassignChoices lists people by.
+ * With `expected_holder_revision`, the preview sets reassign.holder_changed
+ * if the selected invitation recipient changed, even if the person is now
+ * ineligible or Reassign is unavailable. Only an eligible holder returns a
+ * revision.
  * The write itself reports how many tasks it stranded
  * (projects.removeAccess `stranded`), so `hidden` tells the caller nothing
  * new.
@@ -55,16 +59,21 @@ import {
  * removal that leaves the tasks reads what the preview reads, without the
  * caller's sight and the Keep checks, so after a too_large it is likely to
  * refuse with the same sentence, though it may go through. A team deletion
- * that leaves the tasks does not read them at all (model/teams.ts
- * deleteTeamCore), so it goes ahead and strands them without a list. The
- * app removes nothing on a too_large. Keeping people as Viewers or
+ * that leaves the tasks reads them only if the caller supplied a list of
+ * holders to check (model/teams.ts deleteTeamCore). The app removes
+ * nothing on a too_large. Keeping people as Viewers or
  * reassigning their tasks also writes, and a team deletion deletes, so
  * near the limit such a write can refuse with a room sentence where the
  * preview allowed the choice.
  */
 export const preview = orgQuery({
-  args: { change: vRemovalChange, reassign_to: v.optional(v.string()) },
-  handler: (ctx, { change, reassign_to }) => previewRemoval(ctx, ctx.me, change, reassign_to),
+  args: {
+    change: vRemovalChange,
+    reassign_to: v.optional(v.string()),
+    expected_holder_revision: v.optional(vRecipientRevision),
+  },
+  handler: (ctx, { change, reassign_to, expected_holder_revision }) =>
+    previewRemoval(ctx, ctx.me, change, reassign_to, expected_holder_revision),
 })
 
 /**

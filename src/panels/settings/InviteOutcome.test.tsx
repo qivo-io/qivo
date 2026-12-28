@@ -2,6 +2,7 @@
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Input } from '@/components/ui/input'
 import { TooltipProvider } from '@/components/ui/tooltip'
 
 /* What the project invite form says about the invitation email to the seat
@@ -18,6 +19,7 @@ type Row = {
 }
 const network = vi.hoisted(() => ({
   onUpdate: vi.fn(),
+  mutation: vi.fn().mockResolvedValue(null),
   push: (_rows: Row[] | null) => {},
 }))
 vi.mock('../../lib/convex', async () => ({
@@ -41,6 +43,15 @@ let root: Root
 let host: HTMLDivElement
 let toast: ReturnType<typeof vi.fn<(message: string, tone?: string) => void>>
 beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
   toast = vi.fn<(message: string, tone?: string) => void>()
   window.showToast = toast
   network.onUpdate.mockImplementation((_ref, _args, next, fail) => {
@@ -54,6 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  vi.unstubAllGlobals()
   Reflect.deleteProperty(document, 'visibilityState')
 })
 
@@ -74,7 +86,10 @@ async function mount(typed = email) {
   act(() =>
     root.render(
       <TooltipProvider>
-        <InviteOutcome orgId="org-1" seat={seat} email={typed} />
+        <fieldset className="settings-project-invite">
+          <Input type="email" data-invite-email />
+          <InviteOutcome orgId="org-1" seat={seat} email={typed} />
+        </fieldset>
       </TooltipProvider>,
     ),
   )
@@ -102,6 +117,19 @@ const push = (rows: Row[] | null) => act(() => network.push(rows))
 const said = () => host.querySelector('[data-invite-outcome]')?.firstChild?.textContent ?? null
 
 describe('the outcome of an invitation from the project form', () => {
+  it('returns focus to the project email field only if the disappearing resend held focus', async () => {
+    await mount()
+    push([row('unsent')])
+    push([row('sending', undefined, AGAIN)])
+    expect(said()).toBeNull()
+    expect(document.activeElement).toBe(document.body)
+    push([row('unsent', undefined, AGAIN)])
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-invite-again]')?.focus())
+    push([])
+    expect(host.querySelector('[data-invite-again]')).toBeNull()
+    expect(document.activeElement).toBe(host.querySelector('[data-invite-email]'))
+  })
+
   it('reads its own seat alone, and nothing while the tab is hidden', async () => {
     const stop = vi.fn()
     network.onUpdate.mockImplementation((_ref, _args, next, fail) => {
@@ -138,6 +166,16 @@ describe('the outcome of an invitation from the project form', () => {
     expect(host.querySelector('[role="status"]')).toBe(region)
     expect(host.querySelector('[data-invite-again]')?.textContent).toBe('Send invitation')
     expect(toast).not.toHaveBeenCalled()
+    const send = host.querySelector<HTMLButtonElement>('[data-invite-again]')
+    if (!send) throw new Error('Missing Send invitation')
+    await act(async () => send.focus())
+    await act(async () => send.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+    expect(document.activeElement).not.toBe(host.querySelector('[data-invite-email]'))
+    expect(network.mutation.mock.calls.at(-1)?.[1]).toEqual({
+      org_id: 'org-1',
+      profile_id: seat,
+      expected_email: 'guest.new@example.test',
+    })
   })
 
   it('toasts a send that went out once, and shows nothing for it', async () => {

@@ -48,7 +48,7 @@ const firstArgument = (call: Call) => {
    disposal, and the paint helpers a layer's paint calls. */
 const PAINT_HELPERS = new Set([
   'buildThreadRows',
-  'disposeDemoStore',
+  'discardRevokedWorkspace',
   'dropProjectRows',
   // the probes below break the rule on purpose
   'writeOutside',
@@ -183,13 +183,20 @@ describe('Convex writes outside the store', () => {
   const ALLOWED: Record<string, string[]> = {
     // the no-seat screen creates the home organization before the store
     // boots, and opens the checkout of an organization that needs a
-    // subscription before the workspace loads
-    'src/AuthGate.tsx': ['billingActions:checkout', 'identity:createOrganization'],
+    // subscription before the workspace loads. A returning admin completes
+    // a change of sign-in method before the store checks their access.
+    'src/AuthGate.tsx': [
+      'billingActions:checkout',
+      'identity:createOrganization',
+      'signIn:finishSwitch',
+    ],
     // a demo is set up before its store boots
     'src/DemoGate.tsx': ['demo:ensureMine'],
     // these act on their own live queries, not on the snapshot (planner.ts
     // snapshot health), so they do not pause or paint
     'src/panels/OrganizationDeletion.tsx': ['orgRemovals:keep', 'orgRemovals:request'],
+    'src/panels/settings/SignInSettings.tsx': ['signIn:removeDomain', 'signIn:requireMethod'],
+    'src/panels/settings/UsersSettings.tsx': ['signIn:setIndividual'],
     // the export acts on its own live query and the server's export job,
     // not on the snapshot: the panel starts, joins and cancels the job, and
     // the delivery module claims a download and records a confirmed save
