@@ -33,8 +33,10 @@ import { leaveAllTeams } from './model/orgs'
 import {
   adminElsewhere,
   assertCanPromoteGuest,
+  assertExpectedMember,
   homeElsewhere,
   organizationSeat,
+  vExpectedMember,
 } from './model/people'
 
 /* ------------------------------------------------------------------ the gate */
@@ -62,10 +64,11 @@ export const isOperator = query({
 /* A promoted guest starts with no team, as in profiles.update: any team row
  * a guest still holds is stale. */
 export const promoteOrgAdmin = platformMutation({
-  args: { profile_id: v.string() },
-  handler: async (ctx, { profile_id }): Promise<null> => {
+  args: { profile_id: v.string(), expected: vExpectedMember },
+  handler: async (ctx, { profile_id, expected }): Promise<null> => {
     const profile = await organizationSeat(ctx, profile_id)
     require(profile !== null, notFound('profile not found'))
+    await assertExpectedMember(ctx, profile, expected)
     require(profile.kind !== 'agent', rule(
       'an agent cannot be an organization admin, because it reaches only the projects it is added to',
     ))

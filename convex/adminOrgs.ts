@@ -51,7 +51,6 @@ import { markBillingMembershipChanged } from './lib/billableUsers'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
 import { asciiEmail, cleanEmail } from './lib/email'
-import { vOrgRole } from './lib/enums'
 import {
   notFound,
   platformAction,
@@ -64,12 +63,7 @@ import {
 import { limitedEmail } from './lib/limitRules'
 import { LIMITS } from './lib/limits'
 import { named } from './lib/nameKey'
-import {
-  type SignInMethod,
-  signInRequirement,
-  vSignInMethod,
-  vWorkMethod,
-} from './lib/signInPolicy'
+import { type SignInMethod, vSignInMethod } from './lib/signInPolicy'
 import { audit, operatorEmail } from './model/admin'
 import {
   assignOrganizationPlan,
@@ -92,16 +86,20 @@ import {
 } from './model/orgs'
 import {
   adminElsewhere,
+  assertExpectedMember,
   assertNameShape,
   assertViewerLeadsNothing,
   cleanName,
   editedInvitationMethod,
   homeElsewhere,
   inheritedRetention,
+  invitationMatches,
   invitationMethod,
   normalizeEmail,
   organizationSeat,
   organizationSeats,
+  vExpectedInvitation,
+  vExpectedMember,
 } from './model/people'
 
 /* The roles an operator assigns. Guests come from project invitations and
@@ -364,16 +362,7 @@ const editFields = {
   name: v.string(),
   email: v.string(),
   sign_in_method: v.optional(vSignInMethod),
-  expected: v.optional(
-    v.object({
-      name: v.string(),
-      email: v.union(v.string(), v.null()),
-      org_role: vOrgRole,
-      sign_in_method: vSignInMethod,
-      original_domain_method: v.optional(vWorkMethod),
-      new_domain_method: v.optional(vWorkMethod),
-    }),
-  ),
+  expected: v.optional(v.object({ name: v.string(), ...vExpectedInvitation.fields })),
 }
 
 export const updateInvite = internalMutation({
@@ -387,17 +376,6 @@ export const updateInvite = internalMutation({
       seat.active &&
       seat.org_role !== 'guest', notFound('invitation not found'))
     const { expected } = a
-    const changed =
-      'The invitation or sign-in settings changed. Reload the page and check the invitation before editing it again.'
-    if (
-      expected &&
-      (expected.name !== seat.name ||
-        expected.email !== (seat.email ?? null) ||
-        expected.org_role !== seat.org_role ||
-        expected.sign_in_method !== (seat.sign_in_method ?? 'any'))
-    ) {
-      throw rule(changed)
-    }
     const name = cleanName(a.name)
     assertNameShape(name)
     const typed = normalizeEmail(a.email)
@@ -408,18 +386,13 @@ export const updateInvite = internalMutation({
       asciiEmail(typed) === seat.email
         ? seat.email
         : limitedEmail(typed, `${typed} is not an email address.`)
-    if (expected) {
-      const { org_id } = seat
-      const [original, next] = await Promise.all([
-        signInRequirement(ctx, { org_id, email: seat.email }),
-        signInRequirement(ctx, { org_id, email }),
-      ])
-      if (
-        (expected.original_domain_method ?? 'any') !== original.method ||
-        (expected.new_domain_method ?? 'any') !== next.method
-      ) {
-        throw rule(changed)
-      }
+    if (
+      expected &&
+      (expected.name !== seat.name || !(await invitationMatches(ctx, seat, expected, email)))
+    ) {
+      throw rule(
+        'The invitation or sign-in settings changed. Reload the page and check the invitation before editing it again.',
+      )
     }
     const patch: Partial<Doc<'profiles'>> = {}
     if (name !== seat.name) {
@@ -527,10 +500,11 @@ export const cancelInvite = platformMutation({
  * active admin stays, a viewer leads nothing) plus the home-organization
  * fence for an invited admin. Guests are managed from project settings. */
 export const setMemberRole = platformMutation({
-  args: { profile_id: v.string(), role: vRole },
-  handler: async (ctx, { profile_id, role }): Promise<null> => {
+  args: { profile_id: v.string(), role: vRole, expected: vExpectedMember },
+  handler: async (ctx, { profile_id, role, expected }): Promise<null> => {
     const row = await organizationSeat(ctx, profile_id)
     require(row !== null, notFound('person not found'))
+    await assertExpectedMember(ctx, row, expected)
     require(row.org_role !== 'guest', rule('A guest gets access from project settings.'))
     if (row.org_role === role) return null
     if (row.kind === 'agent' && role === 'admin') {

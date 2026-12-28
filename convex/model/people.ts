@@ -13,16 +13,21 @@
  * Plain functions over ctx, with no wrappers and no auth. Callers hold the
  * refusal posture. */
 
-import { v } from 'convex/values'
+import { type Infer, v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { isHomeSeat } from '../lib/billingAccess'
 import { byId } from '../lib/db'
 import { asciiEmail } from '../lib/email'
-import { ORG_ROLES } from '../lib/enums'
+import { ORG_ROLES, vOrgRole } from '../lib/enums'
 import { badRequest, rule } from '../lib/functions'
 import { cleanName, DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS, overText } from '../lib/limits'
-import { type SignInMethod, signInRequirement, vSignInMethod } from '../lib/signInPolicy'
+import {
+  type SignInMethod,
+  signInRequirement,
+  vSignInMethod,
+  vWorkMethod,
+} from '../lib/signInPolicy'
 import {
   assertExpected,
   BOOLEAN,
@@ -58,6 +63,65 @@ export async function pendingSignIn(ctx: QueryCtx, seat: Doc<'profiles'>): Promi
   const { method, company } = await signInRequirement(ctx, seat)
   if (company === undefined) return { sign_in_method: method }
   return { sign_in_method: method, sign_in_locked: true, sign_in_fallback: seat.sign_in_method }
+}
+
+export const vExpectedMember = v.optional(
+  v.object({
+    name: v.string(),
+    email: v.union(v.string(), v.null()),
+    org_role: vOrgRole,
+    sign_in_method: v.union(vSignInMethod, v.null()),
+  }),
+)
+
+export async function assertExpectedMember(
+  ctx: QueryCtx,
+  seat: Doc<'profiles'>,
+  expected: Infer<typeof vExpectedMember>,
+) {
+  if (!expected) return
+  if (
+    expected.name !== seat.name ||
+    expected.email !== (seat.email ?? null) ||
+    expected.org_role !== seat.org_role ||
+    expected.sign_in_method !== ((await pendingSignIn(ctx, seat)).sign_in_method ?? null)
+  ) {
+    throw rule(
+      'This person’s details changed. Reload the page and check the recipient and role before trying again.',
+    )
+  }
+}
+
+export const vExpectedInvitation = v.object({
+  email: v.union(v.string(), v.null()),
+  org_role: vOrgRole,
+  sign_in_method: vSignInMethod,
+  original_domain_method: v.optional(vWorkMethod),
+  new_domain_method: v.optional(vWorkMethod),
+})
+
+export async function invitationMatches(
+  ctx: QueryCtx,
+  seat: Doc<'profiles'>,
+  expected: Infer<typeof vExpectedInvitation>,
+  newEmail?: string,
+): Promise<boolean> {
+  if (
+    seat.kind !== 'person' ||
+    seat.auth_user_id !== undefined ||
+    expected.email !== (seat.email ?? null) ||
+    expected.org_role !== seat.org_role ||
+    expected.sign_in_method !== (seat.sign_in_method ?? 'any')
+  ) {
+    return false
+  }
+  const { org_id, email } = seat
+  const original = await signInRequirement(ctx, { org_id, email })
+  if ((expected.original_domain_method ?? 'any') !== original.method) return false
+  if (newEmail === undefined) return true
+  const next =
+    newEmail === email ? original : await signInRequirement(ctx, { org_id, email: newEmail })
+  return (expected.new_domain_method ?? 'any') === next.method
 }
 
 export async function invitationMethod(

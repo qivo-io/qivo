@@ -790,9 +790,96 @@ describe('required organization sign-in', () => {
     expect(field('auth-email')?.value).toBe('')
   })
 
-  it('returns focus to Google when a sign-in from organization settings fails after sign-out', async () => {
+  async function startMicrosoftLink(from: 'member' | 'settings' | 'switch') {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    if (from === 'settings') history.replaceState(null, '', '/app?work_sign_in=microsoft')
+    if (from === 'member') {
+      signIn()
+      backend.answers['identity:requiredSignIns'] = () => [requirement]
+    } else openAcme()
+    if (auth.session.data) auth.session.data.session = { id: 'initial', token: 'private-token' }
+    auth.signOutIfHeld.mockClear()
+    auth.signOut.mockClear()
+    auth.redeem.mockClear()
+    await render()
+    if (from === 'switch') await act(async () => button('Change my requirement').click())
+    await press('[data-oauth-azure]')
+    expect(JSON.stringify([localStorage, sessionStorage])).not.toContain('private-token')
+  }
+
+  async function returnWithoutState(query = 'error=state_mismatch') {
+    history.replaceState(null, '', `/app?${query}`)
+    const { authClient } = await import('./lib/auth')
+    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
+      redeemProviderReturn(authClient, refused),
+    )
+    await reopen()
+    expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+    expect(auth.signOut).not.toHaveBeenCalled()
+    expect(auth.redeem).not.toHaveBeenCalled()
+    expect(backend.calls.some((c) => c.name === 'signIn:finishSwitch')).toBe(false)
+  }
+
+  it.each(['member', 'settings', 'switch'] as const)(
+    'explains the expired Microsoft link from %s in the original tab and session',
+    async (from) => {
+      await startMicrosoftLink(from)
+      vi.advanceTimersByTime(11 * 60_000)
+      await returnWithoutState()
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        'The sign-in you started in this tab expired.',
+      )
+      expect(container.textContent).not.toMatch(/state_mismatch|ada@example.com|Northstar Labs/)
+      if (from === 'switch') expect(container.textContent).toContain('Settings under Users')
+      else expect(container.textContent).toContain('try again')
+      await act(async () => button('Continue').click())
+      if (from === 'member') expect(button('Sign in with Microsoft').disabled).toBe(false)
+      else expect(container.querySelector('main')?.textContent).toBe('Project board')
+      expect(backend.calls.some((c) => c.name === 'signIn:finishSwitch')).toBe(false)
+    },
+  )
+
+  it.each([
+    'other tab',
+    'new session',
+    'storage blocked',
+    'another attempt',
+    'foreign identifier',
+    'other error',
+    'still pending',
+  ] as const)('leaves the workspace alone on an unidentified return with %s', async (scenario) => {
+    await startMicrosoftLink('switch')
+    const own = new URL(auth.social.mock.lastCall![0].callbackURL)
+    if (scenario === 'other tab') sessionStorage.clear()
+    if (scenario === 'new session' && auth.session.data)
+      auth.session.data.session = { id: 'new-session' }
+    if (scenario === 'storage blocked')
+      vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+        throw new DOMException('Storage blocked', 'SecurityError')
+      })
+    if (scenario !== 'still pending') vi.advanceTimersByTime(11 * 60_000)
+    if (scenario === 'another attempt') {
+      const saved = { ...sessionStorage }
+      startProviderSignIn(location.href, 'azure', 'linkMicrosoft', 'other-ticket')
+      Object.assign(sessionStorage, saved)
+      vi.advanceTimersByTime(11 * 60_000)
+    }
+    await returnWithoutState(
+      scenario === 'foreign identifier'
+        ? `error=state_mismatch&${SIGN_IN_PARAM}=foreign`
+        : scenario === 'other error'
+          ? 'error=access_denied'
+          : undefined,
+    )
+    expect(container.querySelector('main')?.textContent).toBe('Project board')
+    if (scenario === 'still pending')
+      expect(claimProviderReturn(own.searchParams.get(SIGN_IN_PARAM))).toBe('ours')
+  })
+
+  it('returns focus to Google and keeps the settings organization through retries after sign-out', async () => {
     history.replaceState(null, '', '/app?work_sign_in=google')
     openAcme()
+    backend.answers['identity:requiredSignIns'] = () => [{ ...requirement, method: 'google' }]
     auth.social.mockRejectedValueOnce(new TypeError())
     await render()
     await press('[data-oauth-google]')
@@ -800,6 +887,22 @@ describe('required organization sign-in', () => {
       'Check your connection',
     )
     expect(document.activeElement).toBe(button('Sign in with Google'))
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(container.querySelector('h1 bdi')?.textContent).toBe('Acme')
+      expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(
+        'ada@example.com',
+      )
+      await press('[data-oauth-google]')
+      const url = decodeURIComponent(auth.social.mock.lastCall![0].callbackURL)
+      expect(JSON.stringify([url, localStorage])).not.toMatch(/ada@example.com|Acme/)
+      await returnFromProvider('cancel')
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain('cancelled')
+    }
+    expect(container.querySelector('h1 bdi')?.textContent).toBe('Acme')
+    expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe('ada@example.com')
+    await press('[data-oauth-google]')
+    await returnFromProvider('signedIn')
+    expect(container.querySelector('main')?.textContent).toBe('Project board')
   })
 
   it('keeps the blocked Google target across launch failure and repeated cancellations', async () => {

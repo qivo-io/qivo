@@ -2175,8 +2175,13 @@ describe('Add person', () => {
       name: 'profiles:update',
       args: {
         id: create?.args.id,
-        patch: { email: 'ina@example.test', sign_in_method: 'any' },
-        expected: { email: 'ina@example.test', sign_in_method: 'google' },
+        patch: { sign_in_method: 'any' },
+        expected: { sign_in_method: 'google' },
+        expected_invitation: {
+          email: 'ina@example.test',
+          org_role: 'user',
+          sign_in_method: 'google',
+        },
       },
     })
     extra.methods.delete(invited.id)
@@ -2670,11 +2675,88 @@ describe("An invitation's address", () => {
   }
   const choice = () => find<HTMLSelectElement>('select', dialog())
 
-  it('can replace an individual Google requirement when correcting a locked invitation to Gmail', async () => {
+  it('checks the recipient and sign-in policy when promoting an invited person', async () => {
+    await load()
+    extra.methods.set('anna', 'microsoft')
+    await show()
+    await act(async () => publishDomains([rule]))
+    const role = find<HTMLSelectElement>('[data-user-role="anna"]')
+    await act(async () => {
+      role.value = 'admin'
+      role.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(pending[0].args.patch).toEqual({ org_role: 'admin' })
+    expect(pending[0].args.expected_invitation).toEqual({
+      email: 'anna@xn--bcher-kva.de',
+      org_role: 'user',
+      sign_in_method: 'microsoft',
+      original_domain_method: 'google',
+    })
+  })
+
+  it.each([
+    ['role', '[data-user-role="anna"]', 'admin'],
+    ['method', '[aria-label="Sign-in method for Anna Berg"]', 'google'],
+  ])('blocks a %s choice if the recipient changes while choosing', async (_, selector, value) => {
+    await load()
+    await show()
+    const field = find<HTMLSelectElement>(selector)
+    await act(async () => field.focus())
+    const anna = snap.profiles.find((p) => p.id === 'anna')
+    if (!anna) throw new Error('Missing invitation')
+    anna.email = 'other@example.test'
+    await act(async () => server.rerun())
+    await act(async () => {
+      field.value = value
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(pending).toHaveLength(0)
+    expect(window.showToast).toHaveBeenCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+  })
+
+  it('blocks an address correction when the invitation is promoted during confirmation', async () => {
+    await load()
+    await show()
+    await act(async () => publishDomains([rule]))
+    await edit()
+    await choose(choice(), 'any')
+    const anna = snap.profiles.find((p) => p.id === 'anna')
+    if (!anna) throw new Error('Missing invitation')
+    anna.org_role = 'admin'
+    await act(async () => server.rerun())
+    expect(action('Allow any method').disabled).toBe(true)
+    expect(find('[role="alert"]', dialog()).textContent).toMatch(/invitation.*changed/i)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+  })
+
+  it('refuses to transfer a changed role while typing an unprotected address', async () => {
+    await load()
+    await show()
+    const field = find<HTMLInputElement>('input[data-user-email="anna"]')
+    await act(async () => field.focus())
+    await type(field, 'anna@example.test')
+    const anna = snap.profiles.find((p) => p.id === 'anna')
+    if (!anna) throw new Error('Missing invitation')
+    anna.org_role = 'admin'
+    await act(async () => server.rerun())
+    await act(async () => field.blur())
+    expect(pending).toHaveLength(0)
+    expect(field.value).toBe('anna@example.test')
+    expect(window.showToast).toHaveBeenCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+  })
+
+  it.each([false, true])('corrects Google to Gmail (domain rule %s)', async (locked) => {
     await load()
     extra.methods.set('anna', 'google')
     await show()
-    await act(async () => publishDomains([{ ...rule, method: 'microsoft' }]))
+    if (locked) await act(async () => publishDomains([{ ...rule, method: 'microsoft' }]))
     await edit(false, 'anna@gmail.com')
     expect(pending).toHaveLength(0)
     expect(choice().value).toBe('google')
@@ -2689,7 +2771,16 @@ describe("An invitation's address", () => {
         args: {
           id: 'anna',
           patch: { email: 'anna@gmail.com', sign_in_method: 'any' },
-          expected: { email: 'anna@xn--bcher-kva.de', sign_in_method: 'microsoft' },
+          expected: {
+            email: 'anna@xn--bcher-kva.de',
+            sign_in_method: locked ? 'microsoft' : 'google',
+          },
+          expected_invitation: {
+            email: 'anna@xn--bcher-kva.de',
+            org_role: 'user',
+            sign_in_method: 'google',
+            ...(locked ? { original_domain_method: 'microsoft' } : {}),
+          },
         },
       },
     ])
@@ -2772,6 +2863,13 @@ describe("An invitation's address", () => {
     await edit()
     expect(pending).toHaveLength(1)
     expect(pending[0].args.patch).toEqual({ email: 'anna@example.test' })
+    expect(pending[0].args.expected_invitation).toEqual({
+      email: 'anna@xn--bcher-kva.de',
+      org_role: 'user',
+      sign_in_method: 'any',
+      original_domain_method: 'google',
+      new_domain_method: 'microsoft',
+    })
     await act(async () => pending[0].resolve(null))
   })
 

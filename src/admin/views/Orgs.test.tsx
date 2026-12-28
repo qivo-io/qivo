@@ -82,13 +82,14 @@ const DETAIL: OrgDetail = {
 type Answer = { resolve: (value: unknown) => void; reject: (error: Error) => void }
 const server = vi.hoisted(() => ({
   held: new Map<string, Answer | null>(),
+  mutate: vi.fn<(ref: Parameters<typeof getFunctionName>[0], args: unknown) => Promise<null>>(),
   query: vi.fn<(ref: Parameters<typeof getFunctionName>[0], args: unknown) => Promise<string>>(
     () => new Promise(() => {}),
   ),
 }))
 vi.mock('../../lib/convex', () => ({ convex: { query: server.query } }))
 vi.mock('../convex', () => ({
-  sendMutation: vi.fn(),
+  sendMutation: server.mutate,
   beginChange: vi.fn(),
   runAction: async (ref: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(ref)
@@ -119,6 +120,7 @@ beforeEach(async () => {
   await act(async () => (row as HTMLElement | undefined)?.click())
 })
 afterEach(() => {
+  server.mutate.mockReset()
   server.query.mockReset()
   server.held.clear()
   act(() => root.unmount())
@@ -159,6 +161,25 @@ async function submitBreakGlass(email: string) {
 }
 
 describe("an organization's page", () => {
+  it('sends the displayed invitation with a role change and rolls back a refusal', async () => {
+    const role = people().querySelector<HTMLSelectElement>('[aria-label="Role for Sam"]')
+    if (!role) throw new Error('Missing role control')
+    server.mutate.mockRejectedValueOnce(new Error('Recipient changed.'))
+    await act(async () => {
+      role.value = 'admin'
+      role.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    const [ref, args] = server.mutate.mock.calls[0]
+    expect(getFunctionName(ref)).toBe('adminOrgs:setMemberRole')
+    expect(args).toEqual({
+      profile_id: 'p-sam',
+      role: 'admin',
+      expected: { name: 'Sam', email: 'sam@pine.test', org_role: 'user', sign_in_method: 'google' },
+    })
+    expect(role.value).toBe('user')
+    expect(people().querySelector('[role="alert"]')?.textContent).toBe('Recipient changed.')
+  })
+
   it('copies the failed invitation for the displayed recipient and never shows the link on failure', async () => {
     const link = 'https://app.example.test/app#signin?invite=abc123'
     const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error())

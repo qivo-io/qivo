@@ -16539,7 +16539,13 @@ const PLANNER = {
       `save.seen` over them. It paints only where the workspace holds the
       person. Answers whether anything was sent, or whether nothing needed
       sending. */
-  updateUser: (id: string, patch: UserPatch, save: FieldSave, shown: PersonShown): boolean => {
+  updateUser: (
+    id: string,
+    patch: UserPatch,
+    save: FieldSave,
+    shown: PersonShown,
+    requiredMethod?: (email: string) => Exclude<SignInMethod, 'any'> | undefined,
+  ): boolean => {
     // deactivation alone only takes access away, so it goes on while paused,
     // unless every seat is gone
     const deactivation = Object.keys(patch).length === 1 && patch.active === false
@@ -16690,8 +16696,6 @@ const PLANNER = {
       (wire.email !== undefined || patch.signInMethod !== shown.signInMethod)
     ) {
       wire.sign_in_method = patch.signInMethod
-      // The field check compares only submitted keys. A method change must target the same recipient.
-      if (wire.email === undefined && shown.email) wire.email = shown.email
     }
     const deactivateOnly = wire.active === false && Object.keys(wire).length === 1
     if (deactivateOnly)
@@ -16699,7 +16703,25 @@ const PLANNER = {
     else if (Object.keys(wire).length) {
       // teams is a list the server diffs, not a field the check compares
       const checked = Object.keys(wire).filter((key) => key !== 'teams')
-      void send(api.profiles.update, { org_id: shown.orgId, id, patch: wire }, view, {
+      const args: FunctionArgs<typeof api.profiles.update> = {
+        org_id: shown.orgId,
+        id,
+        patch: wire,
+      }
+      if (
+        shown.pending &&
+        !shown.isAgent &&
+        (wire.email !== undefined || wire.sign_in_method || wire.org_role || wire.active)
+      ) {
+        args.expected_invitation = {
+          email: shown.email ?? null,
+          org_role: shown.orgRole,
+          sign_in_method: shown.signInMethod ?? 'any',
+          original_domain_method: requiredMethod?.(shown.email ?? ''),
+          new_domain_method: wire.email ? requiredMethod?.(wire.email) : undefined,
+        }
+      }
+      void send(api.profiles.update, args, view, {
         ...(checked.length
           ? { over: overOf('profiles', { id }, checked, { ...shownRow, ...save.seen }) }
           : {}),

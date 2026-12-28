@@ -933,10 +933,20 @@ export function EditInviteDialog({
   useUpdateBlocker(changed || busy)
   useEffect(() => setError(''), [name, email, method])
   const canSave = !busy && domains.ready && changed && !nameIssue && !shapeIssue && !conflict
+  const submitted = useRef(false)
+  const saveButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (busy || !submitted.current) return
+    submitted.current = false
+    if (error || conflict) {
+      restoreFocus(canSave ? saveButton.current : document.getElementById(`${ids}-email`))
+    }
+  }, [busy, canSave, conflict, error, ids])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!canSave) return
+    submitted.current = true
     const release = beginUpdateBlock()
     setBusy(true)
     setError('')
@@ -1046,7 +1056,7 @@ export function EditInviteDialog({
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" disabled={!canSave}>
+          <Button ref={saveButton} type="submit" variant="primary" disabled={!canSave}>
             {busy ? 'Saving…' : allowAny ? 'Allow any method' : 'Save'}
           </Button>
         </DialogFooter>

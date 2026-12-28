@@ -18,7 +18,6 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
-import type { WorkMethod } from '@/lib/workSignIn'
 import { asciiEmail, cleanEmail } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
 import { projectRightAfterUpdate } from '../../../convex/lib/projectCreators'
@@ -42,6 +41,7 @@ import { DEFAULT_PLANNABLE_HOURS } from '../../lib/workload'
 import type { FieldSave, PersonShown, SettingsPersonRow, UserPatch } from '../../store/planner'
 import { P } from '../../store/planner'
 import { DraftConflictLine } from './controls'
+import { type RequiredMethod, useInvitationCheck } from './useInvitationCheck'
 
 /** What a control says while its page's read of the person is not
     current. */
@@ -400,7 +400,7 @@ export function InviteOutcome({
   )
 }
 
-type AddressMethod = { method: SignInMethod; required: WorkMethod }
+type AddressMethod = { method: SignInMethod; expected: SignInMethod }
 
 export type AddressChange = {
   email: string
@@ -420,12 +420,14 @@ export type AddressChange = {
 // server has not answered (useHeldRow).
 export function UserEmail({
   user,
+  requiredMethod,
   waiting = false,
   beforeSave,
   onUnsaved,
   onAccepted,
 }: {
   user: ShownPerson
+  requiredMethod: RequiredMethod
   waiting?: boolean
   beforeSave: (change: AddressChange) => void
   onUnsaved?: (id: string, unsaved: boolean) => void
@@ -433,20 +435,23 @@ export function UserEmail({
 }) {
   const canEdit = !DEMO_MODE && P.isAdmin() && user.pending && !waiting
   const draft = useSavedDraft(`${user.id}:email`, user.email, EMAIL, 'email', !canEdit)
+  const invitation = useInvitationCheck(user, requiredMethod)
   const send = useHeldRow(user.id, draft.unsaved, onUnsaved)
   const write = (next: string, email: string | null, choice?: AddressMethod) => {
     const save = draft.save(next).as('email')
     const patch: UserPatch = { email: next }
     const fields: Partial<SettingsPersonRow> = { email }
     if (choice) {
-      save.seen.sign_in_method = choice.required
+      save.seen.sign_in_method = choice.expected
       patch.signInMethod = choice.method
       fields.sign_in_method = choice.method
       fields.sign_in_locked = undefined
       fields.sign_in_fallback = undefined
     }
     if (
-      !send(save, (sent) => P.updateUser(user.id, patch, learning(sent, fields, onAccepted), user))
+      !send(save, (sent) =>
+        P.updateUser(user.id, patch, learning(sent, fields, onAccepted), user, requiredMethod),
+      )
     )
       draft.discard()
   }
@@ -456,6 +461,7 @@ export function UserEmail({
     if (draft.conflict || P.refusePausedEdit()) return
     const email = cleanEmail(next)
     if (!email) return write(next, null)
+    if (!invitation.current(email)) return
     beforeSave({
       email,
       field: event.currentTarget,
@@ -489,7 +495,10 @@ export function UserEmail({
       <div className="[display:flex] [align-items:center] [gap:6px]">
         <Input
           value={draft.text}
-          onChange={(e) => draft.edit(e.target.value)}
+          onChange={(e) => {
+            if (!draft.unsaved) invitation.begin()
+            draft.edit(e.target.value)
+          }}
           onBlur={commit}
           data-user-email={user.id}
           aria-label={`Email address for ${user.name}`}
@@ -755,17 +764,20 @@ export function ProjectRightHeader() {
 // with the new role, as the server does.
 export function UserRoleSelect({
   user,
+  domains,
   isSelf,
   lastAdmin,
   waiting = false,
   onAccepted,
 }: {
   user: ShownPerson
+  domains: { ready: boolean; required: RequiredMethod }
   isSelf: boolean
   lastAdmin: boolean
   waiting?: boolean
   onAccepted?: OnAccepted
 }) {
+  const invitation = useInvitationCheck(user, domains.required)
   const value = !user.active
     ? 'inactive'
     : user.orgRole === 'admin'
@@ -792,6 +804,8 @@ export function UserRoleSelect({
       value={value}
       disabled={lastAdmin || waiting}
       title={title}
+      onPointerDown={invitation.begin}
+      onFocus={invitation.begin}
       onChange={(e) => {
         if (lastAdmin || waiting) return
         const v = e.target.value as UserPatch['orgRole'] | 'inactive'
@@ -806,6 +820,11 @@ export function UserRoleSelect({
             user,
           )
         else {
+          if (user.pending && !domains.ready) {
+            window.showToast?.('Wait for current sign-in settings and try again.', 'error')
+            return
+          }
+          if (!invitation.current()) return
           const patch: UserPatch = {}
           const fields: Partial<SettingsPersonRow> = {}
           if (v !== user.orgRole) {
@@ -821,7 +840,7 @@ export function UserRoleSelect({
             patch.active = true
             fields.active = true
           }
-          P.updateUser(user.id, patch, learning({}, fields, onAccepted), user)
+          P.updateUser(user.id, patch, learning({}, fields, onAccepted), user, domains.required)
         }
       }}
       style={{ opacity: lastAdmin || waiting ? 0.55 : 1 }}

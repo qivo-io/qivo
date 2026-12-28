@@ -1,11 +1,8 @@
 /* Shared operator user actions. Convex enforces permissions; auth actions
    manage login accounts. Recovery links reach the view once via LinkReveal.
-   The organization page passes promote={false}, because its role select
-   already makes people org admins. The login's actions act on the row's own
-   login and no other login with its address: a seat's row names its seat
-   (profileId), and a login that holds no seat, which has no profileId or
-   orgRole and so gets only the login's actions, names the login
-   (authUserId). A recovery request starts with the page's beginLink
+   Login actions target the row's own login even if another login shares
+   its address. A seat names its profile (profileId). A login without a
+   seat names the login (authUserId). A recovery request starts with the page's beginLink
    (recoveryLink.ts useRecoveryLink), which shows only the newest request's
    link; its refusal goes where the row's other errors go, unless a newer
    request has started.
@@ -14,7 +11,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
-import { banLogin, promoteOrgAdmin, recoveryLink, unbanLogin } from './api'
+import { banLogin, promoteOrgAdmin, recoveryLink, type SeatRow, unbanLogin } from './api'
 import type { BeginRecoveryLink } from './recoveryLink'
 import { StableLabel } from './ui'
 
@@ -22,11 +19,10 @@ export function UserActions({
   email,
   authUserId,
   profileId,
-  orgRole,
+  promotion,
   hasLogin,
   banned,
   ownLogin,
-  promote = true,
   beginLink,
   onChanged,
   onError,
@@ -34,11 +30,10 @@ export function UserActions({
   email: string | null
   authUserId?: string
   profileId?: string
-  orgRole?: 'admin' | 'user' | 'viewer' | 'guest'
+  promotion?: SeatRow | null
   hasLogin: boolean
   banned: boolean
   ownLogin: boolean
-  promote?: boolean
   beginLink: BeginRecoveryLink
   onChanged: () => void
   onError: (message: string) => void
@@ -69,18 +64,20 @@ export function UserActions({
     <span className="inline-flex flex-wrap justify-end gap-2">
       {/* Guests cannot be promoted here. Viewers remain eligible for lockout
           rescue; the server refuses agents. */}
-      {promote && profileId !== undefined && (orgRole === 'user' || orgRole === 'viewer') && (
+      {promotion && (promotion.org_role === 'user' || promotion.org_role === 'viewer') && (
         <Button
           type="button"
           size="sm"
-          className="px-2"
-          disabled={busy !== ''}
-          onClick={() =>
+          className="px-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
+          disabled={busy !== '' && busy !== 'promote'}
+          aria-disabled={busy === 'promote' || undefined}
+          onClick={() => {
+            if (busy) return
             run('promote', async () => {
-              await promoteOrgAdmin(profileId)
+              await promoteOrgAdmin(promotion)
               onChanged()
             })
-          }
+          }}
         >
           <StableLabel
             labels={['Make org admin', '…']}

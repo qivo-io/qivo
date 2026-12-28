@@ -85,9 +85,11 @@ import {
   cleanName,
   editedInvitationMethod,
   inheritedRetention,
+  invitationMatches,
   invitationMethod,
   normalizeEmail,
   organizationSeat,
+  vExpectedInvitation,
   vProfileExpected,
 } from './model/people'
 import { countingOrg, countMemberAdded, countMemberRemoved } from './model/teamCounts'
@@ -274,8 +276,14 @@ const vProfilePatch = v.object({
 })
 
 export const update = adminMutation({
-  args: { id: v.string(), patch: vProfilePatch, expected: v.optional(vProfileExpected) },
-  handler: (ctx, { id, patch, expected }) => updateProfile(ctx, id, patch, expected),
+  args: {
+    id: v.string(),
+    patch: vProfilePatch,
+    expected: v.optional(vProfileExpected),
+    expected_invitation: v.optional(vExpectedInvitation),
+  },
+  handler: (ctx, { id, patch, expected, expected_invitation }) =>
+    updateProfile(ctx, id, patch, expected, expected_invitation),
 })
 
 /* ------------------------------------------------------------- deactivate
@@ -299,6 +307,7 @@ async function updateProfile(
   id: string,
   patch: Infer<typeof vProfilePatch>,
   expected?: Infer<typeof vProfileExpected>,
+  invitation?: Infer<typeof vExpectedInvitation>,
 ): Promise<null> {
   const now = new Date().toISOString()
   const row = await organizationSeat(ctx, id)
@@ -386,6 +395,12 @@ async function updateProfile(
   }
 
   const email = upd.email ?? row.email
+  if (
+    invitation &&
+    !(await invitationMatches(ctx, row, invitation, patch.email === undefined ? undefined : email))
+  ) {
+    throw rule('The invitation or sign-in settings changed. Check the invitation and try again.')
+  }
   if (upd.email !== undefined || patch.sign_in_method !== undefined) {
     refuseDemoFeature()
     if (row.kind !== 'person' || row.auth_user_id !== undefined) {

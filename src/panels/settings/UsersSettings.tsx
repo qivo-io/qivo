@@ -102,6 +102,7 @@ import {
   WAITING,
 } from './UserControls'
 import { agentEditAccess, useAgentAccess } from './useAgentAccess'
+import { useInvitationCheck } from './useInvitationCheck'
 import type { PersonSettingsRead } from './usePersonSettings'
 
 /* How long typing pauses before the Add row says why an address is refused. */
@@ -470,7 +471,8 @@ type MethodChange = {
   expected: SignInMethod
   email: string
   pending: boolean
-  address?: AddressChange & { required: WorkMethod }
+  orgRole: ShownPerson['orgRole']
+  address?: AddressChange & { required?: WorkMethod }
 }
 
 function PersonSignIn({
@@ -492,12 +494,14 @@ function PersonSignIn({
   const current = user.pending ? user.signInMethod : answer?.sign_in_method
   const email = user.email ?? answer?.email ?? ''
   const required = ctx.domains.required(email)
+  const invitation = useInvitationCheck(user, ctx.domains.required)
   const self = user.id === P.CURRENT_USER
   const stale =
     change &&
     (current !== change.expected ||
       email !== change.email ||
       user.pending !== change.pending ||
+      (change.pending && user.orgRole !== change.orgRole) ||
       required !== change.address?.required ||
       (change.address && ctx.domains.required(change.address.email)))
   const blocked = !change
@@ -505,7 +509,9 @@ function PersonSignIn({
     : waiting || !ctx.domains.ready
       ? 'Wait for current sign-in settings or cancel and try again.'
       : stale
-        ? 'Sign-in settings changed. Cancel and check the sign-in method again.'
+        ? change.pending
+          ? 'The invitation or sign-in settings changed. Cancel and check the invitation again.'
+          : 'Sign-in settings changed. Cancel and check the sign-in method again.'
         : self && change.method !== 'any' && !start
           ? 'Verify your email address first.'
           : P.cannotSaveText()
@@ -520,13 +526,15 @@ function PersonSignIn({
       window.showToast?.('Wait for current sign-in settings and try again.', 'error')
       return
     }
-    if (!required || ctx.domains.required(address.email)) return address.save()
+    const method = current === 'any' ? required : current
+    if (!method || ctx.domains.required(address.email)) return address.save()
     setError('')
     setChange({
-      method: current === 'any' ? required : current,
+      method,
       expected: current,
       email,
       pending: true,
+      orgRole: user.orgRole,
       address: { ...address, required },
     })
   }
@@ -534,6 +542,7 @@ function PersonSignIn({
   const emailField = user.orgRole !== 'guest' && (
     <UserEmail
       user={user}
+      requiredMethod={ctx.domains.required}
       waiting={waiting}
       beforeSave={beforeSave}
       onUnsaved={ctx.onUnsaved('email')}
@@ -545,9 +554,10 @@ function PersonSignIn({
   function choose(method: SignInMethod) {
     if (!current || method === current || required || waiting || saving || !ctx.domains.ready)
       return
+    if (!invitation.current()) return
     if (!user.pending || method === 'any') {
       setError('')
-      setChange({ method, expected: current, email, pending: user.pending })
+      setChange({ method, expected: current, email, pending: user.pending, orgRole: user.orgRole })
       return
     }
     updateInvitation(method)
@@ -571,6 +581,7 @@ function PersonSignIn({
         },
       },
       user,
+      ctx.domains.required,
     )
     if (!sent) setSaving(false)
   }
@@ -579,7 +590,7 @@ function PersonSignIn({
     if (!change || saving || blocked || P.refusePausedEdit()) return
     const { method, expected } = change
     if (change.address) {
-      change.address.save({ method, required: change.address.required })
+      change.address.save({ method, expected: change.address.required ?? expected })
       setChange(undefined)
       return
     }
@@ -626,6 +637,8 @@ function PersonSignIn({
       {emailField}
       <label
         htmlFor={methodId}
+        onFocus={invitation.begin}
+        onPointerDown={invitation.begin}
         className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-xs text-text-2"
       >
         Sign-in method
@@ -821,6 +834,7 @@ function UserRow({
         )}
         <UserRoleSelect
           user={u}
+          domains={ctx.domains}
           isSelf={isSelf}
           lastAdmin={lastAdmin}
           waiting={waiting}

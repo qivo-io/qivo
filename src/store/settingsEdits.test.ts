@@ -291,6 +291,11 @@ describe('settings edits through the client store', () => {
             id: 'u-ana',
             patch: { active: true },
             expected: { active: false },
+            expected_invitation: {
+              email: 'ana@example.test',
+              org_role: 'user',
+              sign_in_method: 'any',
+            },
           },
         ],
       ])

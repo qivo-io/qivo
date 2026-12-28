@@ -47,6 +47,7 @@ import { byId } from './lib/db'
 import type { OrgRole, ProfileKind } from './lib/enums'
 import { badRequest, notFound, platformAction, require } from './lib/functions'
 import { allWordsMatcher } from './lib/search'
+import { type SignInMethod, signInDomain, signInRequirement } from './lib/signInPolicy'
 import { organizationSeats, type PendingSignIn, pendingSignIn } from './model/people'
 import { keptSignInAt } from './model/usage'
 
@@ -214,6 +215,7 @@ type AdminUserRow = OwnLogin & {
   org_id: string
   org_name: string
   org_role: OrgRole
+  sign_in_method?: SignInMethod
   active: boolean
   has_login: boolean
   last_sign_in_at: string | null
@@ -248,7 +250,7 @@ const personFields = (p: Doc<'profiles'>): PersonFields => ({
 })
 
 /** A profile on the Users page, with its organization's name. */
-type ListedPerson = PersonFields & { org_name: string }
+type ListedPerson = PersonFields & { org_name: string; sign_in_method?: SignInMethod }
 
 type ProfilePage = { profiles: ListedPerson[]; next: string | null }
 
@@ -263,6 +265,7 @@ export const profilePage = internalQuery({
       maximumBytesRead: PEOPLE_PAGE.bytes,
     })
     const names = new Map<string, string | null>()
+    const methods = new Map<string, SignInMethod>()
     const profiles: ListedPerson[] = []
     for (const p of page.page) {
       if (p.personal_owner_id !== undefined) continue
@@ -271,7 +274,22 @@ export const profilePage = internalQuery({
         name = (await byId(ctx, 'organizations', p.org_id))?.name ?? null
         names.set(p.org_id, name)
       }
-      if (name !== null) profiles.push({ ...personFields(p), org_name: name })
+      if (name === null) continue
+      const person: ListedPerson = { ...personFields(p), org_name: name }
+      if (
+        p.kind === 'person' &&
+        p.auth_user_id === undefined &&
+        (p.org_role === 'user' || p.org_role === 'viewer')
+      ) {
+        const key = JSON.stringify([p.org_id, signInDomain(p), p.sign_in_method])
+        let method = methods.get(key)
+        if (!method) {
+          method = (await signInRequirement(ctx, p)).method
+          methods.set(key, method)
+        }
+        person.sign_in_method = method
+      }
+      profiles.push(person)
     }
     return { profiles, next: nextOf(page) }
   },
@@ -292,6 +310,7 @@ const userRow = (
     org_id: p.org_id,
     org_name: p.org_name,
     org_role: p.org_role,
+    sign_in_method: p.sign_in_method,
     active: p.active,
     has_login: p.auth_user_id !== undefined,
     last_sign_in_at: cols?.last_sign_in_at ?? null,

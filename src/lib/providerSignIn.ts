@@ -10,6 +10,7 @@ import { type createAuthSession, NO_QUERY, withinRequestBudget } from './authSes
 export const SIGN_IN_PARAM = 'qivo_sign_in'
 const PENDING_KEY = 'qivo:provider-sign-in'
 const DISPLAY_KEY = 'qivo:required-sign-in-display'
+const LINK_KEY = 'qivo:microsoft-link'
 /** How long a provider sign-in this browser started waits for its return. */
 export const PROVIDER_SIGN_IN_MS = 10 * 60_000
 
@@ -80,6 +81,7 @@ export function startProviderSignIn(
   switchTicket?: string,
   requiredOrgId?: string,
   display?: WorkDisplay,
+  sessionId?: string,
 ): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const pending: Pending = {
@@ -92,6 +94,13 @@ export function startProviderSignIn(
   }
   forgetDisplay()
   localStorage.setItem(PENDING_KEY, JSON.stringify(pending))
+  if (!window.qivoDesktop && work === 'linkMicrosoft' && sessionId) {
+    try {
+      sessionStorage.setItem(LINK_KEY, JSON.stringify([pending.value, sessionId]))
+    } catch {
+      // Only the local expiry notice needs this tab's record.
+    }
+  }
   if (display && requiredOrgId && work === 'google' && provider === 'google' && !switchTicket) {
     const { org_name, email } = display
     try {
@@ -163,10 +172,29 @@ export function returningWorkSignIn(url: URL) {
   }
 }
 
+export function expiredMicrosoftLink(sessionId: string) {
+  const pending = readPending()
+  if (
+    !sessionId ||
+    pending?.work !== 'linkMicrosoft' ||
+    pending.provider !== 'azure' ||
+    Date.now() - pending.at <= PROVIDER_SIGN_IN_MS
+  )
+    return
+  try {
+    if (sessionStorage.getItem(LINK_KEY) !== JSON.stringify([pending.value, sessionId])) return
+    sessionStorage.removeItem(LINK_KEY)
+    return pending.switchTicket ? 'switch' : 'link'
+  } catch {
+    return
+  }
+}
+
 function forgetPending() {
   forgetDisplay()
   try {
     localStorage.removeItem(PENDING_KEY)
+    sessionStorage.removeItem(LINK_KEY)
   } catch {
     // The browser can deny storage access in a private context.
   }

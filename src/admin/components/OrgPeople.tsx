@@ -274,7 +274,7 @@ function PersonRow({
             className="w-[148px]"
             onChange={(role) => {
               setPendingRole(role)
-              run('role', () => setMemberRole(m.profile_id, role))
+              run('role', () => setMemberRole(m, role))
             }}
           />
         )}
@@ -287,11 +287,9 @@ function PersonRow({
           <UserActions
             email={m.email}
             profileId={m.profile_id}
-            orgRole={m.org_role}
             hasLogin={m.has_login}
             banned={isBanned(m.banned_until)}
             ownLogin={m.own_login}
-            promote={false}
             beginLink={beginLink}
             onChanged={() => void onChanged()}
             onError={onError}

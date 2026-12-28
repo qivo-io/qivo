@@ -838,6 +838,74 @@ describe('cancelInvite', () => {
 })
 
 describe('setMemberRole', () => {
+  it.each(['People', 'Users'])(
+    '%s promotes only the recipient the operator saw, including after an address correction',
+    async (page) => {
+      const t = newAuthT()
+      const op = await withOperator(t)
+      const { org_id, invites } = await op.action(api.adminOrgs.createOrganization, {
+        name: 'Brightwater',
+        people: [BRIGHTWATER[0], { ...BRIGHTWATER[1], sign_in_method: 'google' }],
+      })
+      const profile_id = invites[1].profile_id
+      const read = async () => {
+        const rows =
+          page === 'People'
+            ? (await op.action(api.adminPeople.orgDetail, { org_id })).members
+            : (await op.action(api.adminPeople.userPage, { cursor: null, search: '' })).rows
+        const row = rows.find((p) => p.profile_id === profile_id)
+        if (!row) throw new Error('Missing recipient')
+        const { name, email, org_role, sign_in_method } = row
+        return { name, email, org_role, sign_in_method: sign_in_method ?? null }
+      }
+      const promote = (expected: Awaited<ReturnType<typeof read>>) =>
+        page === 'People'
+          ? op.mutation(api.adminOrgs.setMemberRole, { profile_id, role: 'admin', expected })
+          : op.mutation(api.admin.promoteOrgAdmin, { profile_id, expected })
+      const original = await read()
+      const email = 'tomas.lind@brightwater.studio'
+      await op.action(api.adminOrgs.editInvite, { profile_id, name: original.name, email })
+      await expectRefusal(promote(original), 'rule', /Reload the page/)
+      const corrected = await read()
+      expect(corrected).toMatchObject({ email, org_role: 'user', sign_in_method: 'google' })
+      await promote(corrected)
+      expect(await read()).toMatchObject({ email, org_role: 'admin' })
+      const action = page === 'People' ? 'set_member_role' : 'promote_org_admin'
+      expect(await auditFor(t, action)).toHaveLength(1)
+    },
+  )
+
+  it('refuses to overwrite a changed role or promote after a sign-in requirement changes', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const { org_id, invites } = await op.action(api.adminOrgs.createOrganization, {
+      name: 'Brightwater',
+      people: [BRIGHTWATER[0], BRIGHTWATER[2]],
+    })
+    const profile_id = invites[1].profile_id
+    const expected = {
+      name: 'Aisha Karim',
+      email: 'aisha@brightwater.studio',
+      org_role: 'viewer',
+      sign_in_method: 'any',
+    } as const
+    const promote = () =>
+      op.mutation(api.adminOrgs.setMemberRole, { profile_id, role: 'admin', expected })
+    await op.mutation(api.adminOrgs.setMemberRole, { profile_id, role: 'user', expected })
+    await expectRefusal(promote(), 'rule', /Reload the page/)
+    await op.mutation(api.adminOrgs.setMemberRole, { profile_id, role: 'viewer' })
+    await t.run((ctx) =>
+      ctx.db.insert('sign_in_domains', {
+        org_id,
+        domain: 'brightwater.studio',
+        requirement: { method: 'google', company: 'brightwater.studio' },
+        version: uuid(),
+      }),
+    )
+    await expectRefusal(promote(), 'rule', /Reload the page/)
+    expect((await seatsOf(t, org_id))[1].org_role).toBe('viewer')
+  })
+
   it('changes a role with the in-app guards', async () => {
     const t = newAuthT()
     const op = await withOperator(t)

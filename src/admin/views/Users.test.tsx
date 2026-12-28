@@ -98,7 +98,9 @@ const server = vi.hoisted(() => ({
 const sent = server.sent
 vi.mock('../../lib/convex', () => ({ convex: {} }))
 vi.mock('../convex', () => ({
-  sendMutation: vi.fn(),
+  sendMutation: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    server.sent.push([getFunctionName(ref), args])
+  },
   runAction: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref)
     if (server.held.has(name))
@@ -219,6 +221,19 @@ describe('the Users page', () => {
     // Better Auth refuses a self-ban, on either kind of row.
     expect(buttons('Spare')).toEqual(['Recovery link'])
     expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link'])
+  })
+
+  it('promotes only the seat, recipient and role shown in Users', async () => {
+    await click('Ada', 'Make org admin')
+    expect(sent).toEqual([
+      [
+        'admin:promoteOrgAdmin',
+        {
+          profile_id: 'p-ada',
+          expected: { name: 'Ada', email: 'ada@pine.test', org_role: 'user', sign_in_method: null },
+        },
+      ],
+    ])
   })
 
   it('names the login of a row with no organization, and the seat of a seat row', async () => {

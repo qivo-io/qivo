@@ -265,11 +265,18 @@ tokens and agent keys keep working. Google sign-in supplies a verified email add
 Microsoft sign-in still requires verification. Choosing Google or Microsoft on the
 regular sign-in page first signs the browser or desktop app out of any account
 it is still signed in to. To [connect a work account to an existing account](./working-together.md#required-sign-ins),
-start from that verified Qivo account. A Google or Microsoft sign-in completes only in the
-browser or desktop app where you started it, within 10 minutes. When it fails,
-or you come back from Google or Microsoft after those 10 minutes, Qivo stays
-signed out and shows **Sign-in failed. Try again.** or the reason. Starting
-another sign-in, with a password, a new account or a provider, ends a Google
+start from that verified Qivo account.
+
+Complete Google or Microsoft sign-in in the browser or desktop app where
+you started it, within 10 minutes. If a regular sign-in fails or expires,
+Qivo stays signed out and shows **Sign-in failed. Try again.** or the reason.
+When you connect Microsoft to an existing Qivo account, you stay signed
+in to that account. If the attempt expires, try again from **View required
+sign-ins** or reopen the invitation. If you were changing your own sign-in
+requirement, check it in **Settings → Organization → Users** and start
+the change again if needed.
+
+Starting another sign-in with a password, a new account or a provider ends a Google
 or Microsoft sign-in you started and have not finished, in a browser and in
 the desktop app, also when the new attempt fails. Its return then signs
 nobody in, and a password sign-in or new account that fails says the earlier
@@ -523,6 +530,11 @@ in Qivo Admin. Invite a new org admin or change an eligible person's role
 to **Org admin**. Nobody else becomes an admin automatically. A guest who
 still has a home organization elsewhere can't become an org admin here,
 even when you're restoring admin access.
+
+When you change a role here or choose **Make org admin** in **Users**,
+Qivo checks the name, email address, role and invitation sign-in method.
+If any changed, reload the page and check who will get the role before
+trying again.
 
 When you paste a name together with its address, as a mail program copies
 it, into the name or the email field of a person's row, here or when you

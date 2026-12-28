@@ -129,6 +129,19 @@ describe('Edit invite', () => {
     original_domain_method: 'google',
   }
 
+  it('returns focus to Save when the invitation edit is refused', async () => {
+    await open('jorn@example.no')
+    const name = field('Name')
+    await act(async () => type(name, 'Jørn Lien'))
+    api.editInvite.mockRejectedValueOnce(new Error('Invitation changed.'))
+    await act(async () => {
+      name.focus()
+      name.form?.requestSubmit()
+    })
+    expect(document.querySelector('[role=alert]')?.textContent).toBe('Invitation changed.')
+    expect(document.activeElement).toBe(save())
+  })
+
   it('keeps a newly required work method when the corrected address leaves the domain', async () => {
     await open('jorn@xn--bcher-kva.de')
     const method = field('Sign-in method')

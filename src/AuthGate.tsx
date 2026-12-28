@@ -37,6 +37,7 @@ import { oauthConnectRequest, oauthNeedsLogin } from './lib/oauthConnection'
 import { reloadPage } from './lib/pageHistory'
 import {
   endProviderSignIn,
+  expiredMicrosoftLink,
   PROVIDER_SIGN_IN_MS,
   type ProviderReturn,
   returningWorkSignIn,
@@ -109,6 +110,7 @@ type Phase =
   | 'inbox'
   | 'accountChoice'
   | 'sessionChanged'
+  | 'linkExpired'
   | 'invitationFailed'
   | 'invitationInactive'
   | 'unverified'
@@ -129,6 +131,7 @@ const FRESH_SESSION_TEXT =
   'Sign out and sign back in to your existing Qivo account before connecting Microsoft.'
 const CANCELLED_TEXT = 'Sign-in was cancelled or declined.'
 const EXPIRED_TEXT = 'This sign-in attempt has expired.'
+const LOCAL_EXPIRY_TEXT = 'The sign-in you started in this tab expired.'
 const LINK_FAILED_TEXT =
   'Couldn’t connect that Microsoft account. Use a Microsoft work or school account.'
 
@@ -422,12 +425,18 @@ export function AuthGate() {
   /* Who the session belongs to, read from getSession. A ref, not state:
      load() consults it in the same tick the mount effect writes it, and a
      setState would still read the old value there. */
-  const account = useRef<{ id?: string; email: string; verified: boolean } | null>(null)
+  const account = useRef<{
+    id?: string
+    sessionId?: string
+    email: string
+    verified: boolean
+  } | null>(null)
   /* Keep the sign-in notice across a session read that got no answer,
      so Try again still says why a link failed. */
   const pendingNotice = useRef<{
     message: string
     at: 'form' | 'oauth' | 'note'
+    checkLinkExpiry?: boolean
   } | null>(null)
   const autoSent = useRef(false)
   const [link, setLink] = useState(() => emailLink(location))
@@ -528,10 +537,11 @@ export function AuthGate() {
   /* Every entry point must record the login because load() uses it to
      decide whether the address still needs verification. */
   type SessionUser = { id?: string; email?: string; emailVerified?: boolean } | null | undefined
-  function rememberAccount(user: SessionUser) {
+  function rememberAccount(user: SessionUser, sessionId?: string) {
     if (!user) return
     account.current = {
       id: user.id,
+      sessionId,
       email: user.email || '',
       verified: user.emailVerified !== false,
     }
@@ -605,7 +615,10 @@ export function AuthGate() {
   ): Promise<void> {
     const action = pendingChoice.current
     const cookie =
-      pendingInvite.current !== null || pendingVerification.current || invitation
+      pendingInvite.current !== null ||
+      pendingVerification.current ||
+      invitation ||
+      pendingNotice.current?.checkLinkExpiry
         ? sessionCookie()
         : null
     function retryChangedSession() {
@@ -687,7 +700,7 @@ export function AuthGate() {
             token === null &&
             data?.user.emailVerified === false
           ) {
-            rememberAccount(data.user)
+            rememberAccount(data.user, session?.id)
             await load({ knownSession: sessionResult, confirmIfSeated: true })
             return
           }
@@ -719,6 +732,11 @@ export function AuthGate() {
     }
     const notice = pendingNotice.current
     pendingNotice.current = null
+    if (notice?.checkLinkExpiry && cookie && session) {
+      const expired = expiredMicrosoftLink(session.id)
+      if (expired === 'switch') return failSwitch(LOCAL_EXPIRY_TEXT)
+      if (expired === 'link') return setPhase('linkExpired')
+    }
     if (notice && (!session || workReturn.current?.attempt === 'linkMicrosoft')) {
       if (notice.at === 'note') setNote(notice.message)
       else showError(notice.message, notice.at)
@@ -733,7 +751,7 @@ export function AuthGate() {
       return
     }
     const sameLogin = account.current?.id && account.current.id === data.user.id
-    rememberAccount(data.user)
+    rememberAccount(data.user, session.id)
     await load({
       knownSession: sessionResult,
       companyChoice: sameLogin ? choice : undefined,
@@ -997,6 +1015,12 @@ export function AuthGate() {
       // is a secret that must not sit in it, and a shared link must not carry
       // an error it did not earn
       const url = new URL(window.location.href)
+      const checkLinkExpiry =
+        !window.qivoDesktop &&
+        url.pathname === '/app' &&
+        !url.hash &&
+        url.searchParams.size === 1 &&
+        url.searchParams.get('error') === 'state_mismatch'
       if (url.searchParams.has('work_sign_in')) {
         url.searchParams.delete('work_sign_in')
         history.replaceState(history.state, '', url)
@@ -1183,7 +1207,11 @@ export function AuthGate() {
       // A return this browser did not start signs nobody in, and says so
       // only to a browser that is signed out.
       else if (returned === 'foreign' || (returned === 'none' && authError))
-        pendingNotice.current = { message: providerFailed, at: 'oauth' }
+        pendingNotice.current = {
+          message: providerFailed,
+          at: 'oauth',
+          checkLinkExpiry: returned === 'none' && checkLinkExpiry,
+        }
       await openSession(() => active)
     })().catch((e) => {
       if (!active) return
@@ -1444,12 +1472,16 @@ export function AuthGate() {
       work === 'microsoft' && phase === 'workSignIn' && account.current?.verified
     const ticket =
       work && work === workRequest && phase === 'workSignIn' ? switchTicket.current : undefined
-    const requiredOrgId = work && work !== workRequest ? orgId : undefined
+    const requiredOrgId =
+      !ticket && work && (work !== workRequest || work === 'google') ? orgId : undefined
     let display: WorkDisplay | undefined
     if (work === 'google' && requiredOrgId && !invitation) {
-      if (phase === 'workSignIn')
-        display = required.find((row) => row.org_id === requiredOrgId && row.method === work)
-      else if (retryWork?.requiredOrgId === requiredOrgId) display = retryWork.display
+      if (phase === 'workSignIn') {
+        display =
+          hasWorkspace && workRequest === work && P.org.id === requiredOrgId && account.current
+            ? { org_name: P.org.name, email: account.current.email }
+            : required.find((row) => row.org_id === requiredOrgId && row.method === work)
+      } else if (retryWork?.requiredOrgId === requiredOrgId) display = retryWork.display
     }
     try {
       // Connecting Microsoft requires the original session at both ends of the trip.
@@ -1485,6 +1517,7 @@ export function AuthGate() {
         ticket,
         requiredOrgId,
         display,
+        linkMicrosoft ? account.current?.sessionId : undefined,
       )
       const { data, error } = await withinRequestBudget((signal) =>
         authClient.signIn.social({
@@ -1894,19 +1927,27 @@ export function AuthGate() {
     )
   }
 
-  if (phase === 'sessionChanged') {
+  if (phase === 'sessionChanged' || phase === 'linkExpired') {
+    const expired = phase === 'linkExpired'
     return shell(
       <div>
-        <h1 className="mb-2 text-pretty text-md font-semibold">Your sign-in changed</h1>
-        <p className="mb-6 text-base leading-normal text-text-2">
-          Try again to check which account is signed in.
+        <h1 className="mb-2 text-pretty text-md font-semibold">
+          {expired ? 'You’re still signed in to Qivo' : 'Your sign-in changed'}
+        </h1>
+        <p
+          role={expired ? 'alert' : undefined}
+          className="mb-6 text-base leading-normal text-text-2"
+        >
+          {expired
+            ? `${LOCAL_EXPIRY_TEXT} Continue and try again from where you started. If you used an invitation, reopen it.`
+            : 'Try again to check which account is signed in.'}
         </p>
         <Button
           variant="primary"
           className="w-full justify-center"
           onClick={() => recheckSession()}
         >
-          Try again
+          {expired ? 'Continue' : 'Try again'}
         </Button>
       </div>,
     )
