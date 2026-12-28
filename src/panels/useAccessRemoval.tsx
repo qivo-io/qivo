@@ -44,9 +44,10 @@ const REMOVAL_BUSY = 'Another removal is still being checked. Try again once it 
 export function useAccessRemoval(): {
   press: (change: AccessRemoval, focus: () => HTMLElement | null, onRemoved?: () => void) => void
   checking: (change: AccessRemoval) => boolean
+  reviewing: AccessRemoval | null
   window: ReactNode
 } {
-  const [checking, setChecking] = useState<string | null>(null)
+  const [checking, setChecking] = useState<AccessRemoval | null>(null)
   // the same, at once, so a second press before the render sends nothing
   const busy = useRef(false)
   const [open, setOpen] = useState<{
@@ -74,7 +75,7 @@ export function useAccessRemoval(): {
     }
     busy.current = true
     focusRef.current = focus
-    setChecking(keyOf(change))
+    setChecking(change)
     // an outcome after the page was left tells it nothing
     const removed = () => {
       if (mounted.current) onRemoved?.()
@@ -88,9 +89,11 @@ export function useAccessRemoval(): {
       else focusAfterRender(focus)
     })
   }
+  const checkingKey = checking && keyOf(checking)
   return {
     press,
-    checking: (change) => checking === keyOf(change),
+    checking: (change) => checkingKey === keyOf(change),
+    reviewing: checking ?? open?.change ?? null,
     window: open && (
       <AccessRemovalModal
         key={keyOf(open.change)}

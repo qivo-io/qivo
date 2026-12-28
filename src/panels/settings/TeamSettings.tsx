@@ -443,13 +443,19 @@ function TeamFields({
   const scope = useUnsentScope()
   const savingHours = useRef(new Set<string>())
   const renaming = useRef(0)
-  const beforeLeaving = (go: () => void) => {
+  const [demotions, setDemotions] = useState(0)
+  const beforeLeaving = (go: () => Promise<boolean> | void) => {
     if (renaming.current || savingHours.current.size) {
       const field = renaming.current ? 'the team name' : 'plannable hours'
       window.showToast?.(`Wait for ${field} to save, then try again.`, 'info')
       return
     }
-    closeOrAsk([scope], go)
+    closeOrAsk([scope], () => {
+      const sent = go()
+      if (!sent) return
+      setDemotions((n) => n + 1)
+      void sent.then(() => setDemotions((n) => n - 1))
+    })
   }
   const confirm = useConfirmArm<string>()
   /* Removing a member asks the server which open tasks they would lose
@@ -459,6 +465,12 @@ function TeamFields({
      draft before the server accepts it. */
   const removal = useAccessRemoval()
   const removing = (id: string) => P.removingAccess(teamRemoval(teamId, id, org, ''))
+  const admin = P.isAdmin()
+  const leaving =
+    !admin &&
+    (demotions > 0 ||
+      (removal.reviewing?.kind === 'teamMember' && removal.reviewing.userId === P.CURRENT_USER) ||
+      removing(P.CURRENT_USER))
 
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
@@ -533,10 +545,11 @@ function TeamFields({
       canManage={canManage}
       canManageMembers={canManageMembers}
       blocked={blocked}
+      hoursReadOnly={leaving}
       removing={removing(id)}
       confirm={confirm}
       removal={removal}
-      beforeLeaving={id === P.CURRENT_USER && !P.isAdmin() ? beforeLeaving : undefined}
+      beforeLeaving={id === P.CURRENT_USER && !admin ? beforeLeaving : undefined}
       onRemoved={() => setAdded((m) => without(m, (gone) => gone === id))}
       onUnsaved={onUnsaved}
     />
@@ -593,7 +606,7 @@ function TeamFields({
             record={teamId}
             value={name}
             limit={LIMITS.teamName}
-            readOnly={blocked}
+            readOnly={blocked || leaving}
             onCommit={(v, save) => {
               renaming.current++
               // the toast waits for the server, so a refusal never reads as done
@@ -706,6 +719,7 @@ function MemberRow({
   canManage,
   canManageMembers,
   blocked,
+  hoursReadOnly,
   removing,
   confirm,
   removal,
@@ -722,10 +736,11 @@ function MemberRow({
   canManage: boolean
   canManageMembers: boolean
   blocked: boolean
+  hoursReadOnly: boolean
   removing: boolean
   confirm: ReturnType<typeof useConfirmArm<string>>
   removal: ReturnType<typeof useAccessRemoval>
-  beforeLeaving?: (go: () => void) => void
+  beforeLeaving?: (go: () => Promise<boolean> | void) => void
   onRemoved: () => void
   onUnsaved: (id: string, unsaved: boolean, saving: boolean) => void
 }) {
@@ -817,7 +832,14 @@ function MemberRow({
         )}
       </div>
       {/* Leaders can edit the personal capacity they plan against. */}
-      {shown && <PlannableHoursInput user={shown} canEdit={canManage} onUnsaved={onUnsaved} />}
+      {shown && (
+        <PlannableHoursInput
+          user={shown}
+          canEdit={canManage}
+          readOnly={hoursReadOnly}
+          onUnsaved={onUnsaved}
+        />
+      )}
       {/* Team leadership controls this team's roster only. Project
           leads are assigned from each project's access settings. */}
       {membershipKnown && (
@@ -856,6 +878,7 @@ function MemberRow({
                   const write = ++leaderWrites.current
                   setSentLeader({ on: next, write, expectedRecipient: original.expectedRecipient })
                   void sent.then(() => setSentLeader((was) => (was?.write === write ? null : was)))
+                  return sent
                 }
                 if (next) apply()
                 else beforeLeaving(apply)

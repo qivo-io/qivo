@@ -675,12 +675,14 @@ const HOURS = wholeNumber<number | null>(DEFAULT_PLANNABLE_HOURS)
 export function PlannableHoursInput({
   user,
   canEdit,
+  readOnly = false,
   waiting = false,
   onUnsaved,
   onAccepted,
 }: {
   user: ShownPerson
   canEdit: boolean
+  readOnly?: boolean
   waiting?: boolean
   onUnsaved?: (id: string, unsaved: boolean, saving: boolean) => void
   onAccepted?: OnAccepted
@@ -709,6 +711,7 @@ export function PlannableHoursInput({
   }
   const inputId = `plannable-hours-${user.id}`
   const commit = () => {
+    if (readOnly) return
     const raw = draft.text.trim()
     if (!raw || draft.isSaved(raw)) return draft.showSaved()
     const h = wholeIn(LIMITS.plannableHours, raw)
@@ -757,6 +760,7 @@ export function PlannableHoursInput({
             aria-describedby={draft.conflict ? draft.conflictId : undefined}
             value={draft.text}
             disabled={!canEdit}
+            readOnly={readOnly}
             onChange={(e) => {
               setRefused(false)
               draft.edit(e.target.value)

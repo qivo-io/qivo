@@ -33,8 +33,11 @@ When you remove a person's or team's project grant, Qivo checks who would
 lose sight of open tasks they are assigned to or reviewing in that project
 and its sub-projects. When you remove a team member or delete a team,
 Qivo checks all the team's shared projects and their sub-projects.
-Done tasks keep their assignments. If nobody loses sight of open work,
-Qivo removes the access without asking about tasks.
+For a task with active subtasks, Qivo includes the group's assignee if
+any active subtask is still open. The group's saved status and reviewer
+do not count. Qivo checks each open subtask separately. Done tasks keep
+their assignments. If nobody loses sight of open work, Qivo removes
+the access without asking about tasks.
 
 If someone would lose sight of open work and editing is enabled, the
 review depends on what you remove.
@@ -108,8 +111,7 @@ nothing.
   choose **Keep as Viewer** and reassign them later.
 - Both options are disabled if more than 700 active team members are
   assigned to or reviewing open tasks in the projects being checked.
-  Each person counts once, even if they keep access. Grouping parents
-  have no reviewer, so only their assignees count for those tasks.
+  Each person counts once, even if they keep access.
   Before removing access, finish or reassign work so at most 700 members
   have open tasks. Ask a project lead with access for help if needed.
 - If there are too many Viewer grants to save or too many people and

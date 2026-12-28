@@ -980,6 +980,85 @@ describe("a team's page", () => {
     })
   }
 
+  const teamName = () => find<HTMLInputElement>('input[aria-label="Team name"]')
+  const hours = (id: string) => find<HTMLInputElement>(`[data-plannable-for="${id}"]`)
+  const removeMe = () => find(`[data-settings-team-member="${me()}"] [data-team-member-remove]`)
+
+  it('keeps the name and hours read-only until my last demotion is answered, even outside the search', async () => {
+    await leadCrew()
+    await click(leader('leo'))
+    expect(teamName().readOnly).toBe(false)
+    expect(hours(me()).readOnly).toBe(false)
+    await answer('teams:setLeader', 'refuse')
+    await click(leader(me()))
+    expect(teamName().readOnly).toBe(true)
+    expect(hours(me()).readOnly).toBe(true)
+    await click(leader(me()))
+    await click(leader(me()))
+    expect(requests.map((r) => r.args.is_leader)).toEqual([false, true, false])
+    await type(find<HTMLInputElement>('[data-team-members-search]'), 'leo')
+    await advance()
+    expect(memberIds()).toEqual(['leo'])
+    await answer('teams:setLeader', 'refuse')
+    await answer('teams:setLeader', 'refuse')
+    expect(hours('leo').readOnly).toBe(true)
+    expect(teamName().readOnly).toBe(true)
+    await answer('teams:setLeader', 'refuse')
+    expect(hours('leo').readOnly).toBe(false)
+    expect(teamName().readOnly).toBe(false)
+  })
+
+  it('keeps the name and hours read-only through my removal check and immediate write', async () => {
+    await leadCrew()
+    let finish!: () => void
+    network.query.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve(removalAnswer())
+      }),
+    )
+    await click(removeMe())
+    expect(teamName().readOnly).toBe(false)
+    await advance()
+    await click(removeMe())
+    expect(removeMe().getAttribute('aria-busy')).toBe('true')
+    expect(teamName().readOnly).toBe(true)
+    expect(hours(me()).readOnly).toBe(true)
+    await type(find<HTMLInputElement>('[data-team-members-search]'), 'leo')
+    await advance()
+    expect(memberIds()).toEqual(['leo'])
+    expect(hours('leo').readOnly).toBe(true)
+    await act(async () => finish())
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:removeMember',
+      args: { profile_id: me(), team_id: 'crew' },
+    })
+    expect(teamName().readOnly).toBe(true)
+    expect(hours('leo').readOnly).toBe(true)
+    await answer('teams:removeMember', 'refuse')
+    expect(teamName().readOnly).toBe(false)
+    expect(hours('leo').readOnly).toBe(false)
+  })
+
+  it('allows edits again when I cancel my removal in the task window', async () => {
+    await leadCrew()
+    network.query.mockResolvedValueOnce({
+      ...removalAnswer(),
+      people: [{ id: me(), name: server.snap.profiles[0].name, kind: 'person', org_role: 'user' }],
+      tasks: 1,
+      hidden: 1,
+    })
+    await click(removeMe())
+    await advance()
+    await click(removeMe())
+    expect(find('[data-access-removal]').textContent).toContain('1 task')
+    expect(teamName().readOnly).toBe(true)
+    expect(hours('leo').readOnly).toBe(true)
+    await click(button('Cancel'))
+    expect(requests).toEqual([])
+    expect(teamName().readOnly).toBe(false)
+    expect(hours('leo').readOnly).toBe(false)
+  })
+
   it('asks before I give up leadership with my unsaved hours held outside the search', async () => {
     await leadCrew()
     const field = find<HTMLInputElement>(`[data-plannable-for="${me()}"]`)
@@ -1091,6 +1170,8 @@ describe("a team's page", () => {
       expect(memberIds()).toEqual([me(), 'bot'])
       expect(leader(me()).getAttribute('aria-checked')).toBe('true')
       await click(leader(me()))
+      expect(field.readOnly).toBe(false)
+      expect(teamName().readOnly).toBe(false)
       expect(requests.at(-1)).toMatchObject({
         name: 'teams:setLeader',
         args: { profile_id: me(), is_leader: false, expected_recipient: 'claimed' },
@@ -1104,6 +1185,8 @@ describe("a team's page", () => {
         name: 'teams:removeMember',
         args: { profile_id: me(), expected_recipient: 'claimed' },
       })
+      expect(field.readOnly).toBe(false)
+      expect(teamName().readOnly).toBe(false)
       await answer('teams:removeMember', 'refuse')
       expect(field.value).toBe('0')
       expect(leader(me()).getAttribute('aria-checked')).toBe('true')

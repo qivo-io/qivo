@@ -412,8 +412,9 @@ type After = { remove: () => Promise<void> } | { without: RemovedAccess }
  *
  * The reads are bounded by what the app's snapshot reads, never by history.
  * The scan of active tasks (by_project_archived) includes every active
- * subtask of each group, even a Done one, so one such row per parent
- * identifies dormant reviewers without another read. The people holding
+ * subtask of each group. Keeping one per parent, preferring an unfinished
+ * one, tells us which tasks are groups and which groups are open without
+ * another read. A group's saved status is dormant. The people holding
  * open tasks get their sight worked out once before and once after,
  * for every project at a time and, when there are many of them, all together
  * (lib/access.ts projectLevelsForPeople, over one read of the organization's
@@ -453,9 +454,14 @@ export async function findLost(
         )
       for await (const task of tasks) {
         if (++read % TASK_GUARD_ROWS === 0) await assertRoom(ctx)
-        if (task.parent_id !== undefined) subtaskOf.set(task.parent_id, task)
-        if (task.status === 'done') continue
+        if (task.parent_id !== undefined) {
+          if (task.status !== 'done' || !subtaskOf.has(task.parent_id)) {
+            subtaskOf.set(task.parent_id, task)
+          }
+          if (task.status === 'done') continue
+        }
         for (const role of ['assignee', 'reviewer'] as const) {
+          if (role === 'reviewer' && task.status === 'done') continue
           const holder = role === 'assignee' ? task.assignee_id : task.reviewer_id
           if (holder !== undefined && a.people.get(holder)?.active) {
             roles.push({ task, project, profile_id: holder, role })
@@ -463,8 +469,10 @@ export async function findLost(
         }
       }
       for (const h of roles) {
-        const child = h.role === 'reviewer' && subtaskOf.get(h.task.id)
-        if (child && countsAsSubtask(h.task, child)) continue
+        const child = subtaskOf.get(h.task.id)
+        if (child && countsAsSubtask(h.task, child)) {
+          if (h.role === 'reviewer' || child.status === 'done') continue
+        } else if (h.task.status === 'done') continue
         candidates.push(h)
       }
     }

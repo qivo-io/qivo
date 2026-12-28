@@ -13,7 +13,14 @@ it('counts a group assignee and a reviewer who keeps access once each, without t
   await lead.mutation(api.teams.addMember, { org_id, team_id, profile_id: f.agent.id })
   await lead.mutation(api.projects.setAccess, { org_id, id: project_id, team_id, level: 'user' })
   const sub = { org_id, project_id: f.sub.id }
-  const group = await plantIssue(t, { ...sub, assignee_id: f.admin.id, reviewer_id: f.agent.id })
+  const group = await plantIssue(t, {
+    ...sub,
+    status: 'done',
+    assignee_id: f.admin.id,
+    reviewer_id: f.agent.id,
+  })
+  await plantIssue(t, { ...sub, parent_id: group.id, status: 'done' })
+  await plantIssue(t, { ...sub, parent_id: group.id })
   await plantIssue(t, { ...sub, parent_id: group.id, status: 'done' })
   for (const project of [f.sub, f.sub2]) {
     const task = { org_id, project_id: project.id }
@@ -45,6 +52,8 @@ it('counts a group assignee and a reviewer who keeps access once each, without t
     })
     expect((await expectRefusal(keep(), 'rule')).data.message).toBe(refusal)
 
+    const finished = await plantIssue(t, { ...sub, assignee_id: f.agent.id })
+    await plantIssue(t, { ...sub, parent_id: finished.id, status: 'done' })
     Object.assign(LIMITS.removalHolders, { max: 2 })
     expect(await preview()).toMatchObject({
       state: 'ok',
@@ -56,4 +65,30 @@ it('counts a group assignee and a reviewer who keeps access once each, without t
   } finally {
     Object.assign(LIMITS.removalHolders, { max })
   }
+})
+
+it('reassigns only groups with unfinished active subtasks regardless of the saved status', async () => {
+  const t = newT({ transactionLimits: true })
+  const f = await withOrg(t)
+  const lead = as(t, f.user)
+  const org_id = f.org.id
+  const sub = { org_id, project_id: f.sub.id }
+  const open = await plantIssue(t, { ...sub, assignee_id: f.guest.id, status: 'done' })
+  await plantIssue(t, { ...sub, parent_id: open.id })
+  const finished = await plantIssue(t, { ...sub, assignee_id: f.guest.id })
+  await plantIssue(t, { ...sub, parent_id: finished.id, status: 'done' })
+  await plantIssue(t, { ...sub, parent_id: finished.id, archived_at: NOW })
+
+  await lead.mutation(api.projects.removeAccess, {
+    org_id,
+    id: f.meta.id,
+    user_id: f.guest.id,
+    on_held_tasks: { reassign_to: f.user.id },
+    expected_recipients: { [f.guest.id]: null, [f.user.id]: null },
+  })
+  const groups = await t.run(async (ctx) => [
+    await ctx.db.get(open._id),
+    await ctx.db.get(finished._id),
+  ])
+  expect(groups).toMatchObject([{ assignee_id: f.user.id }, { assignee_id: f.guest.id }])
 })
