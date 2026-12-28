@@ -347,7 +347,12 @@ export function headingTarget(heading: HTMLElement | null | undefined) {
   if (!usable(heading)) return undefined
   if (heading.tabIndex < 0 && !heading.hasAttribute('tabindex')) {
     heading.tabIndex = -1
-    heading.addEventListener('blur', () => heading.removeAttribute('tabindex'), { once: true })
+    const release = () => {
+      if (document.activeElement === heading) return
+      heading.removeAttribute('tabindex')
+      heading.removeEventListener('blur', release)
+    }
+    heading.addEventListener('blur', release)
   }
   return heading
 }
