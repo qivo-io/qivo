@@ -137,22 +137,6 @@ html[data-layout="flat"]:where(:not([data-phone])) {
   .settings-navigation > :first-child {
     padding-top: 10px;
   }
-  /* A sub-project's row, and so its highlight, starts right of the tree
-     line, and its name keeps a project row's space to the highlight's edge.
-     The tick stops short of the highlight. */
-  .planner-sidebar .planner-subproject {
-    width: calc(100% - 20px);
-    margin-left: 20px;
-    padding-left: 8px;
-  }
-  .planner-sidebar .planner-subproject::before,
-  .planner-sidebar .planner-subproject::after {
-    left: -8px;
-  }
-  .planner-sidebar .planner-subproject::after {
-    width: 6px;
-  }
-
   .planner-topbar {
     background: var(--bg);
   }

@@ -16,6 +16,10 @@ rest, each group by name. The tree shows no stars. You set them in
 [All projects](#all-projects). A project of another organization shows that
 organization's name under its own.
 
+Each project has a cube icon. Branch lines connect it to its sub-projects.
+When you select a project or one of its sub-projects, the project's cube
+fills in. Only the row you selected is highlighted.
+
 The tree loads 25 projects at first and more as you scroll to its end or
 press **Load more**, up to 200. Past that it says that more projects are in
 **All projects**, with a button that opens it. Select a project to reveal

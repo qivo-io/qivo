@@ -93,10 +93,12 @@
    hidden every read stops and the scope rule waits. */
 
 import { compareValues } from 'convex/values'
+import { Box } from 'lucide-react'
 import {
   type MouseEvent,
   type ReactNode,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -138,6 +140,33 @@ import { Button } from './ui/button'
 import { useProjects } from './useProjects'
 
 type Actions = Record<string, (...args: unknown[]) => void>
+
+function ActiveProjectIcon() {
+  const mask = useId()
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      className="mt-0.5 text-text-1"
+      fill="currentColor"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <mask id={mask} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+        <rect width="24" height="24" fill="white" stroke="none" />
+        <path d="m3.3 7 8.7 5 8.7-5M12 22V12" fill="none" stroke="black" />
+      </mask>
+      <path
+        mask={`url(#${mask})`}
+        d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"
+      />
+    </svg>
+  )
+}
 
 function NewSubprojectItem({
   row,
@@ -217,7 +246,7 @@ const TREE_KEY = JSON.stringify(['sidebar'])
 const FAVORITE_GROUP = { role: 'group', 'aria-label': 'Favorite projects' } as const
 
 const noteClass = 'px-2 py-1 text-sm text-text-2'
-const childNoteClass = 'py-1 pr-2 pl-6 text-sm text-text-2'
+const childNoteClass = 'py-1 pr-2 pl-12 text-sm text-text-2'
 
 /** The place of a project named `name` with id `id` in the server's name
     order, tied by the id. */
@@ -405,6 +434,7 @@ export function SidebarProjects({
   const topRow = (row: NavPageRow) => {
     const org = foreignOrg(row.org_id)
     const on = lit(row.id)
+    const active = on || (row.id === owner && opened?.id === scope && lit(scope))
     return (
       // a star or an unstar changes only these attributes, so the row
       // stays mounted
@@ -417,7 +447,7 @@ export function SidebarProjects({
         <div
           data-project-row={row.id}
           data-on={on ? '' : undefined}
-          className={cn(navRowDiv, 'gap-1 font-semibold')}
+          className={cn(navRowDiv, 'gap-1.5 pl-3 font-semibold')}
           onClick={(e) => pressRow(e, row)}
         >
           <Button
@@ -428,23 +458,26 @@ export function SidebarProjects({
               e.stopPropagation()
               open(row)
             }}
-            className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left"
+            className="flex min-w-0 flex-1 items-start gap-2 border-0 bg-transparent p-0 text-left leading-[20px]"
           >
-            {org ? (
-              <>
-                <span className="block truncate">
-                  {tagged({ name: row.name, tag: tags.get(row.id), truncate: true })}
-                </span>
+            {active ? (
+              <ActiveProjectIcon />
+            ) : (
+              <Box size={16} strokeWidth={1.75} className="mt-0.5" aria-hidden="true" />
+            )}
+            <span className="min-w-0">
+              <span className="block truncate">
+                {tagged({ name: row.name, tag: tags.get(row.id), truncate: true })}
+              </span>
+              {org && (
                 <span
                   data-sidebar-org=""
                   className="block truncate text-xs font-normal text-text-2"
                 >
                   {org}
                 </span>
-              </>
-            ) : (
-              tagged({ name: row.name, tag: tags.get(row.id), truncate: true })
-            )}
+              )}
+            </span>
           </Button>
           {/* Keep one trailing action target so ordinary project names
             fit the rail. The menu retains New sub-project for leads. */}
@@ -834,7 +867,7 @@ function SidebarChildren({
   const manages = P.canManageOwnProjectAccess(parent.id)
   return (
     <>
-      <div data-sidebar-children={parent.id}>
+      <div data-sidebar-children={parent.id} className="ml-[40px] flex flex-col">
         {list.batches.flatMap((batch, i) => [
           ...batch.rows.map((row) => (
             <div
@@ -842,7 +875,7 @@ function SidebarChildren({
               data-subproject-row={row.id}
               data-on={lit(row.id) ? '' : undefined}
               onClick={(e) => onPress(e, row)}
-              className={cn(navRowDiv, 'planner-subproject relative pl-6')}
+              className={cn(navRowDiv, 'planner-subproject gap-1.5')}
             >
               <Button
                 variant="unstyled"
@@ -852,7 +885,7 @@ function SidebarChildren({
                   e.stopPropagation()
                   onOpen(row)
                 }}
-                className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left"
+                className="min-w-0 flex-1 truncate wrap-anywhere border-0 bg-transparent p-0 text-left"
               >
                 {subprojectLabel(row.name, tags.get(row.id))}
               </Button>
@@ -908,11 +941,11 @@ function SidebarChildren({
             last={i === list.batches.length - 1}
             what="the sub-projects"
             hook="data-sidebar-children-note"
-            className={childNoteClass}
+            className={noteClass}
           />,
         ])}
       </div>
-      {list.rows.length > 0 && <div ref={marker} aria-hidden="true" className="h-px" />}
+      {list.rows.length > 0 && <div ref={marker} aria-hidden="true" className="-mb-px h-px" />}
       <ChildrenEnd
         list={list}
         end={end}
@@ -981,7 +1014,7 @@ function ChildrenEnd({
       return line(CHILDREN_WORDS.full)
     case 'more':
       return (
-        <div data-sidebar-children-end={end} className="flex flex-wrap items-center gap-2 pl-5">
+        <div data-sidebar-children-end={end} className="flex flex-wrap items-center gap-2 pl-10">
           {list.stopped && <span className={noteClass}>{CHILDREN_WORDS.stopped}</span>}
           <Button
             variant="ghost"
@@ -1002,7 +1035,7 @@ function ChildrenEnd({
           data-sidebar-children-end={end}
           onClick={onAdd}
           variant="ghost"
-          className="[margin:8px_0_8px_24px] h-control-sm [font-size:var(--fs-sm)] [color:var(--text-3)]"
+          className="[margin:8px_0_8px_40px] h-control-sm [font-size:var(--fs-sm)] [color:var(--text-3)]"
         >
           <Icon name="plus" size={16} />
           Add sub-project
