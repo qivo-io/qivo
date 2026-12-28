@@ -103,8 +103,8 @@ Roadmap due line says that Qivo could not read all of its subtasks.
   Roadmap reads the owner's other work from the server too, and where that
   work cannot be read, a bar turns gray with a dashed outline and its hover
   text, like its due-date line's, says **Delay unknown**.
-- **Board** shows **Behind plan** on a fading yellow band and **Late** on
-  a fading red band. Both labels use white text on the task card. The due-date
+- **Board** cards show a yellow dot beside **Behind plan** or a red dot
+  beside **Late**. Both labels use a neutral text color. The due-date
   tooltip also explains projected misses. Qivo reads the owner's other work
   from the server for the Board's cards, so their delay shows without
   loading every task; where that work cannot be read, the card says

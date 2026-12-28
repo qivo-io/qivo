@@ -283,6 +283,11 @@
   --board-parent-text: var(--text-1);
   --board-hierarchy-line: var(--border-strong);
   --board-frame-fill: rgba(0, 0, 0, 0.2);
+  --board-delay-text: var(--text-1);
+  --board-behind-dot: #ffca30;
+  --board-behind-ring: #ffb80c;
+  --board-late-dot: #ff565f;
+  --board-late-ring: #ff414a;
   /* A loose card is transparent on the lane's panel fill. */
   --board-subtask-fill: var(--workspace-panel);
   --roadmap-due: #fff;
@@ -389,6 +394,11 @@
   /* The frame tints the white lane with the text ink, so the white
      subtask cards in it stand out. */
   --board-frame-fill: rgba(25, 39, 56, 0.06);
+  --board-delay-text: #242424;
+  --board-behind-dot: #de9300;
+  --board-behind-ring: #fcb812;
+  --board-late-dot: #dc2635;
+  --board-late-ring: #e6393a;
   /* Roadmap group bands a step darker than the white rows. Opaque, so pinned
      headings still cover scrolling rows. */
   --roadmap-group: #eef2f7;

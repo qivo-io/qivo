@@ -111,9 +111,10 @@ owner, as the task window's **Assignee** does
 works for parent tasks. While a task is In Review with a reviewer, its
 portrait picker changes the reviewer and offers **No reviewer** to clear it.
 
-Paused tasks show an amber mark. Delay banners mark tasks that are **Behind
-plan** or **Late** ([Delay status](./will-it-be-ready-in-time-the-delay-status.md)). A
-muted **Delay unknown** banner marks a task whose delay depends on its
+Paused tasks show an amber mark. Cards show a yellow dot beside
+**Behind plan** or a red dot beside **Late**
+([Delay status](./will-it-be-ready-in-time-the-delay-status.md)).
+A muted **Delay unknown** banner marks a task whose delay depends on its
 owner's other work when Qivo could not read that work, so such a task never
 looks on track without a check. When the last
 active subtask leaves a parent, it returns to a normal card in its saved
@@ -141,7 +142,7 @@ shows the tasks it had, with its counts at **…**, until it has checked
 them again.
 
 Delays on the Board's tasks come from Qivo's server, which reads each
-owner's other work. The Board shows no banner while that read is on its
+owner's other work. The Board shows no delay status while that read is on its
 way. A task you create shows on the Board at once, and its delay comes
 from the server like any card's, so its card and its window show the same
 verdict.
