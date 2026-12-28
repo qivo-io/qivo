@@ -9,7 +9,7 @@
    over it (lib/taskFocus.ts). The filter row stays usable beside every
    one. */
 
-import type { ReactNode } from 'react'
+import type { FocusEventHandler, ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { LIMITS } from '../../../convex/lib/limits'
 import { EmptyState } from '../../components/qivo'
@@ -229,15 +229,18 @@ function bindDelayFades(board: HTMLDivElement) {
 export function BoardFrame({
   view,
   grow,
+  focus,
   children,
 }: {
   view: BoardView
   grow: boolean
+  focus?: { onFocus: FocusEventHandler; onBlur: FocusEventHandler }
   children: ReactNode
 }) {
   return (
     <div
       ref={bindDelayFades}
+      {...focus}
       data-board-root
       data-board-state={view.state}
       aria-busy={view.busy || undefined}

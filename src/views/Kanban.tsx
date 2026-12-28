@@ -22,7 +22,7 @@ import { NoProjects } from '../components/NoProjects'
 import { Avatar, EmptyState, Icon, ProjectName, StatusDot } from '../components/qivo'
 import { useHolds } from '../components/useHolds'
 import { personLabel, sortName, usePeople } from '../components/usePeople'
-import { registerTaskMount, useFollowTaskFocus } from '../lib/taskFocus'
+import { registerTaskMount, useBoardControlFocus, useFollowTaskFocus } from '../lib/taskFocus'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { useLatest } from '../lib/useLatest'
 import {
@@ -625,7 +625,10 @@ function ColHeaderRow({
           className="[display:flex] [align-items:center] [gap:8px] [padding:8px]"
         >
           <StatusDot status={s.id} size={13} />
-          <span className="[font-size:var(--fs-md)] [font-weight:600] [color:var(--text-1)]">
+          <span
+            data-status-title
+            className="[font-size:var(--fs-md)] [font-weight:600] [color:var(--text-1)]"
+          >
             {s.name}
           </span>
           <span data-status-count={s.id} className="[font-size:var(--fs-xs)] [color:var(--text-3)]">
@@ -691,8 +694,9 @@ type KanbanProps = {
     store's tasks (board/useBoardView.ts), in the layout `tweaks` chooses. */
 function Kanban(props: KanbanProps) {
   const view = useBoardView(props.info, props.filters, 'desktop')
+  const focus = useBoardControlFocus()
   return (
-    <BoardFrame view={view} grow>
+    <BoardFrame view={view} grow focus={focus}>
       <KanbanBoard {...props} view={view} />
     </BoardFrame>
   )
@@ -1189,9 +1193,7 @@ function KanbanBoard({
   // a top-level project whose answer names no sub-project
   if (holdsNoSubProject(view, info))
     return <NoSubProjectsNote info={info} actions={actions} variant="desktop" />
-  // an incomplete Board is no empty one: its note says tasks are missing
-  if (empty) {
-    // a kept answer with no rows, while the fresh one is on its way
+  if (empty && grouped) {
     if (view.busy) return <EmptyState icon="board" title="Loading tasks…" />
     // My view empties for a reason of its own — an empty board here doesn't
     // mean nobody has created anything, only that none of it landed on me.

@@ -890,6 +890,52 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
+  async function emptyProjectBoard(several: boolean) {
+    const org = await boot((snap) => {
+      snap.issues = []
+      underProgram(snap)
+      if (several)
+        snap.projects.push({ ...snap.projects[0], id: 'other', key: 'OTH', num: 2, name: 'Other' })
+    })
+    await go(`/app/${org}/board/p/99`)
+    return { org, board: await shownPage('kanban') }
+  }
+
+  it('keeps focus on the Board when an empty sub-project opens from its heading', async () => {
+    const { org, board } = await emptyProjectBoard(true)
+    const heading = await waitFor(
+      () => board.querySelector<HTMLElement>('[data-lane-open="other"]'),
+      'the empty sub-project heading',
+    )
+    await act(async () => {
+      heading.focus()
+      heading.click()
+    })
+    expect(location.pathname).toBe(`/app/${org}/board/p/2`)
+    expect(document.activeElement?.textContent?.trim()).toBe('Board')
+  })
+
+  it.each([
+    ['a sub-project heading', '[data-lane-open="other"]', true, 'Board'],
+    ['a sub-project’s +', '[data-lane-add="other"]', true, 'Filter tasks…'],
+    ['New task', '[data-empty-state] button', false, 'No tasks yet'],
+  ] as const)(
+    'keeps focus when switching tabs from %s on an empty project',
+    async (label, selector, several, expected) => {
+      const { board } = await emptyProjectBoard(several)
+      const control = await waitFor(() => board.querySelector<HTMLElement>(selector), label)
+      await act(async () => control.focus())
+      const visibility = vi.spyOn(document, 'visibilityState', 'get')
+      for (const state of ['hidden', 'visible'] as const) {
+        visibility.mockReturnValue(state)
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      }
+      await waitFor(() => board.querySelector(selector), `${label} after the refresh`)
+      const active = document.activeElement
+      expect(active?.getAttribute('aria-label') ?? active?.textContent?.trim()).toBe(expected)
+    },
+  )
+
   it('focuses the Board after discarding a draft from the Inbox project link', async () => {
     const org = await boot()
     await go(`/app/${org}/inbox/tasks/qn-1`)

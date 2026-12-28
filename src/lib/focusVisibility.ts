@@ -37,6 +37,9 @@ export function lastInputWasPointer() {
   return document.documentElement.dataset.focusModality === 'pointer'
 }
 
+export const selectedViewButton = () =>
+  document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]')
+
 // Native selects release focus after a pointer pick. Keep that same policy
 // when a confirmation returns to one; other controls keep their Tab anchor
 // and use the shared CSS gate to restore focus silently after pointer use.

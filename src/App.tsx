@@ -53,7 +53,7 @@ import './styles/mobile.css'
 import { announce } from './lib/announce'
 import { closedBy, dropRefusedTask } from './lib/closingMoves'
 import { floatSlot } from './lib/floatStack'
-import { restoreFocus } from './lib/focusVisibility'
+import { restoreFocus, selectedViewButton } from './lib/focusVisibility'
 import { useFocusWhenGone } from './lib/focusWhenGone'
 import { inboxBadge } from './lib/inboxBadge'
 import { isLandscapeRoadmapOpen } from './lib/landscape'
@@ -830,9 +830,6 @@ function settleOf(
 }
 
 type ViewReveal = RevealRequest & { view: 'kanban' | 'roadmap'; scope: string | undefined }
-
-const selectedViewButton = () =>
-  document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]')
 
 function App() {
   const mobile = useMobile()
@@ -2085,6 +2082,8 @@ function App() {
   })
   const navScope = (id) =>
     move({ ...leftInbox(), scope: id }, () => {
+      if (boardActive && document.activeElement?.hasAttribute('data-lane-open'))
+        focusAfterMove.current = 'board'
       leaveInbox()
       setScope(id)
     })

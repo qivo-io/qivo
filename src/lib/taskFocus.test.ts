@@ -186,6 +186,8 @@ describe('restoreTaskFocus', () => {
     const title = document.querySelector<HTMLElement>('[data-empty-state-title]')!
     expect(restoreTaskFocus(mark, { scroll: false, beside: true })).toBe(true)
     expect(document.activeElement).toBe(title)
+    title.dispatchEvent(new FocusEvent('blur'))
+    expect(title.getAttribute('tabindex')).toBe('-1')
     title.blur()
     expect(title.hasAttribute('tabindex')).toBe(false)
   })

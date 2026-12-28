@@ -191,7 +191,19 @@ describe("the desktop Board's New task", { timeout: BOARD_TEST_TIMEOUT }, () => 
     expect(statusAdds()).toEqual([])
   })
 
-  it('says an empty Board of one sub-project has no tasks yet, with New task there, and heads every one of several where the layout heads them', async () => {
+  it('creates the first task in the open sub-project and chosen status even without an assignee lane', async () => {
+    const board = await loadBoard(network, plan(3, { empty: true }), {
+      scope: 'two',
+      metaViz: 'assignees',
+    })
+    await board.render(root)
+    expect(statusAdds()).toEqual(['backlog', 'todo', 'progress', 'review', 'done'])
+    expect(document.querySelector('[data-lane]')).toBeNull()
+    await click(document.querySelector('[data-status-add="review"]'))
+    expect(board.actions.newIssue).toHaveBeenLastCalledWith({ project: 'two', status: 'review' })
+  })
+
+  it('offers New task on an empty project with one sub-project and heads every one of several where the layout heads them', async () => {
     const one = await loadBoard(network, plan(1, { empty: true }), { scope: 'plan' })
     await one.render(root)
     expect(message()).toBe('No tasks yet')
@@ -231,6 +243,13 @@ describe("the desktop Board's New task", { timeout: BOARD_TEST_TIMEOUT }, () => 
       await loadBoard(network, plan(1, { empty: true, readOnly: true }), { scope: 'plan' })
     ).render(root)
     expect(message()).toBe('No tasks yet')
+    expect(button('New task')).toBeUndefined()
+    await remount()
+    await (
+      await loadBoard(network, plan(3, { empty: true, readOnly: true }), { scope: 'two' })
+    ).render(root)
+    expect(document.querySelectorAll('[data-status-count]')).toHaveLength(5)
+    expect(statusAdds()).toEqual([])
     expect(button('New task')).toBeUndefined()
     await remount()
     await (
