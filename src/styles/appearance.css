@@ -442,6 +442,10 @@ html[data-appearance] .planner-subproject > button {
     width: 1px;
     background: color-mix(in srgb, var(--board-hierarchy-line) 87%, var(--surface-1));
     pointer-events: none;
+    @media (forced-colors: active) {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
   }
   & > :has(~ .planner-subproject)::before {
     top: 0;

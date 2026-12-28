@@ -149,7 +149,7 @@ function ActiveProjectIcon() {
       width="16"
       height="16"
       viewBox="0 0 24 24"
-      className="mt-0.5 text-text-1"
+      className="mt-[2px] size-[16px] text-text-1 forced-colors:text-[ButtonText]"
       fill="currentColor"
       stroke="currentColor"
       strokeWidth="1.75"
@@ -447,7 +447,7 @@ export function SidebarProjects({
         <div
           data-project-row={row.id}
           data-on={on ? '' : undefined}
-          className={cn(navRowDiv, 'gap-1.5 pl-3 font-semibold')}
+          className={cn(navRowDiv, 'gap-1.5 pl-[12px] font-semibold')}
           onClick={(e) => pressRow(e, row)}
         >
           <Button
@@ -463,7 +463,7 @@ export function SidebarProjects({
             {active ? (
               <ActiveProjectIcon />
             ) : (
-              <Box size={16} strokeWidth={1.75} className="mt-0.5" aria-hidden="true" />
+              <Box strokeWidth={1.75} className="mt-[2px] size-[16px]" aria-hidden="true" />
             )}
             <span className="min-w-0">
               <span className="block truncate">
