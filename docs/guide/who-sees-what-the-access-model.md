@@ -29,61 +29,79 @@ The strongest applicable role wins. A Viewer team grant does not reduce an
 individual User grant. Removing one grant leaves access through other teams
 or individual grants intact.
 
-Removing a person's or a team's grant asks first when someone would lose
-sight of open tasks they are assigned to or reviewing in that project or its
-sub-projects. Removing a member from a team, or deleting a team, asks the same
-way for every project the team shares. Qivo works this out on the server over
-every task, as the app holds no task of its own, so the project and team
-pages open at once. A removal Qivo cannot check
-removes nothing, and the app says so. The window names everyone who would
-lose sight of open tasks. It lists up to 120 tasks you can see and says how
-many more there are. For tasks you cannot see, it shows only a count.
-It offers two choices. **Keep as Viewer** gives each of those people a Viewer
-grant, so they keep the tasks and can read the project. They can change only
-what another grant of their own still allows, such as a sub-project where they
-have User access, and the window names those projects.
-For a team, each person's grant is on each project the team shared that holds
-their own listed tasks. **Reassign** hands every listed task, reviewer roles included,
-to one person, or to **Unassigned**, and removes the access. It lists 25 people
-at a time in name order, with a search and **Load more**. They are the people
-who keep User or Lead access to every listed task's project once the access is
-gone, never the people who lose sight of these tasks. When you save, Qivo
-checks the tasks, the people losing access and the person taking over.
-If an admin corrected an invitation in the meantime, review who should
-keep access or take over the tasks before trying again. If **Reassign**
-is still available but the person you chose has changed or is no longer
-eligible, choose again or select **Unassigned**. If **Reassign** becomes
-unavailable, the window explains why. Every removal, deleting a team
-included, saves the removal and the choice together. If a task cannot be
-reassigned or a Viewer grant cannot be given, nothing changes, the team stays
-when you were deleting it, and the window lists the tasks again. Such a
-removal reassigns at most 120 tasks, and fewer when the change is too large
-to save at once. New assignees get an Inbox message by default.
-Followers who choose **Other changes on tasks you follow** also get
-an update about the reassignment. With more
-than 120, keep the people as Viewers and hand the tasks over later, or
-reassign some of the tasks first. The message says which of these you can
-choose. With more than 120 tasks, **Reassign** is unavailable in the window,
-which says why. Keeping people as Viewers is refused the same way when their grants are
-too many to save at once; remove some of those people first, or reassign the
-tasks. Keeping people as Viewers or reassigning their tasks is refused when
-more than 700 of the team's members work on open tasks there; leave the tasks
-with them, or remove some of the team's members first. Any removal whose
-people and tasks are too many to check at once is refused too, and removes
-nothing; remove fewer people at once, or reassign some of the tasks first.
-Removing a person's grant that is already Viewer offers only the reassignment.
-Done tasks keep their assignee and are not listed.
+When you remove a person's or team's project grant, Qivo checks who would
+lose sight of open tasks they are assigned to or reviewing in that project
+and its sub-projects. When you remove a team member or delete a team,
+Qivo checks all the team's shared projects and their sub-projects.
+Done tasks keep their assignments. If nobody loses sight of open work,
+Qivo removes the access without asking about tasks.
 
-An organization admin who manages a project without editing its tasks gets
-the window with **Keep as Viewer** alone, and Reassign off with the reason.
-The window counts the tasks in projects you can't see without naming them. A
-caller who can neither keep the people as Viewers nor reassign their tasks,
-such as a team leader who cannot share those projects or edit their tasks,
-removes the member at once. A message then says who can no longer see how
-many of their tasks, so a project lead can reassign them. A caller who may
-reassign but not keep people as Viewers gets that message too. An
-organization admin removes access the same way while billing or a pending
-deletion pauses editing ([Billing](./administration-guard-rails-and-the-demo.md#billing)).
+If someone would lose sight of open work and editing is enabled, the
+review depends on what you remove.
+
+- For a person's direct **Viewer** grant, only **Reassign** applies.
+  Qivo asks only if you can still edit every affected task after the
+  removal. An organization admin without that access skips the review.
+- For any other removal, Qivo asks if you can manage sharing on every
+  project where someone would need a Viewer grant. A team leader who can
+  edit the tasks may still lack that permission.
+
+If you can remove access but lack the permission needed for review,
+Qivo removes access at once and leaves assignments and reviews in place.
+A message summarizes who lost access and counts the tasks they can no
+longer see. A project lead can reassign them later.
+
+While [billing](./administration-guard-rails-and-the-demo.md#billing) or
+a pending organization deletion pauses editing, only organization admins
+can remove project grants or team members. Qivo skips the review, leaves
+the tasks in place and shows the same message. Nobody can delete a team
+until editing resumes.
+
+The review window names everyone affected. It lists up to 120 tasks you
+can see and counts the rest. For tasks you can't see, it shows only a
+separate count. It explains why an option is disabled.
+
+- **Keep as Viewer** covers all affected tasks, including hidden tasks and
+  those beyond the first 120. Each person keeps their tasks and gets an
+  individual Viewer grant on the whole project whose grant you remove.
+  For a member leaving or a team deletion, Qivo checks each person's own
+  tasks. It grants Viewer access to each task's project if shared directly
+  with the team, otherwise to its parent. The window shows where other
+  grants still allow edits.
+- **Reassign** moves all affected assignments and reviewer roles to one
+  person or clears them with **Unassigned**. Qivo disables this option
+  unless you can still edit every affected task after the removal.
+  An admin without that access can still use **Keep as Viewer** where
+  offered. The list of people who can take over includes only those
+  who will keep **User** or **Lead** access to every affected task's
+  project. It shows 25 at a time in name order, with search and **Load
+  more**. New assignees get an Inbox message by default. Followers who
+  choose **Other changes on tasks you follow** also get an update.
+
+When you save, Qivo checks the tasks, the people losing access and anyone
+taking over. If one of their invitation addresses changed during review,
+Qivo stops the removal even if editing has since paused. Check the names
+in the warning. If **Reassign** is still available but the person you
+chose has changed or is no longer eligible, choose again or select
+**Unassigned**.
+
+If editing pauses during review and the recipients are unchanged, an
+organization admin can still remove a grant or member. Saving then
+removes the access and leaves the tasks in place. Team deletion waits
+until editing resumes.
+
+While editing is enabled, Qivo saves the removal and your choice together.
+If it can't check or save the whole change, it explains why and removes
+nothing.
+
+- **Reassign** is unavailable above 120 tasks. Even fewer may be too
+  many to save at once. Reassign some tasks first or, if available,
+  choose **Keep as Viewer** and reassign them later.
+- If more than 700 team members hold open tasks in the projects being
+  checked, both options are disabled. Remove some members first.
+- If there are too many Viewer grants to save or too many people and
+  tasks to check at once, remove fewer people at a time or reassign
+  some tasks first.
 
 Only organization admins and the named project lead can manage sharing and
 invitations, and only people can change sharing, never agents. Renaming,

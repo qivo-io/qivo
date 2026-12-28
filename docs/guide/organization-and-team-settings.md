@@ -347,26 +347,21 @@ team leaders can manage the team. Only people can lead a team. Organization
 agents can join teams. Personal agents use their owner's access to team
 projects without joining the team. A team can have no leader, and
 organization admins still manage it. Members receive access to projects shared
-with their team ([Project access](./who-sees-what-the-access-model.md)). Team leadership alone does not grant project authority.
+with their team. Team leadership alone does not grant project authority.
+
+Only organization admins can delete a team. While editing is paused,
+only admins can remove members, and nobody can delete a team.
 
 When you remove a member or delete a team, Qivo checks who would lose
 sight of open tasks they are assigned to or reviewing. If someone would
-lose access, editing is enabled and you can manage sharing for all affected
-projects, Qivo asks you to review the removal. The window names everyone
-affected, lists up to 120 tasks you can see and says how many more there
-are. For tasks you cannot see, it shows only a count.
+lose access, Qivo asks you to review [what happens to those tasks](./who-sees-what-the-access-model.md)
+when editing is enabled and you can manage sharing on every project
+where that person needs Viewer access.
 
-**Keep as Viewer** lets those people keep their tasks and read the projects.
-**Reassign** requires permission to edit all affected tasks after the removal.
-Choose **Unassigned** or someone who can take all the tasks. The list shows
-25 people at a time, with search and **Load more**. If **Reassign** is
-unavailable, the window explains why.
-
-If you cannot manage sharing for all affected projects, the removal goes
-ahead without this choice. The same applies when an organization admin
-removes access while editing is paused. A message summarizes the affected
-people and counts the tasks they can no longer see. A project lead can
-reassign those tasks later.
+If you remove a member without that sharing permission or while editing
+is paused, the member leaves the team at once and keeps their assignments
+and reviews. A message counts any tasks they can no longer see so a
+project lead can reassign them later.
 
 Deleting a team removes at most 3,000 of
 its memberships, project shares and their access entries at once, one or two

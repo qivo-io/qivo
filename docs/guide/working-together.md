@@ -65,8 +65,10 @@ you can keep your draft even if the person can no longer take the role.
 When you remove access, check who will keep or take over open tasks.
 If any of those invitation addresses change during your review, Qivo
 stops the removal. Check the names in the warning before you give anyone
-**Viewer** access. If the address of the person taking over changed,
-choose again.
+**Viewer** access. If the person taking over changed and **Reassign**
+is still available, choose again. If neither option is available, select
+**Cancel**. See [Project access](./who-sees-what-the-access-model.md)
+for the choices that apply to each removal.
 
 Save the address before you change the role or sign-in method, activate
 the seat, grant **Can create projects**, resend or cancel the invitation. If Qivo

@@ -712,7 +712,7 @@ describe("a team's page", () => {
       args: { org_id: org, team_id: 'crew', profile_id: 'off', expected_recipient: null },
     })
     expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
-      'Added',
+      'Saving…',
     )
     // a refused add takes the kept row away, with no store to tell it
     await answer('teams:addMember', 'refuse')
@@ -777,15 +777,23 @@ describe("a team's page", () => {
     await click(find('[data-team-member-picker]'))
     await click(find('[data-team-member-choice="inv"]'))
     invited.invitation_revision = 'second'
+    invited.name = 'Zara Invited'
+    server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+    server.force = { batch: 1 }
     await rerun()
+    expect(memberIds()).toEqual(['leo'])
     await click(find('[data-team-member-add]'))
     expect(requests.at(-1)).toMatchObject({
       name: 'teams:addMember',
       args: { profile_id: 'inv', expected_recipient: 'first' },
     })
+    expect(find('[data-settings-team-member="inv"] [data-team-member-kept]').textContent).toBe(
+      'Saving…',
+    )
     await answer('teams:addMember', 'refuse')
+    expect(memberIds()).toEqual(['leo'])
     expect(find<HTMLButtonElement>('[data-team-member-add]').disabled).toBe(true)
-    server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+    server.force = {}
     await rerun()
     await act(async () => leader('inv').dispatchEvent(new Event('pointerdown', { bubbles: true })))
     invited.invitation_revision = 'third'
@@ -1022,13 +1030,16 @@ describe("a team's page", () => {
     await click(find('[data-team-member-add]'))
     expect(requests.map((r) => [r.name, r.args.profile_id])).toEqual([['teams:addMember', 'off']])
     expect(find('[data-team-member-picker]').textContent).toContain('Add member…')
-    // the store painted the membership, which no loaded batch holds
     expect(memberIds()).toEqual(['off', 'leo'])
     expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
-      'Added',
+      'Saving…',
     )
     server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'off', is_leader: false })
     await rerun()
+    await answer('teams:addMember', 'accept')
+    expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
+      'Added',
+    )
     expect(memberIds()).toEqual(['off', 'leo'])
     await click(document.querySelector('[data-team-members-more]'))
     expect(document.querySelector('[data-team-member-kept]')).toBeNull()
@@ -1076,7 +1087,7 @@ describe("a team's page", () => {
     expect(memberIds()).toEqual(['leo'])
   })
 
-  it('keeps a member added to a team whose whole list shows as Added until the server answers, then lets the list tell', async () => {
+  it('keeps a member as Saving… until the full list includes them or the server answers', async () => {
     await load()
     await teamPage()
     // Crew fits one batch, so its list has ended
@@ -1091,7 +1102,7 @@ describe("a team's page", () => {
     // the ended list's answer is from before the add, so it tells nothing
     expect(memberIds()).toEqual(['off', 'leo', 'bot', 'vic'])
     expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
-      'Added',
+      'Saving…',
     )
     // the server reruns the list with the membership before it answers the add
     server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'off', is_leader: false })
@@ -1118,12 +1129,12 @@ describe("a team's page", () => {
     }
     await add()
     // the picker asks the server, which has not added Oli yet, so it offers
-    // her again, and the page, which shows her as Added, sends nothing
+    // her again, and the page sends nothing
     await add()
     expect(requests.map((r) => [r.name, r.args.profile_id])).toEqual([['teams:addMember', 'off']])
     expect(memberIds()).toEqual(['off', 'leo', 'bot', 'vic'])
     expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
-      'Added',
+      'Saving…',
     )
     // the server reruns the list with the membership, then answers the add
     server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'off', is_leader: false })
@@ -1165,6 +1176,99 @@ describe("a team's page", () => {
     expect(find('[data-settings-team-member="off"] [data-team-member-kept]').textContent).toBe(
       'Added',
     )
+  })
+
+  it.each(['before', 'after'])(
+    'does not restore Added when the invitation changed %s the repeat pick and the add failed',
+    async (when) => {
+      await load()
+      const invited = server.snap.profiles.find((p) => p.id === 'inv')
+      if (!invited) throw new Error('missing invitation')
+      invited.name = 'Nina Invited'
+      invited.invitation_revision = 'first'
+      server.force = { batch: 1 }
+      await teamPage()
+      const add = async () => {
+        await click(find('[data-team-member-picker]'))
+        await click(find('[data-team-member-choice="inv"]'))
+        await click(find('[data-team-member-add]'))
+      }
+      await add()
+      server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+      await rerun()
+      await answer('teams:addMember', 'accept')
+      expect(find('[data-settings-team-member="inv"] [data-team-member-kept]').textContent).toBe(
+        'Added',
+      )
+      server.snap.teamMembers = server.snap.teamMembers.filter((m) => m.profile_id !== 'inv')
+      if (when === 'before') {
+        invited.invitation_revision = 'second'
+        invited.auth_user_id = 'account-inv'
+      }
+      await rerun()
+      await click(find('[data-team-member-picker]'))
+      await click(find('[data-team-member-choice="inv"]'))
+      invited.invitation_revision = 'second'
+      await click(find('[data-team-member-add]'))
+      expect(requests.at(-1)?.args).toMatchObject({
+        profile_id: 'inv',
+        expected_recipient: when === 'before' ? 'second' : 'first',
+      })
+      await answer('teams:addMember', 'refuse')
+      expect(memberIds()).toEqual(['leo'])
+      await add()
+      server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+      await rerun()
+      await answer('teams:addMember', 'accept')
+      expect(find('[data-settings-team-member="inv"] [data-team-member-kept]').textContent).toBe(
+        'Added',
+      )
+    },
+  )
+
+  it('shows the new recipient when adding a member again with unsaved hours', async () => {
+    await load((snap) => {
+      snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: true })
+    })
+    await teamPage()
+    expect(leader('inv').getAttribute('aria-checked')).toBe('true')
+    const field = find<HTMLInputElement>('[data-plannable-for="inv"]')
+    await act(async () => field.focus())
+    await type(field, '0')
+    await act(async () => field.blur())
+    await settle()
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    const invited = server.snap.profiles.find((p) => p.id === 'inv')
+    if (!invited) throw new Error('missing invitation')
+    server.snap.teamMembers = server.snap.teamMembers.filter((m) => m.profile_id !== 'inv')
+    invited.invitation_revision = 'second'
+    invited.name = 'Nina Invited'
+    invited.org_role = 'viewer'
+    server.force = { batch: 1 }
+    await rerun()
+    await click(find('[data-team-member-picker]'))
+    await click(find('[data-team-member-choice="inv"]'))
+    await click(find('[data-team-member-add]'))
+    expect(leader('inv').getAttribute('aria-checked')).toBe('false')
+    expect(leader('inv').disabled).toBe(true)
+    expect(find('[data-settings-team-member="inv"] [data-viewer-chip]').textContent).toContain(
+      'Viewer',
+    )
+    server.snap.teamMembers.push({ team_id: 'crew', profile_id: 'inv', is_leader: false })
+    await rerun()
+    await answer('teams:addMember', 'accept')
+    expect(find('[data-settings-team-member="inv"]').textContent).toContain('Nina Invited')
+    expect(find<HTMLInputElement>('[data-plannable-for="inv"]').value).toBe('0')
+    expect(leader('inv').getAttribute('aria-checked')).toBe('false')
+    expect(leader('inv').disabled).toBe(true)
+    invited.org_role = 'user'
+    server.force = {}
+    await rerun()
+    await click(leader('inv'))
+    expect(requests.at(-1)).toMatchObject({
+      name: 'teams:setLeader',
+      args: { profile_id: 'inv', expected_recipient: 'second' },
+    })
   })
 
   it('keeps an added member while the page is hidden, since the answers it holds are from before the add', async () => {

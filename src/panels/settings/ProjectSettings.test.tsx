@@ -904,6 +904,54 @@ describe('the access lists', () => {
 })
 
 describe('changing access', () => {
+  it.each(['plan', 'work'])(
+    'warns when Add would repeat a Lead whose invitation changed on %s',
+    async (project) => {
+      const nora = server.snap.profiles.find((p) => p.id === 'nora')
+      if (!nora) throw new Error('missing Nora')
+      nora.auth_user_id = undefined
+      await open(project)
+      await click(picker())
+      await click(find('[data-project-access-choice="nora"]'))
+      await select(find<HTMLSelectElement>('[data-project-access-new-role]'), 'lead')
+      nora.invitation_revision = 'corrected'
+      server.snap.projects[0].lead_id = 'nora'
+      await rerun()
+      await click(addButton())
+      expect(toasts()).toEqual([
+        'The invitation recipient changed. Select the person again before saving.',
+      ])
+      expect(addButton().disabled).toBe(true)
+      expect(picker().textContent).toContain('Add team or user…')
+      expect(requests).toEqual([])
+    },
+  )
+
+  it.each(['plan', 'work'])(
+    'warns only for an outdated invitation when picking the current Lead on %s',
+    async (project) => {
+      const nora = server.snap.profiles.find((p) => p.id === 'nora')
+      if (!nora) throw new Error('missing Nora')
+      nora.auth_user_id = undefined
+      nora.invitation_revision = 'first'
+      await open(project)
+      await click(find('[data-project-lead-picker]'))
+      nora.invitation_revision = 'second'
+      server.snap.projects[0].lead_id = 'nora'
+      await rerun()
+      await click(find('[data-lead-choice="nora"]'))
+      expect(toasts()).toEqual([
+        'The invitation recipient changed. Select the person again before saving.',
+      ])
+      expect(has('[data-lead-choices]')).toBe(false)
+      await click(find('[data-project-lead-picker]'))
+      await click(find('[data-lead-choice="nora"]'))
+      expect(toasts()).toHaveLength(1)
+      expect(leadName()).toBe(project === 'plan' ? 'Nora Admin' : 'Nora Admin (from the project)')
+      expect(requests).toEqual([])
+    },
+  )
+
   it('keeps the recipient picked for a grant until refusal, then takes a new pick for Lead', async () => {
     const nora = server.snap.profiles.find((p) => p.id === 'nora')
     if (!nora) throw new Error('missing Nora')

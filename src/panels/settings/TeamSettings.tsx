@@ -90,9 +90,8 @@ type MemberChoice = Extract<TeamChoices, { state: 'ready' }>['rows'][number]
 
 const START: BatchAt = { after: null, through: null }
 
-/** A member a team's page added this visit, with the name it chose them
-    by and whether the server added them yet. */
-type Added = Pick<MemberChoice, 'name' | 'invitation_revision'> & { saved: boolean }
+type Added = MemberChoice & { saved: boolean }
+type MemberInfo = MemberChoice & Pick<MemberRowAnswer, 'plannable_hours'> & { is_leader?: boolean }
 
 /** The arguments of one batch, in a fixed key order with empty fields left
     out, so equal batches share one subscription; `team` for a member
@@ -522,7 +521,7 @@ function TeamFields({
     setAdded((m) => without(m, (gone) => gone === id))
     setDrafts((s) => toggled(s, id, false))
   }
-  const row = (id: string, member: MemberRowAnswer | null, note: string | null) => {
+  const row = (id: string, member: MemberInfo | null, note: string | null) => {
     const addition = added.get(id)
     const revision = (member ?? addition)?.invitation_revision ?? null
     const key = JSON.stringify([id, revision])
@@ -548,9 +547,13 @@ function TeamFields({
       />
     )
   }
-  const items: ReactNode[] = kept.map((id) =>
-    row(id, known.current.get(id) ?? null, added.has(id) ? 'Added' : 'Not in this list'),
-  )
+  const items: ReactNode[] = kept.map((id) => {
+    const member = known.current.get(id) ?? null
+    const addition = added.get(id)
+    if (!addition) return row(id, member, 'Not in this list')
+    const details = member && { ...addition, plannable_hours: member.plannable_hours }
+    return row(id, details, addition.saved ? 'Added' : 'Saving…')
+  })
   list.batches.forEach((batch, i) => {
     for (const member of batch.rows)
       if (!removing(member.id)) items.push(row(member.id, member, null))
@@ -576,18 +579,18 @@ function TeamFields({
     // and the server takes it or says why.
     const before = added.get(person.id)
     if (before && !before.saved) return
-    setAdded((m) => new Map(m).set(person.id, { ...person, saved: false }))
+    const pending = { ...person, saved: false }
+    setAdded((m) => new Map(m).set(person.id, pending))
     void P.addTeamMember(teamId, person.id, {
       orgId: org,
       expectedRecipient: person.invitation_revision ?? null,
     }).then((saved) => {
-      // a refusal, or an add the store did not send, drops the row, or
-      // leaves the row of the add the server took before as it was
       setAdded((m) => {
-        const entry = m.get(person.id)
-        if (!entry) return m
-        if (saved) return new Map(m).set(person.id, { ...entry, saved: true })
-        if (before) return new Map(m).set(person.id, before)
+        if (m.get(person.id) !== pending) return m
+        if (saved) return new Map(m).set(person.id, { ...pending, saved: true })
+        // A pending invitation may have changed since the pick that was refused.
+        if (before && !person.pending && before.invitation_revision === person.invitation_revision)
+          return new Map(m).set(person.id, before)
         return without(m, (id) => id === person.id)
       })
     })
@@ -725,8 +728,7 @@ function MemberRow({
   org: string
   teamId: string
   id: string
-  /** the answer's row, null for a kept row no loaded batch held */
-  answer: MemberRowAnswer | null
+  answer: MemberInfo | null
   added: Added | undefined
   note: string | null
   canManage: boolean
@@ -784,7 +786,7 @@ function MemberRow({
       : null
   // Viewers and agents never lead; an old agent leader row can still be cleared.
   const leaderLocked = role === 'viewer' || (isAgent && !isLeader)
-  const leaderReady = memberHeld || answer !== null
+  const leaderReady = memberHeld || answer?.is_leader !== undefined
   const leaderOn = canManageMembers && leaderReady && !blocked && !leaderLocked
   return (
     <div

@@ -348,6 +348,18 @@ function ProjectSettingsFields({
   )
   const trackDelay = delayChosen ?? project.track_delay
   const lead = leadChosen ?? (answer.lead ? { id: answer.lead.id, name: answer.lead.name } : null)
+  const setUserAccess = (
+    person: Pick<NonNullable<SettingsOk['lead']>, 'id' | 'invitation_revision'>,
+    role: AccessLevel,
+    previous: Exclude<AccessLevel, 'lead'> | null,
+  ) =>
+    P.setProjectAccess(project.id, person.id, role, {
+      ...shown,
+      expectedRecipient: person.invitation_revision ?? null,
+      level: previous,
+      leadId: project.lead_id,
+      effectiveLead: answer.lead,
+    })
   const grant = (kind: 'team' | 'user', id: string, label?: string, revision?: string) =>
     grantRemoval(kind, project.id, id, project.org_id, isMeta, label, revision)
   return (
@@ -475,17 +487,8 @@ function ProjectSettingsFields({
             disabled={!answer.can_change_lead || blocked}
             busy={leadChosen !== null}
             onPick={(person) => {
-              // a pick of the lead shown changes nothing, a legacy
-              // sub-project's inherited lead included, which a write would
-              // pin to the sub-project, dropping that person's grant on it
-              if (person.id === project.lead_id || person.id === answer.lead?.id) return
-              setLeadChosen(person)
-              void P.updateProject(
-                project.id,
-                { lead: person.id },
-                { seen: { lead_id: project.lead_id } },
-                { ...shown, expectedRecipient: person.invitation_revision ?? null },
-              ).then(() => setLeadChosen(null))
+              if (person.id !== answer.lead?.id) setLeadChosen(person)
+              void setUserAccess(person, 'lead', null).then(() => setLeadChosen(null))
             }}
           />
         </SettingsField>
@@ -546,18 +549,15 @@ function ProjectSettingsFields({
             current={!blocked}
             role={grantRole}
             onRoleChange={setGrantRole}
-            onLevel={(kind, { id, invitation_revision }, level, was) =>
+            onLevel={(kind, target, level, was) =>
               kind === 'team'
-                ? P.setProjectTeamAccess(project.id, id, level === 'viewer' ? 'viewer' : 'user', {
-                    ...shown,
-                    level: was,
-                  })
-                : P.setProjectAccess(project.id, id, level, {
-                    ...shown,
-                    expectedRecipient: invitation_revision ?? null,
-                    level: was,
-                    leadId: project.lead_id,
-                  })
+                ? P.setProjectTeamAccess(
+                    project.id,
+                    target.id,
+                    level === 'viewer' ? 'viewer' : 'user',
+                    { ...shown, level: was },
+                  )
+                : setUserAccess(target, level, was)
             }
             onRemove={(kind, { id, name, invitation_revision }) =>
               removal.press(

@@ -1342,9 +1342,8 @@ function MoveIssueModal({
    says so. If a write is refused the access stays and so does the window,
    with the answer the server gives then. If someone else removed the
    access meanwhile, it closes and says so. If the organization turns
-   read-only for its admin meanwhile, the window closes and the removal goes
-   ahead, leaving the tasks (P.removeLeavingTasks); a removal the read-only
-   organization refuses closes it with the server's sentence. */
+   read-only for its admin meanwhile, the removal goes ahead leaving the
+   tasks only if the reviewed invitation recipients are unchanged. */
 
 /* What the window compares before it saves: each listed holding, the
    people who lose sight (also of tasks it does not list, whom Keep as
@@ -1471,8 +1470,10 @@ function AccessRemovalModal({
       taker !== null &&
       (next.reassign.holder_changed ||
         (!ineligible && taker.invitation_revision !== next.reassign.holder_revision))
+    const recipientsChanged = changed.length > 0 || replaced
+    if (!recipientsChanged && (next.leave_only || next.tasks === 0)) return false
     const otherChanges = removalKey(next) !== removalKey(shown)
-    if (!refused && !changed.length && !ineligible && !replaced && !otherChanges) return false
+    if (!refused && !recipientsChanged && !ineligible && !otherChanges) return false
     askedAt.current = Date.now()
     beforeSave.current = null
     const nextKeep = next.keep.offered && next.keep.allowed
@@ -1484,12 +1485,20 @@ function AccessRemovalModal({
       : ''
     const name = taker?.name || 'Someone'
     const warning = replaced ? `The invitation recipient for ${name} changed. ` : ''
+    if (next.tasks === 0) {
+      setReview({
+        answer: next,
+        message: `${warning}No tasks need reassignment. Only Cancel is available.`,
+      })
+      return true
+    }
     const pickAgain = 'Choose a person again or select Unassigned.'
-    if (!next.reassign.allowed && shown.reassign.allowed) {
+    if (!next.reassign.allowed && (shown.reassign.allowed || !nextKeep)) {
+      const lost = shown.reassign.allowed ? 'Reassign' : 'Keep as Viewer'
       const choice = nextKeep ? 'Choose Keep as Viewer or Cancel.' : 'Only Cancel is available.'
       setReview({
         answer: next,
-        message: `${holders}${warning}Reassign is no longer available. ${choice}`,
+        message: `${holders}${warning}${lost} is no longer available. ${choice}`,
       })
       if (to !== null || dropped !== null) setDropped(pickAgain)
       setTo(null)
@@ -1518,10 +1527,6 @@ function AccessRemovalModal({
       if (removed) onRemoved?.()
     })
   }
-  /* After a refused write, the window asks the server again: an answer it
-     cannot read keeps the window with its lists, a refusal closes it, as the
-     write's own message already said why, and a read-only organization
-     hands over to the removal that leaves the tasks. */
   const finish = (removal: Promise<boolean>) => {
     setSaving(true)
     void removal.then(async (removed) => {
@@ -1538,10 +1543,7 @@ function AccessRemovalModal({
         onRemoved?.()
         return onClose()
       }
-      if (now.leave_only) return leaveTasks(now)
-      // a refused removal whose tasks are now covered keeps its answer, so
-      // a retry checks again and takes the plain removal
-      if (now.tasks > 0) askAgain(now, true)
+      if (!askAgain(now, true) && now.leave_only) leaveTasks(now)
     })
   }
   const submit = () => {
@@ -1576,14 +1578,13 @@ function AccessRemovalModal({
         window.showToast?.(sentence(now.message), 'error')
         return
       }
-      if (now.leave_only) return leaveTasks(now)
-      // nobody loses sight of anything any more, so the plain removal applies
-      if (now.tasks === 0) {
-        finish(P.removeAccess(change, { to: null }))
-        return
-      }
       if (askAgain(now, false)) {
         setSaving(false)
+        return
+      }
+      if (now.leave_only) return leaveTasks(now)
+      if (now.tasks === 0) {
+        finish(P.removeAccess(change, { to: null }))
         return
       }
       finish(
@@ -1596,6 +1597,33 @@ function AccessRemovalModal({
         ),
       )
     })
+  }
+  if (count === 0) {
+    return (
+      <ModalShell
+        icon="warning"
+        title={title}
+        onClose={onClose}
+        focusAfterClose={focusAfterClose}
+        footer={(close) => (
+          <Button type="button" variant="ghost" className="ml-auto" onClick={close}>
+            Cancel
+          </Button>
+        )}
+      >
+        <div data-access-removal>
+          <div
+            ref={notice}
+            tabIndex={-1}
+            role="status"
+            data-access-removal-notice
+            className="wrap-anywhere text-sm text-danger"
+          >
+            {review?.message}
+          </div>
+        </div>
+      </ModalShell>
+    )
   }
   const option = (selected: boolean, enabled: boolean) =>
     cn(

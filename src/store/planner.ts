@@ -10913,6 +10913,7 @@ export type LabelShown = { orgId: string; name: string; color: string }
 type GrantShown = ProjectShown & {
   level: GrantLevel | null
   leadId: string | null
+  effectiveLead?: Pick<PersonRow, 'id' | 'invitation_revision'> | null
   expectedRecipient?: string | null
 }
 
@@ -16962,10 +16963,17 @@ const PLANNER = {
   ): Promise<boolean> => {
     if (!shown) return Promise.resolve(false)
     const lead = shown.leadId
-    // a handover: the server keeps the outgoing lead as User
-    // (convex/lib/projectGrants.ts grantsAfterHandover)
+    if (
+      shown.effectiveLead?.id === userId &&
+      shown.expectedRecipient !== undefined &&
+      shown.expectedRecipient !== (shown.effectiveLead.invitation_revision ?? null)
+    ) {
+      toast('The invitation recipient changed. Select the person again before saving.')
+      return Promise.resolve(false)
+    }
     if (role === 'lead') {
-      if (lead === userId) return Promise.resolve(true)
+      // Writing an inherited lead would pin them to the sub-project and drop their grant.
+      if (lead === userId || shown.effectiveLead?.id === userId) return Promise.resolve(true)
       return PLANNER.updateProject(metaId, { lead: userId }, { seen: { lead_id: lead } }, shown)
     }
     // the lead's access is the Lead field: hand it over first
@@ -16993,7 +17001,7 @@ const PLANNER = {
     metaId: string,
     teamId: string,
     role: TeamAccessLevel,
-    shown?: Omit<GrantShown, 'leadId'>,
+    shown?: Omit<GrantShown, 'leadId' | 'effectiveLead'>,
   ): Promise<boolean> => {
     if (!shown || refusePausedEdit()) return Promise.resolve(false)
     const level = shown.level
