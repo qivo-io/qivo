@@ -753,9 +753,11 @@ export async function updateProjectCore(
   let newLead: Doc<'profiles'> | null = null
   if (patch.lead_id !== undefined) {
     if (nextLead === undefined) throw badRequest('a project must have a lead')
-    // the 0102 trigger revalidates only an actual CHANGE to a non-null lead
     if (leadChanged) {
       newLead = assertLeadAllowed(me, await organizationSeat(ctx, nextLead), a.expectedRecipient)
+    } else if (a.expectedRecipient !== undefined) {
+      const lead = await organizationSeat(ctx, nextLead)
+      if (lead?.org_id === me.org_id) assertRecipient(lead, a.expectedRecipient)
     }
     db.lead_id = nextLead
   }

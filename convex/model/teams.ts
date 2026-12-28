@@ -842,10 +842,9 @@ export async function addTeamMemberCore(
   await assertManagesMembers(ctx, me, team)
   const member = await organizationSeat(ctx, a.profileId)
   if (member === null || member.org_id !== team.org_id) throw notFound('user not found')
-  const existing = await membershipOf(ctx, team.id, member.id)
-  if (existing === null) assertRecipient(member, a.expectedRecipient)
+  assertRecipient(member, a.expectedRecipient)
   if (member.org_role === 'guest') throw forbidden('a guest is never a team member')
-  if (existing !== null) return { changed: false }
+  if (await membershipOf(ctx, team.id, member.id)) return { changed: false }
   await ctx.db.insert('team_members', {
     team_id: team.id,
     profile_id: member.id,
@@ -891,12 +890,13 @@ export async function setTeamLeaderCore(
   const { me, team, isLeader } = a
   await assertManagesMembers(ctx, me, team)
   const row = await membershipOf(ctx, team.id, a.profileId)
-  if (row === null || row.is_leader === isLeader) return { changed: false }
+  if (row === null) return { changed: false }
   const member = await organizationSeat(ctx, a.profileId)
   // a removed person's membership that waits for its cleanup
   // (profileRemovals.ts) counts as none
   if (member === null || member.org_id !== team.org_id) return { changed: false }
   assertRecipient(member, a.expectedRecipient)
+  if (row.is_leader === isLeader) return { changed: false }
   if (isLeader && !canLeadTeams(member)) {
     if (member.kind === 'agent') throw rule('an agent cannot lead a team')
     throw forbidden(

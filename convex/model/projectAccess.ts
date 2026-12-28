@@ -249,12 +249,11 @@ export async function setProjectGrantCore(
   await assertManagesAccess(ctx, a.me, project, subject)
   await assertNotLead(ctx, project, subject)
   const row = await grantOf(ctx, project, subject)
-  const expectedRecipient = row?.level === level ? undefined : a.expectedRecipient
   // the grant copies its grantee's name key (model/nameKeys.ts)
   const name_key = nameKey(
     'team' in subject
       ? (await assertTeamGrantee(ctx, project, subject.team.id)).name
-      : assertGrantee(project, subject.profile, level, expectedRecipient).name,
+      : assertGrantee(project, subject.profile, level, a.expectedRecipient).name,
   )
   await assertGrantExpected(ctx, {
     me: a.me,

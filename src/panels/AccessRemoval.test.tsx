@@ -840,6 +840,78 @@ describe('saving the removal window', () => {
     expect(writes()).toEqual([['projects:removeAccess', { reassign_to: null }]])
   })
 
+  it.each([true, false])(
+    'offers only remaining choices when Reassign becomes unavailable (recipient changed: %s)',
+    async (changed) => {
+      await load({ viaTeam: true, invited: true })
+      const shown = answer({ people: [{ ...answer().people[0], invitation_revision: 'shown' }] })
+      const onClose = await open(shown, {
+        kind: 'teamGrant',
+        teamId: 'crew',
+        label: 'Crew',
+        projectId: work,
+        orgId: snap.orgs[0].id,
+      })
+      choices = async () => invitedAda('original')
+      await click(pickerButton())
+      await click(find('[data-reassign-choice="ada-berg"]'))
+      preview = async () =>
+        answer({
+          people: [{ ...answer().people[0], invitation_revision: 'corrected' }],
+          reassign: {
+            allowed: false,
+            permitted: false,
+            refusal: 'no write access to this project',
+            holder_eligible: false,
+            ...(changed && { holder_changed: true }),
+          },
+        })
+      await click(shellButton('Reassign and remove'))
+      const notice = find('[data-access-removal-notice]')
+      expect(notice.textContent).toContain('The invitation recipient for Leo Berg changed.')
+      if (changed)
+        expect(notice.textContent).toContain('The invitation recipient for Ada Berg changed.')
+      else expect(notice.textContent).not.toContain('Ada Berg')
+      expect(notice.textContent).toContain('Reassign is no longer available.')
+      expect(notice.textContent).toContain('Keep as Viewer or Cancel')
+      expect(notice.textContent).not.toMatch(/can no longer take|Unassigned/)
+      expect(pickerButton().disabled).toBe(true)
+      expect(pickerButton().getAttribute('aria-label')).toBe('New assignee: Unassigned')
+      expect(shellButton('Change to Viewer')?.disabled).toBe(false)
+      expect(onClose).not.toHaveBeenCalled()
+      expect(writes()).toEqual([])
+    },
+  )
+
+  it('only offers Cancel when a Viewer grant can no longer be removed with Reassign', async () => {
+    const keep = {
+      offered: false,
+      allowed: false,
+      refusal: 'a Viewer grant cannot be kept as Viewer; leave the tasks or reassign them',
+    }
+    await open(answer({ keep }))
+    await click(pickerButton())
+    await click(find('[data-reassign-choice="ada-berg"]'))
+    preview = async () =>
+      answer({
+        keep,
+        reassign: {
+          allowed: false,
+          permitted: false,
+          refusal: 'no write access to this project',
+          holder_eligible: false,
+        },
+      })
+    await click(shellButton('Reassign and remove'))
+    const notice = find('[data-access-removal-notice]')
+    expect(notice.textContent).toContain('Cancel')
+    expect(notice.textContent).not.toMatch(/Keep as Viewer|choose again|Unassigned|Ada Berg/)
+    expect(pickerButton().disabled).toBe(true)
+    expect(shellButton('Reassign and remove')?.disabled).toBe(true)
+    expect(shellButton('Cancel')?.disabled).toBe(false)
+    expect(writes()).toEqual([])
+  })
+
   it('hands the tasks to the chosen person the server accepts', async () => {
     await load({ ada: true })
     const onClose = await open()

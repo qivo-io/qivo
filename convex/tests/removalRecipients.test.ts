@@ -147,8 +147,9 @@ it.each(['user_grant', 'team_member'] as const)(
   },
 )
 
-it('distinguishes a changed Viewer from an unchanged or unavailable taker without revealing a revision', async () => {
-  const { t, f, admin, org_id, holder, taker, correct } = await fixture('user_grant')
+async function grantPreview() {
+  const setup = await fixture('user_grant')
+  const { f, admin, org_id, holder } = setup
   const change = { kind: 'user_grant' as const, project_id: f.meta.id, user_id: holder.id }
   const preview = async (reassign_to: string, expected_holder_revision?: string | null) => {
     const result = await admin.query(api.accessRemovals.preview, {
@@ -160,6 +161,11 @@ it('distinguishes a changed Viewer from an unchanged or unavailable taker withou
     if (result.state !== 'ok') throw new Error(result.state)
     return result.reassign
   }
+  return { ...setup, preview }
+}
+
+it('distinguishes a changed Viewer from an unchanged or unavailable taker without revealing a revision', async () => {
+  const { t, f, admin, org_id, taker, correct, preview } = await grantPreview()
   const unavailable = { allowed: true, permitted: true, refusal: null, holder_eligible: false }
   const personal = await plantSeat(t, { org_id, kind: 'agent', personal_owner_id: f.admin.id })
   for (const id of [uuid(), f.otherAdmin.id, personal.id]) {
@@ -181,6 +187,31 @@ it('distinguishes a changed Viewer from an unchanged or unavailable taker withou
     holder_eligible: true,
     holder_revision: eligible.holder_revision,
   })
+})
+
+it('reports a corrected invitation without a revision after the admin loses Edit', async () => {
+  const { t, f, admin, org_id, taker, correct, preview } = await grantPreview()
+  expect(await preview(taker.id, null)).toMatchObject({ allowed: true, holder_eligible: true })
+  await admin.mutation(api.projects.setAccess, {
+    org_id,
+    id: f.meta.id,
+    user_id: f.admin.id,
+    level: 'viewer',
+  })
+  const disabled = {
+    allowed: false,
+    permitted: false,
+    refusal: 'no write access to this project',
+    holder_eligible: false,
+  }
+  expect(await preview(taker.id, null)).toEqual(disabled)
+  await correct(taker)
+  expect(await preview(taker.id)).toEqual(disabled)
+  const personal = await plantSeat(t, { org_id, kind: 'agent', personal_owner_id: f.admin.id })
+  for (const id of [uuid(), f.otherAdmin.id, personal.id]) {
+    expect(await preview(id, 'picked')).toEqual(disabled)
+  }
+  expect(await preview(taker.id, null)).toEqual({ ...disabled, holder_changed: true })
 })
 
 it('refuses a stale handover before checking the new Viewer’s eligibility and rolls back removal', async () => {

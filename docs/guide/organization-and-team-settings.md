@@ -348,18 +348,30 @@ agents can join teams. Personal agents use their owner's access to team
 projects without joining the team. A team can have no leader, and
 organization admins still manage it. Members receive access to projects shared
 with their team ([Project access](./who-sees-what-the-access-model.md)). Team leadership alone does not grant project authority.
-When you can share the team's projects and edit their tasks, removing a member
-or deleting a team first asks whether to keep people as Viewers or reassign
-open tasks they would no longer see. Qivo works out on the server which open
-tasks the removal takes out of sight, over every task, so the Teams pages open
-at once. The window lists up to 120 of those
-tasks and says how many more there are. **Reassign** lists 25 people at a time
-who could take every listed task once the access is gone, with a search and
-**Load more**. Deleting a team removes at most 3,000 of
+
+When you remove a member or delete a team, Qivo checks who would lose
+sight of open tasks they are assigned to or reviewing. If someone would
+lose access, editing is enabled and you can manage sharing for all affected
+projects, Qivo asks you to review the removal. The window names everyone
+affected, lists up to 120 tasks you can see and says how many more there
+are. For tasks you cannot see, it shows only a count.
+
+**Keep as Viewer** lets those people keep their tasks and read the projects.
+**Reassign** requires permission to edit all affected tasks after the removal.
+Choose **Unassigned** or someone who can take all the tasks. The list shows
+25 people at a time, with search and **Load more**. If **Reassign** is
+unavailable, the window explains why.
+
+If you cannot manage sharing for all affected projects, the removal goes
+ahead without this choice. The same applies when an organization admin
+removes access while editing is paused. A message summarizes the affected
+people and counts the tasks they can no longer see. A project lead can
+reassign those tasks later.
+
+Deleting a team removes at most 3,000 of
 its memberships, project shares and their access entries at once, one or two
 entries for each share, so remove some of its members or project shares
-before you delete a larger one. Otherwise the member is removed at once
-and a message says who can no longer see how many tasks.
+before you delete a larger one.
 
 ## Labels
 

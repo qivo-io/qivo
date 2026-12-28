@@ -31,10 +31,10 @@ import {
  * standing on each task's project before the caller's Edit access. With
  * `reassign_to`, the answer says whether that person can take them
  * (reassign.holder_eligible), by the rule reassignChoices lists people by.
- * When Reassign is allowed, `expected_holder_revision` also checks the
- * selected recipient. If the invitation recipient changed, the preview sets
- * reassign.holder_changed even if the person is now ineligible. Only an
- * eligible holder returns a revision.
+ * With `expected_holder_revision`, the preview sets reassign.holder_changed
+ * if the selected invitation recipient changed, even if the person is now
+ * ineligible or Reassign is unavailable. Only an eligible holder returns a
+ * revision.
  * The write itself reports how many tasks it stranded
  * (projects.removeAccess `stranded`), so `hidden` tells the caller nothing
  * new.

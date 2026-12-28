@@ -1475,25 +1475,39 @@ function AccessRemovalModal({
     if (!refused && !changed.length && !ineligible && !replaced && !otherChanges) return false
     askedAt.current = Date.now()
     beforeSave.current = null
-    const message = changed.length
-      ? `The invitation recipient${changed.length === 1 ? '' : 's'} for ${new Intl.ListFormat('en-GB').format(changed)} changed. Check the people and tasks before saving.`
+    const nextKeep = next.keep.offered && next.keep.allowed
+    setKeep((chosen) =>
+      chosen ? nextKeep || !next.reassign.allowed : !next.reassign.allowed && nextKeep,
+    )
+    const holders = changed.length
+      ? `The invitation recipient${changed.length === 1 ? '' : 's'} for ${new Intl.ListFormat('en-GB').format(changed)} changed. `
+      : ''
+    const name = taker?.name || 'Someone'
+    const warning = replaced ? `The invitation recipient for ${name} changed. ` : ''
+    const pickAgain = 'Choose a person again or select Unassigned.'
+    if (!next.reassign.allowed && shown.reassign.allowed) {
+      const choice = nextKeep ? 'Choose Keep as Viewer or Cancel.' : 'Only Cancel is available.'
+      setReview({
+        answer: next,
+        message: `${holders}${warning}Reassign is no longer available. ${choice}`,
+      })
+      if (to !== null || dropped !== null) setDropped(pickAgain)
+      setTo(null)
+      return true
+    }
+    const message = holders
+      ? `${holders}Check the people and tasks before saving.`
       : replaced && !otherChanges
         ? ''
         : 'Access or tasks changed while this window was open. Check them and choose again.'
     setReview({ answer: next, message })
     if (ineligible || replaced) {
-      const name = taker?.name || 'Someone'
-      const warning = replaced ? `The invitation recipient for ${name} changed. ` : ''
       const choice = ineligible
         ? `${name} can no longer take ${next.tasks === 1 ? 'the task' : 'these tasks'}. Choose someone else or Unassigned.`
-        : 'Choose a person again or select Unassigned.'
+        : pickAgain
       setDropped(warning + choice)
       setTo(null)
     }
-    const nextKeep = next.keep.offered && next.keep.allowed
-    setKeep((chosen) =>
-      chosen ? nextKeep || !next.reassign.allowed : !next.reassign.allowed && nextKeep,
-    )
     return true
   }
   /* The removal that leaves the tasks, once a read-only organization
@@ -1636,7 +1650,7 @@ function AccessRemovalModal({
           {review?.message && (
             <p className="mt-3 text-sm [color:var(--danger)]">{review.message}</p>
           )}
-          {dropped !== null && (
+          {reassignOk && dropped !== null && (
             <p className={cn('text-sm text-danger', review?.message ? 'mt-1' : 'mt-3')}>
               {dropped}
             </p>

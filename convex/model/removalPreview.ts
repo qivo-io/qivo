@@ -433,14 +433,17 @@ export async function previewRemoval(
     const { effect } = taken
     if (reassignTo === undefined) return { state: 'ok', ...effect }
     const reassign: RemovalEffect['reassign'] = { ...effect.reassign, holder_eligible: false }
-    if (effect.reassign.allowed) {
-      const person = await organizationSeat(ctx, reassignTo)
-      if (person !== null && person.org_id === me.org_id) {
+    if (reassign.allowed || expectedHolderRevision !== undefined) {
+      await withinRoom(async () => {
+        await assertRoom(ctx)
+        const person = await organizationSeat(ctx, reassignTo)
+        if (person === null || person.org_id !== me.org_id) return
         if (recipientChanged(person, expectedHolderRevision)) reassign.holder_changed = true
-        reassign.holder_eligible = (await withinRoom(() => takerRule(ctx, me, taken)))(person)
+        if (!reassign.allowed) return
+        reassign.holder_eligible = (await takerRule(ctx, me, taken))(person)
         if (reassign.holder_eligible && person.invitation_revision !== undefined)
           reassign.holder_revision = person.invitation_revision
-      }
+      })
     }
     if (!fits({ ...effect, reassign })) return { state: 'too_large', message: REMOVAL_FULL }
     return { state: 'ok', ...effect, reassign }

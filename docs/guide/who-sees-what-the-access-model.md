@@ -50,9 +50,10 @@ who keep User or Lead access to every listed task's project once the access is
 gone, never the people who lose sight of these tasks. When you save, Qivo
 checks the tasks, the people losing access and the person taking over.
 If an admin corrected an invitation in the meantime, review who should
-keep access or take over the tasks before trying again. If the person you
-chose to take over has changed or is no longer eligible, choose again or
-select **Unassigned**. Every removal, deleting a team
+keep access or take over the tasks before trying again. If **Reassign**
+is still available but the person you chose has changed or is no longer
+eligible, choose again or select **Unassigned**. If **Reassign** becomes
+unavailable, the window explains why. Every removal, deleting a team
 included, saves the removal and the choice together. If a task cannot be
 reassigned or a Viewer grant cannot be given, nothing changes, the team stays
 when you were deleting it, and the window lists the tasks again. Such a

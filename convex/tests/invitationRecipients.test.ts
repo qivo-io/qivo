@@ -101,7 +101,10 @@ it('keeps a team selection tied to its recipient through a correction and claim'
   expect(choice).toMatchObject({ pending: false, invitation_revision: expect.any(String) })
   expect(choice.invitation_revision).toBe(pending.invitation_revision)
   expect(choice).not.toHaveProperty('email')
-  await add(choice.invitation_revision ?? null)
+  const current = choice.invitation_revision ?? null
+  await add(current)
+  await stale(add(null))
+  expect(await add(current)).toBeNull()
   expect(selected(await admin.query(api.teams.members, team), seat.id)).toMatchObject({
     is_leader: false,
     invitation_revision: choice.invitation_revision,
@@ -118,7 +121,10 @@ it('rejects a stale promotion after a team membership transfers to another recip
   const read = async () => selected(await admin.query(api.teams.members, team), seat.id)
   const row = await read()
   expect(row.is_leader).toBe(false)
-  await promote(row.invitation_revision ?? null)
+  const current = row.invitation_revision ?? null
+  await promote(current)
+  await stale(promote(null))
+  expect(await promote(current)).toBeNull()
   expect((await read()).is_leader).toBe(true)
 })
 
@@ -144,7 +150,10 @@ it('rejects a stale grant and preserves a fresh choice across a case-only email 
     id: seat.id,
     patch: { email: 'SECOND@example.test' },
   })
-  expect(await grant(choice.invitation_revision ?? null)).toEqual({ changed: true })
+  const current = choice.invitation_revision ?? null
+  expect(await grant(current)).toEqual({ changed: true })
+  await stale(grant(null))
+  expect(await grant(current)).toEqual({ changed: false })
   const users = await admin.query(api.projectSettings.users, args)
   expect(selected(users, seat.id)).toMatchObject({
     level: 'user',
@@ -256,6 +265,8 @@ it('refuses a lead chosen before a second correction in Qivo Admin', async () =>
   expect(current).toEqual(expect.any(String))
   expect(current).not.toBe(first)
   await assign(current)
+  await stale(assign(first))
+  expect(await assign(current)).toBeNull()
   expect(await admin.query(api.projectSettings.get, { id: project.id })).toMatchObject({
     state: 'ok',
     lead: { id: seat.id, invitation_revision: current },
