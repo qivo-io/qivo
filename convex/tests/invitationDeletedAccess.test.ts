@@ -101,9 +101,15 @@ describe('correcting an invitation with access in Deleted items', () => {
 
   it('checks a stored grant until reveal and ignores its cleanup copy after revocation', async () => {
     const { t, f, seat, admin, org_id, review, remove } = await invitation()
-    await t.run((ctx) =>
-      ctx.db.insert('project_access', { project_id: f.sub.id, profile_id: seat.id, level: 'user' }),
-    )
+    await t.run(async (ctx) => {
+      for (const project of [f.sub, f.sub2]) {
+        await ctx.db.insert('project_access', {
+          project_id: project.id,
+          profile_id: seat.id,
+          level: 'user',
+        })
+      }
+    })
     const item = await remove()
     expect(await review()).toMatch(/^[a-f0-9]+$/)
     TRASH_BUDGET.rows = 1
@@ -113,12 +119,12 @@ describe('correcting an invitation with access in Deleted items', () => {
       await step(t, item.id)
     }
     await t.run(async (ctx) => {
-      const grant = await ctx.db
+      const grants = await ctx.db
         .query('project_access')
         .withIndex('by_profile', (q) => q.eq('profile_id', seat.id))
-        .unique()
-      if (!grant) throw new Error('Missing restored grant')
-      await ctx.db.delete(grant._id)
+        .collect()
+      expect(grants).toHaveLength(2)
+      for (const grant of grants) await ctx.db.delete(grant._id)
     })
     expect((await storedRows(t, item.id)).some((row) => row.grantee === seat.id)).toBe(true)
     expect(await review()).toBeNull()
