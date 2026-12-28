@@ -677,21 +677,24 @@ describe('an invitation opened from email', () => {
 })
 
 describe('password signup and email verification', () => {
-  async function switchAfterVerification() {
+  async function openVerifiedConnection(entry: 'signed out' | 'switching accounts') {
     history.replaceState(null, '', `${CONNECT_URL}#verify?token=verified-proof`)
-    signIn()
+    if (entry === 'switching accounts') signIn()
+    auth.signIn.mockClear()
     auth.verifyEmail.mockResolvedValueOnce({
       data: { status: true, user: { email: 'sam@example.com' } },
       error: null,
     })
     await render()
-    expect(container.textContent).toContain('You verified sam@example.com')
-    auth.signOutIfHeld.mockImplementationOnce(async () => {
-      auth.session = { data: null, error: null }
-      auth.getCookie.mockReturnValue('')
-      return true
-    })
-    await act(async () => button('Switch accounts').click())
+    if (entry === 'switching accounts') {
+      expect(container.textContent).toContain('You verified sam@example.com')
+      auth.signOutIfHeld.mockImplementationOnce(async () => {
+        auth.session = { data: null, error: null }
+        auth.getCookie.mockReturnValue('')
+        return true
+      })
+      await act(async () => button('Switch accounts').click())
+    }
     expect(location.href).toBe(CONNECT_URL)
     expect(JSON.stringify([history.state, localStorage, sessionStorage])).not.toContain(
       'verified-proof',
@@ -699,6 +702,7 @@ describe('password signup and email verification', () => {
     expect(container.textContent).toContain('Email verified')
     expect(field('auth-email')?.value).toBe('sam@example.com')
     expect(button('Sign in').disabled).toBe(true)
+    expect(auth.signIn).not.toHaveBeenCalled()
     await type(field('auth-password'), 'wrong password')
     await submit(field('auth-password'))
     expect(auth.signIn).toHaveBeenLastCalledWith(
@@ -707,35 +711,38 @@ describe('password signup and email verification', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('Wrong')
   }
 
-  it('keeps proof for a password retry after switching to the verified account on an expired connection', async () => {
-    await switchAfterVerification()
-    auth.signIn.mockImplementationOnce(async () => {
-      const user = { email: 'sam@example.com', emailVerified: true }
-      auth.session = { data: { session: { id: 'sam' }, user }, error: null }
-      return { data: { token: 'signed-in', user }, error: null }
-    })
-    const expired = 'This connection request is invalid or expired. Reconnect from your app.'
-    planner.getOAuthConnectionContext.mockRejectedValueOnce(
-      new ConvexError({ code: 'bad_request', message: expired }),
-    )
-    await type(field('auth-password'), 'correct password')
-    await submit(field('auth-password'))
-    expect(auth.signIn).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        email: 'sam@example.com',
-        password: 'correct password',
-        verificationToken: 'verified-proof',
-        callbackURL: `${CONNECT_URL}#verify`,
-      }),
-    )
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(expired)
-    expect(location.href).toBe(CONNECT_URL)
-  })
+  it.each(['signed out', 'switching accounts'] as const)(
+    'keeps proof for a password retry on an expired connection when %s',
+    async (entry) => {
+      await openVerifiedConnection(entry)
+      auth.signIn.mockImplementationOnce(async () => {
+        const user = { email: 'sam@example.com', emailVerified: true }
+        auth.session = { data: { session: { id: 'sam' }, user }, error: null }
+        return { data: { token: 'signed-in', user }, error: null }
+      })
+      const expired = 'This connection request is invalid or expired. Reconnect from your app.'
+      planner.getOAuthConnectionContext.mockRejectedValueOnce(
+        new ConvexError({ code: 'bad_request', message: expired }),
+      )
+      await type(field('auth-password'), 'correct password')
+      await submit(field('auth-password'))
+      expect(auth.signIn).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          email: 'sam@example.com',
+          password: 'correct password',
+          verificationToken: 'verified-proof',
+          callbackURL: `${CONNECT_URL}#verify`,
+        }),
+      )
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(expired)
+      expect(location.href).toBe(CONNECT_URL)
+    },
+  )
 
   it.each(['another address', 'password reset', 'signup'])(
     'leaves the verified connection proof behind on %s',
     async (exit) => {
-      await switchAfterVerification()
+      await openVerifiedConnection('switching accounts')
       if (exit === 'password reset') {
         await press('[data-auth-forgot]')
         await submit(field('reset-email'))

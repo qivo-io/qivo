@@ -383,7 +383,7 @@ export function AuthGate() {
   const [link, setLink] = useState(() => emailLink(location))
   const pendingInvite = useRef<string | null>(null)
   const pendingVerification = useRef<Verification | null>(null)
-  const switchedConnection = useRef<Verification | null>(null)
+  const connectionProof = useRef<Verification | null>(null)
   const pendingChoice = useRef<AccountChoice | undefined>(undefined)
   const [invitation, setInvitation] = useState<Invitation | null>(null)
   const [heldLogin, setHeldLogin] = useState<{
@@ -486,8 +486,8 @@ export function AuthGate() {
   // they leave.
   function moveToForm(next: typeof mode) {
     formVisit.current++
-    if (challenge || switchedConnection.current) {
-      switchedConnection.current = null
+    if (challenge || connectionProof.current) {
+      connectionProof.current = null
       setPassword('')
       setShowPw(false)
     }
@@ -621,6 +621,7 @@ export function AuthGate() {
         }
         if (verification?.verificationToken && data?.user.emailVerified === false) session = null
         if (!session && verification) {
+          connectionProof.current = verification.verifiedLinkToken ? verification : null
           if (linkEmail) setEmail(linkEmail)
           if (linkEmail && verification.verificationToken)
             setMode({ email: linkEmail, verificationToken: verification.verificationToken })
@@ -634,7 +635,7 @@ export function AuthGate() {
       setHeldLogin(null)
     }
     if (session) {
-      switchedConnection.current = null
+      connectionProof.current = null
       rememberInvite(null)
       setInvitation(null)
     }
@@ -659,12 +660,7 @@ export function AuthGate() {
   }
 
   function recheckSession(choice?: CompanyChoice, action?: AccountChoice) {
-    if (action) {
-      pendingChoice.current = action
-      const verification = heldLogin?.verification
-      switchedConnection.current =
-        action === 'switch' && verification?.verifiedLinkToken ? verification : null
-    }
+    if (action) pendingChoice.current = action
     clearMessages()
     setAppearanceAccount(null)
     setBootFailed(false)
@@ -1113,11 +1109,9 @@ export function AuthGate() {
       setPassword('')
       rememberAccount((data as { user?: SessionUser }).user)
     } else {
-      const switched =
-        mode === 'in' && switchedConnection.current?.email === addr
-          ? switchedConnection.current
-          : null
-      const verificationToken = challenge?.verificationToken ?? switched?.verifiedLinkToken
+      const proof =
+        mode === 'in' && connectionProof.current?.email === addr ? connectionProof.current : null
+      const verificationToken = challenge?.verificationToken ?? proof?.verifiedLinkToken
       const answer = await withinRequestBudget((signal) =>
         authClient.signIn.email({
           email: addr,
@@ -1132,7 +1126,7 @@ export function AuthGate() {
       if (!answer) return failed(UNANSWERED_TEXT)
       const { data, error } = answer
       if (verificationToken && error?.status === 403 && error.code === 'ACCOUNT_MISMATCH') {
-        pendingVerification.current = challenge ?? switched
+        pendingVerification.current = challenge ?? proof
         pendingInvite.current = invitation?.token ?? null
         moveToForm('in')
         recheckSession()
@@ -1144,13 +1138,13 @@ export function AuthGate() {
       ) {
         moveToForm('in')
         return failed(
-          switched
+          proof
             ? 'That verification link is invalid or expired. Reconnect from your app to sign in.'
             : EXPIRED_VERIFICATION,
         )
       }
       if (error) return failed(authErrorText(error, 'Sign-in failed. Try again.'))
-      switchedConnection.current = null
+      connectionProof.current = null
       if (verificationToken) {
         setPhase('loading')
         setMode('in')
@@ -1188,7 +1182,7 @@ export function AuthGate() {
       return
     }
     leaveProviderSignIn()
-    switchedConnection.current = null
+    connectionProof.current = null
     setOauth(provider)
     try {
       // A session the browser holds ends first, so a sign-in that fails on
