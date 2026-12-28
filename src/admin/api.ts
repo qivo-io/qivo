@@ -153,8 +153,8 @@ export const resendInvite = (profileId: string, email: string): Promise<InviteRe
 type InviteEdit = FunctionArgs<typeof api.adminOrgs.editInvite>
 export const editInvite = (input: InviteEdit & { expected: NonNullable<InviteEdit['expected']> }) =>
   runAction(api.adminOrgs.editInvite, input).catch(mapError)
-export const cancelInvite = (profileId: string): Promise<null> =>
-  sendMutation(api.adminOrgs.cancelInvite, { profile_id: profileId }).catch(mapError)
+export const cancelInvite = (member: OrgMember): Promise<null> =>
+  sendMutation(api.adminOrgs.cancelInvite, roleTarget(member)).catch(mapError)
 export const setMemberRole = (member: OrgMember, role: InviteRole): Promise<null> =>
   sendMutation(api.adminOrgs.setMemberRole, { ...roleTarget(member), role }).catch(mapError)
 

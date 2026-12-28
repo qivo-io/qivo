@@ -802,6 +802,27 @@ describe('resendInvite and orgDetail', () => {
 })
 
 describe('cancelInvite', () => {
+  it('keeps a corrected invitation until cancellation names the new recipient', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const f = await withOrg(t)
+    const { name, email } = BRIGHTWATER[0]
+    const seat = await plantSeat(t, { org_id: f.org.id, name, email })
+    const profile_id = seat.id
+    const cancel = (address: string) =>
+      op.mutation(api.adminOrgs.cancelInvite, {
+        profile_id,
+        expected: { name, email: address, org_role: 'user', active: true, sign_in_method: 'any' },
+      })
+    const corrected = 'elin.strand@brightwater.studio'
+    await op.action(api.adminOrgs.editInvite, { profile_id, name, email: corrected })
+    await expectRefusal(cancel(email), 'rule', /Reload the page/)
+    expect(await t.run((ctx) => ctx.db.get(seat._id))).toMatchObject({ email: corrected })
+    expect(await auditFor(t, 'cancel_invite')).toEqual([])
+    await cancel(corrected)
+    expect(await t.run((ctx) => ctx.db.get(seat._id))).toBeNull()
+  })
+
   it('removes a pending seat and audits it', async () => {
     const t = newAuthT()
     const op = await withOperator(t)

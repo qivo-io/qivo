@@ -164,6 +164,31 @@ async function submitBreakGlass(email: string) {
 }
 
 describe("an organization's page", () => {
+  it('sends the displayed invitation when cancelling and shows a refusal', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      server.mutate.mockRejectedValueOnce(new Error('Recipient changed.'))
+      await act(async () => button(people(), 'Cancel invite').click())
+      vi.advanceTimersByTime(1000)
+      await act(async () => button(people(), 'Click again to cancel').click())
+      const [ref, args] = server.mutate.mock.calls[0]
+      expect(getFunctionName(ref)).toBe('adminOrgs:cancelInvite')
+      expect(args).toEqual({
+        profile_id: 'p-sam',
+        expected: {
+          name: 'Sam',
+          email: 'sam@pine.test',
+          org_role: 'user',
+          active: true,
+          sign_in_method: 'google',
+        },
+      })
+      expect(people().querySelector('[role="alert"]')?.textContent).toBe('Recipient changed.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('sends the displayed invitation with a role change and rolls back a refusal', async () => {
     const role = people().querySelector<HTMLSelectElement>('[aria-label="Role for Sam"]')
     if (!role) throw new Error('Missing role control')

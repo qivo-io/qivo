@@ -463,13 +463,14 @@ export const editInvite = platformAction({
  * invited org admin can be cancelled only while nobody else is in the
  * organization, so the admin-first rule never breaks after the fact. */
 export const cancelInvite = platformMutation({
-  args: { profile_id: v.string() },
-  handler: async (ctx, { profile_id }): Promise<null> => {
+  args: { profile_id: v.string(), expected: vExpectedMember },
+  handler: async (ctx, { profile_id, expected }): Promise<null> => {
     const seat = await byId(ctx, 'profiles', profile_id)
     require(seat !== null &&
       seat.kind === 'person' &&
       seat.auth_user_id === undefined &&
       seat.org_role !== 'guest', notFound('invitation not found'))
+    await assertExpectedMember(ctx, seat, expected)
     if (seat.org_role === 'admin' && seat.active) {
       const others = (await organizationSeats(ctx, seat.org_id).collect()).filter(
         (p) => p.id !== seat.id,

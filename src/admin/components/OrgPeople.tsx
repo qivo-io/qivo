@@ -342,7 +342,7 @@ function PersonRow({
                 busy={busy === 'cancel'}
                 disabled={busy !== ''}
                 blockedReason={cancelBlocked ? ANOTHER_ADMIN : undefined}
-                onConfirm={() => run('cancel', () => cancelInvite(m.profile_id))}
+                onConfirm={() => run('cancel', () => cancelInvite(m))}
               />
             </span>
           )
