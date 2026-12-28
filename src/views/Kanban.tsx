@@ -1189,10 +1189,9 @@ function KanbanBoard({
   // a top-level project whose answer names no sub-project
   if (holdsNoSubProject(view, info))
     return <NoSubProjectsNote info={info} actions={actions} variant="desktop" />
-  // an incomplete Board is no empty one: its note says tasks are missing
-  if (empty) {
-    // a kept answer with no rows, while the fresh one is on its way
-    if (view.busy) return <EmptyState icon="board" title="Loading tasks…" />
+  // a kept answer with no rows, while the fresh one is on its way
+  if (empty && view.busy) return <EmptyState icon="board" title="Loading tasks…" />
+  if (empty && grouped) {
     // My view empties for a reason of its own — an empty board here doesn't
     // mean nobody has created anything, only that none of it landed on me.
     // Whether the person sees any project or sub-project at all is the

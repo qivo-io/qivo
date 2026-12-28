@@ -196,9 +196,11 @@ async function app(path: string) {
   return store
 }
 
-/** Creates `title` through the New task button and the dialog. */
 async function createTask(title: string) {
-  const add = await waitFor(() => buttonNamed('New task'), 'the New task button')
+  const add = await waitFor(
+    () => document.querySelector<HTMLButtonElement>('[aria-label="New task in Backlog"]'),
+    "the Backlog column's +",
+  )
   await act(async () => add.click())
   const field = await waitFor(
     () => document.querySelector<HTMLInputElement>('input[aria-label="Title"]'),

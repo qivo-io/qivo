@@ -102,11 +102,14 @@ hundreds of them, and archived tasks within a few minutes.
 
 ## Creating a task
 
-**New task** and **+** appear only where the screen shows the one
-sub-project a task goes in: a sub-project heading's **+** on a project's
-Board, a column's **+** on a Board that shows one sub-project, and
-**New task** on the empty Board or Overview of one sub-project. The window
-names that sub-project under its project's name and never asks for another.
+Open a sub-project and select **+** in a Board column, even for the first
+task. On a project's Board, use the sub-project heading's **+**. A project
+with just one sub-project also offers **+** in its columns, or **New task**
+when the Board is empty. The empty Overview of a sub-project or a project
+with one sub-project offers **New task** too.
+
+These controls appear only where you can add tasks. The window names
+the sub-project under its project's name and never asks for another.
 Enter a required **Title**, then select **Create** or press Enter. Qivo
 opens the new task so you can add its other details.
 

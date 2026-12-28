@@ -18,8 +18,8 @@ import { editorOf } from './taskEditor.setup'
 
 /* A new task's window when the server refuses the create, on the real
    store, the real editors and App's own create and refusal wiring: the task
-   is made through the project's New task button and the dialog, in a store
-   that never asked for every task, as the app boots, so the window shows
+   is made through the New task dialog, in a store that never asked
+   for every task, as the app boots, so the window shows
    it from its creating answer and App names it by its key, never by the
    reference it opened it by. */
 
@@ -93,15 +93,13 @@ function waitFor<T>(find: () => T | null | undefined, what: string) {
   )
 }
 
-/** Renders App on the fixture, at `path` when given and else at Plan's
-    Overview, creates a task from the project's New task button and answers
-    its key once the task's window shows. The server leaves the create
-    unanswered until `refused`. */
-async function openNewTask(path = '/app/testbed/overview/p/1') {
+/** Returns the new task's key once its window shows. The server leaves
+    the create unanswered until `refused`. */
+async function openNewTask(view: 'overview' | 'board' = 'overview') {
   vi.resetModules()
+  const path = view === 'board' ? '/app/testbed/board/p/2' : '/app/testbed/overview/p/1'
   history.replaceState(null, '', path)
   const snap = plannerFixture()
-  // App opens on a project the person leads, which offers New task
   const base = snap.projects[0]
   snap.projects = [
     { ...base, id: 'plan', type: 'meta', key: 'PLAN', name: 'Plan', lead_id: snap.profiles[0].id },
@@ -165,7 +163,10 @@ async function openNewTask(path = '/app/testbed/overview/p/1') {
   // App shows its toasts through the window.showToast it installs
   toast = vi.spyOn(window as { showToast: NonNullable<typeof window.showToast> }, 'showToast')
   const add = await waitFor(
-    () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'New task'),
+    () =>
+      view === 'board'
+        ? document.querySelector<HTMLButtonElement>('[aria-label="New task in Backlog"]')
+        : [...document.querySelectorAll('button')].find((b) => b.textContent === 'New task'),
     'the New task button',
   )
   await act(async () => add.click())
@@ -250,7 +251,7 @@ describe('a new task the server refuses', { timeout: 30_000 }, () => {
   })
 
   it('closes its window when the refusal names the number its task moved to before App took the move', async () => {
-    const key = await openNewTask('/app/testbed/board/p/2')
+    const key = await openNewTask('board')
     await editorOf('Leave a comment')
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
     // another create took the preview number first. The Board's answer

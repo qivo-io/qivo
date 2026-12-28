@@ -2,11 +2,17 @@ On the desktop layout, all five Board columns fit across the window. Each
 has a pinned status heading and a live count. **Focus** hides Backlog and
 Done, so the other three columns expand to fill the space.
 
-On a Board that shows one sub-project, each column's **+** creates a task there
-in that status, and an empty one offers **New task**. A project's
-**Side-by-side boards** have no status columns, so there the sub-project
-heading's **+** creates the task, in Backlog. On a Board of several
-sub-projects the columns have no **+**: **Swimlanes by project** and
+When you open a sub-project, its Board shows the columns even before
+you add the first task. Select a column's **+** to create a task in that
+status.
+
+On a project with one sub-project, each column's **+** creates a task in
+that sub-project. If the project has no tasks, its Board offers **New task**
+instead. A project's **Side-by-side boards** have no status columns, so
+there the sub-project heading's **+** creates the task in Backlog.
+
+On a Board of several sub-projects the columns have no **+**.
+**Swimlanes by project** and
 **Side-by-side boards** have a **+** on each sub-project heading, which
 creates in Backlog, and **Swimlanes by assignee**, **Pooled, one board**
 and My view have none. A sub-project has a heading while it holds a task,

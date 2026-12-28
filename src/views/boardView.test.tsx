@@ -433,7 +433,7 @@ describe('the Board from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     STALL.ms = 40
     try {
       await board.render(root)
-      expect(document.body.textContent).toContain('No tasks yet')
+      expect(count('todo')).toBe('0')
       withoutRows(board.P, ['late'])
       board.snapshot.issues.push({
         ...taskRow(board.snapshot, 'late', 'todo', 1),
@@ -442,10 +442,9 @@ describe('the Board from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
       await board.answer()
       expect(state()).toBe('loading')
       expect(count('todo')).toBe('…')
-      expect(document.body.textContent).not.toContain('No tasks yet')
       await wait(100)
       expect(state()).toBe('incomplete')
-      expect(document.body.textContent).not.toContain('No tasks yet')
+      expect(count('todo')).toBe('…')
       expect(document.querySelector('[data-board-incomplete]')).not.toBeNull()
       // a filter the tasks held miss says nothing matches only once all arrived
       await board.filter({ priority: 'high' })
@@ -690,11 +689,16 @@ describe('the Board from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(['a', 'b', 'c'].map((id) => board.card(id) !== null)).toEqual([true, false, false])
   })
 
-  it('says the selection holds no task from the answer, and that nothing matches under a clearable filter', async () => {
+  it('keeps the columns of an empty sub-project and only says nothing matches under a clearable filter', async () => {
     const board = await loadBoard(network, () => {})
     await board.render(root)
     expect(state()).toBe('ok')
-    expect(message()?.textContent).toBe('No tasks yet')
+    expect(message()).toBeNull()
+    const statuses = ['backlog', 'todo', 'progress', 'review', 'done']
+    for (const status of statuses) {
+      expect(count(status)).toBe('0')
+      expect(cell(status)).not.toBeNull()
+    }
     expect(document.body.textContent).not.toContain('Tasks are still arriving')
     // a clearable filter that matches nothing keeps the columns, with Clear
     await board.filter({ priority: 'high' })
@@ -707,7 +711,8 @@ describe('the Board from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     // Focus alone is no clearable filter
     await board.filter({ priority: null, focus: true })
     await board.answer()
-    expect(message()?.textContent).toBe('No tasks yet')
+    expect(message()).toBeNull()
+    expect(statuses.map(count)).toEqual([undefined, '0', '0', '0', undefined])
   })
 
   it('asks the server once typing rests, and sends no text past its limit', async () => {
