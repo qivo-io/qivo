@@ -321,6 +321,10 @@ approval page doesn't give you more time. If the request expires,
 Qivo says **This connection request is invalid or expired. Reconnect
 from your app.** Start a new connection in the assistant.
 
+An email verification link lasts one hour. If the connection request
+expires first, you can still use the link to verify your address and
+sign in before starting a new connection.
+
 If Microsoft sign-in asks for admin approval, send your Microsoft
 administrator the [Microsoft sign-in and administrator approval guide](./microsoft-sign-in-and-administrator-approval.md).
 After approval, restart the assistant's connection flow. Microsoft approval
