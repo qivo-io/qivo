@@ -427,6 +427,35 @@ html[data-appearance] .planner-subproject > button {
   padding-block: 6px;
 }
 
+[data-sidebar-children] {
+  & > .planner-subproject,
+  & > [data-sidebar-children-note] {
+    position: relative;
+    margin-top: 2px;
+  }
+  & > .planner-subproject::before,
+  & > .planner-subproject::after,
+  & > [data-sidebar-children-note]:has(~ .planner-subproject)::before {
+    content: "";
+    position: absolute;
+    left: -20px;
+    width: 1px;
+    background: color-mix(in srgb, var(--board-hierarchy-line) 87%, var(--surface-1));
+    pointer-events: none;
+    @media (forced-colors: active) {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+  }
+  & > :has(~ .planner-subproject)::before {
+    top: 0;
+    bottom: -2px;
+  }
+  & > .planner-subproject::after {
+    width: 14px;
+  }
+}
+
 /* ---- Ink-state component rules -----------------------------------------
    Keep the control fill under translucent hover states so the ground or
    photograph cannot show through. */
