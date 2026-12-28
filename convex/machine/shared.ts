@@ -93,8 +93,10 @@ export const recipientSchema = (target: 'lead_id' | 'user_id') => ({
   anyOf: [{ type: 'string' }, { type: 'null' }],
 })
 
-export function parseRecipient(value: unknown) {
-  if (value === undefined || value === null || typeof value === 'string') return value
+export function parseRecipient(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null) return null
+  if (typeof value === 'string') return value
   throw badRequest('expected_recipient must be a string or null')
 }
 

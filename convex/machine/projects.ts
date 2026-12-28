@@ -1537,10 +1537,10 @@ function refuseProjectFields(b: Record<string, unknown>): void {
 /* A REST body's lead_id: a profile uuid in the organization, lowercased. */
 async function restLead(ctx: QueryCtx, me: Caller, b: Record<string, unknown>) {
   const ref = b.lead_id
-  if (ref !== undefined && (typeof ref !== 'string' || !UUID.test(ref))) {
-    throw badRequest('lead_id must be a profile uuid')
-  }
-  return selectedLead(ctx, me, ref, parseRecipient(b.expected_recipient))
+  const recipient = parseRecipient(b.expected_recipient)
+  if (ref === undefined) return selectedLead(ctx, me, undefined, recipient)
+  if (typeof ref !== 'string' || !UUID.test(ref)) throw badRequest('lead_id must be a profile uuid')
+  return selectedLead(ctx, me, ref, recipient)
 }
 
 /* A REST body's description: a string, or null for none. */
