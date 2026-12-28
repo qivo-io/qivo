@@ -444,7 +444,7 @@ function TeamFields({
   const savingHours = useRef(new Set<string>())
   const renaming = useRef(0)
   const [demotions, setDemotions] = useState(0)
-  const beforeLeaving = (go: () => Promise<boolean> | void) => {
+  const beforeLeaving = (go: () => Promise<boolean> | undefined) => {
     if (renaming.current || savingHours.current.size) {
       const field = renaming.current ? 'the team name' : 'plannable hours'
       window.showToast?.(`Wait for ${field} to save, then try again.`, 'info')
@@ -740,7 +740,7 @@ function MemberRow({
   removing: boolean
   confirm: ReturnType<typeof useConfirmArm<string>>
   removal: ReturnType<typeof useAccessRemoval>
-  beforeLeaving?: (go: () => Promise<boolean> | void) => void
+  beforeLeaving?: (go: () => Promise<boolean> | undefined) => void
   onRemoved: () => void
   onUnsaved: (id: string, unsaved: boolean, saving: boolean) => void
 }) {
@@ -917,7 +917,10 @@ function MemberRow({
                   document.querySelector<HTMLElement>('[data-team-members-none]') ??
                   document.querySelector<HTMLElement>('[data-team-member-picker]'),
               )
-              beforeLeaving(() => removal.press(change, focus, onRemoved))
+              beforeLeaving(() => {
+                removal.press(change, focus, onRemoved)
+                return undefined
+              })
             })
           }
         >
