@@ -1,11 +1,12 @@
 /* The profile domain's public surface: the org-seat
- * invitation door (create), the admin update door, deactivation, removal,
- * and the three self/near-self setters. The OTHER invitation door,
+ * invitation door (create), invitation access review, the admin update door,
+ * deactivation, removal, and the three self/near-self setters.
+ * The OTHER invitation door,
  * inviteGuest (the cross-org project grant), lives in projects.ts.
  *
  * Deactivation and removal only take access away, so an organization admin
  * can still run them while billing has made the organization read-only
- * (accessRemovalMutation). Every other door here, reactivation included,
+ * (accessRemovalMutation). Every other write here, reactivation included,
  * stays behind the billing gate.
  *
  * Ported bodies (final SQL state):
@@ -56,6 +57,7 @@ import {
   forbidden,
   notFound,
   orgMutation,
+  orgQuery,
   require,
   rule,
 } from './lib/functions'
@@ -67,6 +69,11 @@ import { seatAccess, vSignInMethod } from './lib/signInPolicy'
 import { logActivity } from './model/activity'
 import { usageNamesProfile } from './model/billingUsage'
 import { pendingRemoval, removeProfile } from './model/cascade'
+import {
+  assertInvitationAccess,
+  reviewInvitationAccess,
+  vInvitationAccess,
+} from './model/invitationAccess'
 import { lowerSweepDue } from './model/messages'
 import { copyNameKey, inlineBudget } from './model/nameKeys'
 import {
@@ -255,6 +262,15 @@ export const create = adminMutation({
   },
 })
 
+export const invitationAccess = orgQuery({
+  args: vInvitationAccess.fields,
+  returns: v.union(v.string(), v.null()),
+  handler: (ctx, args) => {
+    if (ctx.me.org_role !== 'admin') throw forbidden('admin only')
+    return reviewInvitationAccess(ctx, ctx.me.org_id, args, 'admin')
+  },
+})
+
 /* ----------------------------------------------------------------- update
  * P.updateUser minus plannableHours (its own fn below) — admin only. Guard
  * order: agent shape → project-creation right → last-admin →
@@ -281,9 +297,10 @@ export const update = adminMutation({
     patch: vProfilePatch,
     expected: v.optional(vProfileExpected),
     expected_invitation: v.optional(vExpectedInvitation),
+    access_confirmation: v.optional(v.string()),
   },
-  handler: (ctx, { id, patch, expected, expected_invitation }) =>
-    updateProfile(ctx, id, patch, expected, expected_invitation),
+  handler: (ctx, { id, patch, expected, expected_invitation, access_confirmation }) =>
+    updateProfile(ctx, id, patch, expected, expected_invitation, access_confirmation),
 })
 
 /* ------------------------------------------------------------- deactivate
@@ -308,6 +325,7 @@ async function updateProfile(
   patch: Infer<typeof vProfilePatch>,
   expected?: Infer<typeof vProfileExpected>,
   invitation?: Infer<typeof vExpectedInvitation>,
+  accessConfirmation?: string,
 ): Promise<null> {
   const now = new Date().toISOString()
   const row = await organizationSeat(ctx, id)
@@ -408,6 +426,9 @@ async function updateProfile(
     }
     const method = await editedInvitationMethod(ctx, row, email, patch.sign_in_method)
     if (method !== row.sign_in_method) upd.sign_in_method = method
+  }
+  if (upd.email !== undefined) {
+    await assertInvitationAccess(ctx, row, upd.email, accessConfirmation)
   }
 
   // teams diff — untouched memberships keep their is_leader; adds arrive

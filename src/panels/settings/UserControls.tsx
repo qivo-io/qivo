@@ -9,6 +9,7 @@
    page. `onAccepted` hears the values the server accepted, by the row's
    field names, for a list whose kept rows no paint or read brings them to
    (UsersSettings.tsx). */
+import { ConvexError } from 'convex/values'
 import React, { useEffect as useEffectS, useRef as useRefS, useState as useStateS } from 'react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/button'
@@ -16,8 +17,11 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { convex } from '@/lib/convex'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
+import { useLatest } from '@/lib/useLatest'
 import { cn } from '@/lib/utils'
+import { api } from '../../../convex/_generated/api'
 import { asciiEmail, cleanEmail } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
 import { projectRightAfterUpdate } from '../../../convex/lib/projectCreators'
@@ -26,6 +30,7 @@ import { LimitedInput } from '../../components/LimitedField'
 import { fmtTime } from '../../lib/dates'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { cleanName, limitSentence, overLimit, wholeIn } from '../../lib/fieldLimits'
+import { restoreFocus } from '../../lib/focusVisibility'
 import {
   INVITE_UNCHECKED,
   type InviteDelivery,
@@ -289,16 +294,14 @@ export function InviteLabel({
           {label.text}
         </span>
       </HoverTooltip>
-      {row && (
-        <SendAgain
-          orgId={user.orgId}
-          seat={user.id}
-          email={email}
-          row={row}
-          waiting={waiting}
-          addressHeld={addressHeld}
-        />
-      )}
+      <SendAgain
+        orgId={user.orgId}
+        seat={user.id}
+        email={email}
+        row={row}
+        waiting={waiting}
+        addressHeld={addressHeld}
+      />
     </>
   )
 }
@@ -321,17 +324,34 @@ function SendAgain({
   orgId: string
   seat: string
   email: string
-  row: InviteDeliveryRow
+  row: InviteDeliveryRow | undefined
   waiting?: boolean
   addressHeld?: boolean
 }) {
-  const state = row.state
+  const shown = row?.state === 'held' || row?.state === 'unsent'
   // a failed send waits for the hour too, since it counts against the same cap
-  const freeAt = row.free_at ? Date.parse(row.free_at) : 0
+  const freeAt = row?.free_at ? Date.parse(row.free_at) : 0
   const now = useRenderAt(freeAt)
   const [sending, setSending] = useStateS(false)
-  if (state !== 'held' && state !== 'unsent') return null
   const capped = freeAt > now
+  const disabled = !shown || waiting || addressHeld || capped || sending
+  const focused = useRefS<{ button: HTMLButtonElement; group: Element } | null>(null)
+  React.useLayoutEffect(() => {
+    if (!disabled || !focused.current) return
+    const { button, group } = focused.current
+    focused.current = null
+    if (document.activeElement !== button && document.activeElement !== document.body) return
+    restoreFocus(
+      group.querySelector<HTMLInputElement>(
+        'input[data-user-email]:enabled, input[data-invite-email]:enabled',
+      ) ??
+        group.querySelector<HTMLInputElement>(
+          'input[data-user-name]:enabled, input[data-plannable-for]:enabled',
+        ) ??
+        group.closest('.settings-shell')?.querySelector<HTMLElement>('[data-settings-back]'),
+    )
+  }, [disabled])
+  if (!shown) return null
   return (
     <HoverTooltip
       content={
@@ -349,7 +369,15 @@ function SendAgain({
         variant="unstyled"
         data-invite-again={seat}
         {...(waiting ? { 'data-user-waiting': '' } : {})}
-        disabled={waiting || addressHeld || capped || sending}
+        disabled={disabled}
+        onFocusCapture={(event) => {
+          const button = event.currentTarget
+          const group = button.closest('[data-user-row], .settings-project-invite')
+          if (group) focused.current = { button, group }
+        }}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.disabled) focused.current = null
+        }}
         onClick={() => {
           if (waiting || addressHeld) return
           setSending(true)
@@ -416,12 +444,8 @@ export function InviteOutcome({
       role="status"
       className={cn('[font-size:var(--fs-sm)] [color:var(--danger)]', label && '[margin-top:8px]')}
     >
-      {label && (
-        <>
-          {`${email}: ${label.detail ?? label.text}`}
-          {ours && <SendAgain orgId={orgId} seat={seat} email={address} row={ours} />}
-        </>
-      )}
+      {label && `${email}: ${label.detail ?? label.text}`}
+      <SendAgain orgId={orgId} seat={seat} email={address} row={ours} />
     </div>
   )
 }
@@ -431,7 +455,8 @@ type AddressMethod = { method: SignInMethod; expected: SignInMethod }
 export type AddressChange = {
   email: string
   field: HTMLInputElement
-  save: (choice?: AddressMethod) => void
+  access: string | null
+  save: (choice?: AddressMethod, accessConfirmation?: string) => void
   cancel: () => void
 }
 
@@ -447,6 +472,7 @@ export type AddressChange = {
 export function UserEmail({
   user,
   domains,
+  invitation,
   waiting = false,
   beforeSave,
   onUnsaved,
@@ -454,6 +480,7 @@ export function UserEmail({
 }: {
   user: ShownPerson
   domains: InviteDomains
+  invitation: ReturnType<typeof useInvitationCheck>
   waiting?: boolean
   beforeSave: (change: AddressChange) => void
   onUnsaved?: (id: string, unsaved: boolean) => void
@@ -461,11 +488,21 @@ export function UserEmail({
 }) {
   const canEdit = !DEMO_MODE && P.isAdmin() && user.pending && !waiting
   const draft = useSavedDraft(`${user.id}:email`, user.email, EMAIL, 'email', !canEdit)
-  const invitation = useInvitationCheck(user, domains)
   const unresolved = draft.unsaved || !draft.isSaved(draft.text)
   const { send, held, sending } = useHeldRow(user.id, unresolved, onUnsaved)
   const hintId = React.useId()
-  const write = (next: string, email: string | null, choice?: AddressMethod) => {
+  const [checking, setChecking] = useStateS(false)
+  const check = useRefS(0)
+  const cancelCheck = () => {
+    check.current++
+    setChecking(false)
+  }
+  const write = (
+    next: string,
+    email: string | null,
+    choice?: AddressMethod,
+    accessConfirmation?: string,
+  ) => {
     const save = draft.save(next).as('email')
     const patch: UserPatch = { email: next }
     const fields: Partial<SettingsPersonRow> = { email }
@@ -478,24 +515,69 @@ export function UserEmail({
     }
     if (
       !send(save, (sent) =>
-        P.updateUser(user.id, patch, learning(sent, fields, onAccepted), user, domains.required),
+        P.updateUser(
+          user.id,
+          patch,
+          learning(sent, fields, onAccepted),
+          user,
+          domains.required,
+          accessConfirmation,
+        ),
       )
     )
       draft.discard()
   }
-  const commit = (event: React.FocusEvent<HTMLInputElement>) => {
+  const checked = useLatest(
+    (field: HTMLInputElement, previous: ShownPerson, email: string, access: string | null) => {
+      if (
+        !draft.unsaved ||
+        draft.conflict ||
+        user.email !== previous.email ||
+        user.orgId !== previous.orgId ||
+        !invitation.current(email) ||
+        P.refusePausedEdit()
+      )
+        return
+      beforeSave({
+        email,
+        field,
+        access,
+        save: (choice, confirmation) => write(draft.text.trim(), email, choice, confirmation),
+        cancel: draft.discard,
+      })
+    },
+  )
+  const commit = async (event: React.FocusEvent<HTMLInputElement>) => {
     const next = draft.text.trim()
     if (next === '' || draft.isSaved(next)) return draft.showSaved()
     if (!draft.unsaved || draft.conflict || P.refusePausedEdit()) return
     const email = cleanEmail(next)
     if (!email) return write(next, null)
     if (!invitation.current(email)) return
-    beforeSave({
-      email,
-      field: event.currentTarget,
-      save: (choice) => write(next, email, choice),
-      cancel: draft.discard,
-    })
+    const field = event.currentTarget
+    const request = ++check.current
+    setChecking(true)
+    let access: string | null
+    try {
+      access = await convex.query(api.profiles.invitationAccess, {
+        org_id: user.orgId,
+        profile_id: user.id,
+        email: user.email ?? null,
+        new_email: email,
+      })
+    } catch (cause) {
+      if (request !== check.current || !field.isConnected) return
+      const message = cause instanceof ConvexError ? cause.data?.message : null
+      window.showToast?.(
+        typeof message === 'string' ? message : 'Couldn’t check invitation access. Try again.',
+        'error',
+      )
+      if (document.activeElement === document.body) restoreFocus(field)
+      return
+    } finally {
+      if (request === check.current) setChecking(false)
+    }
+    if (request === check.current && field.isConnected) checked(field, user, email, access)
   }
   if (!canEdit) {
     const line = (
@@ -523,7 +605,9 @@ export function UserEmail({
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
         <Input
           value={draft.text}
+          onFocus={cancelCheck}
           onChange={(e) => {
+            cancelCheck()
             if (!unresolved) invitation.begin()
             draft.edit(e.target.value)
           }}
@@ -554,9 +638,11 @@ export function UserEmail({
         <DraftConflictLine draft={draft} text={EMAIL.text} compact />
         {held && !draft.conflict && (
           <p id={hintId} className="mt-1 text-xs text-text-2">
-            {sending || !draft.unsaved
-              ? 'Saving address…'
-              : 'Save the address or clear the field to restore the saved address.'}
+            {checking
+              ? 'Checking invitation access…'
+              : sending || !draft.unsaved
+                ? 'Saving address…'
+                : 'Save the address or clear the field to restore the saved address.'}
           </p>
         )}
       </div>
@@ -702,6 +788,7 @@ export function PlannableHoursInput({
 export function ProjectRightCell({
   user,
   domains,
+  sending,
   addressHeld,
   labelled,
   waiting = false,
@@ -709,20 +796,15 @@ export function ProjectRightCell({
 }: {
   user: ShownPerson
   domains: InviteDomains
+  sending: (on: boolean) => () => void
   addressHeld: boolean
   labelled: boolean
   waiting?: boolean
   onAccepted?: OnAccepted
 }) {
   const box = projectRightBox(user, P.org.projectCreators)
-  // the box shows the newest change at once while its write is on its
-  // way, as the store paints only the signed-in person's own profile, and
-  // the page's read again once that write answered; the page's read holds
-  // an accepted change before the write answers
-  const [sent, setSent] = useStateS<{ on: boolean; write: number } | null>(null)
-  const writes = React.useRef(0)
   const inputId = `can-create-projects-${user.id}`
-  const checked = box === 'locked' || (sent?.on ?? !!user.canCreateProjects)
+  const checked = box === 'locked' || !!user.canCreateProjects
   const grantBlocked = user.pending && (addressHeld || !domains.ready)
   const locked = box === 'locked' || waiting || (!checked && grantBlocked)
   const focus = useAccessFocus(!checked && grantBlocked)
@@ -751,17 +833,10 @@ export function ProjectRightCell({
             onCheckedChange={(next) => {
               const on = next === true
               if (waiting || (on && grantBlocked) || P.refusePausedEdit()) return
-              // the person as the box showed them, with an earlier write's
-              // value while it waits
-              const shown = { ...user, canCreateProjects: sent?.on ?? user.canCreateProjects }
-              const write = ++writes.current
-              setSent({ on, write })
-              // a write that sends nothing settles at once, after this;
-              // an older write's answer leaves the newer one's value
-              const settle = () => setSent((was) => (was?.write === write ? null : was))
+              const settle = sending(on)
               const save = learning({ onSettled: settle }, { can_create_projects: on }, onAccepted)
               const required = on && user.pending ? domains.required : undefined
-              if (!P.updateUser(user.id, { canCreateProjects: on }, save, shown, required)) settle()
+              if (!P.updateUser(user.id, { canCreateProjects: on }, save, user, required)) settle()
               window.showToast?.(
                 on
                   ? `${user.name} can create projects`
@@ -824,6 +899,7 @@ export function UserRoleSelect({
   onAccepted?: OnAccepted
 }) {
   const invitation = useInvitationCheck(user, domains)
+  const deactivating = useRefS(0)
   const value = !user.active
     ? 'inactive'
     : user.orgRole === 'admin'
@@ -860,14 +936,14 @@ export function UserRoleSelect({
         // The viewer guard refuses someone who leads a project or a team;
         // the toast names what to hand over first. Reactivation contributes
         // to the billable user count at the next monthly renewal.
-        if (v === 'inactive')
-          P.updateUser(
-            user.id,
-            { active: false },
-            learning({}, { active: false }, onAccepted),
-            user,
-          )
-        else {
+        if (v === 'inactive') {
+          deactivating.current++
+          const settle = () => {
+            deactivating.current--
+          }
+          const save = learning({ onSettled: settle }, { active: false }, onAccepted)
+          if (!P.updateUser(user.id, { active: false }, save, user)) settle()
+        } else {
           if (addressHeld || !invitation.current()) return
           const patch: UserPatch = {}
           const fields: Partial<SettingsPersonRow> = {}
@@ -884,7 +960,8 @@ export function UserRoleSelect({
             patch.active = true
             fields.active = true
           }
-          P.updateUser(user.id, patch, learning({}, fields, onAccepted), user, domains.required)
+          const expected = deactivating.current ? { ...user, active: false } : user
+          P.updateUser(user.id, patch, learning({}, fields, onAccepted), expected, domains.required)
         }
       }}
       style={{ opacity: disabled ? 0.55 : 1 }}

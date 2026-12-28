@@ -12,6 +12,7 @@ import type { OrgMember } from '../api'
 const api = vi.hoisted(() => ({
   invitePeople: vi.fn(async () => ({})),
   editInvite: vi.fn(async () => ({ sent: null })),
+  invitationAccess: vi.fn(async (): Promise<string | null> => null),
   createOrganization: vi.fn(async () => ({ org_id: 'org-1', invites: [] })),
   suggestAddress: vi.fn(async () => 'northstar'),
   checkPeople: vi.fn(async () => []),
@@ -28,10 +29,16 @@ const api = vi.hoisted(() => ({
   })),
 }))
 vi.mock('../api', () => api)
+const google = { domain: 'xn--bcher-kva.de', method: 'google' }
+let initialDomains: (typeof google)[] | undefined
+let publishDomains: (domains: unknown) => void
+let failDomains: (cause: unknown) => void
 vi.mock('@/lib/convex', async () => ({
   live: (await import('../../store/guard/liveDouble.setup')).liveOver({
-    onUpdate: (_ref: unknown, _args: unknown, next: (domains: unknown) => void) => {
-      next([{ domain: 'xn--bcher-kva.de', method: 'google' }])
+    onUpdate: (_ref, _args, next, fail) => {
+      publishDomains = next
+      failDomains = (cause) => fail?.(cause)
+      if (initialDomains) next(initialDomains)
       return () => {}
     },
   }),
@@ -41,6 +48,7 @@ vi.mock('../convex', () => ({ beginChange: () => () => {} }))
 let root: Root
 let host: HTMLDivElement
 beforeEach(() => {
+  initialDomains = [google]
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   host = document.createElement('div')
   document.body.append(host)
@@ -51,6 +59,7 @@ afterEach(() => {
   host.remove()
   vi.unstubAllGlobals()
   api.editInvite.mockClear()
+  api.invitationAccess.mockReset()
   api.invitePeople.mockClear()
   api.createOrganization.mockClear()
 })
@@ -122,6 +131,9 @@ async function open(email: string, memberFields: Partial<OrgMember> = {}) {
 }
 
 describe('Edit invite', () => {
+  const transfer = () =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Transfer access')
+
   const expected = {
     name: 'Jørn Lie',
     email: 'jorn@xn--bcher-kva.de',
@@ -131,6 +143,149 @@ describe('Edit invite', () => {
     sign_in_method: 'any',
     original_domain_method: 'google',
   }
+
+  it('stops if the original lock has already gone when sign-in settings first arrive', async () => {
+    initialDomains = undefined
+    await open(expected.email, { sign_in_method: 'google', sign_in_locked: true })
+    await act(async () => type(field('Email address'), 'jorn@example.no'))
+    expect(save()?.disabled).toBe(true)
+    await act(async () => publishDomains([]))
+    await act(async () => field('Email address').form?.requestSubmit())
+    expect(api.editInvite).not.toHaveBeenCalled()
+    expect(document.querySelector('[role=alert]')?.textContent).toMatch(/settings changed.*Reload/)
+  })
+
+  it('keeps the original rule across a retry and allows unrelated domain changes', async () => {
+    await open(expected.email)
+    const email = field('Email address')
+    await act(async () => type(email, 'jorn@example.no'))
+    await act(async () => publishDomains([google, { domain: 'pine.test', method: 'microsoft' }]))
+    expect(save()?.disabled).toBe(false)
+    field('Sign-in method').focus()
+    await act(async () => failDomains(new Error('Offline')))
+    expect(save()?.disabled).toBe(true)
+    expect(document.activeElement).toBe(email)
+    initialDomains = []
+    await act(async () => document.querySelector<HTMLButtonElement>('[role=alert] button')?.click())
+    await act(async () => email.form?.requestSubmit())
+    expect(api.editInvite).not.toHaveBeenCalled()
+    expect(document.querySelector('[role=alert]')?.textContent).toMatch(/settings changed.*Reload/)
+    expect(email.value).toBe('jorn@example.no')
+    expect(field('Sign-in method').value).toBe('google')
+  })
+
+  it('stops if the destination rule changed even before the corrected address was typed', async () => {
+    await open('jorn@example.no')
+    await act(async () => publishDomains([]))
+    const email = field('Email address')
+    await act(async () => type(email, 'jorn@Bücher.DE'))
+    await act(async () => email.form?.requestSubmit())
+    expect(api.editInvite).not.toHaveBeenCalled()
+    expect(document.querySelector('[role=alert]')?.textContent).toMatch(/settings changed.*Reload/)
+    expect(save()?.disabled).toBe(true)
+    expect(field('Sign-in method').value).toBe('google')
+  })
+
+  it('stops and returns focus if the destination rule disappears during the address check', async () => {
+    await open('jorn@example.no')
+    const email = field('Email address')
+    await act(async () => type(email, 'jorn@Bücher.DE'))
+    let finish!: () => void
+    api.checkPeople.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve([])
+        }),
+    )
+    await act(async () => email.form?.requestSubmit())
+    await act(async () => publishDomains([]))
+    await act(async () => finish())
+    expect(api.editInvite).not.toHaveBeenCalled()
+    expect(document.querySelector('[role=alert]')?.textContent).toMatch(/settings changed.*Reload/)
+    expect(document.activeElement).toBe(email)
+    expect(email.value).toBe('jorn@Bücher.DE')
+  })
+
+  it('requires a separate transfer after allowing any method and shows both addresses', async () => {
+    api.invitationAccess.mockResolvedValueOnce('reviewed')
+    await open(expected.email)
+    const email = field('Email address')
+    await act(async () => type(email, 'Jorn@EXAMPLE.NO'))
+    await choose(field('Sign-in method'), 'any')
+    const allow = email.form?.querySelector('button[type=submit]')
+    expect(allow?.textContent).toBe('Allow any method')
+    await act(async () => email.form?.requestSubmit())
+    expect(api.editInvite).not.toHaveBeenCalled()
+    expect(api.invitationAccess).toHaveBeenCalledWith({
+      org_id: 'org-1',
+      profile_id: 'seat-1',
+      email: expected.email,
+      new_email: 'jorn@example.no',
+    })
+    expect(email.form?.textContent).toContain(expected.email)
+    expect(email.form?.textContent).toContain('jorn@example.no')
+    expect(email.form?.textContent).toMatch(/project access.*team memberships/i)
+    expect(document.activeElement).toBe(transfer())
+    await act(async () => email.form?.requestSubmit())
+    expect(api.editInvite).not.toHaveBeenCalled()
+    await act(async () => transfer()?.click())
+    expect(api.editInvite).toHaveBeenCalledWith({
+      profile_id: 'seat-1',
+      name: 'Jørn Lie',
+      email: 'jorn@example.no',
+      sign_in_method: 'any',
+      access_confirmation: 'reviewed',
+      expected,
+    })
+    expect(api.invitationAccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the transfer review when the address, name or sign-in method changes', async () => {
+    api.invitationAccess.mockResolvedValue('reviewed')
+    await open('jorn@example.no')
+    const email = field('Email address')
+    await act(async () => type(email, 'jorn@pine.test'))
+    await act(async () => save()?.click())
+    expect(transfer()).toBeDefined()
+    await act(async () => type(email, 'jorn@Bücher.DE'))
+    expect(transfer()).toBeUndefined()
+    expect(field('Sign-in method').disabled).toBe(true)
+    await act(async () => save()?.click())
+    expect(transfer()).toBeDefined()
+    await act(async () => type(field('Name'), 'Jørn Berg'))
+    expect(transfer()).toBeUndefined()
+    await act(async () => type(email, 'jorn@pine.test'))
+    await act(async () => save()?.click())
+    expect(transfer()).toBeDefined()
+    await choose(field('Sign-in method'), 'microsoft')
+    expect(transfer()).toBeUndefined()
+    expect(save()?.disabled).toBe(false)
+    expect(api.editInvite).not.toHaveBeenCalled()
+  })
+
+  it('shows a failed access check and requires fresh review after a refused transfer', async () => {
+    api.invitationAccess
+      .mockRejectedValueOnce(new Error('Could not check access.'))
+      .mockResolvedValueOnce('first')
+      .mockResolvedValueOnce('second')
+    await open('jorn@example.no')
+    await act(async () => type(field('Email address'), 'jorn@pine.test'))
+    await act(async () => save()?.click())
+    expect(document.querySelector('[role=alert]')?.textContent).toBe('Could not check access.')
+    expect(api.editInvite).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(save())
+    await act(async () => save()?.click())
+    api.editInvite.mockRejectedValueOnce(new Error('Access changed.'))
+    await act(async () => transfer()?.click())
+    expect(document.querySelector('[role=alert]')?.textContent).toBe('Access changed.')
+    expect(document.activeElement).toBe(save())
+    await act(async () => save()?.click())
+    expect(api.editInvite).toHaveBeenCalledTimes(1)
+    await act(async () => transfer()?.click())
+    expect(api.editInvite).toHaveBeenLastCalledWith(
+      expect.objectContaining({ access_confirmation: 'second' }),
+    )
+  })
 
   it('checks the original project permission and returns focus to Save on refusal', async () => {
     await open('jorn@example.no', { org_role: 'user', can_create_projects: true })
@@ -254,6 +409,7 @@ describe('Edit invite', () => {
     await act(async () => type(field('Name'), 'Jørn Lie Berg'))
     expect(save()?.disabled).toBe(false)
     await act(async () => save()?.click())
+    expect(api.invitationAccess).not.toHaveBeenCalled()
     expect(api.editInvite).toHaveBeenCalledWith({
       profile_id: 'seat-1',
       name: 'Jørn Lie Berg',

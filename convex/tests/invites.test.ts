@@ -10,6 +10,7 @@ import { api, components, internal } from '../_generated/api'
 import authSchema from '../betterAuth/schema'
 import type { Refusal, RefusalCode } from '../lib/functions'
 import { INVITE_NOT_HELD, INVITE_SENDING, LIMITS } from '../lib/limits'
+import { NAMED_READ } from '../lib/namedPages'
 import { as, expectRefusal, NOW, newT, plantSeat, type T, uuid, withOrg } from './helpers.setup'
 
 async function refused(p: Promise<unknown>, code: RefusalCode, sentence: string): Promise<void> {
@@ -72,6 +73,98 @@ const inviteRows = (t: T) =>
   )
 
 describe('invitations from the app', () => {
+  it('only redirects project access confirmed for the current invitation and destination', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const admin = as(t, f.admin)
+    const org_id = f.org.id
+    const email = 'anna@example.se'
+    const new_email = 'anna.l@example.se'
+    const seat = await plantSeat(t, { org_id, email })
+    const args = { org_id, profile_id: seat.id, email, new_email }
+    const review = async () => {
+      const token = await admin.query(api.profiles.invitationAccess, args)
+      if (token === null) throw new Error('Expected to confirm existing project access')
+      return token
+    }
+    const edit = (access_confirmation?: string, address = new_email) =>
+      admin.mutation(api.profiles.update, {
+        org_id,
+        id: seat.id,
+        patch: { email: address },
+        access_confirmation,
+      })
+    const grant = await t.run((ctx) =>
+      ctx.db.insert('project_access', {
+        project_id: f.hidden.id,
+        profile_id: seat.id,
+        level: 'viewer',
+      }),
+    )
+    await expectRefusal(edit(), 'rule', /Reload.*confirm/)
+    await expectRefusal(as(t, f.user).query(api.profiles.invitationAccess, args), 'forbidden')
+    await expectRefusal(
+      as(t, f.otherAdmin).query(api.profiles.invitationAccess, { ...args, org_id: f.otherOrg.id }),
+      'not_found',
+    )
+    await expectRefusal(
+      admin.query(api.profiles.invitationAccess, { ...args, email: null }),
+      'rule',
+      /invitation.*changed/i,
+    )
+    const viewed = await review()
+    expect(viewed).toMatch(/^[a-f0-9]+$/)
+    await expectRefusal(edit(viewed, 'someone@example.se'), 'rule', /confirm/)
+    await t.run((ctx) => ctx.db.patch(grant, { level: 'user' }))
+    await expectRefusal(edit(viewed), 'rule', /confirm/)
+    const upgraded = await review()
+    await t.run((ctx) => ctx.db.delete(grant))
+    await expectRefusal(edit(upgraded), 'rule', /confirm/)
+    expect(await admin.query(api.profiles.invitationAccess, args)).toBeNull()
+    await t.run((ctx) => ctx.db.patch(f.sub._id, { lead_id: seat.id, archived_at: NOW }))
+    await expectRefusal(edit(), 'rule', /confirm/)
+    const led = await review()
+    await t.run((ctx) => ctx.db.patch(seat._id, { email: 'another@example.se' }))
+    await expectRefusal(edit(led), 'rule', /confirm/)
+    await t.run((ctx) => ctx.db.patch(seat._id, { email }))
+    await edit(led, ' Anna.L@Example.SE ')
+    await flush(t)
+    expect(letters().map((letter) => letter.to)).toEqual([[new_email]])
+    expect(await admin.query(api.people.get, { org_id, id: seat.id })).toMatchObject({
+      person: { email: new_email },
+    })
+  })
+
+  it('refuses an address change when it cannot finish checking invitation access', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const org_id = f.org.id
+    const email = 'anna@example.se'
+    const new_email = 'anna.l@example.se'
+    const { id } = await plantSeat(t, { org_id, email })
+    const admin = as(t, f.admin)
+    const ranges = NAMED_READ.ranges
+    try {
+      NAMED_READ.ranges = 2
+      await expectRefusal(
+        admin.mutation(api.profiles.update, { org_id, id, patch: { email: new_email } }),
+        'rule',
+        /could not finish checking/,
+      )
+      await expectRefusal(
+        admin.query(api.profiles.invitationAccess, { org_id, profile_id: id, email, new_email }),
+        'rule',
+        /could not finish checking/,
+      )
+      await admin.mutation(api.profiles.update, { org_id, id, patch: { email, name: 'Anna' } })
+    } finally {
+      NAMED_READ.ranges = ranges
+    }
+    expect(await admin.query(api.people.get, { org_id, id })).toMatchObject({
+      person: { email, name: 'Anna' },
+    })
+  })
+
   it('emails a person added in Settings, and records it as the system', async () => {
     const t = newAuthT()
     const f = await withOrg(t)

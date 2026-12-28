@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createHash } from 'node:crypto'
-import { getFunctionName } from 'convex/server'
+import { getFunctionName, makeFunctionReference } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act, Profiler, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -32,6 +32,7 @@ import { isTeamSettingsRead, teamSettingsServer } from '../../store/teamSettings
    agent, and Anna, invited at a Unicode domain. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
+const invitationAccess = vi.fn()
 vi.mock('../../lib/convex', async () => ({
   convex: network,
   live: (await import('../../store/guard/liveDouble.setup')).liveOver(network),
@@ -131,8 +132,10 @@ async function load(build: (s: Snapshot) => void = () => {}) {
     () => extra,
   )
   teamReads = teamSettingsServer(() => snap)
+  invitationAccess.mockReset().mockResolvedValue(null)
   network.query.mockImplementation((ref, args) => {
     const name = getFunctionName(ref)
+    if (name === 'profiles:invitationAccess') return invitationAccess(args)
     if (isPeopleSettingsRead(name)) return server.query(name, args)
     if (isTeamSettingsRead(name)) return teamReads.query(name, args)
     return Promise.resolve([])
@@ -248,6 +251,30 @@ async function render(page: () => React.ReactNode) {
 
 /* Renders the Users page. */
 const show = () => render(() => <pages.users.OrgUsersPage setPage={vi.fn()} />)
+
+async function invitationServer(email: string, canCreateProjects = false) {
+  const { as, newT, plantSeat, withOrg } = await import('../../../convex/tests/helpers.setup')
+  const t = newT()
+  const { admin, org } = await withOrg(t)
+  const seat = await plantSeat(t, {
+    org_id: org.id,
+    email,
+    can_create_projects: canCreateProjects || undefined,
+  })
+  const caller = as(t, admin)
+  return async (...writes: Pending[]) => {
+    for (const { name, args } of writes) {
+      await caller.mutation(makeFunctionReference<'mutation'>(name), {
+        ...args,
+        org_id: org.id,
+        id: seat.id,
+      })
+    }
+    const saved = await t.run((ctx) => ctx.db.get(seat._id))
+    if (!saved) throw new Error('Missing invitation')
+    return saved
+  }
+}
 
 function find<T extends Element = HTMLElement>(selector: string, within: ParentNode = container) {
   const element = within.querySelector<T>(selector)
@@ -792,6 +819,7 @@ describe('kept rows', () => {
 
   it('keeps a kept row inactive when a role change follows its deactivation before either answers', async () => {
     await load((s) => s.profiles.push(...people(30)))
+    const apply = await invitationServer('zed@example.test')
     await show()
     await type(find<HTMLInputElement>('input[aria-label="New person name"]'), 'Zed New')
     await type(find<HTMLInputElement>('[data-add-email]'), 'zed@example.test')
@@ -813,21 +841,23 @@ describe('kept rows', () => {
       await settle()
     }
     await choose('inactive')
-    const deactivation = pending.at(-1)
+    const deactivation = pending[1]
     expect(deactivation).toMatchObject({ name: 'profiles:deactivate', args: { id } })
     // the row still shows them active, so the role goes out alone
     await choose('viewer')
-    const update = pending.at(-1)
+    const update = pending[2]
     expect(update).toMatchObject({ name: 'profiles:update', args: { id } })
-    expect(update?.args.patch).toEqual({ org_role: 'viewer' })
-    // the server stores both, then answers them
+    expect(update.args.patch).toEqual({ org_role: 'viewer' })
+    const saved = await act(() => apply(deactivation, update))
+    expect(saved).toMatchObject({ active: false, org_role: 'viewer' })
+    expect(update.args.expected_invitation).toMatchObject({ active: false })
     Object.assign(snap.profiles.find((p) => p.id === id) ?? {}, {
-      active: false,
-      org_role: 'viewer',
+      active: saved.active,
+      org_role: saved.org_role,
     })
     await act(async () => server.rerun())
-    await act(async () => deactivation?.resolve(null))
-    await act(async () => update?.resolve(null))
+    await act(async () => deactivation.resolve(null))
+    await act(async () => update.resolve(null))
     await settle()
     // the kept row shows what the server holds, an inactive Viewer
     expect(keptRows()).toEqual([[id, 'added']])
@@ -2076,7 +2106,7 @@ const action = (label: string) => {
   return button
 }
 
-async function choose(field: HTMLSelectElement, value: SignInMethod) {
+async function choose(field: HTMLSelectElement, value: SignInMethod | 'viewer' | 'inactive') {
   await act(async () => {
     field.focus()
     field.value = value
@@ -2814,6 +2844,200 @@ describe("An invitation's address", () => {
     expect(field.value).toBe('anna@xn--bcher-kva.de')
     expect(remove.disabled).toBe(false)
     expect(remove.textContent).not.toContain('Delete?')
+  })
+
+  it('only transfers existing access to the corrected address after confirmation', async () => {
+    await load()
+    invitationAccess.mockResolvedValue('membership')
+    await show()
+    expect(invitationAccess).not.toHaveBeenCalled()
+    const field = await edit(true, 'Anna@COMPANY.test')
+    expect(pending).toHaveLength(0)
+    expect(invitationAccess).toHaveBeenCalledWith({
+      org_id: store.P.homeOrg,
+      profile_id: 'anna',
+      email: 'anna@xn--bcher-kva.de',
+      new_email: 'anna@company.test',
+    })
+    expect(dialog().textContent).toContain('anna@xn--bcher-kva.de')
+    expect(dialog().textContent).toContain('anna@company.test')
+    expect(dialog().textContent).toMatch(/project access.*team memberships/i)
+    await click(action('Cancel'))
+    expect(field.value).toBe('anna@xn--bcher-kva.de')
+    expect(document.activeElement).toBe(field)
+    expect(pending).toHaveLength(0)
+    await edit(false, 'anna@company.test')
+    await click(action('Transfer access'))
+    expect(pending).toMatchObject([
+      {
+        name: 'profiles:update',
+        args: {
+          patch: { email: 'anna@company.test' },
+          expected_invitation: { new_domain_method: 'microsoft' },
+          access_confirmation: 'membership',
+        },
+      },
+    ])
+    expect(pending[0].args.patch).toEqual({ email: 'anna@company.test' })
+  })
+
+  it('confirms both allowing any method and transferring existing access', async () => {
+    await load()
+    invitationAccess.mockResolvedValue('projects')
+    await show()
+    await act(async () => publishDomains([rule]))
+    await edit()
+    await choose(choice(), 'any')
+    await click(action('Allow any method'))
+    expect(pending).toHaveLength(0)
+    expect(dialog().textContent).toContain('anna@xn--bcher-kva.de')
+    expect(dialog().textContent).toContain('anna@example.test')
+    expect(document.activeElement).toBe(action('Cancel'))
+    await click(action('Transfer access'))
+    expect(pending).toMatchObject([
+      {
+        args: {
+          patch: { email: 'anna@example.test', sign_in_method: 'any' },
+          expected: { sign_in_method: 'google' },
+          access_confirmation: 'projects',
+        },
+      },
+    ])
+    expect(invitationAccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires fresh confirmation after a refused transfer', async () => {
+    await load()
+    invitationAccess.mockResolvedValueOnce('first').mockResolvedValueOnce('changed')
+    await show()
+    const field = await edit()
+    await click(action('Transfer access'))
+    await act(async () =>
+      pending[0].reject(new ConvexError({ code: 'rule', message: 'Access changed' })),
+    )
+    expect(field.value).toBe('anna@example.test')
+    expect(invitationAccess).toHaveBeenCalledTimes(1)
+    await retry(field)
+    expect(pending).toHaveLength(1)
+    await click(action('Transfer access'))
+    expect(pending.map((p) => p.args.access_confirmation)).toEqual(['first', 'changed'])
+  })
+
+  it('ignores a late access check after editing and saves only the new draft without access', async () => {
+    await load()
+    let answer!: (result: string) => void
+    invitationAccess.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    await show()
+    const field = await edit()
+    expect(pending).toHaveLength(0)
+    await act(async () => field.focus())
+    await type(field, 'corrected@example.test')
+    await act(async () => answer('stale'))
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(document.activeElement).toBe(field)
+    await act(async () => field.blur())
+    expect(pending).toMatchObject([{ args: { patch: { email: 'corrected@example.test' } } }])
+    expect(pending[0].args).not.toHaveProperty('access_confirmation')
+  })
+
+  it('keeps the draft on an access check failure and stops on a conflicting address', async () => {
+    await load()
+    let answer!: (result: null) => void
+    invitationAccess
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    await show()
+    const field = await edit()
+    expect(pending).toHaveLength(0)
+    expect(field.value).toBe('anna@example.test')
+    expect(window.showToast).toHaveBeenCalledWith(expect.stringMatching(/check.*access/i), 'error')
+    expect(document.activeElement).toBe(field)
+    await retry(field)
+    invitation().email = 'elsewhere@example.test'
+    await act(async () => server.rerun())
+    await act(async () => answer(null))
+    expect(find('[data-user-row="anna"]').textContent).toContain('elsewhere@example.test')
+    expect(pending).toHaveLength(0)
+  })
+
+  it.each([false, true])(
+    'saves Viewer with a project creation change pending (reversed: %s)',
+    async (reverse) => {
+      await load((s) => {
+        s.orgs[0].project_creators = 'selected'
+      })
+      await show()
+      const box = find('[data-can-create-projects="anna"]')
+      await click(box)
+      if (reverse) {
+        await click(box)
+        invitation().can_create_projects = true
+        await act(async () => server.rerun())
+        await act(async () => pending[0].resolve(null))
+      }
+      await choose(find('[data-user-role="anna"]'), 'viewer')
+      const apply = await invitationServer('anna@xn--bcher-kva.de')
+      const saved = await apply(...pending)
+      expect(saved).toMatchObject({ org_role: 'viewer', active: true })
+      expect(saved.can_create_projects).toBeUndefined()
+      expect(pending.at(-1)?.args.expected_invitation).toMatchObject({
+        can_create_projects: !reverse,
+      })
+    },
+  )
+
+  it('keeps checking a refused address against other changes while deactivation saves', async () => {
+    await load()
+    await show()
+    await edit(false, 'taken@example.test')
+    await refuse()
+    await choose(find('[data-user-role="anna"]'), 'inactive')
+    invitation().active = false
+    invitation().can_create_projects = true
+    await act(async () => server.rerun())
+    await act(async () => pending[1].resolve(null))
+    const field = await edit(false, 'corrected@example.test')
+    expect(pending).toHaveLength(2)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      expect.stringMatching(/invitation.*changed/i),
+      'error',
+    )
+    await retry(field)
+    expect(pending[2].args.expected_invitation).toMatchObject({
+      active: false,
+      can_create_projects: true,
+    })
+  })
+
+  it('saves the first correction after revoking project creation and deactivating a refused invitation', async () => {
+    await load((s) => {
+      s.orgs[0].project_creators = 'selected'
+    })
+    invitation().can_create_projects = true
+    await show()
+    await edit(false, 'taken@example.test')
+    await refuse()
+    await click(find('[data-can-create-projects="anna"]'))
+    await choose(find('[data-user-role="anna"]'), 'inactive')
+    const apply = await invitationServer('anna@xn--bcher-kva.de', true)
+    const saved = await apply(pending[1], pending[2])
+    invitation().active = saved.active
+    invitation().can_create_projects = saved.can_create_projects
+    await act(async () => server.rerun())
+    await act(async () => {
+      pending[1].resolve(null)
+      pending[2].resolve(null)
+    })
+    await edit(false, 'corrected@example.test')
+    expect(pending).toHaveLength(4)
+    expect(pending[3].args.expected_invitation).toMatchObject({
+      active: false,
+      can_create_projects: false,
+    })
+    expect(await apply(pending[3])).toMatchObject({
+      email: 'corrected@example.test',
+      active: false,
+    })
   })
 
   it.each([true, false])('blocks a stale role choice when active becomes %s', async (active) => {

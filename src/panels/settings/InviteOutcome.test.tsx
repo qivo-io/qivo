@@ -42,6 +42,15 @@ let root: Root
 let host: HTMLDivElement
 let toast: ReturnType<typeof vi.fn<(message: string, tone?: string) => void>>
 beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
   toast = vi.fn<(message: string, tone?: string) => void>()
   window.showToast = toast
   network.onUpdate.mockImplementation((_ref, _args, next, fail) => {
@@ -55,6 +64,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  vi.unstubAllGlobals()
   Reflect.deleteProperty(document, 'visibilityState')
 })
 
@@ -75,7 +85,10 @@ async function mount(typed = email) {
   act(() =>
     root.render(
       <TooltipProvider>
-        <InviteOutcome orgId="org-1" seat={seat} email={typed} />
+        <fieldset className="settings-project-invite">
+          <input type="email" data-invite-email />
+          <InviteOutcome orgId="org-1" seat={seat} email={typed} />
+        </fieldset>
       </TooltipProvider>,
     ),
   )
@@ -103,6 +116,19 @@ const push = (rows: Row[] | null) => act(() => network.push(rows))
 const said = () => host.querySelector('[data-invite-outcome]')?.firstChild?.textContent ?? null
 
 describe('the outcome of an invitation from the project form', () => {
+  it('returns focus to the project email field only if the disappearing resend held focus', async () => {
+    await mount()
+    push([row('unsent')])
+    push([row('sending', undefined, AGAIN)])
+    expect(said()).toBeNull()
+    expect(document.activeElement).toBe(document.body)
+    push([row('unsent', undefined, AGAIN)])
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-invite-again]')?.focus())
+    push([])
+    expect(host.querySelector('[data-invite-again]')).toBeNull()
+    expect(document.activeElement).toBe(host.querySelector('[data-invite-email]'))
+  })
+
   it('reads its own seat alone, and nothing while the tab is hidden', async () => {
     const stop = vi.fn()
     network.onUpdate.mockImplementation((_ref, _args, next, fail) => {

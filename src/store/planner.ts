@@ -16549,6 +16549,7 @@ const PLANNER = {
     save: FieldSave,
     shown: PersonShown,
     requiredMethod?: (email: string) => Exclude<SignInMethod, 'any'> | undefined,
+    accessConfirmation?: string,
   ): boolean => {
     // deactivation alone only takes access away, so it goes on while paused,
     // unless every seat is gone
@@ -16730,6 +16731,8 @@ const PLANNER = {
           original_domain_method: requiredMethod?.(shown.email ?? ''),
           new_domain_method: wire.email ? requiredMethod?.(wire.email) : undefined,
         }
+        if (wire.email && accessConfirmation !== undefined)
+          args.access_confirmation = accessConfirmation
       }
       void send(api.profiles.update, args, view, {
         ...(checked.length

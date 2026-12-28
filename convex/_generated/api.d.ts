@@ -214,6 +214,7 @@ import type * as model_fileHolds from "../model/fileHolds.js";
 import type * as model_inboxItems from "../model/inboxItems.js";
 import type * as model_inboxPage from "../model/inboxPage.js";
 import type * as model_inboxReads from "../model/inboxReads.js";
+import type * as model_invitationAccess from "../model/invitationAccess.js";
 import type * as model_issues from "../model/issues.js";
 import type * as model_labelCounts from "../model/labelCounts.js";
 import type * as model_labels from "../model/labels.js";
@@ -509,6 +510,7 @@ declare const fullApi: ApiFromModules<{
   "model/inboxItems": typeof model_inboxItems;
   "model/inboxPage": typeof model_inboxPage;
   "model/inboxReads": typeof model_inboxReads;
+  "model/invitationAccess": typeof model_invitationAccess;
   "model/issues": typeof model_issues;
   "model/labelCounts": typeof model_labelCounts;
   "model/labels": typeof model_labels;

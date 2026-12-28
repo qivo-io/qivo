@@ -477,7 +477,12 @@ type MethodChange = {
   expected: SignInMethod
   email: string
   user: ShownPerson
-  address?: AddressChange & { required?: WorkMethod }
+  address?: AddressChange & {
+    required?: WorkMethod
+    destination?: WorkMethod
+    pickMethod: boolean
+    transfer: boolean
+  }
 }
 
 function PersonSignIn({
@@ -485,11 +490,13 @@ function PersonSignIn({
   answer,
   waiting,
   ctx,
+  addressCheck,
 }: {
   user: ShownPerson
   answer: SettingsPersonRow | null
   waiting: boolean
   ctx: RowContext
+  addressCheck?: ReturnType<typeof useInvitationCheck>
 }) {
   const start = useWorkSignIn()
   const [change, setChange] = useStateS<MethodChange>()
@@ -511,7 +518,7 @@ function PersonSignIn({
       user.pending !== change.user.pending ||
       (change.user.pending && invitationAccessChanged(change.user, user)) ||
       required !== change.address?.required ||
-      (change.address && ctx.domains.required(change.address.email)))
+      (change.address && ctx.domains.required(change.address.email) !== change.address.destination))
   const blocked = !change
     ? null
     : waiting || !ctx.domains.ready
@@ -528,6 +535,7 @@ function PersonSignIn({
   useFocusWhenGone(!blocked || saving, () => cancel.current)
   const shown = useClosingWords(!!change, { change, saving, error: blocked || error })
   const question = shown.change
+  const transfer = question?.address?.transfer
 
   function beforeSave(address: AddressChange) {
     if (!current) {
@@ -535,21 +543,24 @@ function PersonSignIn({
       return
     }
     const method = current === 'any' ? required : current
-    if (!method || ctx.domains.required(address.email)) return address.save()
+    const destination = ctx.domains.required(address.email)
+    const pickMethod = !!method && !destination
+    if (!pickMethod && address.access === null) return address.save()
     setError('')
     setChange({
-      method,
+      method: destination ?? method ?? current,
       expected: current,
       email,
       user,
-      address: { ...address, required },
+      address: { ...address, required, destination, pickMethod, transfer: !pickMethod },
     })
   }
 
-  const emailField = user.orgRole !== 'guest' && (
+  const emailField = addressCheck && user.orgRole !== 'guest' && (
     <UserEmail
       user={user}
       domains={ctx.domains}
+      invitation={addressCheck}
       waiting={waiting}
       beforeSave={beforeSave}
       onUnsaved={ctx.onUnsaved('email')}
@@ -594,9 +605,17 @@ function PersonSignIn({
 
   async function save() {
     if (!change || saving || blocked || P.refusePausedEdit()) return
-    const { method, expected } = change
-    if (change.address) {
-      change.address.save({ method, expected: change.address.required ?? expected })
+    const { method, expected, address } = change
+    if (address) {
+      if (address.access !== null && !address.transfer) {
+        setChange({ ...change, address: { ...address, transfer: true } })
+        restoreFocus(cancel.current)
+        return
+      }
+      address.save(
+        address.pickMethod ? { method, expected: address.required ?? expected } : undefined,
+        address.access ?? undefined,
+      )
       setChange(undefined)
       return
     }
@@ -679,11 +698,24 @@ function PersonSignIn({
           >
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {allowAny ? 'Allow any sign-in method' : `Require ${provider}`} for{' '}
-                {question.address?.email || question.email || user.name}?
+                {transfer ? (
+                  'Transfer access?'
+                ) : (
+                  <>
+                    {allowAny ? 'Allow any sign-in method' : `Require ${provider}`} for{' '}
+                    {question.address?.email || question.email || user.name}?
+                  </>
+                )}
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {question.user.pending && !allowAny ? (
+                {transfer && question.address ? (
+                  <>
+                    Existing project access and team memberships will transfer from{' '}
+                    <bdi className="font-semibold">{question.email || 'this invitation'}</bdi> to{' '}
+                    <bdi className="font-semibold">{question.address.email}</bdi>. Qivo will send a
+                    new invitation to the corrected address.
+                  </>
+                ) : question.user.pending && !allowAny ? (
                   `Qivo will send a new invitation to this address. The recipient must sign in with a ${workAccount}.`
                 ) : question.user.pending ? (
                   'Qivo will send a new invitation to this address. The recipient can sign in with a password, even without a work account.'
@@ -698,7 +730,7 @@ function PersonSignIn({
                 )}
               </AlertDialogDescription>
             </AlertDialogHeader>
-            {question.address && (
+            {question.address && !transfer && (
               <label htmlFor={`${methodId}-address`} className="grid gap-1.5 text-sm">
                 Sign-in method
                 <InviteMethod
@@ -730,11 +762,13 @@ function PersonSignIn({
               >
                 {shown.saving
                   ? 'Saving…'
-                  : allowAny
-                    ? 'Allow any method'
-                    : self
-                      ? `Sign in with ${provider}`
-                      : `Require ${provider}`}
+                  : transfer
+                    ? 'Transfer access'
+                    : allowAny
+                      ? 'Allow any method'
+                      : self
+                        ? `Sign in with ${provider}`
+                        : `Require ${provider}`}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -826,7 +860,15 @@ function UserRow({
   ctx: RowContext
 }) {
   const u = rowShown(id, answer)
+  const addressCheck = useInvitationCheck(u, ctx.domains)
+  const [projectRight, setProjectRight] = useStateS<{ on: boolean } | null>(null)
   if (!u) return null
+  const access = projectRight ? { ...u, canCreateProjects: projectRight.on } : u
+  const sendingRight = (on: boolean) => {
+    const sent = { on }
+    setProjectRight(sent)
+    return () => setProjectRight((latest) => (latest === sent ? null : latest))
+  }
   const waiting = forceWaiting
   const isSelf = id === P.CURRENT_USER
   const lastAdmin = u.orgRole === 'admin' && u.active && (ctx.admins === null || ctx.admins <= 1)
@@ -841,6 +883,12 @@ function UserRow({
           : undefined
   const open = ctx.openKeys === id
   const learn = (fields: Partial<SettingsPersonRow>) => ctx.learn(id, fields)
+  const learnAccess = (fields: Partial<SettingsPersonRow>) => {
+    if (fields.active === false) addressCheck.acceptedReduction('active')
+    if (!fields.org_role && fields.can_create_projects === false)
+      addressCheck.acceptedReduction('canCreateProjects')
+    learn(fields)
+  }
   return (
     <>
       <div
@@ -869,7 +917,14 @@ function UserRow({
               <KeyLineText line={ctx.keyLine(id)} />
             </div>
           ) : (
-            <PersonSignIn key={id} user={u} answer={answer} waiting={waiting} ctx={ctx} />
+            <PersonSignIn
+              key={id}
+              user={u}
+              answer={answer}
+              waiting={waiting}
+              ctx={ctx}
+              addressCheck={addressCheck}
+            />
           )}
           {note && (
             <div data-kept-note className="pl-1.5 text-xs text-text-2 italic">
@@ -901,22 +956,23 @@ function UserRow({
         )}
         {ctx.rightColumn && (
           <ProjectRightCell
-            user={u}
+            user={access}
+            sending={sendingRight}
             domains={ctx.domains}
             addressHeld={ctx.addressHeld(id)}
             labelled={labelled}
             waiting={waiting}
-            onAccepted={learn}
+            onAccepted={learnAccess}
           />
         )}
         <UserRoleSelect
-          user={u}
+          user={access}
           domains={ctx.domains}
           addressHeld={ctx.addressHeld(id)}
           isSelf={isSelf}
           lastAdmin={lastAdmin}
           waiting={waiting}
-          onAccepted={learn}
+          onAccepted={learnAccess}
         />
         <RemoveUserButton user={u} ctx={ctx} blocked={removeBlocked} />
       </div>
@@ -1625,6 +1681,7 @@ export function OrgUsersPage({
                   />
                 ) : (
                   <UserRow
+                    key={id}
                     id={id}
                     answer={answer.person}
                     note={null}

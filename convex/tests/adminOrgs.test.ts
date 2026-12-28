@@ -144,6 +144,13 @@ describe('the operator gate', () => {
     resendInvite: (c) => c.action(api.adminOrgs.resendInvite, { profile_id: 'x' }),
     inviteLink: (c) =>
       c.query(api.adminOrgs.inviteLink, { profile_id: 'x', email: 'x@x.test', at: NOW }),
+    invitationAccess: (c) =>
+      c.query(api.adminOrgs.invitationAccess, {
+        org_id: 'x',
+        profile_id: 'x',
+        email: 'x@x.test',
+        new_email: 'y@x.test',
+      }),
     editInvite: (c) =>
       c.action(api.adminOrgs.editInvite, { profile_id: 'x', name: 'X', email: 'x@x.test' }),
     cancelInvite: (c) => c.mutation(api.adminOrgs.cancelInvite, { profile_id: 'x' }),
@@ -1138,6 +1145,61 @@ describe('one home organization per login', () => {
 })
 
 describe('editInvite', () => {
+  async function confirmAccess(
+    op: Awaited<ReturnType<typeof withOperator>>,
+    org_id: string,
+    profile_id: string,
+    new_email: string,
+  ) {
+    const token = await op.query(api.adminOrgs.invitationAccess, {
+      org_id,
+      profile_id,
+      email: BRIGHTWATER[0].email,
+      new_email,
+    })
+    if (token === null) throw new Error('Expected to confirm existing team access')
+    return token
+  }
+
+  it('requires fresh confirmation to transfer a team membership, leadership and shares', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const f = await withOrg(t)
+    const org_id = f.org.id
+    const { name, email } = BRIGHTWATER[0]
+    const { id: profile_id } = await plantSeat(t, { org_id, name, email })
+    const new_email = 'elin.strand@brightwater.studio'
+    const review = () => confirmAccess(op, org_id, profile_id, new_email)
+    const edit = (access_confirmation?: string) =>
+      op.action(api.adminOrgs.editInvite, {
+        profile_id,
+        name,
+        email: new_email,
+        access_confirmation,
+      })
+    const team_id = f.team.id
+    const member = await t.run((ctx) =>
+      ctx.db.insert('team_members', { profile_id, team_id, is_leader: false }),
+    )
+    const letters = stubMail()
+    await expectRefusal(edit(), 'rule', /Reload.*confirm/)
+    const plain = await review()
+    await t.run((ctx) => ctx.db.patch(member, { is_leader: true }))
+    await expectRefusal(edit(plain), 'rule', /confirm/)
+    const leader = await review()
+    const share = await t.run((ctx) =>
+      ctx.db.insert('project_team_access', { team_id, project_id: f.meta.id, level: 'viewer' }),
+    )
+    await expectRefusal(edit(leader), 'rule', /confirm/)
+    const shared = await review()
+    await t.run((ctx) => ctx.db.patch(share, { level: 'user' }))
+    await expectRefusal(edit(shared), 'rule', /confirm/)
+    expect(await auditFor(t, 'edit_invite')).toEqual([])
+    expect(letters()).toEqual([])
+    expect(await edit(await review())).toEqual({ sent: true })
+    expect(letters().map((letter) => letter.to)).toEqual([[new_email]])
+  })
+
   it('shows the project creation right and refuses to redirect it after a grant', async () => {
     const t = newAuthT()
     const op = await withOperator(t)
@@ -1190,7 +1252,13 @@ describe('editInvite', () => {
     const profile_id = invites[0].profile_id
     const letters = stubMail()
     const corrected = 'elin.strand@brightwater.studio'
-    await op.action(api.adminOrgs.editInvite, { profile_id, name, email: corrected, expected })
+    await op.action(api.adminOrgs.editInvite, {
+      profile_id,
+      name,
+      email: corrected,
+      expected,
+      access_confirmation: await confirmAccess(op, org_id, profile_id, corrected),
+    })
     await expectRefusal(
       op.action(api.adminOrgs.editInvite, { profile_id, name: 'Elin Berg', email, expected }),
       'rule',
@@ -1276,9 +1344,13 @@ describe('editInvite', () => {
     await expectRefusal(op.action(api.adminOrgs.editInvite, edit), 'rule', /sign-in requirement/)
     const read = async () => (await op.action(api.adminPeople.orgDetail, { org_id })).members[0]
     expect(await read()).toMatchObject({ email: BRIGHTWATER[0].email, sign_in_method: 'google' })
-    expect(await op.action(api.adminOrgs.editInvite, { ...edit, sign_in_method: 'any' })).toEqual({
-      sent: true,
-    })
+    expect(
+      await op.action(api.adminOrgs.editInvite, {
+        ...edit,
+        sign_in_method: 'any',
+        access_confirmation: await confirmAccess(op, org_id, edit.profile_id, edit.email),
+      }),
+    ).toEqual({ sent: true })
     expect(await read()).toMatchObject({ email: edit.email, sign_in_method: 'any' })
     expect(letters().map((letter) => letter.to)).toEqual([[edit.email]])
   })
@@ -1309,6 +1381,12 @@ describe('editInvite', () => {
       profile_id: invites[0].profile_id,
       name: BRIGHTWATER[0].name,
       email: 'elin@example.test',
+      access_confirmation: await confirmAccess(
+        op,
+        org_id,
+        invites[0].profile_id,
+        'elin@example.test',
+      ),
     })
     const corrected = await read()
     expect(corrected.sign_in_method).toBe('microsoft')
@@ -1368,6 +1446,12 @@ describe('editInvite', () => {
         profile_id: elin.id,
         name: 'Elin Strand-Berg',
         email: ' Elin.Strand@Brightwater.Studio',
+        access_confirmation: await confirmAccess(
+          op,
+          out.org_id,
+          elin.id,
+          'elin.strand@brightwater.studio',
+        ),
       }),
     ).toEqual({ sent: true })
     expect(letters().map((l) => l.to)).toEqual([['elin.strand@brightwater.studio']])

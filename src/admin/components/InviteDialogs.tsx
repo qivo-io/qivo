@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
@@ -26,6 +27,7 @@ import { billingDate, billingUserPrice, FREE_PLAN_TERMS } from '@/lib/billingDis
 import { pasteIntoEmail, pasteIntoName } from '@/lib/contactPaste'
 import { overLimit } from '@/lib/fieldLimits'
 import { restoreFocus } from '@/lib/focusVisibility'
+import { useFocusWhenGone } from '@/lib/focusWhenGone'
 import { personalMethod, useInviteDomains } from '@/lib/inviteMethods'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { cn } from '@/lib/utils'
@@ -38,6 +40,7 @@ import {
   checkPeople,
   createOrganization,
   editInvite,
+  invitationAccess,
   invitePeople,
   listPlans,
   type OrgMember,
@@ -892,11 +895,20 @@ export function EditInviteDialog({
   const [name, setName] = useState(member.name)
   const [email, setEmail] = useState(member.email ?? '')
   const domains = useInviteDomains(orgId, true)
+  const [opened, setOpened] = useState<typeof domains>()
+  if (!opened && domains.ready) setOpened(domains)
   const initialMethod = personalMethod(member)
   const [choice, setChoice] = useState<SignInMethod>()
-  const originalRule = domains.required(member.email ?? '')
+  const originalRule =
+    member.sign_in_locked && member.sign_in_method !== 'any'
+      ? member.sign_in_method
+      : opened?.required(member.email ?? '')
   const method = choice ?? (initialMethod === 'any' ? (originalRule ?? 'any') : initialMethod)
-  const required = domains.required(email)
+  const required = opened?.required(email)
+  const stale =
+    domains.ready &&
+    (domains.required(member.email ?? '') !== originalRule || domains.required(email) !== required)
+  const current = domains.ready && !stale
   const methodChanged = !required && method !== initialMethod
   const allowAny = !required && method === 'any' && (originalRule ?? initialMethod) !== 'any'
   const [emailLeft, setEmailLeft] = useState(false)
@@ -931,20 +943,46 @@ export function EditInviteDialog({
   const conflict = checkable !== '' && check?.email === checkable ? conflictMessage(check) : ''
   const emailIssue = conflict || (emailLeft ? shapeIssue : '')
   useUpdateBlocker(changed || busy)
-  useEffect(() => setError(''), [name, email, method])
-  const canSave = !busy && domains.ready && changed && !nameIssue && !shapeIssue && !conflict
+  const [transfer, setTransfer] = useState<string | null>(null)
+  useEffect(() => {
+    setError('')
+    setTransfer(null)
+  }, [name, email, method])
+  useEffect(() => {
+    if (!current || conflict) setTransfer(null)
+  }, [current, conflict])
+  const canSave = !busy && current && changed && !nameIssue && !shapeIssue && !conflict
   const submitted = useRef(false)
   const saveButton = useRef<HTMLButtonElement>(null)
+  const emailField = () => document.getElementById(`${ids}-email`)
+  const rulesCurrent = useRef(false)
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (
+      rulesCurrent.current &&
+      !current &&
+      !busy &&
+      (active === document.body || active?.matches(':disabled'))
+    ) {
+      restoreFocus(emailField())
+    }
+    rulesCurrent.current = current
+  }, [current, busy, ids])
+  useFocusWhenGone(!!domains.retry, emailField)
   useEffect(() => {
     if (busy || !submitted.current) return
     submitted.current = false
-    if (error || conflict) {
-      restoreFocus(canSave ? saveButton.current : document.getElementById(`${ids}-email`))
-    }
-  }, [busy, canSave, conflict, error, ids])
+    if (transfer !== null && canSave) saveButton.current?.focus()
+    else if (error || conflict || !current)
+      restoreFocus(canSave ? saveButton.current : emailField())
+  }, [busy, canSave, conflict, current, error, ids, transfer])
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault()
+    if (transfer === null) void save()
+  }
+
+  async function save(confirmation?: string) {
     if (!canSave) return
     submitted.current = true
     const release = beginUpdateBlock()
@@ -952,16 +990,30 @@ export function EditInviteDialog({
     setError('')
     try {
       const unchanged = beginChange()
-      if (emailChanged) {
-        const [result] = await checkPeople([cleanedEmail], orgId)
+      if (emailChanged && confirmation === undefined) {
+        const [[result], access] = await Promise.all([
+          checkPeople([cleanedEmail], orgId),
+          invitationAccess({
+            org_id: orgId,
+            profile_id: member.profile_id,
+            email: member.email,
+            new_email: cleanedEmail,
+          }),
+        ])
         if (result) setCheck(result)
-        if (conflictMessage(result)) return
+        if (conflictMessage(result) || !rulesCurrent.current) return
+        if (access !== null) {
+          unchanged()
+          setTransfer(access)
+          return
+        }
       }
       unchanged()
       await editInvite({
         profile_id: member.profile_id,
         name: cleanedName,
         email: cleanedEmail,
+        ...(confirmation !== undefined && { access_confirmation: confirmation }),
         sign_in_method: methodChanged || allowAny ? method : undefined,
         expected: {
           name: member.name,
@@ -976,6 +1028,7 @@ export function EditInviteDialog({
       })
       await onSaved()
     } catch (cause) {
+      setTransfer(null)
       setError(errorText(cause))
     } finally {
       setBusy(false)
@@ -1038,7 +1091,7 @@ export function EditInviteDialog({
             <InviteMethod
               id={`${ids}-method`}
               value={required ?? method}
-              disabled={busy || !domains.ready}
+              disabled={busy || !current}
               locked={required && 'Required by the email domain.'}
               onChange={setChoice}
             />
@@ -1049,18 +1102,44 @@ export function EditInviteDialog({
             </p>
           </div>
         </div>
-        {error && (
-          <p role="alert" className={ERROR}>
-            {error}
+        {transfer !== null && (
+          <p
+            id={`${ids}-transfer`}
+            className="min-w-0 text-sm text-text-1 [overflow-wrap:anywhere]"
+          >
+            Transfer existing project access and team memberships from{' '}
+            <bdi className="font-semibold">{member.email ?? 'this invitation'}</bdi> to{' '}
+            <bdi className="font-semibold">{cleanedEmail}</bdi>?
+          </p>
+        )}
+        {(stale || error) && (
+          <p role="alert" className={cn(ERROR, 'min-w-0 [overflow-wrap:anywhere]')}>
+            {stale
+              ? 'Sign-in settings changed. Reload the page and check the invitation before editing it again.'
+              : error}
           </p>
         )}
         <DialogFooter className="border-t border-border pt-5 sm:items-center">
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button ref={saveButton} type="submit" variant="primary" disabled={!canSave}>
-            {busy ? 'Saving…' : allowAny ? 'Allow any method' : 'Save'}
-          </Button>
+          {transfer !== null ? (
+            <Button
+              key="transfer"
+              ref={saveButton}
+              type="button"
+              variant="primary"
+              aria-describedby={`${ids}-transfer`}
+              disabled={!canSave}
+              onClick={() => save(transfer)}
+            >
+              {busy ? 'Saving…' : 'Transfer access'}
+            </Button>
+          ) : (
+            <Button ref={saveButton} type="submit" variant="primary" disabled={!canSave}>
+              {busy ? 'Saving…' : allowAny ? 'Allow any method' : 'Save'}
+            </Button>
+          )}
         </DialogFooter>
       </form>
     </InviteDialog>

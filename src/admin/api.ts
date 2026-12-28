@@ -150,6 +150,8 @@ export const resendInvite = (profileId: string, email: string): Promise<InviteRe
   runAction(api.adminOrgs.resendInvite, { profile_id: profileId, expected_email: email }).catch(
     mapError,
   )
+export const invitationAccess = (args: FunctionArgs<typeof api.adminOrgs.invitationAccess>) =>
+  convex.query(api.adminOrgs.invitationAccess, args).catch(mapError)
 type InviteEdit = FunctionArgs<typeof api.adminOrgs.editInvite>
 export const editInvite = (input: InviteEdit & { expected: NonNullable<InviteEdit['expected']> }) =>
   runAction(api.adminOrgs.editInvite, input).catch(mapError)

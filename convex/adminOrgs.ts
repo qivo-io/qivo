@@ -10,6 +10,7 @@
  *   invitePeople        more people for an existing organization
  *   resendInvite        another invitation email for a pending seat
  *   inviteLink          the latest unsent invitation for an operator to copy
+ *   invitationAccess    checks for access a corrected address would receive
  *   editInvite          corrects a pending seat and emails new instructions
  *                       when its address or sign-in method changes
  *   cancelInvite        removes a pending seat
@@ -71,6 +72,11 @@ import {
   grantComplimentaryMonths,
 } from './model/billing'
 import { removeProfile } from './model/cascade'
+import {
+  assertInvitationAccess,
+  reviewInvitationAccess,
+  vInvitationAccess,
+} from './model/invitationAccess'
 import { copyNameKey, inlineBudget } from './model/nameKeys'
 import {
   assertNotLastAdmin,
@@ -359,12 +365,19 @@ export const resendInvite = platformAction({
   },
 })
 
+export const invitationAccess = platformQuery({
+  args: { org_id: v.string(), ...vInvitationAccess.fields },
+  returns: v.union(v.string(), v.null()),
+  handler: (ctx, { org_id, ...args }) => reviewInvitationAccess(ctx, org_id, args, 'operator'),
+})
+
 const editFields = {
   profile_id: v.string(),
   name: v.string(),
   email: v.string(),
   sign_in_method: v.optional(vSignInMethod),
   expected: v.optional(v.object({ name: v.string(), ...vExpectedInvitation.fields })),
+  access_confirmation: v.optional(v.string()),
 }
 
 export const updateInvite = internalMutation({
@@ -413,6 +426,7 @@ export const updateInvite = internalMutation({
       patch.email = email
     }
     const method = await editedInvitationMethod(ctx, seat, email, a.sign_in_method)
+    if (emailChanged) await assertInvitationAccess(ctx, seat, email, a.access_confirmation)
     const methodChanged = method !== seat.sign_in_method
     if (methodChanged) patch.sign_in_method = method
     if (Object.keys(patch).length === 0) return { send: false }

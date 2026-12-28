@@ -556,6 +556,13 @@ with **Allow any method**. If the invitation, sign-in settings, active status
 or permission to create projects changed while you were editing, Qivo
 refuses the edit. Reload the page and review the invitation again.
 
+If the invitation already has project access or team memberships, Qivo
+shows the saved address and the new address. Confirm the transfer only
+if the new recipient should inherit that access, including any leadership
+roles. If the access changes before you confirm, review it again.
+When cancelling or resending an invitation, check the address in **People**.
+Qivo stops the request if another admin has since corrected the address.
+
 The last org admin cannot be demoted. The only invited org admin can be cancelled only while
 nobody else is in the organization. Qivo Admin does not invite guests.
 Org admins and project leads invite them from project settings. The audit log of Qivo Admin

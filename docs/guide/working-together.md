@@ -51,8 +51,14 @@ method otherwise. To allow passwords on a work invitation, choose
 **Any method** and confirm with **Allow any method**. Qivo sends one new
 invitation with the updated address and method.
 
+If the invitation already has project access or team memberships, check
+the old and new addresses before you confirm the transfer. The new
+recipient will inherit that access, including any leadership roles.
+If the access changes before you save, Qivo stops the transfer so you
+can review it again.
+
 Save the address before you change the role or sign-in method, activate
-the seat, grant **Can create projects** or resend the invitation. If Qivo
+the seat, grant **Can create projects**, resend or cancel the invitation. If Qivo
 keeps an unsaved address, correct it or clear the field and leave it to
 restore the saved address. You can still choose **Inactive** or take away
 the right to create projects.

@@ -12,10 +12,14 @@ export function invitationAccessChanged(before: PersonShown, now: PersonShown) {
   )
 }
 
-export function useInvitationCheck(user: PersonShown, domains: InviteDomains) {
+export function useInvitationCheck(user: PersonShown | null, domains: InviteDomains) {
   const began = useRef<{ user: PersonShown; domains: InviteDomains } | null>(null)
   function begin() {
-    began.current = user.pending ? { user, domains } : null
+    began.current = user?.pending ? { user, domains } : null
+  }
+  function acceptedReduction(field: 'active' | 'canCreateProjects') {
+    const seen = began.current
+    if (seen) seen.user = { ...seen.user, [field]: false }
   }
   function beginIfNeeded() {
     if (!began.current) begin()
@@ -32,6 +36,7 @@ export function useInvitationCheck(user: PersonShown, domains: InviteDomains) {
     },
   }
   function current(destination?: string) {
+    if (!user) return false
     const seen = began.current
     if (!destination) began.current = null
     if (user.pending && !domains.ready) {
@@ -56,5 +61,5 @@ export function useInvitationCheck(user: PersonShown, domains: InviteDomains) {
     }
     return true
   }
-  return { begin, menu, current }
+  return { begin, menu, current, acceptedReduction }
 }
