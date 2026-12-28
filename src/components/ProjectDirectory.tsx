@@ -642,7 +642,7 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
         </section>
       )}
       {/* while the server would create one (P.orgCreate) */}
-      {!P.homeOrg && P.orgCreate === 'now' && (
+      {!P.homeOrg && (P.orgCreate === 'now' || P.orgCreate === 'confirm_guest') && (
         <Button
           onClick={(e) => {
             const opener = e.currentTarget

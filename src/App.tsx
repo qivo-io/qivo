@@ -226,7 +226,7 @@ function Sidebar({
                 </div>
               </div>
             ) : (
-              P.orgCreate === 'now' && (
+              (P.orgCreate === 'now' || P.orgCreate === 'confirm_guest') && (
                 // a button, so the keyboard reaches it and it reads as one. The
                 // resets after the well's own classes keep its look
                 <Button

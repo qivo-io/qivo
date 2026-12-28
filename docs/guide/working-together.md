@@ -12,7 +12,9 @@ sign in. Choose **Microsoft** to require a Microsoft work or school account
 or **Google** to require a Google Workspace account. The requirement applies
 every time they sign in to this organization. If a
 [company domain rule](./organization-and-team-settings.md#sign-in)
-matches the address, Qivo selects and locks the method.
+matches the address, Qivo selects and locks the method. Personal Gmail
+addresses can't use Google Workspace. Choose **Any method** to let someone
+use a personal Google account.
 
 Choose **Accept invitation** in the email to see the organization and the
 address it invited. If the organization requires a work account, Qivo offers
@@ -29,10 +31,10 @@ When you paste a name together with its address, as a mail program copies
 it, such as `Anna Berg <anna@example.com>`, into the name or the email field,
 Qivo puts the name in the name field and the address in the email field. It
 fills the other field only when that field is empty.
-Qivo checks the address the same way for every sign-in method. Before the
-@ it holds only letters a to z, digits and . _ ' + -. It does not start or end
-with a dot, has no two dots in a row and does not end with an apostrophe. Its
-domain ends in at least two letters a to z, such as .com. A domain such as
+Before the @ the address holds only letters a to z, digits and . _ ' + -.
+It does not start or end with a dot, has no two dots in a row and does not
+end with an apostrophe. Its domain ends in at least two letters a to z,
+such as .com. A domain such as
 bücher.de works. Their seat shows **Invited** until they sign in with that
 address and meet any sign-in requirement, or
 **invitation not sent** or **invitation may not have arrived** when the email
@@ -49,15 +51,21 @@ and the required method.
 [Agents](./administration-guard-rails-and-the-demo.md#agent-users) need no
 email address or invitation.
 
+After someone joins, an organization admin can still change their
+[sign-in requirement](./organization-and-team-settings.md#sign-in)
+in **Users**, including for a guest. This doesn't send another invitation.
+
 To change your name, open **Settings → Account → Profile**, edit **Your name**
-and press **Save**. This updates your existing seats and pending invitations
-across organizations, including your fallback initials. Each affected
-organization records the change. Invitations created afterward use the name
-the inviter enters.
+and press **Save**. This updates your name and fallback initials on existing
+seats and pending invitations where your current sign-in meets the
+organization's requirements. To update the others, sign in with the
+required account and save your name there. Each affected organization
+records the change. Invitations created afterward use the name the
+inviter enters.
 
 An organization admin can rename people and organization agents in
 **Organization → Users**. This changes only that organization's copy.
-Changing your own name again updates all your existing copies.
+Changing your own name again updates the copies your sign-in allows.
 
 To [manage a personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#manage-a-personal-agent),
 open **Settings → Account → MCP access → Personal agents**.
@@ -122,11 +130,16 @@ no workspace is available with your current sign-in, Qivo shows the
 required sign-ins directly. Choose the button for the organization you
 want to open and use the work account with the address shown.
 
-If Qivo says the email already has an account when you try Microsoft,
+If you're waiting to join your company, sign in with the required account
+before you [create a separate organization](./administration-guard-rails-and-the-demo.md#managing-projects-and-accounts).
+If you create your own first, you'll join the company as a guest, even
+if it invited you as an admin.
+
+If Qivo says the email already has an account when you try Microsoft or Google,
 choose **Sign in to your existing account**. Use your usual method and
-verify your email if prompted. Then choose **Sign in with Microsoft** for
-that organization to connect your work or school account with the same
-address. If Qivo asks for a recent sign-in, sign out and back in first.
+verify your email if prompted. Then choose the required provider for that
+organization and use the work account with the same address. If Qivo asks
+for a recent sign-in, sign out and back in first.
 
 ## When someone else changed it first
 
@@ -641,7 +654,8 @@ the task brings it back early. Email-only updates leave it snoozed.
 Automatic retention leaves snoozed rows alone.
 
 **Retention.** In **Settings → Preferences → Inbox → Remove read messages**,
-choose 1, 7, 30 or 90 days, or **Never**. New users start at **7 days**. The
+choose 1, 7, 30 or 90 days, or **Never**. The change applies where your
+current sign-in meets the organization's requirements. New users start at **7 days**. The
 period starts when you read the latest message on a task. A nightly cleanup
 removes expired read rows without removing unread messages, tasks or comments.
 Agents have no settings page, so an agent's read messages are removed after

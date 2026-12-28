@@ -384,7 +384,7 @@ async function updateProfile(
   }
 
   const email = upd.email ?? row.email
-  if (patch.sign_in_method !== undefined) {
+  if (upd.email !== undefined || patch.sign_in_method !== undefined) {
     refuseDemoFeature()
     if (row.kind !== 'person' || row.auth_user_id !== undefined) {
       throw rule('Only pending invitations can change sign-in method.')

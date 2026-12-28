@@ -464,7 +464,7 @@ describe('settingsPage', () => {
           'org_role',
           'pending',
           'plannable_hours',
-          ...(r.pending ? ['sign_in_method'] : []),
+          ...(r.kind === 'person' ? ['sign_in_method'] : []),
         ].sort(),
       )
   })

@@ -182,7 +182,7 @@ it('blocks removal on a failed read or a replaced rule and confirms the current 
   const orgId = await open({ ...defaults, domains: [rule] })
   await click('Remove')
   expect(dialog()?.textContent).toContain('testbed.example')
-  expect(dialog()?.textContent).toContain('invitation')
+  expect(dialog()?.textContent).toContain('Individual sign-in requirements')
   await act(async () => fail(new Error('Connection lost')))
   expect(button('Remove requirement').disabled).toBe(true)
   await act(async () => publish({ ...defaults, domains: [{ ...rule, version: 'second' }] }))
@@ -195,6 +195,28 @@ it('blocks removal on a failed read or a replaced rule and confirms the current 
   await click('Remove requirement')
   expect(removals().map(([, args]) => args)).toEqual([
     { org_id: orgId, domain: 'testbed.example', version: 'second' },
+  ])
+  expect(dialog()).toBeNull()
+})
+
+it('asks before keeping the admin’s work account and blocks a stale confirmation', async () => {
+  const rule = { domain: 'testbed.example', method: 'microsoft' as const, version: 'current' }
+  const settings = { ...defaults, signed_in_with: 'microsoft' as const, domains: [rule] }
+  const orgId = await open(settings)
+  await click('Remove')
+  await act(async () => publish({ ...settings, domains: [{ ...rule, keep_own_method: true }] }))
+  expect(button('Remove requirement').disabled).toBe(true)
+  await click('Cancel')
+  await click('Remove')
+  expect(dialog()?.textContent).toContain('your current Microsoft work account')
+  expect(dialog()?.textContent).toContain('replace your personal tokens')
+  expect(dialog()?.textContent).toContain('reconnect your assistants')
+  const removals = () =>
+    network.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === 'signIn:removeDomain')
+  expect(removals()).toHaveLength(0)
+  await click('Remove and keep Microsoft')
+  expect(removals().map(([, args]) => args)).toEqual([
+    { org_id: orgId, domain: rule.domain, version: rule.version, keep_own_method: true },
   ])
   expect(dialog()).toBeNull()
 })

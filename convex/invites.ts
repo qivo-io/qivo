@@ -23,11 +23,13 @@ import { components, internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import type { ActionCtx, MutationCtx, QueryCtx } from './_generated/server'
 import { internalAction, internalMutation, internalQuery } from './_generated/server'
+import { AUDIT_RETENTION_DAYS } from './auditRetention'
 import { canManageProjectUsers } from './lib/access'
 import { openInviteText, sealInviteText } from './lib/archiveCursorSeal'
 import { deletionBegun } from './lib/billingAccess'
 import { byId } from './lib/db'
 import { isDemoDeployment, refuseDemoFeature } from './lib/demo'
+import { requireSiteUrl } from './lib/deployment'
 import {
   badRequest,
   forbidden,
@@ -73,14 +75,17 @@ type Actor = Infer<typeof vActor>
  * email went out. */
 const CAP_WINDOW_MS = 3_600_000
 
-type InviteTarget = {
+type JoinTarget = {
   seat_id: Id<'profiles'>
-  profile_id: string
   org_id: string
-  org_name: string
   email: string
   sign_in_method: SignInMethod
   has_account: boolean
+}
+
+type InviteTarget = JoinTarget & {
+  profile_id: string
+  org_name: string
   as_guest: boolean
   by?: string
   row?: Id<'platform_audit_log'>
@@ -152,6 +157,28 @@ const isInvitation = (seat: Doc<'profiles'> | null, operator: boolean): seat is 
   seat.active &&
   !(operator && seat.org_role === 'guest')
 
+async function joinTarget(
+  ctx: QueryCtx,
+  seat: Doc<'profiles'>,
+  email: string,
+): Promise<JoinTarget> {
+  const { method } = await signInRequirement(ctx, seat)
+  const account =
+    method === 'any'
+      ? await ctx.runQuery(components.betterAuth.adapter.findOne, {
+          model: 'user',
+          where: [{ field: 'email', value: email }],
+        })
+      : null
+  return {
+    seat_id: seat._id,
+    org_id: seat.org_id,
+    email,
+    sign_in_method: method,
+    has_account: account !== null,
+  }
+}
+
 /* The seats to email. An invitation is an active person seat with an address
  * and no login yet. The operator never emails a guest seat, because org
  * admins and project leads invite guests. With `strict` (an explicit resend
@@ -184,22 +211,10 @@ export const targets = internalQuery({
           if (retained.some((r) => r.detail.email === email && r.detail.sent === true)) continue
         }
       }
-      const { method } = await signInRequirement(ctx, seat)
-      const account =
-        method === 'any'
-          ? await ctx.runQuery(components.betterAuth.adapter.findOne, {
-              model: 'user',
-              where: [{ field: 'email', value: email }],
-            })
-          : null
       out.push({
-        seat_id: seat._id,
+        ...(await joinTarget(ctx, seat, email)),
         profile_id: seat.id,
-        org_id: org.id,
         org_name: org.name,
-        email,
-        sign_in_method: method,
-        has_account: account !== null,
         as_guest:
           seat.org_role === 'guest' ||
           (await homeElsewhere(ctx, email, seat.org_id, seat)) !== null,
@@ -287,10 +302,10 @@ export const settle = internalMutation({
   },
 })
 
-async function joinUrl(target: InviteTarget) {
+async function joinUrl(target: JoinTarget) {
   const page = target.sign_in_method !== 'any' || target.has_account ? 'signin' : 'signup'
   const token = await sealInviteText([target.seat_id, target.org_id, target.email].join('\n'))
-  return `${process.env.SITE_URL}/app#${page}?invite=${token}`
+  return `${requireSiteUrl()}/app#${page}?invite=${token}`
 }
 
 export const landing = inviteLandingQuery({
@@ -453,6 +468,28 @@ async function newestSend(
     if ((row as SendRow).detail.email === email) return row as SendRow
   }
   return undefined
+}
+
+export async function unsentInviteLink(
+  ctx: QueryCtx,
+  { profile_id, email, at }: { profile_id: string; email: string; at: string },
+): Promise<string> {
+  const seat = await byId(ctx, 'profiles', profile_id)
+  if (!isInvitation(seat, true) || seat.email !== email) throw notFound('invitation not found')
+  const send = await newestSend(ctx, profile_id, email)
+  const now = Date.now()
+  if (
+    !send ||
+    send.ts !== at ||
+    send.detail.sent !== false ||
+    deliveryOf(send, now) === 'sending' ||
+    Date.parse(at) < now - AUDIT_RETENTION_DAYS * 86_400_000 ||
+    (await deletionBegun(ctx, seat.org_id)) ||
+    !(await byId(ctx, 'organizations', seat.org_id))
+  ) {
+    throw notFound('invitation not found')
+  }
+  return joinUrl(await joinTarget(ctx, seat, email))
 }
 
 /** One pending seat's invitation email, as deliveries() reports it, with

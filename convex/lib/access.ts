@@ -2334,14 +2334,27 @@ export async function personalOwnerAccess(
   ctx: QueryCtx,
   profile: Doc<'profiles'>,
   now: number,
-  key?: Doc<'agent_keys'>,
+  key: Doc<'agent_keys'>,
 ): Promise<'allowed' | 'deactivated' | 'denied' | 'revoked'> {
-  if (key && key.personal_owner_id !== profile.personal_owner_id) return 'denied'
+  if (key.personal_owner_id !== profile.personal_owner_id) return 'denied'
   if (profile.personal_owner_id === undefined) return 'allowed'
-  if (key && key.org_id !== profile.org_id) return 'denied'
+  if (key.org_id !== profile.org_id) return 'denied'
+  return machineSignInAccess(ctx, profile, now, key.sign_in_version)
+}
+
+export async function machineSignInAccess(
+  ctx: QueryCtx,
+  profile: Doc<'profiles'>,
+  now: number,
+  signInVersion: string | undefined,
+): Promise<'allowed' | 'deactivated' | 'denied' | 'revoked'> {
+  if (profile.personal_owner_id === undefined) {
+    if (profile.kind === 'agent') return 'allowed'
+    return (await signInRequirement(ctx, profile)).version === signInVersion ? 'allowed' : 'revoked'
+  }
   const owner = await personalOwnerIncludingInactive(ctx, profile)
   if (!owner?.auth_user_id) return 'denied'
-  if (key && !(await credentialSignInCurrent(ctx, key, owner))) return 'revoked'
+  if ((await signInRequirement(ctx, owner)).version !== signInVersion) return 'revoked'
   const login = await findAuthUser(ctx, owner.auth_user_id)
   if (login === null || loginBanned(login, now)) return 'denied'
   return profile.active && owner.active ? 'allowed' : 'deactivated'
@@ -2351,7 +2364,7 @@ export async function personalOwnerAllowsAccess(
   ctx: QueryCtx,
   profile: Doc<'profiles'>,
   now: number,
-  key?: Doc<'agent_keys'>,
+  key: Doc<'agent_keys'>,
 ): Promise<boolean> {
   return (await personalOwnerAccess(ctx, profile, now, key)) === 'allowed'
 }

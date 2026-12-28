@@ -107,11 +107,16 @@ export const attestWorkIdentity = mutation({
 })
 
 export const workIdentity = query({
-  args: sessionArgs,
+  args: { ...sessionArgs, createdAfter: v.optional(v.number()) },
   returns: v.union(v.null(), v.object({ provider: workProvider, company: v.string() })),
-  handler: async (ctx, { sessionId, userId }) => {
+  handler: async (ctx, { sessionId, userId, createdAfter }) => {
     const live = await eligibleSession(ctx, sessionId, userId)
     if (!live?.user.emailVerified || !live.session.workSignIn) return null
+    if (
+      createdAfter !== undefined &&
+      !(live.session.createdAt > createdAfter && live.session.createdAt <= Date.now())
+    )
+      return null
     const proof = live.session.workSignIn
     const account = await ctx.db.get(proof.account)
     if (account?.userId !== userId || account.providerId !== proof.provider) return null
@@ -139,12 +144,18 @@ export const linkMicrosoft = mutation({
         q.eq('accountId', accountId).eq('providerId', 'microsoft'),
       )
       .unique()
-    if (owner) return owner.userId === userId
+    if (owner) {
+      if (owner.userId !== userId) return false
+      if (owner.microsoftTenantId !== undefined) return owner.microsoftTenantId === company
+      await ctx.db.patch(owner._id, { microsoftTenantId: company })
+      return true
+    }
     if (freshAge !== 0 && Date.now() - live.session.createdAt >= freshAge * 1_000)
       return 'stale' as const
     const existing = await ctx.db
       .query('account')
       .withIndex('providerId_userId', (q) => q.eq('providerId', 'microsoft').eq('userId', userId))
+      .filter((q) => q.eq(q.field('microsoftTenantId'), company))
       .first()
     if (existing) return false
     const now = Date.now()

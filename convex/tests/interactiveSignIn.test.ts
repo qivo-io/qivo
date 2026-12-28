@@ -136,7 +136,7 @@ it('keeps an invited admin’s home until a work session claims and pins its dir
   expect(await password.query(api.identity.companyOrganizationStatus)).toBe('none')
   expect(await password.query(api.workspace.root, {})).toEqual({
     deleting: false,
-    create: 'blocked',
+    create: 'confirm_guest',
   })
   await expectRefusal(password.mutation(api.identity.createOrganization, { name: 'Next' }), 'rule')
 
@@ -149,7 +149,7 @@ it('keeps an invited admin’s home until a work session claims and pins its dir
   expect(await password.query(api.workspace.root, {})).toMatchObject({
     myProfileIds: [later.id],
     profiles: [{ org_role: 'guest' }],
-    create: 'blocked',
+    create: 'confirm_guest',
   })
   expect(await google.mutation(api.identity.claimMySeats)).toBe(1)
   expect(await google.query(api.identity.requiredSignIns)).toEqual([])
@@ -165,6 +165,45 @@ it('keeps an invited admin’s home until a work session claims and pins its dir
   expect(await google.query(api.billing.status, { org_id: org.id })).toMatchObject({
     writable: true,
   })
+})
+
+it('lets an invited admin choose a separate home and join the company only as a guest', async () => {
+  const t = newT()
+  const { org, admin, user, team } = await withOrg(t)
+  const [userId] = await plantLogins(t, [{ name: 'Alex', email }])
+  const password = await session(t, userId)
+  await t.run(async (ctx) => {
+    await ctx.db.patch(admin._id, { email, auth_user_id: undefined, accepted_at: undefined })
+    await ctx.db.patch(user._id, { created_at: '2025-12-01T00:00:00.000Z' })
+  })
+  await protectDomain(t, org.id)
+  const create = (accept_guest: boolean) =>
+    password.mutation(api.identity.createOrganization, { name: 'Next', accept_guest })
+  await expectRefusal(create(false), 'rule')
+  const orgId = await create(true)
+  expect(await password.query(api.workspace.root, {})).toMatchObject({
+    create: 'blocked',
+    profiles: [{ org_id: orgId, org_role: 'admin' }],
+  })
+  await expectRefusal(create(true), 'rule', /already belong/)
+  const memberships = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query('team_members')
+        .withIndex('by_profile', (q) => q.eq('profile_id', admin.id))
+        .collect(),
+    )
+  expect(await password.mutation(api.identity.claimMySeats)).toBe(0)
+  expect(await t.run((ctx) => ctx.db.get(admin._id))).toMatchObject({ org_role: 'admin' })
+  expect(await memberships()).toMatchObject([{ team_id: team.id }])
+  const microsoft = await session(t, userId, tenant)
+  expect(await microsoft.mutation(api.identity.claimMySeats)).toBe(1)
+  expect(await t.run((ctx) => ctx.db.get(admin._id))).toMatchObject({
+    auth_user_id: userId,
+    org_role: 'guest',
+  })
+  expect(await memberships()).toEqual([])
+  expect(await t.run((ctx) => ctx.db.get(user._id))).toMatchObject({ org_role: 'admin' })
 })
 
 it('applies the current domain rule to billing and deletion even with a different seat method', async () => {

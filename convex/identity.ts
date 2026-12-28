@@ -259,12 +259,9 @@ export const companyOrganizationStatus = sessionQuery({
   },
 })
 
-/* public.create_organization (0118, minus the cut domain gate): guards in SQL
- * order, then org + admin profile + starter team, returning the org
- * uuid — both client call sites only truthiness-test the result. */
 export const createOrganization = authedMutation({
-  args: { name: v.string() },
-  handler: async (ctx, { name }): Promise<string> => {
+  args: { name: v.string(), accept_guest: v.optional(v.boolean()) },
+  handler: async (ctx, { name, accept_guest }): Promise<string> => {
     refuseDemoFeature()
     const user = await requireLiveAuthUser(ctx)
     // 0118: "the gate every other reader of this address already had"
@@ -272,8 +269,8 @@ export const createOrganization = authedMutation({
     const mine = await seatsOf(ctx, ctx.authUserId)
     require(!mine.some(isHomeSeat), rule('you already belong to an organization'))
     const claimed = new Set(mine.map((seat) => seat.org_id))
-    if (await pendingWorkHome(ctx, user.email, claimed))
-      throw rule('Use your organization’s required sign-in method to accept your invitation.')
+    if ((await pendingWorkHome(ctx, user.email, claimed)) && accept_guest !== true)
+      throw rule('Confirm that you’ll join as a guest when you accept an earlier invitation.')
     const nm = cleanOrgName(name)
     require(nm !== '', rule('the organization needs a name'))
     // the form every seat stores (lib/email.ts), so canonical lookups find it

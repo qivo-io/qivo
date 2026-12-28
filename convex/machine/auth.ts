@@ -13,9 +13,8 @@
  *      on every authenticated request"; the design's 60 s throttle was
  *      rejected by the plan — per-call wins). The same mutation enforces
  *      the profile's shared rate limit and records accepted-request usage.
- *   3. the endpoint internal fn re-asserts the profile via asMachineCaller
- *      (lib/core.ts) — auth runs in a separate query, so the profile can flip
- *      between lookup and dispatch
+ *   3. asMachineCaller checks the profile and its owner's sign-in requirement
+ *      in the endpoint transaction, since both can change after lookup
  *
  * Minting stays client-side / seed-side (convex/tokens.ts — hash-only
  * inserts); usage and rate counters live outside the planner's tables. */
@@ -68,6 +67,7 @@ type AuthFail = 'missing' | 'unknown' | 'revoked' | 'inactive' | 'wrong_kind'
 
 type MachineCredential = {
   profileId: string
+  signInVersion?: string
   orgId: string
   tokenId: string
   rowId: string
@@ -159,6 +159,7 @@ export const lookupCredential = internalQuery({
       ok: true,
       cred: {
         profileId: profile.id,
+        signInVersion: token.sign_in_version,
         orgId: profile.org_id,
         tokenId: token.id,
         rowId: token._id,

@@ -238,7 +238,9 @@ async function settingsRow(
 ): Promise<SettingsPersonRow> {
   return {
     ...personRow(profile),
-    ...(await pendingSignIn(ctx, profile)),
+    ...(profile.kind === 'person' && profile.auth_user_id !== undefined
+      ? { sign_in_method: profile.sign_in_method ?? 'any' }
+      : await pendingSignIn(ctx, profile)),
     email: profile.email ?? null,
     can_create_projects: profile.can_create_projects === true,
     plannable_hours: profile.plannable_hours ?? null,

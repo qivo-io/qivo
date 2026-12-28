@@ -86,6 +86,7 @@ async function grantFor(ctx: QueryCtx, tokenHash: string, resource: string) {
     connectionId: row.id,
     connectionRowId: row._id,
     profileId: profile.id,
+    signInVersion: row.sign_in_version,
     scopes: token.scopes,
     access: credentialAccess({ table: 'oauth_connections', scopes: token.scopes }, profile),
   }

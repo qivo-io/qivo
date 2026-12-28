@@ -30,7 +30,7 @@ const agent = (name: string, id = 'atlas') => ({
   avatar: null,
   portrait: null,
   picture_version: `saved-${id}`,
-  keys: [] as { id: string; name: string; prefix: string }[],
+  keys: [] as { id: string; name: string; prefix: string; signInChanged?: true }[],
 })
 let agents: ReturnType<typeof agent>[]
 let connections: StandInConnection[]
@@ -542,13 +542,30 @@ it('shows a key only after a successful save, sends just its hash and prefix and
   expect(document.body.textContent).not.toContain('Laptop')
 })
 
-it('keeps removal available when all three agents and one agent’s 50 keys are in use', async () => {
-  agents = [agent('Atlas'), agent('Scout', 'scout'), agent('Sage', 'sage')]
-  agents[0].keys = Array.from({ length: 50 }, (_, n) => ({
+function runnerKeys() {
+  return Array.from({ length: 50 }, (_, n) => ({
     id: `key-${n}`,
     name: `Runner ${n}`,
     prefix: `qva_000...${String(n).padStart(5, '0')}`,
   }))
+}
+
+it('explains and allows replacement of all 50 keys disabled by a sign-in change', async () => {
+  agents = [agent('Atlas')]
+  agents[0].keys = runnerKeys().map((key) => ({ ...key, signInChanged: true }))
+  await openSettings()
+  await press('Atlas')
+  const key = document.querySelector('[data-personal-agent="atlas"] li')
+  expect(key?.textContent).toContain('Runner 0')
+  expect(key?.textContent).toContain('Sign-in requirements changed. Create a new key.')
+  expect(key?.textContent).not.toContain('Revoke')
+  await press('New key')
+  expect(dialog()?.textContent).toContain('Create key')
+})
+
+it('keeps removal available when all three agents and one agent’s 50 keys are in use', async () => {
+  agents = [agent('Atlas'), agent('Scout', 'scout'), agent('Sage', 'sage')]
+  agents[0].keys = runnerKeys()
   await openSettings()
   expect(button('Add agent').disabled).toBe(true)
   await press('Atlas')

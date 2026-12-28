@@ -9,6 +9,7 @@
  *                       its first people, in one transaction
  *   invitePeople        more people for an existing organization
  *   resendInvite        another invitation email for a pending seat
+ *   inviteLink          the latest unsent invitation for an operator to copy
  *   editInvite          corrects a pending seat and emails new instructions
  *                       when its address or sign-in method changes
  *   cancelInvite        removes a pending seat
@@ -46,7 +47,7 @@ import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { internalMutation } from './_generated/server'
-import { type InviteResult, sendInvites } from './invites'
+import { type InviteResult, sendInvites, unsentInviteLink } from './invites'
 import { AVATAR_COLORS } from './lib/avatarColors'
 import { markBillingMembershipChanged } from './lib/billableUsers'
 import { byId } from './lib/db'
@@ -333,6 +334,12 @@ export const invitePeople = platformAction({
     )
     return { invites }
   },
+})
+
+export const inviteLink = platformQuery({
+  args: { profile_id: v.string(), email: v.string(), at: v.string() },
+  returns: v.string(),
+  handler: unsentInviteLink,
 })
 
 export const resendInvite = platformAction({

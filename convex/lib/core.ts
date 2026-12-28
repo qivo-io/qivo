@@ -31,6 +31,7 @@
 import { ConvexError } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
+import type { Principal } from '../machine/registry'
 import { type AttachmentJson, attachmentsJson, countedAttachments } from '../model/attachments'
 import {
   assertArchiveReasonRoom,
@@ -71,7 +72,7 @@ import {
   levelRank,
   liveCredentialRow,
   machineAccess,
-  personalOwnerAllowsAccess,
+  machineSignInAccess,
   projectLevelReads,
   projectLevelsForOrg,
   projectLevelsForProfiles,
@@ -154,13 +155,6 @@ import type { EventOwner } from './taskEvents'
 import { INT4_MAX, issueKey, parseIssueRef, UUID } from './taskRefs'
 import { groupRemainingHours, linkShown, parentLink, type Shown } from './workingSet'
 
-/* ------------------------------------------------------------------ caller
- * Uuid convention: machine internal fns take `callerId: v.string()` (the
- * profile uuid the auth query resolved) and `access: vCredentialAccess` (what
- * that credential may do, from lib/access.ts credentialAccess), and start
- * with asMachineCaller. The model layer takes the loaded doc everywhere, so
- * the Caller IS the doc. */
-
 export type Caller = Doc<'profiles'>
 
 /* Sentinel `reason` marks for the auth-to-dispatch race (auth runs in a
@@ -193,16 +187,18 @@ const callerGone = (): ConvexError<Refusal> =>
  * person changes access (lib/access.ts canChangeAccess), so the exception is
  * a person's.
  *
- * A personal agent depends on a second profile and its login. Both must
- * still authorize it at dispatch, even on routes without a project check.
+ * A plain profile id means the credential had no sign-in version. Compare
+ * even then, since a rule may have taken effect after authentication.
+ * Revocation and expiry alone allow an accepted request to finish.
  */
 export async function asMachineCaller(
   ctx: QueryCtx,
-  callerId: string,
+  caller: Principal['callerId'],
   access: CredentialAccess,
   write: 'change' | 'access_removal' = 'change',
 ): Promise<Caller> {
   refuseDemoFeature()
+  const callerId = typeof caller === 'string' ? caller : caller.profileId
   const me = await byId(ctx, 'profiles', callerId)
   if (me === null) {
     // its organization's deletion deleted it after the credential lookup
@@ -211,7 +207,10 @@ export async function asMachineCaller(
   }
   // a deletion that has begun is the reason, whatever the profile's state
   await assertOrgAvailable(ctx, me.org_id)
-  if (!me.active || !(await personalOwnerAllowsAccess(ctx, me, Date.now()))) {
+  const version = typeof caller === 'string' ? undefined : caller.signInVersion
+  const signIn = me.active && (await machineSignInAccess(ctx, me, Date.now(), version))
+  if (signIn === 'revoked') throw callerGone()
+  if (signIn !== 'allowed') {
     throw new ConvexError<Refusal>({
       code: 'forbidden',
       message: 'this agent has been deactivated',

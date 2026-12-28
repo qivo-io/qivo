@@ -3996,7 +3996,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       workIdentity: FunctionReference<
         "query",
         "internal",
-        { sessionId: string; userId: string },
+        { createdAfter?: number; sessionId: string; userId: string },
         null | { company: string; provider: "google" | "microsoft" },
         Name
       >;

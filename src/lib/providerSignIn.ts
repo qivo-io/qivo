@@ -14,7 +14,13 @@ export const PROVIDER_SIGN_IN_MS = 10 * 60_000
 
 type Provider = 'azure' | 'google'
 export type WorkAttempt = 'linkMicrosoft' | 'google' | 'microsoft'
-type Pending = { value: string; at: number; provider?: Provider; work?: WorkAttempt }
+type Pending = {
+  value: string
+  at: number
+  provider?: Provider
+  work?: WorkAttempt
+  switchTicket?: string
+}
 type AuthClient = ReturnType<typeof createAuthSession>['authClient']
 
 /** Starts a Google or Microsoft sign-in in this browser, in place of any
@@ -27,6 +33,7 @@ export function startProviderSignIn(
   returnURL: string,
   provider?: Provider,
   work?: WorkAttempt,
+  switchTicket?: string,
 ): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const pending: Pending = {
@@ -34,6 +41,7 @@ export function startProviderSignIn(
     at: Date.now(),
     provider,
     work,
+    switchTicket,
   }
   localStorage.setItem(PENDING_KEY, JSON.stringify(pending))
   if (window.qivoDesktop) return returnURL
@@ -55,6 +63,10 @@ function readPending(): Pending | null {
       ? {
           value: pending.value,
           at: pending.at,
+          switchTicket:
+            'switchTicket' in pending && typeof pending.switchTicket === 'string'
+              ? pending.switchTicket
+              : undefined,
           work:
             'work' in pending &&
             (pending.work === 'linkMicrosoft' ||
@@ -73,11 +85,12 @@ function readPending(): Pending | null {
   }
 }
 
-export function returningWorkSignIn(url: URL): WorkAttempt | undefined {
+export function returningWorkSignIn(url: URL) {
   const pending = readPending()
-  if (!pending) return
+  if (!pending?.work) return
   const carried = url.searchParams.get(SIGN_IN_PARAM)
-  if (carried === (window.qivoDesktop ? null : pending.value)) return pending.work
+  if (carried === (window.qivoDesktop ? null : pending.value))
+    return { work: pending.work, switchTicket: pending.switchTicket }
 }
 
 function forgetPending() {

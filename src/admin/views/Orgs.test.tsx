@@ -18,7 +18,7 @@ const ORG: OrgRow = {
   plan: null,
   seats: null,
   renewal_date: null,
-  member_count: 2,
+  member_count: 3,
   guest_count: 0,
   login_count: 1,
   team_count: 0,
@@ -32,6 +32,21 @@ const DETAIL: OrgDetail = {
   org: { id: ORG.id, name: ORG.name, created_at: ORG.created_at },
   billing: null,
   members: [
+    {
+      profile_id: 'p-sam',
+      name: 'Sam',
+      email: 'sam@pine.test',
+      org_role: 'user',
+      kind: 'person',
+      active: true,
+      has_login: false,
+      last_sign_in_at: null,
+      banned_until: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+      invite: { sent: false, at: '2026-01-02T00:00:00.000Z' },
+      own_login: false,
+      sign_in_method: 'google',
+    },
     {
       profile_id: 'p-ada',
       name: 'Ada',
@@ -65,8 +80,13 @@ const DETAIL: OrgDetail = {
 }
 
 type Answer = { resolve: (value: unknown) => void; reject: (error: Error) => void }
-const server = vi.hoisted(() => ({ held: new Map<string, Answer | null>() }))
-vi.mock('../../lib/convex', () => ({ convex: { query: () => new Promise(() => {}) } }))
+const server = vi.hoisted(() => ({
+  held: new Map<string, Answer | null>(),
+  query: vi.fn<(ref: Parameters<typeof getFunctionName>[0], args: unknown) => Promise<string>>(
+    () => new Promise(() => {}),
+  ),
+}))
+vi.mock('../../lib/convex', () => ({ convex: { query: server.query } }))
 vi.mock('../convex', () => ({
   sendMutation: vi.fn(),
   beginChange: vi.fn(),
@@ -99,6 +119,7 @@ beforeEach(async () => {
   await act(async () => (row as HTMLElement | undefined)?.click())
 })
 afterEach(() => {
+  server.query.mockReset()
   server.held.clear()
   act(() => root.unmount())
   host.remove()
@@ -138,6 +159,58 @@ async function submitBreakGlass(email: string) {
 }
 
 describe("an organization's page", () => {
+  it('copies the failed invitation for the displayed recipient and never shows the link on failure', async () => {
+    const link = 'https://app.example.test/app#signin?invite=abc123'
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error())
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    server.query.mockResolvedValue(link)
+    const copy = button(people(), 'Copy sign-up link')
+    await act(async () => copy.click())
+    expect(writeText).toHaveBeenCalledWith(link)
+    const [ref, args] = server.query.mock.calls[server.query.mock.calls.length - 1]
+    expect(getFunctionName(ref)).toBe('adminOrgs:inviteLink')
+    expect(args).toEqual({
+      profile_id: 'p-sam',
+      email: 'sam@pine.test',
+      at: '2026-01-02T00:00:00.000Z',
+    })
+    expect(copy.textContent).toBe('Copied')
+    await act(async () => copy.click())
+    expect(people().querySelector('[role="alert"]')?.textContent).toContain('Could not copy')
+    expect(host.innerHTML).not.toContain(link)
+    expect(copy.textContent).toBe('Copy sign-up link')
+  })
+
+  it('leaves the clipboard untouched when the invitation is no longer available', async () => {
+    const writeText = vi.fn()
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    server.query.mockRejectedValueOnce(new Error('invitation not found'))
+    await act(async () => button(people(), 'Copy sign-up link').click())
+    expect(writeText).not.toHaveBeenCalled()
+    expect(people().querySelector('[role="alert"]')?.textContent).toContain('invitation not found')
+  })
+
+  it('starts the clipboard write on click but discards a late link after leaving People', async () => {
+    class Item {
+      data: Record<string, Promise<Blob>>
+      constructor(data: Record<string, Promise<Blob>>) {
+        this.data = data
+      }
+    }
+    const write = vi.fn(async ([item]: Item[]) => {
+      await item.data['text/plain']
+    })
+    vi.stubGlobal('ClipboardItem', Item)
+    vi.stubGlobal('navigator', { clipboard: { write } })
+    let deliver = (_link: string) => {}
+    server.query.mockReturnValueOnce(new Promise((resolve) => (deliver = resolve)))
+    await act(async () => button(people(), 'Copy sign-up link').click())
+    expect(write).toHaveBeenCalledOnce()
+    await act(async () => button(host, '← All organizations').click())
+    await act(async () => deliver('https://app.example.test/app#signin?invite=abc123'))
+    await expect(write.mock.results[0].value).rejects.toThrow()
+  })
+
   it('identifies an inactive agent and its status in People', () => {
     const agent = people().querySelector('[data-person="p-relay"]')
     expect(agent?.textContent).toContain('Agent')

@@ -66,6 +66,14 @@ export async function invitationMethod(
   requested: SignInMethod | undefined,
   previous?: Doc<'profiles'>['sign_in_method'],
 ): Promise<Doc<'profiles'>['sign_in_method']> {
+  if (
+    (requested ?? previous) === 'google' &&
+    (email?.endsWith('@gmail.com') || email?.endsWith('@googlemail.com'))
+  ) {
+    throw rule(
+      `${email} can’t be used for Google Workspace sign-in. Use a work address or choose another sign-in method.`,
+    )
+  }
   if (requested === undefined || requested === (previous ?? 'any')) return previous
   const domain = await signInRequirement(ctx, { org_id, email })
   if (domain.method !== 'any') return previous

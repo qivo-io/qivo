@@ -142,6 +142,8 @@ describe('the operator gate', () => {
       c.action(api.adminOrgs.createOrganization, { name: 'X', people: [] }),
     invitePeople: (c) => c.action(api.adminOrgs.invitePeople, { org_id: 'x', people: [] }),
     resendInvite: (c) => c.action(api.adminOrgs.resendInvite, { profile_id: 'x' }),
+    inviteLink: (c) =>
+      c.query(api.adminOrgs.inviteLink, { profile_id: 'x', email: 'x@x.test', at: NOW }),
     editInvite: (c) =>
       c.action(api.adminOrgs.editInvite, { profile_id: 'x', name: 'X', email: 'x@x.test' }),
     cancelInvite: (c) => c.mutation(api.adminOrgs.cancelInvite, { profile_id: 'x' }),
@@ -494,6 +496,21 @@ describe('createOrganization', () => {
     ])
   })
 
+  it('refuses an initial Google Workspace requirement for an admin with a Gmail address', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    await expectRefusal(
+      op.action(api.adminOrgs.createOrganization, {
+        name: 'Brightwater',
+        sign_in_method: 'google',
+        people: [{ ...BRIGHTWATER[0], email: 'elin@gmail.com' }],
+      }),
+      'rule',
+      /elin@gmail\.com.*Google Workspace/,
+    )
+    expect(await orgCount(t)).toBe(0)
+  })
+
   it('requires the selected provider for initial admins and honors individual invitations', async () => {
     const t = newAuthT()
     const op = await withOperator(t)
@@ -591,6 +608,69 @@ describe('createOrganization', () => {
       true,
       true,
     ])
+  })
+})
+
+describe('inviteLink', () => {
+  async function failedInvite() {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const { org_id, invites } = await op.action(api.adminOrgs.createOrganization, {
+      name: 'Brightwater',
+      sign_in_method: 'microsoft',
+      people: [BRIGHTWATER[0]],
+    })
+    const { profile_id, email } = invites[0]
+    const detail = await op.action(api.adminPeople.orgDetail, { org_id })
+    const args = { profile_id, email, at: detail.members[0].invite?.at ?? '' }
+    return { t, op, org_id, args }
+  }
+
+  it('opens the unsent invitation with its address, organization and live sign-in requirement', async () => {
+    const { t, op, org_id, args } = await failedInvite()
+    const before = await auditFor(t, 'invite_email')
+    const link = await op.query(api.adminOrgs.inviteLink, args)
+    const [page, token] = link.split('?invite=')
+    expect(page).toBe(`${process.env.SITE_URL}/app#signin`)
+    const landing = () => t.query(api.invites.landing, { token })
+    expect(await landing()).toEqual({
+      org_id,
+      org_name: 'Brightwater',
+      email: 'elin@brightwater.studio',
+      sign_in_method: 'microsoft',
+    })
+    expect(await auditFor(t, 'invite_email')).toEqual(before)
+    await op.action(api.adminOrgs.editInvite, {
+      profile_id: args.profile_id,
+      email: args.email,
+      name: BRIGHTWATER[0].name,
+      sign_in_method: 'google',
+    })
+    expect((await landing())?.sign_in_method).toBe('google')
+    await op.mutation(api.adminOrgs.cancelInvite, { profile_id: args.profile_id })
+    expect(await landing()).toBeNull()
+    await expectRefusal(op.query(api.adminOrgs.inviteLink, args), 'not_found')
+  })
+
+  it('refuses stale addresses, old attempts and successfully resent invitations', async () => {
+    const { op, org_id, args } = await failedInvite()
+    const copy = (changes: Partial<typeof args>) =>
+      op.query(api.adminOrgs.inviteLink, { ...args, ...changes })
+    await expectRefusal(copy({ email: 'old@brightwater.studio' }), 'not_found')
+    await expectRefusal(copy({ at: '2025-01-01T00:00:00.000Z' }), 'not_found')
+    stubMail()
+    await op.action(api.adminOrgs.resendInvite, { profile_id: args.profile_id })
+    const detail = await op.action(api.adminPeople.orgDetail, { org_id })
+    expect(detail.members[0].invite?.sent).toBe(true)
+    await expectRefusal(copy({ at: detail.members[0].invite?.at }), 'not_found')
+  })
+
+  it('refuses an expired attempt even before the audit cleanup runs', async () => {
+    const { t, op, args } = await failedInvite()
+    const [attempt] = await auditFor(t, 'invite_email')
+    const at = '2000-01-01T00:00:00.000Z'
+    await t.run((ctx) => ctx.db.patch(attempt._id, { ts: at }))
+    await expectRefusal(op.query(api.adminOrgs.inviteLink, { ...args, at }), 'not_found')
   })
 })
 

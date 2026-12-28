@@ -85,7 +85,6 @@ import {
   type ArchiveState,
   type CredentialAccess,
   type GrantLevel,
-  vCredentialAccess,
   vGrantLevel,
 } from '../lib/enums'
 import { badRequest, notFound, type Refusal, rule } from '../lib/functions'
@@ -166,6 +165,7 @@ import {
 } from '../model/projects'
 import { ACCESS_PUT_FIELDS, HELD_TASKS_FIELDS } from './bodyFields'
 import type { TOOLS } from './mcp'
+import { vPrincipal } from './registry'
 import type { ROUTES, route as restRoute } from './rest'
 import {
   cursorPaging,
@@ -1189,7 +1189,7 @@ async function mcpSubject(
  * access, its lead, settings, milestones and grants, and for a project they
  * only manage neither milestones nor completion (projectDetailJson). */
 export const mcpGetProject = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, project: v.string() },
+  args: { ...vPrincipal, project: v.string() },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const project = await mcpManaged(ctx, me, a.project)
@@ -1203,8 +1203,7 @@ export const mcpGetProject = internalQuery({
  * the cursor first (milestoneRows and grantRows). */
 export const mcpProjectRelated = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     list: v.union(v.literal('milestones'), v.literal('user_grants'), v.literal('team_grants')),
     limit: v.optional(v.number()),
@@ -1230,8 +1229,7 @@ export const mcpProjectRelated = internalQuery({
 /* create_project: a project, or a sub-project under `parent`. */
 export const mcpCreateProject = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     name: v.string(),
     parent: v.optional(v.string()),
     lead_id: v.optional(v.string()),
@@ -1259,8 +1257,7 @@ export const mcpCreateProject = internalMutation({
  * tasks take, is refused before this runs (mcp.ts validateArgs). */
 export const mcpUpdateProject = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     name: v.optional(v.string()),
     description: v.optional(v.string()),
@@ -1288,8 +1285,7 @@ export const mcpUpdateProject = internalMutation({
  * in the app. */
 export const mcpSetProjectAccess = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     user_id: v.optional(v.string()),
     team_id: v.optional(v.string()),
@@ -1342,8 +1338,7 @@ export const mcpSetProjectAccess = internalMutation({
 /* set_milestone: add a milestone, or rename or move one. */
 export const mcpSetMilestone = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     milestone: v.optional(v.string()),
     name: v.optional(v.string()),
@@ -1392,8 +1387,7 @@ export const mcpSetMilestone = internalMutation({
 /* delete_milestone: remove one milestone. */
 export const mcpDeleteMilestone = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     project: v.string(),
     milestone: v.string(),
     expected: v.optional(vExpected),
@@ -1444,7 +1438,7 @@ const vRestPaging = {
  * milestones of a project the caller reads, `{next_cursor, milestones}`
  * (milestoneRows). An empty cursor is taken as absent. */
 export const restListMilestones = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), ...vRestPaging },
+  args: { ...vPrincipal, ref: v.string(), ...vRestPaging },
   handler: async (ctx, a): Promise<{ next_cursor: string | null; milestones: MilestoneJson[] }> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const paging = cursorPaging(LIMITS.listMilestones, 'milestones', {
@@ -1460,7 +1454,7 @@ export const restListMilestones = internalQuery({
 /* GET /v1/projects/{ref}/access/users: one page of the user grants of a
  * project the caller reads or manages, `{next_cursor, user_grants}`. */
 export const restListUserGrants = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), ...vRestPaging },
+  args: { ...vPrincipal, ref: v.string(), ...vRestPaging },
   handler: async (ctx, a): Promise<{ next_cursor: string | null; user_grants: GrantJson[] }> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const paging = cursorPaging(LIMITS.listUserGrants, 'user grants', {
@@ -1476,7 +1470,7 @@ export const restListUserGrants = internalQuery({
 /* GET /v1/projects/{ref}/access/teams: one page of the team grants of a
  * project the caller reads or manages, `{next_cursor, team_grants}`. */
 export const restListTeamGrants = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), ...vRestPaging },
+  args: { ...vPrincipal, ref: v.string(), ...vRestPaging },
   handler: async (ctx, a): Promise<{ next_cursor: string | null; team_grants: GrantJson[] }> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const paging = cursorPaging(LIMITS.listTeamGrants, 'team grants', {
@@ -1552,7 +1546,7 @@ async function restSubject(
 
 /* POST /v1/projects {name, parent?, lead_id?, description?}. */
 export const restCreateProject = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, keyName: vKeyName, body: v.string() },
+  args: { ...vPrincipal, keyName: vKeyName, body: v.string() },
   handler: async (ctx, a) => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const b = needJson(a.body)
@@ -1586,8 +1580,7 @@ export const restCreateProject = internalMutation({
  * any other unknown field after them. */
 export const restUpdateProject = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     body: v.string(),
@@ -1651,8 +1644,7 @@ export const restUpdateProject = internalMutation({
  * default. Both routes check the body before they resolve the path, so a
  * bad body answers 400 whatever the path names. */
 const vRestAccessArgs = {
-  callerId: v.string(),
-  access: vCredentialAccess,
+  ...vPrincipal,
   keyName: vKeyName,
   ref: v.string(),
   subject: v.string(),
@@ -1756,8 +1748,7 @@ function milestoneFields(
 /* POST /v1/projects/{ref}/milestones {name, date}. */
 export const restAddMilestone = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     body: v.string(),
@@ -1782,8 +1773,7 @@ export const restAddMilestone = internalMutation({
 /* PATCH /v1/projects/{ref}/milestones/{id} {name?, date?}. */
 export const restUpdateMilestone = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     milestone: v.string(),
@@ -1822,8 +1812,7 @@ export const restUpdateMilestone = internalMutation({
  * cannot bring a milestone back. */
 export const restDeleteMilestone = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     milestone: v.string(),

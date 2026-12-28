@@ -4,7 +4,7 @@
    role control and no invitation actions. A signed-in guest keeps Recovery
    link and Ban. */
 import { UserPlus } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -23,11 +23,11 @@ import {
   cancelInvite,
   fmtWhen,
   type InviteRole,
+  inviteLink,
   isBanned,
   type OrgMember,
   resendInvite,
   setMemberRole,
-  signupLink,
 } from '../api'
 import type { BeginRecoveryLink } from '../recoveryLink'
 import { Badge, ConfirmAction, StableLabel } from '../ui'
@@ -202,8 +202,13 @@ function PersonRow({
 }) {
   const [busy, setBusy] = useState('')
   const [pendingRole, setPendingRole] = useState<InviteRole | null>(null)
-  const link = signupLink()
-  const { copy, copied } = useLinkCopy(link)
+  const { profile_id, email } = m
+  const at = m.invite?.at
+  const getLink = useCallback(async () => {
+    if (!email || !at) throw new Error('Invitation not found.')
+    return inviteLink({ profile_id, email, at })
+  }, [profile_id, email, at])
+  const { copy, copied } = useLinkCopy(getLink)
   const rowRef = useRef<HTMLTableRowElement>(null)
   /* A write disables the row's controls, which drops keyboard focus. These
      remember the focused control to return to afterwards, and where to go
@@ -236,7 +241,7 @@ function PersonRow({
     setBusy(label)
     onError('')
     work()
-      .then(() => onChanged())
+      .then(() => (label === 'copy' ? undefined : onChanged()))
       .catch((cause: Error) => onError(cause.message))
       .finally(() => {
         setBusy('')
@@ -246,8 +251,7 @@ function PersonRow({
   }
 
   const copyLink = () => {
-    onError('')
-    void copy(() => onError(`Could not copy. The sign-up link is ${link}.`))
+    run('copy', () => copy(() => onError('Could not copy. Allow clipboard access and try again.')))
   }
 
   const pending = m.kind === 'person' && !m.has_login && m.active && m.org_role !== 'guest'
@@ -295,7 +299,7 @@ function PersonRow({
         ) : (
           pending && (
             <span className="inline-flex flex-wrap justify-end gap-2">
-              {m.invite && !m.invite.sent && (
+              {email && m.invite && !m.invite.sent && (
                 <Button
                   type="button"
                   size="sm"
@@ -304,8 +308,8 @@ function PersonRow({
                   onClick={copyLink}
                 >
                   <StableLabel
-                    labels={['Copy sign-up link', 'Copied']}
-                    current={copied ? 'Copied' : 'Copy sign-up link'}
+                    labels={['Copy sign-up link', 'Copying…', 'Copied']}
+                    current={busy === 'copy' ? 'Copying…' : copied ? 'Copied' : 'Copy sign-up link'}
                   />
                 </Button>
               )}

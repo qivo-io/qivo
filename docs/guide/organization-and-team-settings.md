@@ -37,19 +37,25 @@ description images included.
 
 ## Sign-in
 
-By default, existing organizations allow **Any method**. To require a work
-account for one person, choose a [sign-in method on their invitation](./working-together.md#who-a-person-is).
-To cover current members, guests and future invitees with a company email
-domain, set a rule for that domain.
+By default, existing organizations allow **Any method**. An organization
+admin can choose a [sign-in method on an invitation](./working-together.md#who-a-person-is)
+or change it after the person joins.
 
-The rule takes effect immediately. Tell affected people they'll need to
-replace their personal access tokens and personal agent keys and reconnect
-their assistants for this organization. Removing the rule won't restore
-those credentials. Organization agent keys keep working.
+For a member or guest, open **Settings → Organization → Users**. Find the
+person, change **Sign-in method** and confirm.
 
-As an organization admin, open **Settings → Organization → General →
-Sign-in**. Under **Require a method for an email domain**, choose the
-provider. If prompted, sign in to Qivo with that work account first.
+- Choose **Microsoft** to require a work or school account or **Google**
+  to require a Google Workspace account. If you're changing your own method,
+  Qivo verifies that you can sign in with the selected work account before
+  saving the change. Sign in with it if prompted.
+- Choose **Any method** and confirm with **Allow any method** to let the
+  person sign in with a password even without a work account.
+
+A domain rule takes priority and locks the choice for everyone with a
+matching address, including guests and future invitees. To set one, open
+**Settings → Organization → General → Sign-in**. Under **Require a method
+for an email domain**, choose the provider. If prompted, sign in to Qivo
+with that work account first.
 
 - **Microsoft**. Use your work or school account. Enter the email domain,
   for example `example.com`, choose **Require Microsoft** and confirm.
@@ -63,17 +69,24 @@ provider. If prompted, sign in to Qivo with that work account first.
 You don't need to change your domain's DNS records or grant additional
 permissions. The rule applies only in this Qivo organization. People still
 need invitations to join. The domain must match the part after `@` exactly,
-so `example.com` leaves `sales.example.com` unchanged. Guests with other
-addresses can use any method unless their invitation requires one.
+so `example.com` leaves `sales.example.com` unchanged.
 
-The rule overrides any method chosen on an invitation. Everyone it covers
-must [use their work account](./working-together.md#required-sign-ins)
-each time they sign in, including anyone who signed in another way and
-needs to regain access.
+Requiring a work account for a person or domain takes effect immediately.
+Tell affected people to [sign in with the required account](./working-together.md#required-sign-ins)
+and [reconnect their assistants](./automation-ai-the-rest-api-and-the-mcp-server.md).
+They must also replace any personal access tokens and personal agent keys
+for this organization. Allowing **Any method** keeps current credentials
+working but won't restore old ones. Organization agent keys keep working.
 
-To stop requiring a method, choose **Remove** beside the domain, then
-**Remove requirement**. Any method set on a person's invitation applies
-again.
+To remove a domain rule, choose **Remove** beside the domain, then
+**Remove requirement**. Individual requirements apply again. People who
+now need a different provider or company account must replace their
+personal credentials and reconnect assistants.
+
+If your own earlier requirement would lock you out, the confirmation
+explains that Qivo will keep your current work account as your individual
+requirement. You keep access, but you must replace your personal
+credentials and reconnect assistants.
 
 ## Who can create projects
 
@@ -148,7 +161,8 @@ It leaves out the contents of files: attachment files, images in descriptions
 and comments, and profile pictures. Their names and references stay, but the
 export cannot bring those files back. It also leaves out personal inboxes,
 who follows which task, preferences, project favorites, private backgrounds, login
-data, OAuth connections and credentials. Agent-key metadata contains neither
+data, sign-in requirements for domains and individuals, OAuth connections
+and credentials. Agent-key metadata contains neither
 the key nor its hash. Billing plans, subscriptions, usage and delivery records
 are also excluded. Review current usage in **Billing** and invoices through
 **Manage billing**.

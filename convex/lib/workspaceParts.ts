@@ -106,7 +106,10 @@ export async function appDelegates(ctx: QueryCtx, me: Doc<'profiles'>, task: Doc
 /* The caller's own rows the root part sends: each profile without its name
  * key and with its color as clients paint it (model/people.ts
  * shownAvatarColor), each membership and each team without its name key. */
-type OwnProfile = Omit<KeyFree<AppRow<'profiles'>>, 'sign_in_method' | 'sign_in_company'>
+type OwnProfile = Omit<
+  KeyFree<AppRow<'profiles'>>,
+  'sign_in_method' | 'sign_in_company' | 'sign_in_version'
+>
 type OwnMembership = KeyFree<AppRow<'team_members'>>
 type OwnTeam = KeyFree<AppRow<'teams'>>
 
@@ -139,7 +142,7 @@ async function ownTeamsOf(ctx: QueryCtx, me: Doc<'profiles'>) {
 
 /** The caller's seats and organizations, their own rows and when the login
  * may create an organization (lib/billingAccess.ts OrgCreate). With no seat
- * it can open, null when it may create one and no deletion holds it, else
+ * it can open, null when it may create one without confirmation and no deletion holds it, else
  * the seatless answer (lib/billingAccess.ts seatlessState): whether a
  * running organization deletion holds its seats, and the create state. That
  * answer names no organization and no rows, only the reason and when the
@@ -173,7 +176,7 @@ export async function readRoot(
   for (const me of ctx.myProfiles.values()) {
     const org = await byId(ctx, 'organizations', me.org_id)
     if (org === null) continue // a seat in a vanished org contributes nothing
-    const { sign_in_method, sign_in_company, ...profile } = keyFree(rowOf(me))
+    const { sign_in_method, sign_in_company, sign_in_version, ...profile } = keyFree(rowOf(me))
     profiles.push({ ...profile, color: shownAvatarColor(me.color) })
     const own = await ownTeamsOf(ctx, me)
     for (const m of own.memberships) teamMembers.push(keyFree(rowOf(m)))

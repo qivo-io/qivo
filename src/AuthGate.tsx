@@ -3,6 +3,7 @@ import { ConvexError } from 'convex/values'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api } from '../convex/_generated/api'
@@ -16,7 +17,13 @@ import { LimitedInput } from './components/LimitedField'
 import { OAuthConnect } from './components/OAuthConnect'
 import { Icon } from './components/qivo'
 import { Wordmark } from './components/Wordmark'
-import { authClient, signOut as authSignOut, handleOAuthReturn, signOutIfHeld } from './lib/auth'
+import {
+  armConvexAuth,
+  authClient,
+  signOut as authSignOut,
+  handleOAuthReturn,
+  signOutIfHeld,
+} from './lib/auth'
 import { NO_QUERY, refusesSession, withinRequestBudget } from './lib/authSession'
 import { billingError, billingUserPrice } from './lib/billingDisplay'
 import { noteCheckoutFailure, noteCheckoutReturn } from './lib/checkoutLanding'
@@ -38,7 +45,7 @@ import {
 import { addressedTask, myViewBookmark } from './lib/router'
 import { unconfirmedNote } from './lib/unconfirmedNote'
 import { beginUpdateBlock, isUpdateBlocked, useUpdateBlocker } from './lib/updateSafety'
-import { type WorkMethod, WorkSignInContext } from './lib/workSignIn'
+import { PENDING_INVITATION_WARNING, type WorkMethod, WorkSignInContext } from './lib/workSignIn'
 import { loadWorkspace, preloadWorkspacePage } from './lib/workspacePreload'
 import { discardRevokedWorkspace, ISSUE_PREFIX, initStore, P } from './store/planner'
 
@@ -104,12 +111,13 @@ type Phase =
   | 'invitationInactive'
   | 'unverified'
   | 'workSignIn'
+  | 'switchFailed'
   | { company: keyof typeof COMPANY_GUIDANCE }
   | 'noProfile'
   | 'loadFailed'
   | 'ready'
 
-type CompanyChoice = 'checkInvitation' | 'createSeparate' | 'refresh'
+type CompanyChoice = 'checkInvitation' | 'startSeparate' | 'createSeparate' | 'refresh'
 type AccountChoice = 'switch' | 'stay'
 
 /** What a screen says when an auth request got no answer. */
@@ -129,6 +137,7 @@ const REACTIVATE_TEXT =
     login's member seat there. */
 const SEATS_DELETING_TEXT: Record<Seatless['create'], string> = {
   now: 'You no longer have access to it. You can create a new organization.',
+  confirm_guest: 'You no longer have access to it. You can create a new organization.',
   after_deletion:
     'You no longer have access to it. You can create a new organization once the deletion has removed you from it.',
   blocked: `You no longer have access to it. Another organization has deactivated your account. ${REACTIVATE_TEXT}`,
@@ -137,6 +146,10 @@ const SEATS_DELETING_TEXT: Record<Seatless['create'], string> = {
 type SessionResult = Awaited<ReturnType<typeof authClient.getSession>>
 type Invitation = NonNullable<FunctionReturnType<typeof api.invites.landing>> & { token: string }
 type Requirements = FunctionReturnType<typeof api.identity.requiredSignIns>
+
+function canCreateSeparately(seatless = P.seatless()) {
+  return !seatless || seatless.create === 'now' || seatless.create === 'confirm_guest'
+}
 
 function openWorkSignIn(method: WorkMethod | 'required') {
   location.assign(`/app?work_sign_in=${method}`)
@@ -340,7 +353,7 @@ function authErrorText(
     return 'That address already has an account. Sign in instead.'
   }
   // the reset-password token, spent or past its hour — from the landing
-  // redirect (?reset=1&error=INVALID_TOKEN) or the resetPassword call itself
+  // redirect (?reset=…&error=INVALID_TOKEN) or the resetPassword call itself
   if (code === 'INVALID_TOKEN' || code === 'TOKEN_EXPIRED') {
     return 'That reset link has expired. Request a new one.'
   }
@@ -387,15 +400,20 @@ export function AuthGate() {
   const connectionProof = useRef<Verification | null>(null)
   const pendingChoice = useRef<AccountChoice | undefined>(undefined)
   const [invitation, setInvitation] = useState<Invitation | null>(null)
+  const invitedMethod = invitation?.sign_in_method
+  const requiredInvite = invitedMethod === 'microsoft' || invitedMethod === 'google'
   const [required, setRequired] = useState<Requirements>([])
   const [hasWorkspace, setHasWorkspace] = useState(false)
   const [workRequest, setWorkRequest] = useState<WorkMethod | 'required' | null>(() => {
     const method = new URL(location.href).searchParams.get('work_sign_in')
     return method === 'microsoft' || method === 'google' || method === 'required' ? method : null
   })
-  const [linkConflict, setLinkConflict] = useState(false)
+  const [accountRecovery, setAccountRecovery] = useState<'offer' | 'signIn' | null>(() =>
+    new URL(location.href).searchParams.get('reset') === 'existing' ? 'signIn' : null,
+  )
   const [retryWork, setRetryWork] = useState<WorkMethod | null>(null)
   const workReturn = useRef<{ attempt: WorkAttempt; failed: boolean } | null>(null)
+  const switchTicket = useRef<string | undefined>(undefined)
   const [heldLogin, setHeldLogin] = useState<{
     id: string
     email: string
@@ -416,7 +434,7 @@ export function AuthGate() {
   const challenge = typeof mode === 'object' ? mode : null
   const email = challenge?.email ?? invitation?.email ?? enteredEmail
   const [password, setPassword] = useState('')
-  /* the reset-password token, lifted off ?reset=1&token=… at mount. Only the
+  /* the reset-password token, lifted off ?reset=…&token=… at mount. Only the
      mount effect sets it; a successful reset clears it. */
   const [resetToken, setResetToken] = useState('')
   const [showPw, setShowPw] = useState(false) // never persisted — every visit starts hidden
@@ -432,6 +450,7 @@ export function AuthGate() {
   const [errorAt, setErrorAt] = useState<'form' | 'oauth'>('form')
   const [note, setNote] = useState('')
   const [orgName, setOrgName] = useState('')
+  const [acceptGuest, setAcceptGuest] = useState(false)
   // the organization form's price, read before the form shows
   const [price, setPrice] = useState<NewOrgPrice>(null)
   // whether the form has created the organization, whose name is then saved
@@ -693,7 +712,7 @@ export function AuthGate() {
     ).catch(() => undefined)
     if (!active()) return
     if (details === undefined) return setPhase('invitationFailed')
-    if (details && details.sign_in_method !== 'any') {
+    if (details && details.sign_in_method !== 'any' && accountRecovery !== 'signIn') {
       setResetToken('')
       await openSession(active)
       return
@@ -721,7 +740,14 @@ export function AuthGate() {
       setRequired(needs)
       if (phase === 'workSignIn' && (!workRequest || workRequest === 'required') && !needs.length)
         recheckSession()
-      if (needs.length && phase !== 'ready' && phase !== 'workSignIn') setPhase('workSignIn')
+      if (
+        phase !== 'ready' &&
+        phase !== 'workSignIn' &&
+        needs.some(
+          (need) => !required.some((r) => r.org_id === need.org_id && r.method === need.method),
+        )
+      )
+        recheckSession()
     })
   }, [watchAccess, phase, workRequest])
 
@@ -751,6 +777,7 @@ export function AuthGate() {
     const attempt = ++loadAttempt.current
     reloadAfterCodeFailure.current = false
     setAppearanceAccount(null)
+    setAcceptGuest(false)
     setPhase('loading')
     // A load that fails keeps where the new organization opens, for the
     // load that Try again starts.
@@ -828,10 +855,6 @@ export function AuthGate() {
       if (attempt !== loadAttempt.current) return
       setRequired(needs)
       const invited = targetInvite && needs.some((r) => r.org_id === targetInvite.org_id)
-      if (!invited) {
-        rememberInvite(null)
-        setInvitation(null)
-      }
       const { attempt: attempted, failed } = workReturn.current ?? {}
       workReturn.current = null
       const method = attempted === 'linkMicrosoft' ? 'microsoft' : attempted
@@ -848,19 +871,30 @@ export function AuthGate() {
       }
       const linkFailed = attempted === 'linkMicrosoft' && failed
       if (linkFailed && !stillBlocked && ok) setWorkRequest('microsoft')
+      const creatingSeparately =
+        next === 'noProfile' &&
+        (companyChoice === 'startSeparate' || companyChoice === 'createSeparate') &&
+        canCreateSeparately()
+      if (creatingSeparately) setWorkRequest(null)
+      if (!invited || creatingSeparately) {
+        rememberInvite(null)
+        setInvitation(null)
+      }
       if (
-        invited ||
-        stillBlocked ||
-        (linkFailed && ok) ||
-        (needs.length && (!ok || workRequest === 'required')) ||
-        (ok && workRequest && workRequest !== 'required')
+        !creatingSeparately &&
+        (invited ||
+          stillBlocked ||
+          (linkFailed && ok) ||
+          (needs.length && (!ok || workRequest === 'required')) ||
+          (ok && workRequest && workRequest !== 'required'))
       ) {
         setPhase('workSignIn')
         return
       }
       if (next === 'noProfile') {
         const seatless = P.seatless()
-        if (!seatless && knownSession?.data?.user?.emailVerified === true) {
+        const canCreate = canCreateSeparately(seatless)
+        if (canCreate && !seatless?.deleting && knownSession?.data?.user?.emailVerified === true) {
           const status = await withinRequestBudget(() =>
             convex.query(api.identity.companyOrganizationStatus, {}),
           )
@@ -879,7 +913,7 @@ export function AuthGate() {
         // The form names the price before it shows, so its button does not
         // change under the person. A failed read shows the form as without
         // billing.
-        if (!seatless || seatless.create === 'now') {
+        if (canCreate) {
           const answer = await withinRequestBudget(() =>
             convex.query(api.billing.newOrganizationPrice, {}),
           ).catch(() => null)
@@ -923,12 +957,8 @@ export function AuthGate() {
       if (handoffDesktopOAuth(url)) return
       const errorReturned = url.searchParams.has('error')
       const authError = safeCode(url.searchParams.get('error') || '')
-      /* The reset-password landing. requestPasswordReset sends redirectTo =
-         /app?reset=1, and Better Auth's GET /reset-password/:token redirect
-         appends &token=<t> (valid) or &error=INVALID_TOKEN (spent/expired) to
-         it. The reset marker is ours ON PURPOSE: a failed email-VERIFICATION
-         link lands with the same ?error=INVALID_TOKEN code, and without the
-         marker the two stories are indistinguishable. */
+      /* Verification and password reset both return INVALID_TOKEN. Only a
+         password reset carries our reset marker. */
       const resetLanding = url.searchParams.has('reset')
       const resetTok = url.searchParams.get('token') || ''
       /* Polar's return from a finished checkout, which the workspace's
@@ -975,11 +1005,23 @@ export function AuthGate() {
         return
       }
       if (authError) console.warn('[auth] sign-in round-trip failed', { code: authError })
-      const work = returningWorkSignIn(url)
+      const { work, switchTicket: ticket } = returningWorkSignIn(url) ?? {}
       const redemption = handleOAuthReturn(errorReturned)
       if (link) rememberInvite(link.invite, link.signup)
       const returned = await redemption
       if (!active) return
+      if (ticket && returned === 'signedIn') {
+        try {
+          const authenticated = await armConvexAuth()
+          if (!active) return
+          if (!authenticated) return setPhase('switchFailed')
+          await withinRequestBudget(() => convex.mutation(api.signIn.finishSwitch, { ticket }))
+        } catch {
+          if (active) setPhase('switchFailed')
+          return
+        }
+        if (!active) return
+      }
       workReturn.current =
         work && (returned === 'signedIn' || returned === 'failed' || returned === 'notFresh')
           ? { attempt: work, failed: returned !== 'signedIn' }
@@ -1042,8 +1084,7 @@ export function AuthGate() {
           await openSession(() => active)
           return
         }
-        if (work === 'microsoft' && authError.toUpperCase() === 'ACCOUNT_NOT_LINKED')
-          setLinkConflict(true)
+        if (work && authError.toUpperCase() === 'ACCOUNT_NOT_LINKED') setAccountRecovery('offer')
         if (work && pendingInvite.current === null) setRetryWork(work)
         /* This browser's own Google or Microsoft sign-in came back without
            signing in. A session the browser holds now is not the one the
@@ -1108,7 +1149,8 @@ export function AuthGate() {
         setResetToken('')
         setInvitation(null)
         setRetryWork(null)
-        setLinkConflict(false)
+        setAccountRecovery(null)
+        switchTicket.current = undefined
         setWorkRequest(null)
         setHeldLogin(null)
         setAppearanceAccount(null)
@@ -1256,6 +1298,7 @@ export function AuthGate() {
         verificationToken &&
         (error?.code === 'TOKEN_EXPIRED' || error?.code === 'INVALID_TOKEN')
       ) {
+        if (requiredInvite) setAccountRecovery('signIn')
         moveToForm('in')
         return failed(
           proof
@@ -1275,7 +1318,10 @@ export function AuthGate() {
       if (connection && data?.redirect && data.url) return
       const login = data as { token?: string | null; user?: SessionUser } | null
       if (login?.token === null && login.user?.emailVerified === false) return checkInbox()
-      if (verificationToken) pendingVerification.current = { email: addr }
+      if (verificationToken) {
+        pendingVerification.current = { email: addr }
+        pendingInvite.current = invitation?.token ?? null
+      }
       rememberAccount(login?.user)
     }
     // the session read gets the request deadline and ends on the card
@@ -1285,6 +1331,14 @@ export function AuthGate() {
     if (shown()) setBusy(false)
   }
 
+  function requestWorkSignIn(method: WorkMethod | 'required', ticket?: string) {
+    if (!ticket) return openWorkSignIn(method)
+    switchTicket.current = ticket
+    clearMessages()
+    setWorkRequest(method)
+    setPhase('workSignIn')
+  }
+
   /* Social sign-in. On success the client follows the provider redirect and
      this page unloads; the return leg is the mount effect's handleOAuthReturn
      (?ott=) or the ?error= scrub. Only a refusal comes back here — surface it
@@ -1292,12 +1346,12 @@ export function AuthGate() {
      slot, and hand focus back to the button that lost it (flushSync so the
      re-enable has reached the DOM before .focus() — a disabled button
      swallows it). */
-  async function social(provider: 'azure' | 'google', work?: WorkMethod) {
+  async function social(provider: 'azure' | 'google', work?: WorkMethod, orgId?: string) {
     if (oauth || busy) return
     // A connection page whose address holds no signed request can connect
     // nothing, so it says so before a trip to the provider.
     clearMessages()
-    setLinkConflict(false)
+    if (work) setAccountRecovery(null)
     if (connection && !connection.oauthQuery) {
       showError(CONNECTION_REQUEST_INVALID, 'oauth')
       return
@@ -1307,6 +1361,8 @@ export function AuthGate() {
     setOauth(provider)
     const linkMicrosoft =
       work === 'microsoft' && phase === 'workSignIn' && account.current?.verified
+    const ticket =
+      work && work === workRequest && phase === 'workSignIn' ? switchTicket.current : undefined
     try {
       // Connecting Microsoft requires the original session at both ends of the trip.
       if (!linkMicrosoft && !(await signOutIfHeld())) {
@@ -1337,11 +1393,12 @@ export function AuthGate() {
         returnURL,
         provider,
         linkMicrosoft ? 'linkMicrosoft' : work,
+        ticket,
       )
       const { data, error } = await withinRequestBudget((signal) =>
         authClient.signIn.social({
           provider: provider === 'azure' ? 'microsoft' : 'google',
-          ...(linkMicrosoft && { additionalData: { linkMicrosoft: true } }),
+          ...(linkMicrosoft && { additionalData: { linkMicrosoft: true, microsoftOrgId: orgId } }),
           callbackURL,
           /* A refused round trip redirects to errorCallbackURL, and unset it is
            * Better Auth's OWN error page on the convex.site origin — a raw code
@@ -1424,7 +1481,7 @@ export function AuthGate() {
     setBusy(true)
     clearMessages()
     const returnURL = new URL(authReturnURL)
-    returnURL.searchParams.set('reset', '1')
+    returnURL.searchParams.set('reset', requiredInvite ? 'existing' : '1')
     if (invitation) returnURL.hash = `signin?invite=${invitation.token}`
     const answer = await withinRequestBudget((signal) =>
       authClient.requestPasswordReset({
@@ -1533,6 +1590,9 @@ export function AuthGate() {
 
   async function createOrg(e: React.FormEvent) {
     e.preventDefault()
+    const seatless = P.seatless()
+    const confirmGuest = seatless?.create === 'confirm_guest'
+    if (!canCreateSeparately(seatless) || (confirmGuest && !acceptGuest)) return
     if (overLimit(LIMITS.orgName, orgName)) return
     setBusy(true)
     clearMessages()
@@ -1540,6 +1600,7 @@ export function AuthGate() {
     try {
       createdOrgId = await convex.mutation(api.identity.createOrganization, {
         name: orgName.trim(),
+        ...(confirmGuest && { accept_guest: true }),
       })
     } catch (err) {
       const data = err instanceof ConvexError ? err.data : null
@@ -1612,6 +1673,7 @@ export function AuthGate() {
      server answers (lib/authSession.ts signOut), so the screen's controls
      stay disabled until the reload. */
   const signOutAndReload = async () => {
+    switchTicket.current = undefined
     signingOut.current = true
     setSignOutPending(true)
     await authSignOut()
@@ -1638,7 +1700,7 @@ export function AuthGate() {
         <WorkSignInContext.Provider
           value={
             account.current?.verified
-              ? { required: required.length > 0, start: openWorkSignIn }
+              ? { required: required.length > 0, start: requestWorkSignIn }
               : null
           }
         >
@@ -1793,12 +1855,22 @@ export function AuthGate() {
 
   // the snapshot failed to load — say THAT, and offer a retry. Never the
   // create-an-organization form: this login may well already have one.
-  if (phase === 'loadFailed') {
+  if (phase === 'switchFailed' || phase === 'loadFailed') {
     return shell(
       <div>
         <div className="[font-size:var(--fs-md)] [font-weight:600] [margin-bottom:8px]">
-          {bootFailed ? "Couldn't reach Qivo" : "Couldn't load your workspace"}
+          {phase === 'switchFailed'
+            ? 'Couldn’t change your sign-in method'
+            : bootFailed
+              ? "Couldn't reach Qivo"
+              : "Couldn't load your workspace"}
         </div>
+        {phase === 'switchFailed' && (
+          <p role="alert" className="mb-4 text-sm text-text-2">
+            Check your sign-in method in Settings under Users. If you can’t open the organization,
+            sign in with your previous account.
+          </p>
+        )}
         {error && (
           <div className="[color:var(--danger)] [font-size:var(--fs-sm)] [margin-bottom:24px]">
             {error}
@@ -1819,7 +1891,7 @@ export function AuthGate() {
             recheckSession()
           }}
         >
-          Try again
+          {phase === 'switchFailed' ? 'Continue' : 'Try again'}
         </Button>
         <Button
           type="button"
@@ -1980,8 +2052,10 @@ export function AuthGate() {
   if (phase === 'noProfile') {
     const seatless = P.seatless()
     const create = seatless ? seatless.create : 'now'
+    const canCreate = canCreateSeparately(seatless)
+    const confirmGuest = create === 'confirm_guest'
     const deleting = seatless?.deleting === true
-    const deactivated = seatless?.deleting === false
+    const deactivated = seatless?.deleting === false && !canCreate
     return shell(
       <form onSubmit={createOrg}>
         <div
@@ -2003,7 +2077,7 @@ export function AuthGate() {
               ? `Your organization has deactivated your account. ${REACTIVATE_TEXT}`
               : "An organization holds your team's projects and tasks. You become its admin."}
         </div>
-        {create === 'now' && (
+        {canCreate && (
           <div className="[margin-bottom:24px]">
             <Label htmlFor="organization-name" className={labelClass}>
               Organization name
@@ -2021,7 +2095,23 @@ export function AuthGate() {
             />
           </div>
         )}
-        {create === 'now' && price && (
+        {confirmGuest && (
+          <Label
+            htmlFor="accept-guest"
+            className="mb-6 cursor-pointer items-start text-base font-normal leading-normal text-text-1"
+          >
+            <Checkbox
+              id="accept-guest"
+              required
+              checked={acceptGuest}
+              disabled={busy || signOutPending}
+              className="mt-0.5"
+              onCheckedChange={(checked) => setAcceptGuest(checked === true)}
+            />
+            {PENDING_INVITATION_WARNING}
+          </Label>
+        )}
+        {canCreate && price && (
           <p data-org-price className="[margin-bottom:24px] text-sm leading-normal text-text-2">
             {billingUserPrice(price)}, with a {price.minimum_seats}-user minimum. Pay by card
             through Polar. Applicable taxes are shown at checkout.
@@ -2032,13 +2122,17 @@ export function AuthGate() {
             {error}
           </div>
         )}
-        {create === 'now' ? (
+        {canCreate ? (
           <>
             <Button
               variant="primary"
               className="[width:100%] [justify-content:center]"
               disabled={
-                busy || signOutPending || !orgName.trim() || overLimit(LIMITS.orgName, orgName)
+                busy ||
+                signOutPending ||
+                (confirmGuest && !acceptGuest) ||
+                !orgName.trim() ||
+                overLimit(LIMITS.orgName, orgName)
               }
               type="submit"
             >
@@ -2083,7 +2177,7 @@ export function AuthGate() {
         >
           {signOutPending ? 'Signing out…' : 'Use another account'}
         </Button>
-        {!deleting && !deactivated && (
+        {!deleting && !deactivated && !confirmGuest && (
           <p
             data-org-invitation
             className="mt-3 text-balance text-center text-xs leading-normal text-text-2"
@@ -2144,8 +2238,6 @@ export function AuthGate() {
     )
   }
 
-  // forgot password, step 2: the reset landing (?reset=1&token=…) spends the
-  // token on a new password, then hands over to the sign-in form
   if (mode === 'reset') {
     return shell(
       <form onSubmit={applyReset}>
@@ -2209,6 +2301,7 @@ export function AuthGate() {
     mark: React.ReactNode,
     extraClass?: string,
     work?: WorkMethod,
+    orgId?: string,
   ) => (
     <Button
       type="button"
@@ -2224,7 +2317,7 @@ export function AuthGate() {
       className={`w-full justify-center ${extraClass ?? ''}`}
       disabled={oauth !== '' || busy || signOutPending}
       aria-busy={oauth === provider}
-      onClick={() => void social(provider, work)}
+      onClick={() => void social(provider, work, orgId)}
     >
       {mark}
       {`${work ? 'Sign in with' : verb} ${name}`}
@@ -2237,9 +2330,9 @@ export function AuthGate() {
     </p>
   )
 
-  const invitedMethod = invitation?.sign_in_method
-  const requiredInvite = invitedMethod === 'microsoft' || invitedMethod === 'google'
-  if (phase === 'workSignIn' || requiredInvite || retryWork) {
+  const workOnly = requiredInvite || !!retryWork
+  const recovering = workOnly && accountRecovery === 'signIn' && mode === 'in'
+  if (phase === 'workSignIn' || (workOnly && !challenge && !recovering)) {
     const invited = required.filter((row) => row.org_id === invitation?.org_id)
     const signedIn = phase === 'workSignIn'
     const requested = workRequest === 'google' || workRequest === 'microsoft' ? workRequest : null
@@ -2266,11 +2359,10 @@ export function AuthGate() {
         ]
     return shell(
       <div>
-        {error && !linkConflict && errorLine()}
-        {linkConflict && (
+        {error && accountRecovery !== 'offer' && errorLine()}
+        {accountRecovery === 'offer' && (
           <p role="alert" className="mb-4 text-base leading-normal text-danger">
-            This email already has a Qivo account. Sign in to that account first, then connect
-            Microsoft.
+            Sign in to your existing Qivo account first, then try your work account again.
           </p>
         )}
         {options.map(({ org_id, org_name, email, method }) => (
@@ -2292,14 +2384,14 @@ export function AuthGate() {
               {method === 'google' && signedIn && ' This signs you out of your current session.'}
             </p>
             {method === 'microsoft'
-              ? providerButton('azure', 'Microsoft', <MicrosoftMark />, undefined, method)
+              ? providerButton('azure', 'Microsoft', <MicrosoftMark />, undefined, method, org_id)
               : providerButton('google', 'Google', <GoogleMark />, undefined, 'google')}
           </div>
         ))}
         {providerWait}
         {signedIn && (
           <>
-            {hasWorkspace && (
+            {hasWorkspace ? (
               <Button
                 type="button"
                 className="w-full"
@@ -2307,6 +2399,7 @@ export function AuthGate() {
                 disabled={!!oauth || signOutPending}
                 onClick={() => {
                   leaveProviderSignIn()
+                  switchTicket.current = undefined
                   setWorkRequest(null)
                   setInvitation(null)
                   rememberInvite(null)
@@ -2316,7 +2409,20 @@ export function AuthGate() {
               >
                 Continue to workspace
               </Button>
-            )}
+            ) : canCreateSeparately() ? (
+              <Button
+                type="button"
+                className="w-full"
+                variant="ghost"
+                disabled={!!oauth || signOutPending}
+                onClick={() => {
+                  leaveProviderSignIn()
+                  recheckSession('startSeparate')
+                }}
+              >
+                Create a separate organization
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="ghost"
@@ -2332,7 +2438,7 @@ export function AuthGate() {
             </Button>
           </>
         )}
-        {!signedIn && (linkConflict || !invitation) && (
+        {!signedIn && (accountRecovery === 'offer' || !invitation) && (
           <Button
             type="button"
             className="mt-2 w-full"
@@ -2340,10 +2446,16 @@ export function AuthGate() {
             disabled={!!oauth}
             onClick={() => {
               leaveProviderSignIn()
+              if (accountRecovery === 'offer') {
+                setAccountRecovery('signIn')
+                if (!invitation) setWorkRequest('required')
+                moveToForm('in')
+                return
+              }
               openWorkSignIn('required')
             }}
           >
-            {linkConflict ? 'Sign in to your existing account' : 'Back to sign in'}
+            {accountRecovery === 'offer' ? 'Sign in to your existing account' : 'Back to sign in'}
           </Button>
         )}
       </div>,
@@ -2417,7 +2529,10 @@ export function AuthGate() {
               data-auth-forgot
               // a sign-in that runs keeps its form, as the mode toggle does
               disabled={busy || !!oauth}
-              onClick={() => moveToForm('forgot')}
+              onClick={() => {
+                if (requiredInvite) setAccountRecovery('signIn')
+                moveToForm('forgot')
+              }}
               className={textLinkClass}
               variant="unstyled"
             >
@@ -2428,7 +2543,7 @@ export function AuthGate() {
         <div className="[position:relative]">
           <Input
             id="auth-password"
-            autoFocus={!!challenge}
+            autoFocus={!!challenge || (recovering && fixedEmail)}
             className={`${fieldClass} pr-10`}
             type={showPw ? 'text' : 'password'}
             value={password}
@@ -2478,10 +2593,16 @@ export function AuthGate() {
       <div className="[margin-top:24px] [text-align:center]">
         <Button
           type="button"
-          data-auth-toggle={challenge ? undefined : true}
+          data-auth-toggle={challenge || recovering ? undefined : true}
           disabled={busy || !!oauth}
           onClick={() => {
             if (challenge) return moveToForm('in')
+            if (recovering) {
+              setAccountRecovery(null)
+              setPassword('')
+              setShowPw(false)
+              return moveToForm('in')
+            }
             const nextMode = mode === 'up' ? 'in' : 'up'
             moveToForm(nextMode)
             if (invitation) return rememberInvite(invitation.token, nextMode === 'up')
@@ -2492,7 +2613,7 @@ export function AuthGate() {
           className={textLinkClass}
           variant="unstyled"
         >
-          {challenge
+          {challenge || recovering
             ? 'Back to sign in'
             : mode === 'up'
               ? 'I already have an account'

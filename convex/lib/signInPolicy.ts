@@ -7,7 +7,10 @@ import { asciiEmail } from './email'
 export const vWorkMethod = v.union(v.literal('microsoft'), v.literal('google'))
 export const vSignInMethod = v.union(v.literal('any'), vWorkMethod)
 export type SignInMethod = Infer<typeof vSignInMethod>
-type PolicySeat = Pick<Doc<'profiles'>, 'org_id' | 'email' | 'sign_in_method' | 'sign_in_company'>
+type PolicySeat = Pick<
+  Doc<'profiles'>,
+  'org_id' | 'email' | 'sign_in_method' | 'sign_in_company' | 'sign_in_version'
+>
 type Requirement = { method: SignInMethod; company?: string; version?: string }
 type WorkIdentity = { provider: Infer<typeof vWorkMethod>; company: string }
 
@@ -18,14 +21,38 @@ export function domainPolicy(ctx: QueryCtx, orgId: string, domain: string) {
     .unique()
 }
 
+export function signInDomain(seat: PolicySeat) {
+  return seat.email && asciiEmail(seat.email).split('@')[1]
+}
+
+export function overridesIndividual(
+  seat: PolicySeat,
+  { method, company }: NonNullable<Doc<'sign_in_domains'>['requirement']>,
+) {
+  return (
+    (seat.sign_in_method !== undefined && seat.sign_in_method !== method) ||
+    (seat.sign_in_company !== undefined && seat.sign_in_company !== company)
+  )
+}
+
 export async function signInRequirement(ctx: QueryCtx, seat: PolicySeat): Promise<Requirement> {
-  const domain = seat.email && asciiEmail(seat.email).split('@')[1]
+  const domain = signInDomain(seat)
   const policy = domain ? await domainPolicy(ctx, seat.org_id, domain) : null
-  const requirement = policy?.requirement ?? {
+  const version =
+    seat.sign_in_version === undefined
+      ? policy?.version
+      : `${policy?.version ?? ''}:${seat.sign_in_version}`
+  if (policy?.requirement) {
+    return {
+      ...policy.requirement,
+      version: overridesIndividual(seat, policy.requirement) ? `${version}:override` : version,
+    }
+  }
+  return {
     method: seat.sign_in_method ?? 'any',
     company: seat.sign_in_company,
+    version,
   }
-  return { ...requirement, version: policy?.version }
 }
 
 export async function workIdentity(

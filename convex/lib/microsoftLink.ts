@@ -12,7 +12,7 @@ import {
 } from 'better-auth/api'
 import { setSessionCookie } from 'better-auth/cookies'
 import { symmetricDecodeJWT, symmetricEncodeJWT } from 'better-auth/crypto'
-import { components } from '../_generated/api'
+import { components, internal } from '../_generated/api'
 import type { DataModel } from '../_generated/dataModel'
 import { digestText } from './archiveCursorSeal'
 import { MICROSOFT_GUID, workMicrosoftTenant } from './workMicrosoft'
@@ -40,7 +40,7 @@ const challenge = async (nonce: string, { session, user }: Source) =>
 const address = (nonce: string, email: string) =>
   digestText(JSON.stringify([nonce, email.toLowerCase()]))
 
-type Link = { nonce: string; accountId: string; company: string }
+type Link = { nonce: string; accountId: string; company: string; orgId?: string }
 
 // The provider redirects to Convex without the app's cookie. Only the app
 // that started the link can finish it, by redeeming the return in that session.
@@ -50,6 +50,14 @@ export async function microsoftLinkReturn(
   signIn: { accountId: string; company: string | null } | null,
 ) {
   const endpoint = getCurrentAuthEndpointContext()
+  const { options } = endpoint.context
+  endpoint.context.options = {
+    ...options,
+    account: {
+      ...options.account,
+      accountLinking: { ...options.account?.accountLinking, disableImplicitLinking: true },
+    },
+  }
   if (!endpoint.path?.startsWith('/callback/')) return
   const state = await getOAuthState()
   const nonce = state?.serverContext?.microsoftLink
@@ -66,7 +74,9 @@ export async function microsoftLinkReturn(
   } else if (!email || (await address(nonce, email)) !== state.serverContext?.microsoftAddress) {
     url.searchParams.set('error', 'email_does_not_match')
   } else {
-    const link: Link = { nonce, accountId: signIn.accountId, company: signIn.company }
+    const orgId = state.serverContext?.microsoftOrgId
+    if (orgId !== undefined && typeof orgId !== 'string') throw refused()
+    const link: Link = { nonce, accountId: signIn.accountId, company: signIn.company, orgId }
     const token = await symmetricEncodeJWT(link, endpoint.context.secretConfig, PURPOSE, 180)
     url.searchParams.set('ott', PREFIX + token)
   }
@@ -93,10 +103,15 @@ export function microsoftLink(ctx: GenericCtx<DataModel>) {
               return
             if (!('provider' in body) || body.provider !== 'microsoft' || 'idToken' in body)
               throw refused()
+            const orgId =
+              'microsoftOrgId' in additionalData ? additionalData.microsoftOrgId : undefined
+            if (orgId !== undefined && (typeof orgId !== 'string' || !orgId || orgId.length > 256))
+              throw refused()
             const login = await source(endpoint)
             const nonce = crypto.randomUUID()
             await addOAuthServerContext({
               microsoftLink: nonce,
+              ...(orgId && { microsoftOrgId: orgId }),
               microsoftAddress: await address(nonce, login.user.email),
             })
             await endpoint.context.internalAdapter.createVerificationValue({
@@ -125,8 +140,9 @@ export function microsoftLink(ctx: GenericCtx<DataModel>) {
             if (proof?.value !== PURPOSE) throw refused()
             const { user } = login
             const account = { accountId: link.accountId, company: link.company, userId: user.id }
-            const linked = await ctx.runMutation(components.betterAuth.sessions.linkMicrosoft, {
+            const linked = await ctx.runMutation(internal.signIn.linkMicrosoft, {
               ...account,
+              orgId: link.orgId,
               sessionId: login.session.id,
               email: user.email,
               freshAge: endpoint.context.sessionConfig.freshAge,

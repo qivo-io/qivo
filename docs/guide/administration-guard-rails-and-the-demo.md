@@ -242,6 +242,8 @@ in a different browser or on another device, enter your password there
 to verify your address and sign in. Opening the link there leaves the
 account inactive until you enter the correct password. If you close or
 reload the password page, reopen the link in the email.
+If the organization starts requiring a work account during signup, finish
+verifying your address, then use the required provider to join.
 
 If another account is signed in, choose **Switch accounts** to continue
 with the address in the email or **Stay signed in** to keep using the
@@ -262,7 +264,7 @@ in on your other devices and browsers, and your connected apps, personal
 tokens and agent keys keep working. Google sign-in supplies a verified email address.
 Microsoft sign-in still requires verification. Choosing Google or Microsoft on the
 regular sign-in page first signs the browser or desktop app out of any account
-it is still signed in to. To [connect Microsoft to an existing account](./working-together.md#required-sign-ins),
+it is still signed in to. To [connect a work account to an existing account](./working-together.md#required-sign-ins),
 start from that verified Qivo account. A Google or Microsoft sign-in completes only in the
 browser or desktop app where you started it, within 10 minutes. When it fails,
 or you come back from Google or Microsoft after those 10 minutes, Qivo stays
@@ -305,11 +307,17 @@ invitation if you expect to join an existing organization, even if you
 don't see the message.
 
 Choose **Create a separate organization** only if you want your own
-projects, users and subscription. This opens the same form you see
-when Qivo finds no match. The form shows your signed-in address and
-reminds you to use the address your invitation was sent to.
-Creating the organization makes you its first admin and accepts the
-terms on its behalf.
+projects, users and subscription. The form shows your signed-in address.
+The new organization becomes your home organization. You become its first
+admin and accept the terms on its behalf.
+
+If you have a pending invitation to join a company with a work account,
+you can still create your own organization. First, check the box to
+confirm that any earlier invitations you accept afterward will give you
+guest access, even if you were invited as an admin. To join the company
+in the invited role, sign in with the required work account before
+creating an organization. Guest invitations alone don't block creation
+or trigger this warning.
 
 If your only organization deactivates your membership, you can't create
 another organization while you're still a member there, unless you were
@@ -506,8 +514,9 @@ For everyone else, choose **Sign-in method** on each invitation. Leave
 Each person receives an invitation email from no-reply@qivo.io.
 **Accept invitation** shows the organization and the invited address,
 which the recipient cannot edit. If a method is required, only that
-provider appears. People keep the role on their invitation, even if
-they sign in before the org admin.
+provider appears. Signing in before the invited org admin doesn't change
+a person's role. Anyone who already has a home organization joins as a
+guest, even if invited as an org admin.
 
 When you paste a name together with its address, as a mail program copies
 it, into the name or the email field of a person's row, here or when you
@@ -517,13 +526,14 @@ that field is empty.
 
 Open an organization to invite more people, change roles, edit, resend or
 cancel a pending invitation, or copy the sign-up link when an email could not
-be sent. Editing the address or sign-in method sends a new invitation.
+be sent. **Copy sign-up link** gives you a link to the same invitation
+without sending another email. It shows the invited address, organization
+and current sign-in requirement. Share it only with the intended recipient.
+Editing the address or sign-in method sends a new invitation.
 A matching domain rule locks the method. The last org admin
 cannot be demoted. The only invited org admin can be cancelled only while
-nobody else is in the organization. An account belongs to one home
-organization, so an address that already belongs to another organization can
-only join as a guest. Qivo Admin does not invite guests. Org admins and
-project leads invite them from project settings. The audit log of Qivo Admin
+nobody else is in the organization. Qivo Admin does not invite guests.
+Org admins and project leads invite them from project settings. The audit log of Qivo Admin
 records the invitations, email attempts and role changes made in Qivo Admin,
 and each billing reminder or deletion notice whose delivery the mail service
 never confirmed. Its detail says whether a day of hourly attempts ran out

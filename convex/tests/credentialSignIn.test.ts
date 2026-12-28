@@ -86,6 +86,46 @@ it('ends only affected personal tokens and allows a replacement after a sign-in 
   expect(await lookup(t, replacement.token_hash)).toMatchObject({ ok: false, why: 'revoked' })
 })
 
+it.each([
+  ['microsoft', '72f988bf-86f1-41af-91ab-2d7cd011db47', 'revoked'],
+  ['google', 'other.test', 'revoked'],
+  ['google', 'testbed.test', 'valid'],
+] as const)(
+  'checks tokens when a domain rule is removed and %s at %s is required again',
+  async (method, company, result) => {
+    const t = newT()
+    const { admin, user, org } = await withOrg(t)
+    const org_id = org.id
+    await t.run(async (ctx) => {
+      await ctx.db.patch(admin._id, { email: 'admin@other.test' })
+      await ctx.db.patch(user._id, { sign_in_method: method, sign_in_company: company })
+    })
+    const { google } = await requireGoogle(t, user)
+    const token = {
+      id: uuid(),
+      profile_id: user.id,
+      name: 'Reports',
+      token_prefix: 'qvt_0123456',
+      token_hash: 'a'.repeat(64),
+      access: 'read' as const,
+    }
+    await google.mutation(api.tokens.createMcpToken, token)
+    expect(await lookup(t, token.token_hash)).toMatchObject({ ok: true })
+    const actor = as(t, admin)
+    const {
+      domains: [rule],
+    } = await actor.query(api.signIn.settings, { org_id })
+    await actor.mutation(api.signIn.removeDomain, {
+      org_id,
+      domain: rule.domain,
+      version: rule.version,
+    })
+    expect(await lookup(t, token.token_hash)).toMatchObject(
+      result === 'revoked' ? { ok: false, why: 'revoked' } : { ok: true },
+    )
+  },
+)
+
 it('requires the owner’s work sign-in to issue a personal agent key', async () => {
   const t = newT()
   const { user, org } = await withOrg(t)
@@ -104,7 +144,7 @@ it('requires the owner’s work sign-in to issue a personal agent key', async ()
   expect(await google.mutation(api.personalAgents.createKey, key)).toEqual({ id: key.id })
 })
 
-it('releases all 50 personal agent key slots on a sign-in change and accepts fresh keys', async () => {
+it('shows disabled personal agent keys after a sign-in change and frees all 50 slots', async () => {
   const t = newT()
   const { user, org } = await withOrg(t)
   const org_id = org.id
@@ -118,15 +158,27 @@ it('releases all 50 personal agent key slots on a sign-in change and accepts fre
     key_prefix: 'qva_012...abcde',
     key_hash: n.toString(16).padStart(64, '0'),
   })
-  for (let i = 1; i <= 50; i++) await owner.mutation(api.personalAgents.createKey, key(i))
+  const keys = Array.from({ length: 50 }, (_, i) => key(i + 1))
+  for (const old of keys) await owner.mutation(api.personalAgents.createKey, old)
   const fresh = key(51)
   await expectRefusal(owner.mutation(api.personalAgents.createKey, fresh), 'rule')
   const { google, rotate } = await requireGoogle(t, user)
-  expect(await lookup(t, key(1).key_hash, true)).toMatchObject({ ok: false })
-  expect(await google.query(api.personalAgents.list, { org_id })).toMatchObject({
-    agents: [{ id: agent_id, keys: [] }],
-  })
+  expect(await lookup(t, keys[0].key_hash, true)).toMatchObject({ ok: false, why: 'revoked' })
+  const listed = async () =>
+    (await google.query(api.personalAgents.list, { org_id })).agents[0].keys
+  expect(await listed()).toEqual(
+    expect.arrayContaining(
+      keys.map(({ id, name, key_prefix }) => ({
+        id,
+        name,
+        prefix: key_prefix,
+        signInChanged: true,
+      })),
+    ),
+  )
   await google.mutation(api.personalAgents.createKey, fresh)
+  expect(await listed()).toEqual([{ id: fresh.id, name: fresh.name, prefix: fresh.key_prefix }])
+  expect(await lookup(t, keys[0].key_hash, true)).toMatchObject({ ok: false, why: 'revoked' })
   expect(await lookup(t, fresh.key_hash, true)).toMatchObject({ ok: true })
   await rotate()
   expect(await lookup(t, fresh.key_hash, true)).toMatchObject({ ok: false })

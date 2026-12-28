@@ -75,6 +75,7 @@ let extra: {
 }
 let pending: Pending[]
 let publish: (value: Snapshot) => void
+let publishDomains: (domains: { domain: string; method: 'microsoft' | 'google' }[]) => void
 let container: HTMLDivElement
 let root: Root
 
@@ -139,6 +140,7 @@ async function load(build: (s: Snapshot) => void = () => {}) {
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
     if (name === 'signIn:domains') {
+      publishDomains = next
       next([{ domain: 'company.test', method: 'microsoft' }])
       return () => {}
     }
@@ -1989,6 +1991,116 @@ describe('New key', () => {
     expect(window.showToast).toHaveBeenCalledTimes(2)
     expect(newKey().disabled).toBe(false)
     expect(nameField().value).toBe('CI runner')
+  })
+})
+
+describe('individual sign-in after joining', () => {
+  const method = (name: string) =>
+    find<HTMLSelectElement>(`[aria-label="Sign-in method for ${name}"]`)
+  const dialog = () => find('[role="alertdialog"]', document)
+  const action = (label: string) => {
+    const button = [...dialog().querySelectorAll('button')].find((b) => b.textContent === label)
+    if (!button) throw new Error(`Missing ${label}`)
+    return button
+  }
+  async function choose(field: HTMLSelectElement, value: SignInMethod) {
+    await act(async () => {
+      field.focus()
+      field.value = value
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+  }
+
+  it('warns before allowing passwords, shows a refusal and locks the new domain requirement', async () => {
+    await load((s) => s.profiles.push(person('ina', 'Ina Berg')))
+    extra.methods.set('ina', 'google')
+    await show()
+    const field = method('Ina Berg')
+    expect(field.value).toBe('google')
+    await choose(field, 'any')
+    expect(dialog().textContent).toContain('ina@example.test')
+    expect(dialog().textContent).toContain('password')
+    await click(action('Cancel'))
+    expect(document.activeElement).toBe(field)
+    expect(field.value).toBe('google')
+    expect(pending).toHaveLength(0)
+    await choose(field, 'any')
+    await click(action('Allow any method'))
+    expect(pending).toMatchObject([
+      {
+        name: 'signIn:setIndividual',
+        args: { org_id: me.org_id, profile_id: 'ina', method: 'any', expected: 'google' },
+      },
+    ])
+    const message = 'A domain requirement now applies.'
+    await act(async () => pending[0].reject(new ConvexError({ code: 'rule', message })))
+    expect(find('[role="alert"]', dialog()).textContent).toBe(message)
+    expect(field.value).toBe('google')
+    await act(async () => publishDomains([{ domain: 'example.test', method: 'microsoft' }]))
+    expect(action('Allow any method').disabled).toBe(true)
+    await click(action('Cancel'))
+    expect(field.value).toBe('microsoft')
+    expect(field.disabled).toBe(true)
+    expect(find('[data-user-row="ina"]').contains(document.activeElement)).toBe(true)
+  })
+
+  it('blocks stale confirmations and warns before switching a guest’s work account', async () => {
+    await load((s) => s.profiles.push(person('lee', 'Lee Park', { org_role: 'guest' })))
+    await show()
+    expect(has('[aria-label="Sign-in method for Atlas"]')).toBe(false)
+    const field = method('Lee Park')
+    await choose(field, 'microsoft')
+    extra.methods.set('lee', 'google')
+    await act(async () => server.rerun())
+    expect(action('Require Microsoft').disabled).toBe(true)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+    expect(field.value).toBe('google')
+    await choose(field, 'microsoft')
+    expect(dialog().textContent).toContain('personal tokens')
+    expect(dialog().textContent).toContain('personal agent keys')
+    expect(dialog().textContent).toContain('assistant')
+    await click(action('Require Microsoft'))
+    expect(pending).toMatchObject([
+      {
+        name: 'signIn:setIndividual',
+        args: { org_id: me.org_id, profile_id: 'lee', method: 'microsoft', expected: 'google' },
+      },
+    ])
+    extra.methods.set('lee', 'microsoft')
+    await act(async () => server.rerun())
+    await act(async () => pending[0].resolve(null))
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(field.value).toBe('microsoft')
+  })
+
+  it('asks the admin to prove their new work account with the issued ticket before switching', async () => {
+    await load(() => {
+      me.email = 'planner@example.test'
+    })
+    extra.methods.set(me.id, 'microsoft')
+    const { WorkSignInContext } = await import('../../lib/workSignIn')
+    const start = vi.fn()
+    await render(() => (
+      <WorkSignInContext.Provider value={{ required: false, start }}>
+        <pages.users.OrgUsersPage setPage={vi.fn()} />
+      </WorkSignInContext.Provider>
+    ))
+    const field = method('Planner')
+    expect(field.value).toBe('microsoft')
+    await choose(field, 'google')
+    expect(pending).toHaveLength(0)
+    await click(action('Sign in with Google'))
+    expect(pending).toMatchObject([
+      {
+        name: 'signIn:setIndividual',
+        args: { org_id: me.org_id, profile_id: me.id, method: 'google', expected: 'microsoft' },
+      },
+    ])
+    expect(start).not.toHaveBeenCalled()
+    await act(async () => pending[0].resolve({ ticket: 'verify-me' }))
+    expect(start).toHaveBeenCalledExactlyOnceWith('google', 'verify-me')
+    expect(field.value).toBe('microsoft')
   })
 })
 

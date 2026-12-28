@@ -263,6 +263,58 @@ describe('invitations from the app', () => {
     expect((await landing())?.sign_in_method).toBe('any')
   })
 
+  it('refuses Google Workspace for a personal Gmail address but allows other methods', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const admin = as(t, f.admin)
+    const added = person(f.org.id, 'Anna+test@Gmail.com')
+    await expectRefusal(
+      admin.mutation(api.profiles.create, { ...added, sign_in_method: 'google' }),
+      'rule',
+      /anna\+test@gmail\.com.*Google Workspace/,
+    )
+    await admin.mutation(api.profiles.create, { ...added, sign_in_method: 'microsoft' })
+    await flush(t)
+    expect(letters().map((letter) => letter.text)).toEqual([
+      expect.stringContaining('Microsoft work or school account'),
+    ])
+  })
+
+  it('checks the saved Google Workspace requirement when only the pending email changes', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const admin = as(t, f.admin)
+    const added = person(f.org.id, 'anna@mygmail.com')
+    const seat = { org_id: f.org.id, id: added.id }
+    await admin.mutation(api.profiles.create, { ...added, sign_in_method: 'google' })
+    const email = 'anna@gmail.com'
+    await expectRefusal(
+      admin.mutation(api.profiles.update, { ...seat, patch: { email } }),
+      'rule',
+      /Google Workspace/,
+    )
+    await admin.mutation(api.profiles.update, { ...seat, patch: { email, sign_in_method: 'any' } })
+    expect(await admin.query(api.people.get, seat)).toMatchObject({
+      person: { email, sign_in_method: 'any' },
+    })
+  })
+
+  it('refuses Google Workspace for a new guest with a googlemail.com address', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    await expectRefusal(
+      as(t, f.admin).mutation(api.projects.inviteGuest, {
+        org_id: f.org.id,
+        project_id: f.meta.id,
+        email: 'guest@GoogleMail.com',
+        level: 'viewer',
+        sign_in_method: 'google',
+      }),
+      'rule',
+      /Google Workspace/,
+    )
+  })
+
   it('follows a live domain rule without copying it to the invitation', async () => {
     const t = newAuthT()
     const f = await withOrg(t)

@@ -12,8 +12,8 @@
  * (convex/tests/registry.test.ts) and drive every write entry with a
  * read-only credential (convex/tests/credentialAccess.test.ts).
  *
- * Every entry receives the Principal, which is the caller's profile uuid and
- * what its credential may do. `run` passes both to the internal function, whose
+ * Every entry receives the Principal, which includes the caller's sign-in
+ * version. `run` passes it to the internal function, whose
  * asMachineCaller refuses a write from a credential that can only read.
  *
  * A read entry receives a runner that can only run queries, by type AND at
@@ -38,10 +38,10 @@
  * its own (commentLimits.ts begin), because the refusal undid what it
  * wrote, so a later request can pass. */
 
-import { ConvexError } from 'convex/values'
+import { ConvexError, type ObjectType, v } from 'convex/values'
 import { internal } from '../_generated/api'
 import type { ActionCtx } from '../_generated/server'
-import type { CredentialAccess } from '../lib/enums'
+import { type CredentialAccess, vCredentialAccess } from '../lib/enums'
 import { conflict, type Refusal } from '../lib/functions'
 import { COMMENTS_COUNTING } from '../lib/limits'
 import { WRITE_CONFLICT, WRITE_CONFLICT_MESSAGE, WRITE_TIMEOUT_MESSAGE } from './shared'
@@ -52,11 +52,23 @@ declare function setTimeout(callback: () => void, delay: number): unknown
 /** Whether a machine action only reads data or may change it. */
 export type MachineAccess = 'read' | 'write'
 
-/**
- * Who runs a machine action, as the profile uuid the auth step resolved and
- * what its credential may do (lib/access.ts credentialAccess).
- */
-export type Principal = { callerId: string; access: CredentialAccess }
+export const vPrincipal = {
+  callerId: v.union(v.string(), v.object({ profileId: v.string(), signInVersion: v.string() })),
+  access: vCredentialAccess,
+}
+export type Principal = ObjectType<typeof vPrincipal>
+
+export function principalFor(credential: {
+  profileId: string
+  signInVersion?: string
+  access: CredentialAccess
+}): Principal {
+  const { profileId, signInVersion, access } = credential
+  return {
+    callerId: signInVersion === undefined ? profileId : { profileId, signInVersion },
+    access,
+  }
+}
 
 /* Brands the runners below. Module-private, so no other code can turn a raw
  * ctx into a runner without going through readRunner or writeRunner. */

@@ -39,8 +39,10 @@ export function InviteMethod({
         )}
       >
         <option value="any">Any method</option>
-        <option value="microsoft">Microsoft</option>
-        <option value="google">Google</option>
+        <optgroup label="Work or school accounts">
+          <option value="microsoft">Microsoft</option>
+          <option value="google">Google</option>
+        </optgroup>
       </NativeSelect>
       {locked && (
         <Lock

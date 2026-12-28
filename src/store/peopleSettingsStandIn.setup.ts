@@ -233,9 +233,7 @@ export function peopleSettingsStandIn(
   }
   const settingsRow = (p: Profile): SettingsPersonRow => ({
     ...personRow(p),
-    ...(p.kind === 'person' && !p.auth_user_id
-      ? { sign_in_method: extra.methods?.get(p.id) ?? 'any' }
-      : {}),
+    ...(p.kind === 'person' ? { sign_in_method: extra.methods?.get(p.id) ?? 'any' } : {}),
     email: p.email ?? null,
     can_create_projects: p.can_create_projects === true,
     plannable_hours: p.plannable_hours ?? null,

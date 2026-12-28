@@ -153,9 +153,8 @@ export const cancelInvite = (profileId: string): Promise<null> =>
 export const setMemberRole = (profileId: string, role: InviteRole): Promise<null> =>
   sendMutation(api.adminOrgs.setMemberRole, { profile_id: profileId, role }).catch(mapError)
 
-/* Where an invited person signs up or signs in. The console and the app share
-   one origin, so the link is built here rather than asked of the server. */
-export const signupLink = (): string => `${location.origin}/app#signup`
+export const inviteLink = (args: FunctionArgs<typeof api.adminOrgs.inviteLink>) =>
+  convex.query(api.adminOrgs.inviteLink, args).catch(mapError)
 
 // Auth-account operations run as session-bound Convex actions (the server
 // re-verifies the caller as a platform operator and audits as them). A login

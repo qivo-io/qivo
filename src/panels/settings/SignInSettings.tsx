@@ -28,7 +28,7 @@ import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import { P } from '../../store/planner'
 
 type Settings = FunctionReturnType<typeof api.signIn.settings>
-type Change = { domain: string; method: WorkMethod; version?: string }
+type Change = { domain: string; method: WorkMethod; version?: string; keep_own_method?: boolean }
 const provider = { google: 'Google', microsoft: 'Microsoft' }
 
 export function SignInSettings({ orgId }: { orgId: string }) {
@@ -99,7 +99,10 @@ function DomainRequirements({
     change &&
     (change.version !== undefined
       ? !settings.domains.some(
-          (rule) => rule.domain === change.domain && rule.version === change.version,
+          (rule) =>
+            rule.domain === change.domain &&
+            rule.version === change.version &&
+            rule.keep_own_method === change.keep_own_method,
         )
       : !signedIn || method !== change.method || domain !== change.domain || !!existing)
   const blocked = !current
@@ -122,7 +125,12 @@ function DomainRequirements({
     const release = holdUnsaved()
     try {
       if (version !== undefined) {
-        await convex.mutation(api.signIn.removeDomain, { org_id: orgId, domain, version })
+        await convex.mutation(api.signIn.removeDomain, {
+          org_id: orgId,
+          domain,
+          version,
+          ...(change.keep_own_method ? { keep_own_method: true } : {}),
+        })
         window.showToast?.(`Sign-in requirement removed for ${domain}`)
       } else {
         await convex.action(api.signIn.requireMethod, { org_id: orgId, domain, method })
@@ -146,8 +154,8 @@ function DomainRequirements({
     <>
       <p className="mb-3 text-sm text-text-2">
         {settings.domains.length
-          ? 'Other domains allow any method unless an invitation requires a specific one.'
-          : 'People can use any method unless their invitation requires a specific one.'}
+          ? 'For other domains, people can use any method unless you require one for them individually.'
+          : 'People can use any method unless you require one for them individually.'}
       </p>
       {settings.domains.length > 0 && (
         <ul className="mb-4 divide-y divide-border">
@@ -260,9 +268,11 @@ function DomainRequirements({
                   : `Require ${provider[question.method]} for ${question.domain}?`}
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {removing
-                  ? 'People at this domain can use any method unless their individual invitation requires a specific one.'
-                  : `Current members and future invitees with an address ending in @${question.domain} must sign in with ${provider[question.method]}. Current members at this domain will need to replace personal tokens and personal agent keys and reconnect their assistants. People still need an invitation to join.`}
+                {question.keep_own_method
+                  ? `To avoid locking you out, Qivo will replace your previous sign-in requirement with your current ${provider[question.method]} work account. Everyone else’s individual requirements will apply again. You’ll need to replace your personal tokens and personal agent keys and reconnect your assistants. Anyone switching work accounts must do the same.`
+                  : removing
+                    ? 'Individual sign-in requirements will apply again. People who need a different work account must replace personal tokens and personal agent keys and reconnect their assistants. Everyone else can keep using their current credentials.'
+                    : `Current members and future invitees with an address ending in @${question.domain} must sign in with ${provider[question.method]}. Current members at this domain will need to replace personal tokens and personal agent keys and reconnect their assistants. People still need an invitation to join.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             {!shown.busy && shown.error && (
@@ -282,9 +292,11 @@ function DomainRequirements({
               >
                 {shown.busy
                   ? 'Saving…'
-                  : removing
-                    ? 'Remove requirement'
-                    : `Require ${provider[question.method]}`}
+                  : question.keep_own_method
+                    ? `Remove and keep ${provider[question.method]}`
+                    : removing
+                      ? 'Remove requirement'
+                      : `Require ${provider[question.method]}`}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

@@ -181,7 +181,7 @@ function AgentRow({
   fallback: () => HTMLElement | null
 }) {
   const [expanded, setExpanded] = useState(false)
-  const full = agent.keys.length >= LIMITS.personalAgentKeys.max
+  const full = agent.keys.filter((key) => !key.signInChanged).length >= LIMITS.personalAgentKeys.max
   return (
     <fieldset
       data-personal-agent={agent.id}
@@ -268,17 +268,24 @@ function AgentRow({
                   <li key={key.id} className="flex items-center gap-2">
                     <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <div>{key.name}</div>
+                      {key.signInChanged && (
+                        <div className="text-xs text-danger">
+                          Sign-in requirements changed. Create a new key.
+                        </div>
+                      )}
                       <div className="font-mono text-xs text-text-2">{key.prefix}</div>
                     </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="shrink-0"
-                      aria-label={`Revoke ${key.name}`}
-                      onClick={() => open({ kind: 'revoke', agent, key })}
-                    >
-                      Revoke
-                    </Button>
+                    {!key.signInChanged && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="shrink-0"
+                        aria-label={`Revoke ${key.name}`}
+                        onClick={() => open({ kind: 'revoke', agent, key })}
+                      >
+                        Revoke
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>

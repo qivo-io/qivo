@@ -37,7 +37,6 @@ import {
 } from '../_generated/server'
 import { isTeamLeader } from '../lib/access'
 import { asMachineCaller, type Caller } from '../lib/core'
-import { vCredentialAccess } from '../lib/enums'
 import { badRequest, notFound, type Refusal } from '../lib/functions'
 import { LIMITS } from '../lib/limits'
 import {
@@ -74,6 +73,7 @@ import {
 import { HELD_TASKS_FIELDS, MEMBER_PUT_FIELDS } from './bodyFields'
 import type { TOOLS } from './mcp'
 import { orgProfile, orgTeam, removalJson } from './projects'
+import { vPrincipal } from './registry'
 import type { ROUTES, route as restRoute } from './rest'
 import {
   MCP_PROVENANCE,
@@ -160,8 +160,7 @@ const mcpUserMissing = (ref: string): ConvexError<Refusal> =>
  * (model/teams.ts teamSummary) and `created`. */
 export const mcpSetTeam = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     team_id: v.optional(v.string()),
     name: v.string(),
     expected: v.optional(vExpected),
@@ -193,8 +192,7 @@ export const mcpSetTeam = internalMutation({
  * in the app. */
 export const mcpSetTeamMember = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     team_id: v.string(),
     user_id: v.string(),
     member: v.boolean(),
@@ -270,8 +268,7 @@ function restName(b: Record<string, unknown>): string | undefined {
  * raw strings; an empty cursor or search counts as absent. */
 export const restListTeams = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     search: v.optional(v.string()),
     limit: v.optional(v.string()),
     offset: v.optional(v.string()),
@@ -290,7 +287,7 @@ export const restListTeams = internalQuery({
 
 /* GET /v1/teams/{ref}: one team's summary, with no member rows. */
 export const restGetTeam = internalQuery({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string() },
+  args: { ...vPrincipal, ref: v.string() },
   handler: async (ctx, a): Promise<TeamSummaryJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     return await teamSummary(ctx, await restTeam(ctx, me, a.ref))
@@ -303,8 +300,7 @@ export const restGetTeam = internalQuery({
  * counts as absent. */
 export const restListTeamMembers = internalQuery({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     ref: v.string(),
     search: v.optional(v.string()),
     limit: v.optional(v.string()),
@@ -324,7 +320,7 @@ export const restListTeamMembers = internalQuery({
 
 /* POST /v1/teams {name}, answering the new team's summary. */
 export const restCreateTeam = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, body: v.string() },
+  args: { ...vPrincipal, body: v.string() },
   handler: async (ctx, a): Promise<TeamSummaryJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const b = needJson(a.body)
@@ -340,7 +336,7 @@ export const restCreateTeam = internalMutation({
 /* PATCH /v1/teams/{ref} {name}, answering the team's summary. Any other
  * field is refused. */
 export const restUpdateTeam = internalMutation({
-  args: { callerId: v.string(), access: vCredentialAccess, ref: v.string(), body: v.string() },
+  args: { ...vPrincipal, ref: v.string(), body: v.string() },
   handler: async (ctx, a): Promise<TeamSummaryJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const team = await restTeam(ctx, me, a.ref)
@@ -365,8 +361,7 @@ export const restUpdateTeam = internalMutation({
  * before the path, as on DELETE. */
 export const restPutMember = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     user: v.string(),
@@ -398,8 +393,7 @@ export const restPutMember = internalMutation({
  * the read-only gate (asMachineCaller), as in the app. */
 export const restDeleteMember = internalMutation({
   args: {
-    callerId: v.string(),
-    access: vCredentialAccess,
+    ...vPrincipal,
     keyName: vKeyName,
     ref: v.string(),
     user: v.string(),

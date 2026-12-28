@@ -149,6 +149,30 @@ describe('the sidebar', () => {
     expect(store.P.orgCreate).toBe('now')
     expect(entry()).not.toBeNull()
   })
+
+  it('requires acknowledgment if a company invitation arrives while the dialog is open', async () => {
+    const snap = guestOnly('now')
+    const { answer } = await app(snap)
+    createsOrganization(snap)
+    await openCreation(document.querySelector<HTMLButtonElement>('[data-org-create]')!, true)
+    const create = shellButton('Create')
+    expect(create.disabled).toBe(false)
+    await answer('confirm_guest')
+    expect(entry()).not.toBeNull()
+    await vi.waitFor(() => expect(create.disabled).toBe(true))
+    expect(document.body.textContent).toContain('join as a guest')
+    const checkbox = document.querySelector<HTMLButtonElement>(
+      '[data-modal-shell] [role=checkbox]',
+    )!
+    expect(checkbox.getAttribute('aria-checked')).toBe('false')
+    await act(async () => checkbox.click())
+    expect(create.disabled).toBe(false)
+    await act(async () => create.click())
+    expect(network.mutation).toHaveBeenCalledWith(expect.anything(), {
+      name: 'Mine',
+      accept_guest: true,
+    })
+  })
 })
 
 describe('the phone project list', () => {
@@ -182,6 +206,7 @@ describe('the phone project list', () => {
     expect(entry()).toBeUndefined()
     await answer('now')
     await vi.waitFor(() => expect(entry()).toBeDefined())
+    await answer('confirm_guest')
     await act(async () => entry()?.click())
     expect(createOrg).toHaveBeenCalledOnce()
   })
@@ -226,11 +251,12 @@ function createsOrganization(snap: Snapshot, { held = false, readFails = false }
   })
 }
 
-/** Focuses and presses `opener`, then names the organization and creates
-    it, or cancels the dialog. */
-async function createFrom(opener: HTMLElement, create: boolean) {
+async function openCreation(opener: HTMLElement, enterName: boolean) {
   opener.focus()
-  await act(async () => opener.click())
+  await act(async () => {
+    opener.click()
+    await vi.dynamicImportSettled()
+  })
   const name = await vi.waitFor(
     () => {
       const found = document.querySelector<HTMLInputElement>('[data-create-org]')
@@ -239,15 +265,22 @@ async function createFrom(opener: HTMLElement, create: boolean) {
     },
     { timeout: 10_000 },
   )
-  if (create)
+  if (enterName)
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(name, 'Mine')
       name.dispatchEvent(new Event('input', { bubbles: true }))
     })
-  const press = [...document.querySelectorAll<HTMLButtonElement>('[data-modal-shell] button')].find(
-    (b) => b.textContent === (create ? 'Create' : 'Cancel'),
-  )
-  await act(async () => press?.click())
+}
+
+function shellButton(label: string) {
+  return [...document.querySelectorAll<HTMLButtonElement>('[data-modal-shell] button')].find(
+    (b) => b.textContent === label,
+  )!
+}
+
+async function createFrom(opener: HTMLElement, create: boolean) {
+  await openCreation(opener, create)
+  await act(async () => shellButton(create ? 'Create' : 'Cancel').click())
   await vi.waitFor(() => expect(document.querySelector('[data-modal-shell]')).toBeNull())
   for (let i = 0; i < 6; i++) await act(async () => await new Promise((r) => setTimeout(r, 0)))
 }
@@ -275,26 +308,9 @@ describe("the sidebar's Create your organization", () => {
 
   it("waits on Cancel while the create runs, then gives focus to the rail's New project", async () => {
     const button = await entry({ held: true })
-    button.focus()
-    await act(async () => button.click())
-    const name = await vi.waitFor(
-      () => {
-        const found = document.querySelector<HTMLInputElement>('[data-create-org]')
-        if (!found) throw new Error('missing the name field')
-        return found
-      },
-      { timeout: 10_000 },
-    )
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(name, 'Mine')
-      name.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    const shellButton = (label: string) =>
-      [...document.querySelectorAll<HTMLButtonElement>('[data-modal-shell] button')].find(
-        (b) => b.textContent === label,
-      )
-    await act(async () => shellButton('Create')?.click())
-    await act(async () => shellButton('Cancel')?.click())
+    await openCreation(button, true)
+    await act(async () => shellButton('Create').click())
+    await act(async () => shellButton('Cancel').click())
     expect(document.querySelector('[data-modal-shell]')).not.toBeNull()
     await act(async () => answerCreate())
     await vi.waitFor(() => expect(document.querySelector('[data-modal-shell]')).toBeNull())

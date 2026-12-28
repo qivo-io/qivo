@@ -26,15 +26,31 @@
    so its next write sends what it shows.
    Leaving the page drops every answer; the page remembers only its search
    and page starts (usersKept). */
+import type { FunctionReturnType } from 'convex/server'
+import { ConvexError } from 'convex/values'
 import React, { useEffect as useEffectS, useRef as useRefS, useState as useStateS } from 'react'
 import { InviteMethod, InviteMethodError } from '@/components/InviteMethod'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useClosingWords } from '@/lib/closingWords'
+import { convex } from '@/lib/convex'
+import { restoreFocus } from '@/lib/focusVisibility'
 import { personalMethod, useInviteDomains } from '@/lib/inviteMethods'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
+import { useWorkSignIn } from '@/lib/workSignIn'
 import { api } from '../../../convex/_generated/api'
 import { emailRefusal } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
@@ -53,7 +69,7 @@ import { DEMO_MODE } from '../../lib/demoMode'
 import { cleanName, limitSentence, overLimit, sentence, wholeIn } from '../../lib/fieldLimits'
 import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
 import { type InviteReads, InviteRows, useInviteDeliveries } from '../../lib/inviteDeliveries'
-import { useUnsaved } from '../../lib/leaveGuard'
+import { holdUnsaved, useUnsaved } from '../../lib/leaveGuard'
 import { pageEnd, usePagedPages, useSettledSearch } from '../../lib/pagedList'
 import { useUpdateBlocker } from '../../lib/updateSafety'
 import { useConfirmArm } from '../../lib/useConfirmArm'
@@ -448,52 +464,192 @@ type RowContext = {
   learn: (id: string, fields: Partial<SettingsPersonRow>) => void
 }
 
-function PendingMethod({
+type MethodChange = {
+  method: SignInMethod
+  expected: SignInMethod
+  email: string
+}
+
+function PersonMethod({
   user,
+  answer,
   waiting,
   ctx,
 }: {
   user: ShownPerson
+  answer: SettingsPersonRow | null
   waiting: boolean
   ctx: RowContext
 }) {
+  const start = useWorkSignIn()
+  const [change, setChange] = useStateS<MethodChange>()
   const [saving, setSaving] = useStateS(false)
+  const [error, setError] = useStateS('')
   const methodId = React.useId()
-  if (!user.pending || user.isAgent || !user.signInMethod || DEMO_MODE || !P.isAdmin()) return null
-  const required = ctx.domains.required(user.email ?? '')
+  const current = user.pending ? user.signInMethod : answer?.sign_in_method
+  const email = user.email ?? answer?.email ?? ''
+  const required = ctx.domains.required(email)
+  const self = user.id === P.CURRENT_USER
+  const blocked = !change
+    ? null
+    : waiting || !ctx.domains.ready
+      ? 'Wait for current sign-in settings or cancel and try again.'
+      : current !== change.expected || email !== change.email || required || user.pending
+        ? 'Sign-in settings changed. Cancel and check the sign-in method again.'
+        : self && change.method !== 'any' && !start
+          ? 'Verify your email address first.'
+          : P.cannotSaveText()
+  useUpdateBlocker(!!change)
+  const cancel = useRefS<HTMLButtonElement>(null)
+  useFocusWhenGone(!blocked || saving, () => cancel.current)
+  const shown = useClosingWords(!!change, { change, saving, error: blocked || error })
+  const question = shown.change
+  if (user.isAgent || !current || DEMO_MODE || !P.isAdmin()) return null
+
+  function choose(method: SignInMethod) {
+    if (!current || method === current || required || waiting || saving || !ctx.domains.ready)
+      return
+    if (!user.pending) {
+      setError('')
+      setChange({ method, expected: current, email })
+      return
+    }
+    setSaving(true)
+    const sent = P.updateUser(
+      user.id,
+      { signInMethod: method },
+      {
+        accepted: () =>
+          ctx.learn(user.id, {
+            sign_in_method: method,
+            sign_in_locked: undefined,
+            sign_in_fallback: undefined,
+          }),
+        onSettled: () => setSaving(false),
+      },
+      user,
+    )
+    if (!sent) setSaving(false)
+  }
+
+  async function save() {
+    if (!change || saving || blocked || P.refusePausedEdit()) return
+    const { method, expected } = change
+    setSaving(true)
+    setError('')
+    let result: FunctionReturnType<typeof api.signIn.setIndividual>
+    const release = holdUnsaved()
+    try {
+      result = await convex.mutation(api.signIn.setIndividual, {
+        org_id: user.orgId,
+        profile_id: user.id,
+        method,
+        expected,
+      })
+    } catch (cause) {
+      const message = cause instanceof ConvexError ? cause.data?.message : null
+      setError(
+        typeof message === 'string' ? message : 'Couldn’t save the sign-in method. Try again.',
+      )
+      return
+    } finally {
+      release()
+      setSaving(false)
+    }
+    if (result === null) {
+      ctx.learn(user.id, { sign_in_method: method })
+      window.showToast?.('Sign-in method updated')
+    } else if (self && method !== 'any' && start) {
+      start(method, result.ticket)
+    } else {
+      setError('Couldn’t start sign-in. Try again.')
+      return
+    }
+    setChange(undefined)
+  }
+
+  const provider = question?.method === 'google' ? 'Google' : 'Microsoft'
+  const allowAny = question?.method === 'any'
   return (
-    <label
-      htmlFor={methodId}
-      className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-xs text-text-2"
-    >
-      Sign-in method
-      <InviteMethod
-        id={methodId}
-        label={`Sign-in method for ${user.name}`}
-        value={required ?? user.signInMethod}
-        locked={required && 'Required by the email domain.'}
-        disabled={waiting || saving || !ctx.domains.ready}
-        className="h-control-sm w-36 max-w-full"
-        onChange={(signInMethod) => {
-          setSaving(true)
-          const sent = P.updateUser(
-            user.id,
-            { signInMethod },
-            {
-              accepted: () =>
-                ctx.learn(user.id, {
-                  sign_in_method: signInMethod,
-                  sign_in_locked: undefined,
-                  sign_in_fallback: undefined,
-                }),
-              onSettled: () => setSaving(false),
-            },
-            user,
-          )
-          if (!sent) setSaving(false)
-        }}
-      />
-    </label>
+    <>
+      <label
+        htmlFor={methodId}
+        className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-xs text-text-2"
+      >
+        Sign-in method
+        <InviteMethod
+          id={methodId}
+          label={`Sign-in method for ${user.name}`}
+          value={required ?? current}
+          locked={required && 'Required by the email domain.'}
+          disabled={waiting || saving || !ctx.domains.ready}
+          className="h-control-sm w-36 max-w-full"
+          onChange={choose}
+        />
+      </label>
+      {question && (
+        <AlertDialog
+          open={!!change}
+          onOpenChange={(open) => {
+            if (!open && !saving) setChange(undefined)
+          }}
+        >
+          <AlertDialogContent
+            className="max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere]"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              const field = document.getElementById(methodId)
+              restoreFocus(field?.matches(':enabled') ? field : ctx.pictures.focus(user.id))
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {allowAny ? 'Allow any sign-in method' : `Require ${provider}`} for{' '}
+                {question.email || user.name}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {allowAny ? (
+                  'This allows sign-in with a password, even without a work account.'
+                ) : (
+                  <>
+                    {self &&
+                      `You must sign in with your ${provider} work or school account first. `}
+                    Existing personal tokens, personal agent keys and assistant connections will
+                    stop working.
+                  </>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {!shown.saving && shown.error && (
+              <p role="alert" className="text-sm text-danger">
+                {shown.error}
+              </p>
+            )}
+            <AlertDialogFooter>
+              <AlertDialogCancel ref={cancel} disabled={shown.saving}>
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                disabled={!!blocked && !shown.saving}
+                aria-disabled={shown.saving || undefined}
+                onClick={(event) => {
+                  event.preventDefault()
+                  void save()
+                }}
+              >
+                {shown.saving
+                  ? 'Saving…'
+                  : allowAny
+                    ? 'Allow any method'
+                    : self
+                      ? `Sign in with ${provider}`
+                      : `Require ${provider}`}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+    </>
   )
 }
 
@@ -565,7 +721,7 @@ function UserRow({
               onAccepted={learn}
             />
           )}
-          <PendingMethod user={u} waiting={waiting} ctx={ctx} />
+          <PersonMethod key={id} user={u} answer={answer} waiting={waiting} ctx={ctx} />
           {note && (
             <div data-kept-note className="pl-1.5 text-xs text-text-2 italic">
               {note}
@@ -714,7 +870,7 @@ function GuestRow({
                 ? 'Projects not listed here.'
                 : 'no shared projects'}
         </div>
-        <PendingMethod user={u} waiting={waiting} ctx={ctx} />
+        <PersonMethod key={id} user={u} answer={answer} waiting={waiting} ctx={ctx} />
         {note && (
           <div data-kept-note className="pl-0 text-xs text-text-2 italic">
             {note}
@@ -1684,7 +1840,7 @@ export function OrgUsersPage({
                 {!agentMode && (
                   <label
                     htmlFor={addMethodId}
-                    className="col-start-2 row-start-2 flex items-center gap-2 text-sm text-text-1"
+                    className="col-start-2 row-start-2 flex items-center gap-2 text-sm text-text-1 max-sm:flex-col max-sm:items-start"
                   >
                     <span className="shrink-0">Sign-in method</span>
                     <InviteMethod

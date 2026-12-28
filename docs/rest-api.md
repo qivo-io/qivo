@@ -75,7 +75,7 @@ in their organization. Only the owner can create a personal agent's keys.
 Under **Settings → Account → MCP access → Personal agents**,
 select the agent's name and choose **New key** under **Manual keys**.
 Each agent can have up to 50 active keys. The same key works with MCP.
-Adding or revoking a key leaves other keys and OAuth connections intact.
+Adding or revoking a key leaves other active keys and OAuth connections intact.
 Requests and task event deliveries require an active, eligible owner
 who can sign in. Retiring the agent revokes all its keys
 and permanently stops its app connections, renewals and event deliveries.
@@ -108,16 +108,25 @@ offers **Never** or a last day, and a token with a last day expires when that
 day ends in the creator's time zone.
 `GET /v1/me` reports which credential a request used and what it may do.
 
-When an organization [requires a work account for an email domain](https://qivo.io/docs/organization-and-team-settings/#sign-in),
+When an admin [requires a work account](https://qivo.io/docs/organization-and-team-settings/#sign-in)
+for a person or email domain, or switches a person's required provider,
 existing personal access tokens, personal agent keys and OAuth connections
-for people with that domain stop working in that organization. REST requests
-with those personal tokens or agent keys get the same `401` as a revoked
-credential. Removing the rule does not restore them. Sign in with the
-required account, replace the tokens and keys and reconnect OAuth clients.
-Organization agent keys are unaffected.
+for affected people stop working in that organization. At lookup, these
+tokens and keys get the same `401` as a revoked credential.
 
-`401` means the credential is missing, unknown, revoked, expired or belongs to
-a deactivated user. Once an organization's deletion begins, a key or token of
+Removing a domain rule invalidates credentials issued under it for anyone
+whose individual requirement now calls for a different provider or company
+account. This includes the admin removing the rule if Qivo keeps their
+current work account to prevent a lockout. Other current credentials keep
+working. Allowing **Any method** preserves current credentials. Neither
+change restores invalidated credentials. Organization agent keys are unaffected.
+
+Sign in with the required account, replace affected tokens and keys,
+reconnect OAuth clients and register task event subscriptions again.
+
+`401` means the credential is missing, unknown, revoked, expired or
+invalidated by a sign-in change, or the user is deactivated.
+Once an organization's deletion begins, a key or token of
 that organization that would otherwise work, also one the deletion has
 already removed or one of a user deactivated there, gets `403` with
 `this organization is being deleted` instead. The sentence of a `401` depends
@@ -127,7 +136,7 @@ on the credential:
 |---|---|---|
 | missing or unrecognized | `missing agent key (Authorization: Bearer qva_…)` | the same |
 | unknown | `unknown agent key` | `unknown personal access token` |
-| revoked or expired | `this agent key has been revoked` | `this personal access token has been revoked or has expired` |
+| revoked, expired or invalidated by a sign-in change | `this agent key has been revoked` | `this personal access token has been revoked or has expired` |
 | user deactivated | `this agent has been deactivated` | `this account has been deactivated` |
 
 A request without a recognizable credential cannot be told apart, so it keeps
@@ -3673,13 +3682,15 @@ authenticated request.
   answer MCP gives and the answer the app gives are one computation rather
   than three kept in step.
 
-Authentication is the one step that cannot run as the caller — you need the
-row to learn who you are — so credential lookup is its own internal query
-(`convex/machine/auth.ts`), run before dispatch; the endpoint function then
-re-asserts the profile it was handed, so a user deleted or deactivated
-between lookup and dispatch still answers `401`, in that credential's own
-sentence, or `403` with `this organization is being deleted` when the
-organization's deletion removed or stopped it. The old `api_keys` and
+Credential lookup runs before dispatch in a separate query
+(`convex/machine/auth.ts`). The endpoint checks the caller's profile and
+the owner's current sign-in requirement again in its own transaction.
+If a sign-in change invalidates a credential between lookup and dispatch,
+the request fails with `401` and the message for an unknown key or token.
+Deleting or deactivating the user in that
+interval also returns `401` with the message for that credential, or
+`403` with `this organization is being deleted` when organization deletion
+removed or stopped the user. The old `api_keys` and
 `api_key_project_access` tables — the `qv_` keys and their separate
 per-project grant list — were dropped by migration 0100.
 
@@ -3969,7 +3980,7 @@ retaining previous success, failure and HTTP-status history. Quiet callbacks
 are not probed. Finite subscriptions must be renewed before expiry to remain
 active through the health window. Registration removes expired registrations
 and reclaims quota held by revoked, expired or deleted credentials, credentials
-invalidated by a new domain sign-in requirement, removed accounts and
+invalidated by a sign-in change, removed accounts and
 connected apps that no longer exist in Qivo. A personal token's
 subscriptions stop delivering when the token expires.
 Deleting then registering again cannot revive the deleted registration's
@@ -3998,7 +4009,7 @@ keys or transfer subscription ownership. Each listed subscription also has
 `owner` with `profile_id`, `credential_type` and `credential_id`. The list
 shows `status: "unauthorized"` for a subscription whose owner can no longer
 authorize it, because its credential was revoked, expired, deleted or
-invalidated by a new domain sign-in requirement, its account was removed,
+invalidated by a sign-in change, its account was removed,
 or its connected app no longer exists in Qivo. Such a
 subscription receives no events and holds no quota, and the next registration
 in the organization removes it. The list shows `status: "suspended"` for an

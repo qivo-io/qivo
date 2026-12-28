@@ -30,6 +30,12 @@ const MICROSOFT_TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47'
  * account by, and the app-specific `sub` that 1.6 keyed it by. */
 const MICROSOFT_OID = '00000000-0000-4000-8000-0000000000b0'
 const MICROSOFT_SUB = 'microsoft-bo'
+const otherMicrosoft = {
+  sub: 'second-directory-bo',
+  oid: '00000000-0000-4000-8000-0000000000b1',
+  tid: '21212121-aaaa-4444-8888-0123456789ab',
+  iss: 'https://login.microsoftonline.com/21212121-aaaa-4444-8888-0123456789ab/v2.0',
+}
 
 const base64url = (value: object) =>
   btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -787,7 +793,7 @@ async function passwordLogin(t: T, email = 'bo@example.test') {
   }
 }
 
-async function startLink(t: T, cookie: string) {
+async function startLink(t: T, cookie: string, microsoftOrgId?: string) {
   return t.fetch('/api/auth/sign-in/social', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: APP, 'Better-Auth-Cookie': cookie },
@@ -795,7 +801,7 @@ async function startLink(t: T, cookie: string) {
       provider: 'microsoft',
       callbackURL: `${APP}/app`,
       errorCallbackURL: `${APP}/app`,
-      additionalData: { linkMicrosoft: true },
+      additionalData: { linkMicrosoft: true, microsoftOrgId },
     }),
   })
 }
@@ -935,6 +941,99 @@ describe('work identity of the current sign-in', () => {
       provider: 'microsoft',
       company: MICROSOFT_TENANT,
     })
+  })
+
+  it('links a second Microsoft directory and keeps both sign-ins independent', async () => {
+    const t = newT()
+    const original = await redeem(t, (await signIn(t, 'microsoft')).callback)
+    const cookie = sessionCookie(original)
+    const first = await redeemedSession(original)
+    const { org } = await withOrg(t)
+    await plantSeat(t, {
+      org_id: org.id,
+      org_role: 'admin',
+      email: 'bo@example.test',
+      auth_user_id: first.userId,
+      sign_in_method: 'google',
+      sign_in_company: 'example.test',
+    })
+    const other = { ...otherMicrosoft, email_verified: false }
+    vi.stubGlobal('fetch', providerNetwork(other))
+    const link = async () =>
+      redeem(t, await microsoftReturn(t, await startLink(t, cookie, org.id)), cookie)
+    const second = await redeemedSession(await link())
+    expect(second.userId).toBe(first.userId)
+    expect(await workIdentity(t, second)).toEqual({ provider: 'microsoft', company: other.tid })
+    const asBo = t.withIdentity({ subject: second.userId, sessionId: second.id })
+    expect(await asBo.query(api.identity.requiredSignIns, {})).toMatchObject([
+      { org_id: org.id, method: 'google' },
+    ])
+    expect(await workIdentity(t, first)).toEqual({
+      provider: 'microsoft',
+      company: MICROSOFT_TENANT,
+    })
+    vi.stubGlobal(
+      'fetch',
+      providerNetwork({ ...other, sub: 'another', oid: '00000000-0000-4000-8000-0000000000b2' }),
+    )
+    expect((await link()).status).toBe(403)
+    for (const [claims, company] of [
+      [other, other.tid],
+      [{ email_verified: false }, MICROSOFT_TENANT],
+    ] as const) {
+      vi.stubGlobal('fetch', providerNetwork(claims))
+      const { callback } = await signIn(t, 'microsoft')
+      const session = await redeemedSession(await redeem(t, callback))
+      expect(session.userId).toBe(first.userId)
+      expect(await workIdentity(t, session)).toEqual({ provider: 'microsoft', company })
+    }
+    expect((await authRows(t)).accounts).toHaveLength(2)
+  })
+
+  it('checks the selected invitation’s Microsoft directory before saving a link', async () => {
+    const t = newT()
+    const { org } = await withOrg(t)
+    await plantSeat(t, { org_id: org.id, email: 'bo@example.test' })
+    const cookie = await (await passwordLogin(t))()
+    vi.stubGlobal('fetch', providerNetwork({ email_verified: false }))
+    const pending = await microsoftReturn(t, await startLink(t, cookie, org.id))
+    const policy = await t.run((ctx) =>
+      ctx.db.insert('sign_in_domains', {
+        org_id: org.id,
+        domain: 'example.test',
+        requirement: { method: 'microsoft', company: otherMicrosoft.tid },
+        version: 'v1',
+      }),
+    )
+    expect((await redeem(t, pending, cookie)).status).toBe(403)
+    expect((await authRows(t)).accounts.filter((a) => a.providerId === 'microsoft')).toEqual([])
+    await t.run((ctx) =>
+      ctx.db.patch(policy, {
+        requirement: { method: 'microsoft', company: MICROSOFT_TENANT },
+        version: 'v2',
+      }),
+    )
+    const callback = await microsoftReturn(t, await startLink(t, cookie, org.id))
+    const session = await redeemedSession(await redeem(t, callback, cookie))
+    const asBo = t.withIdentity({ subject: session.userId, sessionId: session.id })
+    expect(await asBo.mutation(api.identity.claimMySeats, {})).toBe(1)
+  })
+
+  it('does not silently link a Microsoft account even with a verified address', async () => {
+    const t = newT()
+    await signIn(t, 'microsoft')
+    vi.stubGlobal('fetch', providerNetwork({ ...otherMicrosoft, email_verified: true }))
+    const start = await t.fetch('/api/auth/sign-in/social', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: APP },
+      body: JSON.stringify({ provider: 'microsoft', callbackURL: `${APP}/app` }),
+    })
+    const callback = await microsoftReturn(t, start)
+    const landing = new URL(callback.headers.get('location') ?? '')
+    expect(landing.searchParams.get('error')).toBe('account_not_linked')
+    const { accounts, sessions } = await authRows(t)
+    expect(accounts.map((a) => a.accountId)).toEqual([MICROSOFT_OID])
+    expect(sessions).toHaveLength(1)
   })
 
   it('does not link a matching unverified Microsoft address from browser-supplied state', async () => {

@@ -1,5 +1,5 @@
-/* Sealed archive cursors (lib/archivedTasks.ts archiveCursorText) and
- * invitation links (invites.ts).
+/* Sealed archive cursors (lib/archivedTasks.ts archiveCursorText),
+ * invitation links (invites.ts) and sign-in switches (signIn.ts).
  *
  * An archive cursor names the last task a page looked at, a task of the
  * projects the page merges, which the caller can read. Its id and times stay
@@ -14,7 +14,8 @@
  * positions a page gave them, never choose one.
  *
  * Each purpose has its own key label and authenticated context. Rotating
- * BETTER_AUTH_SECRET invalidates outstanding cursors and invitation links.
+ * BETTER_AUTH_SECRET invalidates outstanding cursors, invitation links
+ * and sign-in switch tickets.
  *
  * Every kind of archive cursor shares this key, so each one's text names
  * its kind inside what it seals, and one kind never opens as another. A
@@ -75,3 +76,4 @@ function textSeal(purpose: string) {
 
 export const { seal: sealCursorText, open: openCursorText } = textSeal('qivo-archive-cursor')
 export const { seal: sealInviteText, open: openInviteText } = textSeal('qivo-invitation')
+export const { seal: sealSwitchText, open: openSwitchText } = textSeal('qivo-sign-in-switch')

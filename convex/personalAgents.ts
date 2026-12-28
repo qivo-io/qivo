@@ -76,13 +76,12 @@ export const list = orgQuery({
           avatar: agent.avatar_storage_id ?? null,
           portrait: agent.agent_portrait ?? null,
           picture_version: agentPictureVersion(agent),
-          keys: (await unrevokedKeys(ctx, agent))
-            .filter((key) => key.sign_in_version === version)
-            .map((key) => ({
-              id: key.id,
-              name: key.name,
-              prefix: key.key_prefix,
-            })),
+          keys: (await unrevokedKeys(ctx, agent)).map((key) => ({
+            id: key.id,
+            name: key.name,
+            prefix: key.key_prefix,
+            ...(key.sign_in_version !== version && { signInChanged: true as const }),
+          })),
         })),
       ),
     }

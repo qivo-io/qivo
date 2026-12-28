@@ -55,6 +55,7 @@ import { useLatest } from '../lib/useLatest'
 import { useMobile, useMobileBackLayer } from '../lib/useMobile'
 import { useViewVisibility } from '../lib/viewVisibility'
 import { exactWeekForDate } from '../lib/weekDrafts'
+import { PENDING_INVITATION_WARNING } from '../lib/workSignIn'
 import {
   type AccessRemoval,
   andList,
@@ -3541,11 +3542,6 @@ function MilestoneEditor({
   )
 }
 
-/* ---------- Create your organization ----------
-   Only reachable for a login that has NO home organization of its own — it
-   signed up and was invited straight into someone else's project as a guest
-   (0081). One home organization per login, forever, so this is a one-time
-   door; `create_organization` refuses a second. */
 function CreateOrgModal({
   onClose,
   focusAfterClose,
@@ -3557,16 +3553,22 @@ function CreateOrgModal({
 }) {
   const [name, setName] = useStateM('')
   const [busy, setBusy] = useStateM(false)
+  const [acceptGuest, setAcceptGuest] = useStateM(false)
+  const confirmGuest = P.orgCreate === 'confirm_guest'
   const ref = useRefM<HTMLInputElement>(null)
   useEffectM(() => {
     ref.current?.focus()
   }, [])
-  const canSave = name.trim().length > 0 && !overLimit(LIMITS.orgName, name) && !busy
+  const canSave =
+    (P.orgCreate === 'now' || (confirmGuest && acceptGuest)) &&
+    name.trim().length > 0 &&
+    !overLimit(LIMITS.orgName, name) &&
+    !busy
   const submit = async () => {
     if (!canSave) return
     setBusy(true)
     try {
-      if (await P.createOrg(name.trim())) {
+      if (await P.createOrg(name.trim(), confirmGuest && acceptGuest)) {
         window.showToast?.(`“${name.trim()}” is yours. You're its first admin.`)
         onClose()
       }
@@ -3604,6 +3606,24 @@ function CreateOrgModal({
           className={ctlClass}
         />
       </MField>
+      {confirmGuest && (
+        <div className="mb-6">
+          <p id="guest-warning" className="mb-3 text-base leading-normal text-text-1">
+            {PENDING_INVITATION_WARNING}
+          </p>
+          <Label htmlFor="accept-guest" className="cursor-pointer gap-2 text-base">
+            <Checkbox
+              id="accept-guest"
+              required
+              checked={acceptGuest}
+              disabled={busy}
+              aria-describedby="guest-warning"
+              onCheckedChange={(value) => setAcceptGuest(value === true)}
+            />
+            I understand and accept guest access
+          </Label>
+        </div>
+      )}
       <p data-org-terms className="text-sm text-text-2">
         By creating an organization you accept the <LegalLink page="terms" /> on its behalf.
       </p>

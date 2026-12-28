@@ -7,13 +7,22 @@ you choose whose name appears on its work. The private demo is browser-only.
 - For an agent with **its own project access and workload**, ask an admin
   to add an [organization agent](./administration-guard-rails-and-the-demo.md#agent-users).
 
-If your organization starts [requiring a work account for your email domain](./organization-and-team-settings.md#sign-in),
-your existing personal access tokens, personal agent keys and assistant
-connections stop working in that organization. Sign in with the required
-account, replace the tokens and keys you use, and reconnect assistants
-that use OAuth. Register any task event subscriptions again with the new
-credentials. Removing the rule won't restore the old credentials.
-Organization agent keys keep working.
+When an admin [requires a work account](./organization-and-team-settings.md#sign-in)
+for you or your email domain, or switches your required provider, your
+personal access tokens, personal agent keys and assistant connections
+stop working in that organization. Organization agent keys keep working.
+
+When an admin removes a domain rule, you can keep your current credentials
+unless your individual requirement calls for a different provider or company
+account. If you're the admin removing the rule and Qivo warns that it will
+keep your current work account, you also need new credentials. Allowing
+**Any method** keeps current credentials working. Neither change restores
+old credentials.
+
+To restore access, sign in with the required account, replace the tokens
+and keys you use, and reconnect assistants that use OAuth. Register any
+[task event subscriptions](#automatic-task-events) again with the new
+credentials.
 
 ## Personal agents
 
@@ -111,8 +120,11 @@ connected in the browser.
    [REST or MCP](https://qivo.io/auth.md#connect-and-verify). Check the name
    with `GET /v1/me` or `get_me`.
 
-Each personal agent can have up to 50 active keys. OAuth connections don't
-count toward that limit. To replace a key, create another, switch your
+Each personal agent can have up to 50 active keys. OAuth connections and
+keys marked **Sign-in requirements changed** don't count toward that limit.
+Creating a new key clears those unusable keys from the list.
+
+To replace a working key, create another, switch your
 client to it, then choose **Revoke** beside the old key. Check the name
 and fingerprint, then choose **Cancel** to keep the key or **Revoke** to
 confirm. Any task event subscriptions linked to that key end with it.

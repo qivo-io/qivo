@@ -11059,7 +11059,7 @@ const PLANNER = {
   homeOrg: '',
   /* whether the login may create an organization now, as the server's
      createOrganization decides (convex/lib/billingAccess.ts OrgCreate): the
-     sidebar and the phone list offer it only for 'now' */
+     sidebar and the phone list offer it for 'now' and 'confirm_guest' */
   orgCreate: 'now' as OrgCreate,
   orgs: [] as OrgRefVM[],
   myProfileIds: [] as string[],
@@ -11903,15 +11903,13 @@ const PLANNER = {
   orgBySlug: (slug: string) =>
     PLANNER.orgs.find((o) => o.slug === String(slug || '').toLowerCase()) || null,
 
-  /* Claim a home organization (0081) — the one-time door for a login with no
-     home seat, active or not, which the app offers while P.orgCreate is
-     'now'. The mutation creates the org, its first team, an admin profile
-     for the caller and its billing, and refuses while the login holds a
-     home seat; a full re-init then swaps the blend over to it (HOME_ORG, the
-     roster, the handle scheme). Resolves false on refusal. */
-  createOrg: async (name: string): Promise<boolean> => {
+  createOrg: async (name: string, acceptGuest = false): Promise<boolean> => {
     try {
-      await sendAwaited(api.identity.createOrganization, { name: name.trim() }, 'none')
+      await sendAwaited(
+        api.identity.createOrganization,
+        { name: name.trim(), ...(acceptGuest ? { accept_guest: true } : {}) },
+        'none',
+      )
     } catch (e) {
       const msg = errData(e).message || "couldn't create the organization"
       toast(msg.charAt(0).toUpperCase() + msg.slice(1))

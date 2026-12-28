@@ -701,7 +701,7 @@ no key and uses none of those 50 slots.
 In **Settings → Account → MCP access → Personal agents**, select
 an agent's name to see its **Connected apps** and **Manual keys**.
 **New key** adds a key for REST or manual MCP setup. Creating or revoking a
-key leaves all OAuth connections and other keys intact.
+key leaves all OAuth connections and other active keys intact.
 
 The **Connected apps** list below **Personal agents** shows connections
 approved as **Me** and any whose agent isn't listed, including retired
@@ -725,13 +725,22 @@ deliveries to continue. Retiring the agent permanently ends all its
 connections, renewals and event deliveries
 and revokes all its keys. Reusing the name cannot restore access.
 
-When an organization [requires a work account for an email domain](https://qivo.io/docs/organization-and-team-settings/#sign-in),
+When an admin [requires a work account](https://qivo.io/docs/organization-and-team-settings/#sign-in)
+for a person or email domain, or switches a person's required provider,
 existing OAuth connections, personal access tokens and personal agent keys
-for people with that domain stop working in that organization. Removing
-the rule does not restore them. Sign in with the required account and
-reconnect each OAuth client, whether it acts as **Me** or a personal agent.
-For manual setup, replace the token or personal agent key. Organization
-agent keys are unaffected.
+for affected people stop working in that organization.
+
+Removing a domain rule invalidates credentials issued under it for anyone
+whose individual requirement now calls for a different provider or company
+account. This includes the admin removing the rule if Qivo keeps their
+current work account to prevent a lockout. Other current credentials keep
+working. Allowing **Any method** preserves current credentials. Neither
+change restores invalidated credentials. Organization agent keys are unaffected.
+
+Sign in with the required account and reconnect each affected OAuth client,
+whether it acts as **Me** or a personal agent. For manual setup, replace
+the token or personal agent key. Register task event subscriptions again
+with the new credentials.
 
 Organization admins see all three kinds for every member under **Settings →
 Organization → API access**, with each credential's owner, access, last use
@@ -772,6 +781,9 @@ user to **Inactive**, which stops every key or token they hold at once
 without anything having to be revoked one by one: both the credential row
 and the profile behind it are read fresh on every request. A request already
 accepted when its credential is revoked or expires can still finish.
+Qivo checks the owner's sign-in requirement again when each tool runs.
+If a change invalidates the credential between calls in a batch, the
+next tool can't use it.
 
 **Read-only credentials.** Every credential either can make changes or can
 only read. One shared rule decides it (`credentialAccess` in
@@ -1373,7 +1385,8 @@ Each approval binds the signed-in person, the selected person or agent,
 the organization, client and resource for the life of the connection,
 including renewals. Changing identity requires a new approval. Qivo checks
 revocation, current membership, sign-in requirements and token expiry on
-each request. A new domain requirement ends both access and renewal for
+each request. A change to an individual or domain sign-in requirement that
+invalidates credentials ends both access and renewal for
 affected connections. Deleting a connection prevents access and refresh
 and hides the grant from the person's list. Signing out of the browser
 session that approved a connection ends the
@@ -1688,8 +1701,8 @@ or OAuth connection at most 20. Delete an unused subscription first.` REST
 answers it as HTTP `409`.
 Delete unwanted subscriptions to release that capacity. Registration automatically
 removes expired registrations and reclaims capacity held by subscriptions whose
-credential was revoked, expired, deleted or invalidated by a new domain
-sign-in requirement, whose account was removed, or whose connected app no
+credential was revoked, expired, deleted or invalidated by a sign-in
+change, whose account was removed, or whose connected app no
 longer exists in Qivo. Register again with the replacement credential. Temporary
 deactivation and lost project access do not remove subscriptions. A personal
 token's subscriptions stop delivering when the token expires, and the next
@@ -4000,12 +4013,12 @@ layer looks like the object not existing, matching the app.
 ## Implementation notes
 
 - Hand-rolled stateless JSON-RPC over one POST route — a Convex HTTP action
-  (`convex/machine/mcp.ts`), no MCP SDK. The credential is resolved before
-  dispatch; OAuth additionally rechecks the live grant and scopes before each
-  tool, including every call in a batch. Every tool is one internal Convex
-  function that takes the resolved user and the credential's access
-  explicitly and re-asserts them, and a writing tool refuses a read-only
-  credential first. `get_me` also takes the credential row that authenticated
+  (`convex/machine/mcp.ts`), no MCP SDK. Qivo resolves the credential before
+  dispatch. Each tool checks the caller's profile, access and the owner's
+  current sign-in requirement in its own transaction. OAuth also rechecks
+  the live grant and scopes before each call. A writing tool refuses a
+  read-only credential first.
+  `get_me` also takes the credential row that authenticated
   the request, and shares its read with REST's `GET /v1/me`. For an uploaded
   picture, `set_my_picture` checks access before decoding the file, then
   checks access and the picture version when saving it. Ref resolution, the rules a write must satisfy, the write

@@ -156,13 +156,9 @@ export async function removedWithOrg(
 export const isHomeSeat = (profile: Pick<Doc<'profiles'>, 'org_role' | 'accepted_at'>) =>
   profile.org_role !== 'guest' && profile.accepted_at !== undefined
 
-/** When a login may create an organization, as createOrganization decides
- * it: `now` with no home seat, `after_deletion` while running organization
- * deletions hold its only home seats, which their first phase deletes, and
- * `blocked` while an organization that is not being deleted holds one,
- * active or not, as a deactivated member's. A pending home invitation
- * requiring a work sign-in also blocks creation, as does the demo. */
-export type OrgCreate = 'now' | 'after_deletion' | 'blocked'
+/** A pending work invitation needs confirmation because creating a home
+ * changes the role the login will get when it claims the invitation. */
+export type OrgCreate = 'now' | 'confirm_guest' | 'after_deletion' | 'blocked'
 
 export const pendingInvitations = (ctx: QueryCtx, email: string) =>
   ctx.db
@@ -206,20 +202,18 @@ async function seatsOfLogin(
     homes += 1
     kept ||= !deleting
   }
-  if (!kept && process.env.APP_MODE !== 'demo') {
-    const user = await liveAuthUser(ctx)
-    if (user?._id === authUserId && user.emailVerified)
-      kept = await pendingWorkHome(ctx, user.email, claimed)
-  }
-  // createOrganization refuses the demo before it looks at any seat
-  const create =
-    process.env.APP_MODE === 'demo' || kept ? 'blocked' : homes === 0 ? 'now' : 'after_deletion'
-  return { create, held }
+  if (process.env.APP_MODE === 'demo' || kept) return { create: 'blocked', held }
+  if (homes > 0) return { create: 'after_deletion', held }
+  const user = await liveAuthUser(ctx)
+  if (
+    user?._id === authUserId &&
+    user.emailVerified &&
+    (await pendingWorkHome(ctx, user.email, claimed))
+  )
+    return { create: 'confirm_guest', held }
+  return { create: 'now', held }
 }
 
-/** When the login `authUserId` may create an organization (OrgCreate). The
- * app's root part tells it to a login with a seat (lib/workspaceParts.ts
- * readRoot), and the app offers creation only for `now`. */
 export async function orgCreateFor(ctx: QueryCtx, authUserId: string): Promise<OrgCreate> {
   return (await seatsOfLogin(ctx, authUserId)).create
 }
@@ -229,9 +223,7 @@ export async function orgCreateFor(ctx: QueryCtx, authUserId: string): Promise<O
  * deletion holds one of its seats, and when it may create an organization
  * (OrgCreate). A held seat is a profile the deletion has not deleted yet,
  * active or not, or one it has (removed_access). Null for a login that may
- * create an organization and that no deletion holds, as a new one. Without a
- * deletion the answer is `blocked`, from a seat the login cannot open, as a
- * deactivated member's. */
+ * create an organization without confirmation and that no deletion holds. */
 export async function seatlessState(
   ctx: QueryCtx,
   authUserId: string,
