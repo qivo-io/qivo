@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { NO_PASSWORD_LOGIN } from '../../../convex/lib/email'
 import { CHOSEN_TEAM_GONE, LIMITS } from '../../../convex/lib/limits'
+import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import { limitSentence, sentence } from '../../lib/fieldLimits'
 import type { InviteDeliveryRow } from '../../lib/inviteDeliveries'
@@ -67,7 +68,11 @@ let me: Profile
 let server: ReturnType<typeof peopleSettingsServer>
 let teamReads: ReturnType<typeof teamSettingsServer>
 let force: ForcedPeopleSettings
-let extra: { keys: StandInKey[]; deliveries: InviteDeliveryRow[] }
+let extra: {
+  keys: StandInKey[]
+  deliveries: InviteDeliveryRow[]
+  methods: Map<string, SignInMethod>
+}
 let pending: Pending[]
 let publish: (value: Snapshot) => void
 let container: HTMLDivElement
@@ -117,7 +122,7 @@ async function load(build: (s: Snapshot) => void = () => {}) {
   )
   build(snap)
   force = {}
-  extra = { keys: [], deliveries: [] }
+  extra = { keys: [], deliveries: [], methods: new Map() }
   pending = []
   server = peopleSettingsServer(
     () => snap,
@@ -133,6 +138,10 @@ async function load(build: (s: Snapshot) => void = () => {}) {
   })
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
+    if (name === 'signIn:domains') {
+      next([{ domain: 'company.test', method: 'microsoft' }])
+      return () => {}
+    }
     if (isPeopleSettingsRead(name)) return server.watch(name, args, next, fail)
     if (name === 'billing:status') {
       next({ writable: true })
@@ -1988,6 +1997,54 @@ describe('New key', () => {
 describe('Add person', () => {
   const nameInput = () => find<HTMLInputElement>('input[aria-label="New person name"]')
   const addButton = () => find<HTMLButtonElement>('[data-add-user]')
+
+  it('locks the domain choice and lets an admin correct a newly invited person’s own method', async () => {
+    await load()
+    await show()
+    const email = find<HTMLInputElement>('[data-add-email]')
+    await type(nameInput(), 'Ina Berg')
+    await type(email, 'ina@COMPANY.test')
+    const method = find<HTMLSelectElement>('[aria-label="New person sign-in method"]')
+    expect(method.value).toBe('microsoft')
+    expect(method.disabled).toBe(true)
+    await type(email, 'ina@example.test')
+    expect(method.value).toBe('any')
+    expect(method.disabled).toBe(false)
+    await act(async () => {
+      method.value = 'google'
+      method.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await click(addButton())
+    const create = pending.find((p) => p.name === 'profiles:create')
+    expect(create?.args).toMatchObject({ email: 'ina@example.test', sign_in_method: 'google' })
+    const invited = person(String(create?.args.id), 'Ina Berg', {
+      auth_user_id: undefined,
+      email: 'ina@example.test',
+    })
+    extra.methods.set(invited.id, 'google')
+    snap.profiles.push(invited)
+    await act(async () => server.rerun())
+    await act(async () => create?.resolve(null))
+    expect(method.value).toBe('any')
+    const edit = find<HTMLSelectElement>('[aria-label="Sign-in method for Ina Berg"]')
+    expect(edit.value).toBe('google')
+    await act(async () => {
+      edit.value = 'any'
+      edit.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(pending.at(-1)).toMatchObject({
+      name: 'profiles:update',
+      args: {
+        id: create?.args.id,
+        patch: { sign_in_method: 'any' },
+        expected: { sign_in_method: 'google' },
+      },
+    })
+    extra.methods.delete(invited.id)
+    await act(async () => server.rerun())
+    await act(async () => pending.at(-1)?.resolve(null))
+    expect(edit.value).toBe('any')
+  })
 
   it('counts a name as the server stores it, with whitespace runs collapsed', async () => {
     await load()

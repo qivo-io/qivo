@@ -47,7 +47,7 @@ import { byId } from './lib/db'
 import type { OrgRole, ProfileKind } from './lib/enums'
 import { badRequest, notFound, platformAction, require } from './lib/functions'
 import { allWordsMatcher } from './lib/search'
-import { organizationSeats } from './model/people'
+import { organizationSeats, type PendingSignIn, pendingSignIn } from './model/people'
 import { keptSignInAt } from './model/usage'
 
 /** Rows per internal page, and the bytes one page's range may read. Tests
@@ -437,22 +437,23 @@ export const orphanLoginPage = platformAction({
 
 /* ---------------------------------------------------------------- orgDetail */
 
-type AdminMemberRow = OwnLogin & {
-  profile_id: string
-  name: string
-  email: string | null
-  org_role: OrgRole
-  kind: ProfileKind
-  active: boolean
-  has_login: boolean
-  last_sign_in_at: string | null
-  banned_until: string | null
-  created_at: string
-  /* A pending person's newest invitation email to their current address,
-   * sent from the console or the app (invites.ts), or null when none was
-   * recorded. */
-  invite: { sent: boolean; at: string } | null
-}
+type AdminMemberRow = OwnLogin &
+  PendingSignIn & {
+    profile_id: string
+    name: string
+    email: string | null
+    org_role: OrgRole
+    kind: ProfileKind
+    active: boolean
+    has_login: boolean
+    last_sign_in_at: string | null
+    banned_until: string | null
+    created_at: string
+    /* A pending person's newest invitation email to their current address,
+     * sent from the console or the app (invites.ts), or null when none was
+     * recorded. */
+    invite: { sent: boolean; at: string } | null
+  }
 
 type Invite = AdminMemberRow['invite']
 
@@ -516,7 +517,7 @@ const seatAudit = (ctx: QueryCtx, profileId: string) =>
     .withIndex('by_target_profile', (q) => q.eq('target_profile_id', profileId))
     .order('desc')
 
-type Member = PersonFields & { invite: Invite }
+type Member = PersonFields & PendingSignIn & { invite: Invite }
 
 /** A members page also names the pending seats whose audit rows were too
  * many to read on it. Their invite is null until the action reads them. */
@@ -543,7 +544,7 @@ export const memberPage = internalQuery({
         if (found !== undefined) invite = found
         else if (rows.length > PEOPLE_PAGE.invites) deferred.push(p.id)
       }
-      members.push({ ...personFields(p), invite })
+      members.push({ ...personFields(p), ...(await pendingSignIn(ctx, p)), invite })
     }
     return { members, deferred, next: nextOf(page) }
   },
@@ -726,6 +727,9 @@ export const orgDetail = platformAction({
         kind: p.kind,
         active: p.active,
         has_login: p.auth_user_id !== undefined,
+        sign_in_method: p.sign_in_method,
+        sign_in_locked: p.sign_in_locked,
+        sign_in_fallback: p.sign_in_fallback,
         last_sign_in_at: cols?.last_sign_in_at ?? null,
         banned_until: cols?.banned_until ?? null,
         created_at: p.created_at,

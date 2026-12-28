@@ -48,7 +48,7 @@ const firstArgument = (call: Call) => {
    disposal, and the paint helpers a layer's paint calls. */
 const PAINT_HELPERS = new Set([
   'buildThreadRows',
-  'disposeDemoStore',
+  'discardRevokedWorkspace',
   'dropProjectRows',
   // the probes below break the rule on purpose
   'writeOutside',
@@ -190,6 +190,7 @@ describe('Convex writes outside the store', () => {
     // these act on their own live queries, not on the snapshot (planner.ts
     // snapshot health), so they do not pause or paint
     'src/panels/OrganizationDeletion.tsx': ['orgRemovals:keep', 'orgRemovals:request'],
+    'src/panels/settings/SignInSettings.tsx': ['signIn:removeDomain', 'signIn:requireMethod'],
     // the export acts on its own live query and the server's export job,
     // not on the snapshot: the panel starts, joins and cancels the job, and
     // the delivery module claims a download and records a confirmed save

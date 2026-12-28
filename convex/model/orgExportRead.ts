@@ -296,6 +296,10 @@ export function exportRow(
   delete row._creationTime
   // Login identifiers and credential hashes are not portable organization data.
   delete row.auth_user_id
+  delete row.sign_in_company
+  delete row.sign_in_method
+  delete row.sign_in_default
+  delete row.sign_in_version
   delete row.message_retention_days
   delete row.assignee_agent_id
   delete row.reviewer_agent_id

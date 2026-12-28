@@ -15,11 +15,14 @@
    Archive or delete window gives. Its portraits come from P.person, which
    the access editor names its people for (components/usePeople.ts). */
 import React, { useState as useStateS } from 'react'
+import { InviteMethod, InviteMethodError } from '@/components/InviteMethod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
+import { useInviteDomains } from '@/lib/inviteMethods'
 import { LIMITS } from '../../../convex/lib/limits'
 import { roundReviewHours } from '../../../convex/lib/review'
+import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import type { NavChildRow } from '../../../convex/model/projectNavReads'
 import { LeadPicker, ProjectAccessEditor } from '../../components/ProjectAccessEditor'
 import { Icon } from '../../components/qivo'
@@ -757,7 +760,12 @@ function ReviewTimeField({
    lookup that fails or refuses sends nothing and toasts why. */
 function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean }) {
   const { project } = answer
+  const orgName = P.orgs.find((org) => org.id === project.org_id)?.name
   const [email, setEmail] = useStateS('')
+  const [method, setMethod] = useStateS<SignInMethod>('any')
+  const methodId = React.useId()
+  const domains = useInviteDomains(answer.can_invite && email.trim() ? project.org_id : undefined)
+  const required = domains.required(email)
   const [level, setLevel] = useStateS<'user' | 'viewer'>('user')
   // the address the lookup found an organization viewer for
   const [viewerAddress, setViewerAddress] = useStateS<string | null>(null)
@@ -767,7 +775,7 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
      InviteOutcome. Each stays until the page closes, so a later invitation
      does not hide an earlier one's failed email. */
   const [emailed, setEmailed] = useStateS<{ seat: string; email: string }[]>([])
-  useUpdateBlocker(!!email || inviting)
+  useUpdateBlocker(!!email || inviting || method !== 'any')
   useUnsaved(!!email.trim(), 'email')
   const typed = email.trim()
   const viewerOnly = viewerAddress !== null && viewerAddress === typed.toLowerCase()
@@ -778,7 +786,7 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
     setNote(null)
   }
   const invite = async () => {
-    if (!canInvite || !typed || inviting) return
+    if (!canInvite || !typed || inviting || !domains.ready) return
     // the lookup would wait for the connection a pause lost
     if (P.refusePausedEdit()) return
     setInviting(true)
@@ -804,19 +812,24 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
       )
       return
     }
-    const invited = await P.inviteToProject(project.id, typed, sending, {
-      orgId: project.org_id,
-      level: found.level,
-    })
+    const invited = await P.inviteToProject(
+      project.id,
+      typed,
+      sending,
+      { orgId: project.org_id, level: found.level },
+      found.person || required || method === 'any' ? undefined : method,
+    )
     setInviting(false)
     if (!invited) return
     window.showToast?.(`${typed} was added to “${project.name}”`)
     const seat = invited.emailed
     if (seat) setEmailed((all) => [...all.filter((e) => e.seat !== seat), { seat, email: typed }])
     setEmail('')
+    setMethod('any')
   }
   return (
     <SettingsGroup legend="Invite by email" className="settings-project-invite">
+      {orgName && <p className="mb-2 text-lg font-semibold [overflow-wrap:anywhere]">{orgName}</p>}
       <div className="[display:flex] [gap:8px]">
         <Input
           data-invite-email
@@ -847,13 +860,31 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
           type="button"
           data-invite-send
           aria-busy={inviting || undefined}
-          disabled={!canInvite || !typed || inviting}
+          disabled={!canInvite || !typed || inviting || !domains.ready}
           onClick={() => void invite()}
         >
           <Icon name="plus" size={16} />
           {inviting ? 'Inviting…' : 'Invite'}
         </Button>
       </div>
+      {answer.can_invite && !viewerOnly && (
+        <label
+          htmlFor={methodId}
+          className="mt-2 flex flex-wrap items-center gap-2 text-sm text-text-1"
+        >
+          Sign-in method for new guests
+          <InviteMethod
+            id={methodId}
+            label="Guest sign-in method"
+            className="w-40 max-w-full"
+            value={required ?? method}
+            disabled={blocked || inviting || !domains.ready}
+            locked={required && 'Required by the email domain.'}
+            onChange={setMethod}
+          />
+        </label>
+      )}
+      <InviteMethodError retry={domains.retry} />
       {note && (
         <p role="status" data-invite-note="" className="mt-2 text-sm text-text-2">
           {note}

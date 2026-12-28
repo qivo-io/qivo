@@ -48,6 +48,7 @@
 import type { Doc, Id, TableNames } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
 import {
+  credentialSignInCurrent,
   findAuthUser,
   loginBanned,
   oauthBinding,
@@ -237,12 +238,9 @@ const profilesWithRows = async (ctx: MutationCtx, orgId: string, budget: Removal
     if (key.revoked_at !== undefined) return
     const agent =
       key.profile_id === profile.id ? profile : await byId(ctx, 'profiles', key.profile_id)
-    if (
-      agent?.kind === 'agent' &&
-      agent.org_id === orgId &&
-      (await personalOwnerAccess(ctx, agent, now, key)) !== 'denied'
-    )
-      await removed('agent_keys', key.key_hash)
+    if (agent?.kind !== 'agent' || agent.org_id !== orgId) return
+    const access = await personalOwnerAccess(ctx, agent, now, key)
+    if (access === 'allowed' || access === 'deactivated') await removed('agent_keys', key.key_hash)
   }
   // read once, for the first upload ticket that holds a file
   let restore: RestoreState | undefined
@@ -345,6 +343,7 @@ const profilesWithRows = async (ctx: MutationCtx, orgId: string, budget: Removal
               // (machine/auth.ts lookupCredential)
               before: async (token) => {
                 if (token.revoked_at !== undefined || tokenExpired(token, now)) return
+                if (!(await credentialSignInCurrent(ctx, token, profile))) return
                 const user =
                   profile.auth_user_id === undefined
                     ? null

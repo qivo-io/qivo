@@ -254,9 +254,13 @@ export function ConnectedApps({
                 </Button>
               </div>
               <div className="mt-2 space-y-1 text-xs text-text-2">
-                {connection.revokedAt ? (
+                {connection.revokedAt || connection.signInChanged ? (
                   <div data-oauth-connection-revoked="" className="text-danger">
-                    {connection.revokedByAdmin ? 'Revoked by an admin' : 'Access revoked'}
+                    {connection.signInChanged
+                      ? 'Sign-in requirements changed. Reconnect from your app.'
+                      : connection.revokedByAdmin
+                        ? 'Revoked by an admin'
+                        : 'Access revoked'}
                   </div>
                 ) : (
                   // its app is no longer in Qivo, so it can never act again

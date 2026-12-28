@@ -6,6 +6,7 @@ import { inboxSearchText, messageLine } from '../../convex/lib/inbox'
 import { LIMITS } from '../../convex/lib/limits'
 import { reviewerOwns, taskOwnerId } from '../../convex/lib/review'
 import { matchesAllWords } from '../../convex/lib/search'
+import type { SignInMethod } from '../../convex/lib/signInPolicy'
 import { issueKey } from '../../convex/lib/taskRefs'
 import type { PersonFaceRow } from '../../convex/model/peopleSettings'
 import type { NavByIdRow } from '../../convex/model/projectNavReads'
@@ -131,6 +132,7 @@ export type PersonShown = {
       agent */
   plannableHours: number | null
   email?: string | null
+  signInMethod?: SignInMethod
   canCreateProjects?: boolean
 }
 

@@ -25,7 +25,7 @@
  *
  * An invite IS a profile with an email and no accepted_at — the seat is the
  * invitation; claiming (identity.ts) stamps accepted_at/auth_user_id. A new
- * person's seat, a corrected address on a pending one and a reactivated
+ * person's seat, a corrected address or method on a pending one and a reactivated
  * pending person with no delivered invitation to that address in the audit
  * log's 90 days schedule the invitation email (invites.ts).
  *
@@ -63,6 +63,7 @@ import { limitedEmail, limitedWhole } from './lib/limitRules'
 import { CHOSEN_TEAM_GONE, LIMITS, overText } from './lib/limits'
 import { named, nameKey } from './lib/nameKey'
 import { projectRightAfterUpdate } from './lib/projectCreators'
+import { seatAccess, vSignInMethod } from './lib/signInPolicy'
 import { logActivity } from './model/activity'
 import { usageNamesProfile } from './model/billingUsage'
 import { pendingRemoval, removeProfile } from './model/cascade'
@@ -82,26 +83,29 @@ import {
   byCreated,
   cleanName,
   inheritedRetention,
+  invitationMethod,
   normalizeEmail,
   organizationSeat,
   vProfileExpected,
 } from './model/people'
 import { countingOrg, countMemberAdded, countMemberRemoved } from './model/teamCounts'
 
-/* The 0112/0116 fan-out predicate: every profile carrying the caller's login,
- * OR the address held by one of the caller's claimed seats (the unclaimed-
- * invitation arm). Inactive seats are matched too, as the SQL UPDATEs did. */
+/* Self-edits include inactive seats and pending invitations, but only
+ * where this session satisfies the sign-in requirement. */
 async function myMatchedSeats(ctx: QueryCtx & { authUserId: string }): Promise<Doc<'profiles'>[]> {
   const mine = await ctx.db
     .query('profiles')
     .withIndex('by_auth', (q) => q.eq('auth_user_id', ctx.authUserId))
     .collect()
-  const matched = [...mine]
   if (isDemoDeployment()) {
     const demo = await requireActiveDemo(ctx, ctx.authUserId)
-    return matched.filter((seat) => seat.org_id === demo.org_id)
+    return mine.filter((seat) => seat.org_id === demo.org_id)
   }
-  const claimed = [...mine].sort(byCreated).find((p) => p.email !== undefined)
+  const matched: Doc<'profiles'>[] = []
+  for (const seat of mine) {
+    if ((await seatAccess(ctx, seat, ctx.authUserId)).allowed) matched.push(seat)
+  }
+  const claimed = [...matched].sort(byCreated).find((p) => p.email !== undefined)
   const em = claimed?.email
   if (em !== undefined) {
     const carriers = await ctx.db
@@ -109,7 +113,8 @@ async function myMatchedSeats(ctx: QueryCtx & { authUserId: string }): Promise<D
       .withIndex('by_email', (q) => q.eq('email', em))
       .collect()
     for (const p of carriers) {
-      if (!matched.some((s) => s._id === p._id)) matched.push(p)
+      if (p.auth_user_id === undefined && (await seatAccess(ctx, p, ctx.authUserId)).allowed)
+        matched.push(p)
     }
   }
   return matched
@@ -126,6 +131,7 @@ export const create = adminMutation({
     id: v.string(),
     name: v.string(),
     email: v.optional(v.union(v.string(), v.null())),
+    sign_in_method: v.optional(vSignInMethod),
     org_role: vOrgRole,
     kind: vProfileKind,
     color: v.string(),
@@ -144,6 +150,7 @@ export const create = adminMutation({
     const isAgent = args.kind === 'agent'
     let email: string | undefined
     if (isAgent) {
+      if (args.sign_in_method !== undefined) throw rule('An agent has no sign-in method.')
       // profiles_agent_shape (0102:421-426): no mailbox, no login, and only
       // user/viewer — the one readable sentence in the family is 0102:443's
       if (normalizeEmail(args.email) !== undefined) {
@@ -189,6 +196,7 @@ export const create = adminMutation({
       (await usageNamesProfile(ctx, org.id, args.id))
     )
       throw badRequest('a profile with this id already exists')
+    const sign_in_method = await invitationMethod(ctx, org.id, email, args.sign_in_method)
     await insertUnique(
       ctx,
       'profiles',
@@ -198,6 +206,7 @@ export const create = adminMutation({
         id: args.id,
         org_id: org.id,
         email,
+        sign_in_method,
         ...named(name),
         initials: nameInitials(name),
         color,
@@ -235,7 +244,7 @@ export const create = adminMutation({
     // A person's seat is an invitation; email it once this mutation commits.
     if (!isAgent && email !== undefined) {
       await ctx.scheduler.runAfter(0, internal.invites.sendFromApp, {
-        invites: [{ profile_id: args.id, email, by: ctx.me.id }],
+        invites: [{ profile_id: args.id, email, method: sign_in_method ?? 'any', by: ctx.me.id }],
       })
     }
     return null
@@ -253,6 +262,7 @@ export const create = adminMutation({
  * teams diff narrate NOTHING; a real name change writes the
  * profiles_name_narrate row (ONE row — the admin's authority stops here). */
 const vProfilePatch = v.object({
+  sign_in_method: v.optional(vSignInMethod),
   org_role: v.optional(vOrgRole),
   active: v.optional(v.boolean()),
   name: v.optional(v.string()),
@@ -373,6 +383,22 @@ async function updateProfile(
     }
   }
 
+  const email = upd.email ?? row.email
+  if (patch.sign_in_method !== undefined) {
+    refuseDemoFeature()
+    if (row.kind !== 'person' || row.auth_user_id !== undefined) {
+      throw rule('Only pending invitations can change sign-in method.')
+    }
+    const method = await invitationMethod(
+      ctx,
+      row.org_id,
+      email,
+      patch.sign_in_method,
+      row.sign_in_method,
+    )
+    if (method !== row.sign_in_method) upd.sign_in_method = method
+  }
+
   // teams diff — untouched memberships keep their is_leader; adds arrive
   // as plain members; removals drop leadership with the row. No narration
   // (the old updateUser wrote none — unlike teams.addMember; keep the
@@ -444,12 +470,11 @@ async function updateProfile(
       [row.email, upd.email].filter((email): email is string => email !== undefined),
     )
   }
-  // A corrected address on a pending seat gets the invitation the old one
-  // did. A reactivated pending person is emailed unless the audit log, which
-  // keeps 90 days, holds a delivered invitation to that address.
-  if (upd.email !== undefined) {
+  const methodChanged = Object.hasOwn(upd, 'sign_in_method')
+  if (email !== undefined && (upd.email !== undefined || methodChanged)) {
+    const method = (methodChanged ? upd.sign_in_method : row.sign_in_method) ?? 'any'
     await ctx.scheduler.runAfter(0, internal.invites.sendFromApp, {
-      invites: [{ profile_id: row.id, email: upd.email, by: ctx.me.id }],
+      invites: [{ profile_id: row.id, email, method, by: ctx.me.id }],
     })
   } else if (
     upd.active === true &&
@@ -524,9 +549,8 @@ export const setPlannableHours = orgMutation({
 
 /* --------------------------------------------------------- setDisplayName
  * set_display_name (0116) — awaited by the client, which capitalizes and
- * shows whatever sentence comes back; null means it landed. Renames EVERY
- * seat this login holds (auth arm + the claimed address's unclaimed-invite
- * arm, 0112's predicate) and re-derives the initials. One 'renamed' row per
+ * shows whatever sentence comes back. Null means it landed. Renames the
+ * seats this session matches and re-derives the initials. One 'renamed' row per
  * touched org — the narration trigger fired only where the value actually
  * moved, so an already-matching seat is a silent no-op (T15). The actor is
  * the caller's profile in THAT org (for a self-rename, the renamed row
@@ -582,8 +606,8 @@ export const setDisplayName = authedMutation({
 
 /* ---------------------------------------------------- setMessageRetention
  * set_message_retention (0110 as widened by 0112): retention follows the
- * person — every seat matched by login or claimed address, unclaimed invites
- * included. null = Never, stored as ABSENT (the field is removed); an agent
+ * person across seats this session matches, unclaimed invites included.
+ * null = Never, stored as ABSENT (the field is removed). An agent
  * has no login, so this can never reach one. No narration. Each changed
  * seat's read-message sweep falls due now (model/messages.ts
  * lowerSweepDue), so a shorter period takes effect the next night. */

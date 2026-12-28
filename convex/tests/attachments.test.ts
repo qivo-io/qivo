@@ -18,6 +18,7 @@ import { UPLOAD_TICKET_PAGE } from '../files'
 import { attachmentFileUrl, mintFileToken, verifyFileToken } from '../lib/fileTokens'
 import { attachmentTooLarge, LIMITS } from '../lib/limits'
 import { UPLOAD_NOT_STARTED, UPLOAD_SIZE_SHAPE } from '../model/attachments'
+import { requireGoogle } from './fileSignIn.setup'
 import {
   activityFor,
   allMessages,
@@ -1147,7 +1148,100 @@ describe('files.setAvatar / clearAvatar', () => {
   })
 })
 
+it('revokes a personal agent’s download when its owner needs a work sign-in and keeps the organization agent’s link', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  vi.setSystemTime(NOW)
+  const { t, fx, issue } = await setup()
+  const file = await attachAs(t, fx, fx.user, issue, await storeBlob(t, 16))
+  if ('refused' in file) throw new Error('setup attach refused')
+  const personal = await plantSeat(t, {
+    org_id: fx.org.id,
+    kind: 'agent',
+    name: 'Proofreader',
+    personal_owner_id: fx.user.id,
+    plannable_hours: undefined,
+  })
+  await t.run((ctx) =>
+    ctx.db.insert('project_access', {
+      project_id: fx.meta.id,
+      profile_id: fx.agent.id,
+      level: 'user',
+    }),
+  )
+  const link = async (callerId: string) => {
+    const { attachments } = await t.query(internal.machine.records.restListAttachments, {
+      callerId,
+      access: 'read',
+      ref: issue.id,
+    })
+    const { pathname, search } = new URL(attachments[0].url)
+    return () => t.fetch(pathname + search)
+  }
+  const personalLink = await link(personal.id)
+  const organizationLink = await link(fx.agent.id)
+  expect((await personalLink()).status).toBe(200)
+  await t.run((ctx) => ctx.db.patch(fx.user._id, { sign_in_method: 'google' }))
+  expect((await personalLink()).status).toBe(404)
+  expect((await organizationLink()).status).toBe(200)
+})
+
 describe('files.mintUrls', () => {
+  it('revokes file and upload links when the sign-in policy changes in their organization', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    vi.setSystemTime(NOW)
+    const { t, fx, issue } = await setup()
+    const file = await attachAs(t, fx, fx.user, issue, await storeBlob(t, 16))
+    if ('refused' in file) throw new Error('setup attach refused')
+    const id = file.attachment.id
+    const org_id = fx.org.id
+    await plantSeat(t, {
+      org_id: fx.otherOrg.id,
+      auth_user_id: fx.user.auth_user_id,
+      email: fx.user.email,
+      accepted_at: NOW,
+    })
+    for (const profile of [fx.admin, fx.user, fx.otherAdmin]) await giveAvatar(t, profile)
+    const links = async (viewer: ReturnType<typeof as>) => {
+      const { attachments, avatars } = await viewer.query(api.files.mintUrls, {
+        org_id,
+        attachment_ids: [id],
+        profile_ids: [fx.user.id, fx.admin.id, fx.otherAdmin.id],
+      })
+      const upload = () =>
+        viewer.mutation(api.files.uploadUrl, { org_id, issue_id: issue.id, size: 1, name: 'a.pdf' })
+      const status = async (url: string) => {
+        const { pathname, search } = new URL(url)
+        return (await t.fetch(pathname + search)).status
+      }
+      const ticket = await upload()
+      return {
+        download: async () => [
+          await status(attachments[id].url),
+          await status(avatars[fx.user.id].url),
+          await status(avatars[fx.admin.id].url),
+          await status(avatars[fx.otherAdmin.id].url),
+        ],
+        post: () => postTo(t, ticket, new Uint8Array(1)),
+      }
+    }
+    const original = await links(as(t, fx.user))
+    expect(await original.download()).toEqual([200, 200, 200, 200])
+    const { google, rotate } = await requireGoogle(t, fx.user)
+    expect(await original.download()).toEqual([404, 404, 404, 200])
+    expect((await original.post()).status).toBe(404)
+    const current = await links(google)
+    expect(await current.download()).toEqual([200, 200, 200, 200])
+    expect((await current.post()).status).toBe(200)
+    await rotate()
+    expect(await current.download()).toEqual([404, 404, 404, 200])
+  })
+
   it('serves signed files during read-only access and revokes them as soon as deletion begins', async () => {
     vi.useFakeTimers()
     onTestFinished(() => {

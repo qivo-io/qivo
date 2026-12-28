@@ -941,6 +941,23 @@ describe('snapshot trouble', () => {
     expect(showToast).toHaveBeenCalledWith('Qivo is up to date again.', 'success')
   })
 
+  it('clears the last workspace and ignores late deliveries after sign-in access is revoked', async () => {
+    await boot()
+    const { P } = store
+    const prior = live()
+    const org = snapshot.orgs[0].id
+    expect(windowTask().title).toBe('Calibrate the sensor')
+    prior.deliver(null)
+    store.discardRevokedWorkspace()
+    prior.deliver(structuredClone(snapshot))
+    await settle()
+    expect(P.loaded).toBe(false)
+    expect(P.seatIn(org)).toBe('')
+    expect(P.taskDetail('task-a', org)?.view).toBeFalsy()
+    expect(P.org.name).toBe('')
+    expect(P.snapshotTrouble()).toBeNull()
+  })
+
   it('lets the demo end itself when its seat is gone', async () => {
     demo.on = true
     await boot()

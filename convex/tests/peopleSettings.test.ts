@@ -443,6 +443,7 @@ describe('settingsPage', () => {
     expect(row(invited.id)).toMatchObject({
       pending: true,
       email: 'ina@example.com',
+      sign_in_method: 'any',
       plannable_hours: null,
     })
     expect(row(fx.guest.id)?.guest).toEqual({
@@ -463,6 +464,7 @@ describe('settingsPage', () => {
           'org_role',
           'pending',
           'plannable_hours',
+          ...(r.pending ? ['sign_in_method'] : []),
         ].sort(),
       )
   })

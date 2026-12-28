@@ -59,9 +59,14 @@ or the [agent authentication guide](https://qivo.io/auth.md).
   minutes. Qivo completes a sign-in only where it started.
 - **Qivo asks you to verify your email.** Choose **Verify email** in the message from Qivo.
   Microsoft sign-in still requires this step, even after administrator approval.
-- **You can sign in but cannot see your organization's work.** Ask a Qivo
-  organization admin to check your invitation, account email and project
-  access. Microsoft approval does not change these permissions.
+- **Qivo says your email already has an account.** [Sign in to your existing
+  Qivo account and connect Microsoft](./working-together.md#required-sign-ins)
+  using the same address.
+- **You can sign in but cannot see your organization's work.** Check
+  **Settings → Account → Profile → View required sign-ins** if it appears.
+  If you still can't see the work, ask a Qivo organization admin to check
+  your invitation, account email and project access. Microsoft approval
+  does not change these permissions.
 
 For Microsoft-side details, see
 [Grant tenant-wide admin consent to an application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/grant-admin-consent).

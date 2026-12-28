@@ -21,6 +21,7 @@ import { asciiEmail } from '../lib/email'
 import { ORG_ROLES } from '../lib/enums'
 import { badRequest, rule } from '../lib/functions'
 import { cleanName, DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS, overText } from '../lib/limits'
+import { type SignInMethod, signInRequirement, vSignInMethod } from '../lib/signInPolicy'
 import {
   assertExpected,
   BOOLEAN,
@@ -44,6 +45,32 @@ export const organizationSeats = (ctx: QueryCtx, orgId: string) =>
     .withIndex('by_org_public_name', (q) =>
       q.eq('org_id', orgId).eq('personal_owner_id', undefined),
     )
+
+export type PendingSignIn = {
+  sign_in_method?: SignInMethod
+  sign_in_locked?: true
+  sign_in_fallback?: Doc<'profiles'>['sign_in_method']
+}
+
+export async function pendingSignIn(ctx: QueryCtx, seat: Doc<'profiles'>): Promise<PendingSignIn> {
+  if (seat.kind !== 'person' || seat.auth_user_id !== undefined) return {}
+  const { method, company } = await signInRequirement(ctx, seat)
+  if (company === undefined) return { sign_in_method: method }
+  return { sign_in_method: method, sign_in_locked: true, sign_in_fallback: seat.sign_in_method }
+}
+
+export async function invitationMethod(
+  ctx: QueryCtx,
+  org_id: string,
+  email: string | undefined,
+  requested: SignInMethod | undefined,
+  previous?: Doc<'profiles'>['sign_in_method'],
+): Promise<Doc<'profiles'>['sign_in_method']> {
+  if (requested === undefined || requested === (previous ?? 'any')) return previous
+  const domain = await signInRequirement(ctx, { org_id, email })
+  if (domain.method !== 'any') return previous
+  return requested === 'any' ? undefined : requested
+}
 
 export const normalizeEmail = (raw: string | null | undefined): string | undefined => {
   const e = (raw ?? '').trim().toLowerCase()
@@ -203,6 +230,12 @@ export async function assertViewerLeadsNothing(
  * display name a person gives themselves and the profile picture. */
 const PROFILE_FIELDS: Fields<Doc<'profiles'>> = {
   org_role: { sends: 'org_role', type: oneOf(ORG_ROLES), form: exact },
+  sign_in_method: {
+    sends: 'sign_in_method',
+    type: oneOf(['any', 'google', 'microsoft']),
+    form: exact,
+    stored: async (seat, { ctx }) => (await signInRequirement(ctx, seat)).method,
+  },
   active: { sends: 'active', type: BOOLEAN, form: exact },
   name: {
     sends: 'name',
@@ -245,6 +278,7 @@ export const PLANNABLE_FIELDS: Fields<Doc<'profiles'>> = {
 /** The app's `expected` for a seat edit. */
 export const vProfileExpected = v.object({
   org_role: v.optional(v.string()),
+  sign_in_method: v.optional(vSignInMethod),
   active: v.optional(v.boolean()),
   name: v.optional(v.union(v.string(), v.null())),
   email: v.optional(v.union(v.string(), v.null())),

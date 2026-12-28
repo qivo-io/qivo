@@ -111,6 +111,26 @@ it('binds a read-only subscription to the selected agent and the admin’s curre
   await expectRefusal(t.query(internal.webhooks.list, { owner }), 'forbidden')
 })
 
+it('drops queued webhook deliveries and frees the quota when the owner’s sign-in changes', async () => {
+  const { t, f, human, list, subscribe, update } = await fixture('user')
+  const sub = await subscribe()
+  const [delivery] = await update('Check the changelog')
+  await t.run(async (ctx) => {
+    await ctx.db.patch(human._id, { email: 'writer@news.test' })
+    await ctx.db.insert('sign_in_domains', {
+      org_id: f.org.id,
+      domain: 'news.test',
+      requirement: { method: 'google', company: 'news.test' },
+      version: uuid(),
+    })
+  })
+  expect(await t.mutation(internal.webhooks.claim, { id: delivery.id })).toBeNull()
+  expect(await list()).toMatchObject([{ id: sub.id, status: 'unauthorized' }])
+  const guest = await plantCredential(t, f.guest, 'mcp_tokens', 'Release calendar')
+  const replacement = await subscribe(guest)
+  expect(await list()).toMatchObject([{ id: replacement.id, status: 'active' }])
+})
+
 it('keeps subscriptions across owner suspension but releases them permanently on retirement', async () => {
   const { t, f, human, agentId, create, list, subscribe, update } = await fixture('user')
   const guest = await plantCredential(t, f.guest, 'mcp_tokens', 'Release calendar')

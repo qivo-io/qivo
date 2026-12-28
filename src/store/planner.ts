@@ -60,6 +60,7 @@ import {
 import { creatorGrant } from '../../convex/lib/projectGrants'
 import { reviewerOwns, reviewStamp, taskOwnerId } from '../../convex/lib/review'
 import type { DependencyAnswer, DependencyRow, RoadmapAnswer } from '../../convex/lib/roadmap'
+import type { SignInMethod } from '../../convex/lib/signInPolicy'
 import { firstSittingDay, SYNC_OWNERS_MAX } from '../../convex/lib/teamSync'
 import type { AgendaAnswer } from '../../convex/lib/teamSyncAgenda'
 import { WORK_GROUPS, type WorkGroup } from '../../convex/lib/workGroups'
@@ -10782,6 +10783,7 @@ type TeamPatch = Partial<{
 export type NewUserInput = {
   name?: string
   email?: string | null
+  signInMethod?: SignInMethod
   kind?: Row<'profiles'>['kind']
   orgRole?: Row<'profiles'>['org_role']
   teams?: string[]
@@ -10795,6 +10797,7 @@ export type AddedPerson = SettingsPersonRow & { initials: string; color: string 
 export type UserPatch = Partial<{
   name: string
   email: string | null
+  signInMethod: SignInMethod
   orgRole: Row<'profiles'>['org_role']
   active: boolean
   teams: string[]
@@ -11948,6 +11951,7 @@ const PLANNER = {
     email: string,
     level = 'user',
     shown?: Omit<GrantShown, 'leadId'>,
+    signInMethod?: SignInMethod,
   ): Promise<{ emailed: string | null } | null> => {
     const org = shown?.orgId ?? orgOfProject(metaId)
     if (!org) return null
@@ -11964,6 +11968,7 @@ const PLANNER = {
           project_id: metaId,
           email: email.trim(),
           level,
+          ...(signInMethod ? { sign_in_method: signInMethod } : {}),
           ...expected,
         },
         'none',
@@ -16484,6 +16489,7 @@ const PLANNER = {
         kind: isAgent ? 'agent' : 'person',
         color,
         teams,
+        ...(!isAgent && rec.signInMethod ? { sign_in_method: rec.signInMethod } : {}),
         ...(hours === undefined ? {} : { plannable_hours: hours }),
       },
       'none',
@@ -16505,6 +16511,7 @@ const PLANNER = {
       active: true,
       // an invitation until the person claims it; an agent never waits
       pending: !isAgent && !DEMO_MODE,
+      ...(!isAgent && !DEMO_MODE ? { sign_in_method: rec.signInMethod ?? 'any' } : {}),
       email,
       can_create_projects: false,
       // without hours the server stamps the organization's default week
@@ -16542,6 +16549,8 @@ const PLANNER = {
     if (paused) return false
     // the page showed no value to send as expected for these
     if ('email' in patch && shown.email === undefined) return false
+    if ('signInMethod' in patch && (!shown.pending || shown.isAgent || !shown.signInMethod))
+      return false
     if ('canCreateProjects' in patch && shown.canCreateProjects === undefined) return false
     /* The client-predicted refusals stay audible first (the server states
        the same rules); a refusal here aborts the whole patch, matching the
@@ -16584,6 +16593,7 @@ const PLANNER = {
       org_role: shown.orgRole,
       active: shown.active,
       email: shown.email ?? null,
+      sign_in_method: shown.signInMethod,
       can_create_projects: shown.canCreateProjects ?? null,
       plannable_hours: shown.plannableHours,
     }
@@ -16614,6 +16624,8 @@ const PLANNER = {
     }
     const db: Partial<Row<'profiles'>> = {}
     const wire: FunctionArgs<typeof api.profiles.update>['patch'] = {}
+    if (patch.signInMethod && patch.signInMethod !== shown.signInMethod)
+      wire.sign_in_method = patch.signInMethod
     if ('orgRole' in patch) {
       db.org_role = patch.orgRole
       wire.org_role = patch.orgRole
@@ -17601,8 +17613,12 @@ function stopParts() {
  * Epoch guards prevent late write and file responses repopulating the cache. */
 export function disposeDemoStore() {
   if (!DEMO_MODE) return
+  discardRevokedWorkspace()
+}
+
+export function discardRevokedWorkspace() {
   storeEpoch++
-  demoDisposed = true
+  demoDisposed = DEMO_MODE
   // a bulk Inbox action, and the notice it waits on, end with the store,
   // and a press in the next demo waits on none of this demo's writes
   asking = null
@@ -17698,21 +17714,23 @@ export function disposeDemoStore() {
   drawnAnswer = null
   parentShaped = null
   familyShaped = null
-  preferences.dispose(myProfileSet)
+  preferences.dispose(DEMO_MODE ? myProfileSet : [])
   clearAvatarSources()
   // Settings hold only appearance mode and layout here, never image bytes or credentials.
-  try {
-    localStorage.removeItem('qivo-appearance-mode')
-    localStorage.removeItem('qivo-appearance-layout')
-  } catch {
-    /* storage unavailable */
+  if (DEMO_MODE) {
+    try {
+      localStorage.removeItem('qivo-appearance-mode')
+      localStorage.removeItem('qivo-appearance-layout')
+    } catch {
+      /* storage unavailable */
+    }
   }
   // every row, the server's and the paints'
   workspaceRows.reset()
   rows.comments = new Map()
   rows.threadEvents = []
   // the demo's seats end with it, and its sign-out is this disposal
-  unconfirmedNote.forgetAll()
+  if (DEMO_MODE) unconfirmedNote.forgetAll()
   unconfirmedReport = null
   HOME_ORG = ''
   CURRENT_USER = ''

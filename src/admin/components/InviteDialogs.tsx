@@ -1,9 +1,3 @@
-/* The operator's invitation dialogs. New organization creates an organization
-   with its address, billing and first people. Invite people adds people to an
-   existing organization, and Edit invite corrects a pending person's name or
-   address. The dialogs check addresses while the operator types and once more
-   before sending, and show the server's refusal if one still comes back. The
-   rules themselves are in ../invites.ts. */
 import { Plus, X } from 'lucide-react'
 import {
   type ChangeEvent,
@@ -15,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { InviteMethod, InviteMethodError } from '@/components/InviteMethod'
 import { LimitedInput } from '@/components/LimitedField'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -31,10 +26,12 @@ import { billingDate, billingUserPrice, FREE_PLAN_TERMS } from '@/lib/billingDis
 import { pasteIntoEmail, pasteIntoName } from '@/lib/contactPaste'
 import { overLimit } from '@/lib/fieldLimits'
 import { restoreFocus } from '@/lib/focusVisibility'
+import { personalMethod, useInviteDomains } from '@/lib/inviteMethods'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { cn } from '@/lib/utils'
 import { FREE_PLAN_ID } from '../../../convex/lib/billingAccess'
 import { LIMITS } from '../../../convex/lib/limits'
+import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import {
   type BillingPlans,
   checkAddress,
@@ -74,10 +71,8 @@ import { LockedRole, RoleSelect } from './RoleControls'
 const LABEL = 'mb-2 block text-sm leading-5 text-text-1'
 const HINT = 'text-sm text-text-2'
 const ERROR = 'text-sm text-danger'
-/* Name, email, role and remove in one row. Below 640px the name and email
-   take a line each, and the role shares the last line with remove. */
 const ROW =
-  'grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_10rem_2rem]'
+  'grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_10rem_9rem_2rem]'
 
 /* Email fields are plain text with the email keyboard, so the browser's
    own email check never stops the form with its own message.
@@ -148,7 +143,16 @@ function FieldNote({
 /* The rows of a people dialog, their review and the live address checks.
    `adminFirst` locks row 1 to Org admin. Omit orgId for an organization that
    does not exist yet. */
-function usePeopleRows({ adminFirst, orgId }: { adminFirst: boolean; orgId?: string }) {
+function usePeopleRows({
+  adminFirst,
+  orgId,
+  adminMethod,
+}: {
+  adminFirst: boolean
+  orgId?: string
+  adminMethod?: SignInMethod
+}) {
+  const domains = useInviteDomains(orgId, true)
   const nextId = useRef(1)
   const [rows, setRows] = useState<PersonDraft[]>(() => [
     { id: 0, name: '', email: '', role: adminFirst ? 'admin' : 'user' },
@@ -178,13 +182,19 @@ function usePeopleRows({ adminFirst, orgId }: { adminFirst: boolean; orgId?: str
     }
   }, [settled, orgId])
 
-  const review = reviewPeople(rows, { adminFirst, checks })
+  const required = (row: PersonDraft) =>
+    row.role === 'admin' && adminMethod ? adminMethod : domains.required(row.email)
+  const drafts = rows.map((row) => (required(row) ? { ...row, sign_in_method: undefined } : row))
+  const review = reviewPeople(drafts, { adminFirst, checks })
   return {
     rows,
+    required,
+    adminMethod,
+    domains,
     review,
     touched,
     addedId,
-    dirty: rows.length > 1 || rows.some((row) => !isBlankRow(row)),
+    dirty: rows.length > 1 || rows.some((row) => !isBlankRow(row) || !!row.sign_in_method),
     update(id: number, patch: Partial<Omit<PersonDraft, 'id'>>) {
       setRows((all) => all.map((row) => (row.id === id ? { ...row, ...patch } : row)))
     },
@@ -207,7 +217,7 @@ function usePeopleRows({ adminFirst, orgId }: { adminFirst: boolean; orgId?: str
       if (emails.length === 0) return review
       const fresh = byEmail(await checkPeople(emails, orgId))
       setChecks(fresh)
-      return reviewPeople(rows, { adminFirst, checks: fresh })
+      return reviewPeople(drafts, { adminFirst, checks: fresh })
     },
   }
 }
@@ -232,7 +242,7 @@ function PeopleRows({
   ]
     .filter(Boolean)
     .join(' ')
-  const fieldId = (field: 'name' | 'email', id: number) => `${ids}-${field}-${id}`
+  const fieldId = (field: 'name' | 'email' | 'method', id: number) => `${ids}-${field}-${id}`
 
   /* Removing a row takes its focused button away, so focus moves to the row
      above, or to the row that takes the first row's place. */
@@ -246,26 +256,26 @@ function PeopleRows({
 
   return (
     <div>
-      <div aria-hidden="true" className={cn(ROW, 'mb-2 hidden text-sm text-text-1 sm:grid')}>
+      <div aria-hidden="true" className={cn(ROW, 'mb-2 hidden text-sm text-text-1 md:grid')}>
         <span>Name</span>
         <span>Email address</span>
         <span>Role</span>
+        <span>Sign-in method</span>
         <span />
       </div>
-      {/* A row's note sits closer to it than the next row does. On a phone a
-          row spans three lines, so a hairline separates the rows. */}
       <div className="space-y-3">
         {rows.map((row, i) => {
           const issue = review.issues[i]
           const shown = issue && (!issue.incomplete || people.touched.has(row.id)) ? issue : null
           const noteId = `${ids}-note-${row.id}`
           const locked = lockFirst && i === 0
+          const method = people.required(row)
           const person = `person ${i + 1}`
           return (
             <div
               key={row.id}
               data-person-row=""
-              className="border-border max-sm:not-first:border-t max-sm:not-first:pt-3"
+              className="border-border max-md:not-first:border-t max-md:not-first:pt-3"
               onBlur={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget)) people.leave(row.id)
               }}
@@ -290,7 +300,7 @@ function PeopleRows({
                   aria-describedby={noteIds(noteId)}
                   autoFocus={row.id === people.addedId}
                   disabled={disabled}
-                  wrapperClassName="col-span-2 sm:col-span-1"
+                  wrapperClassName="col-span-2 md:col-span-1"
                   className="bg-surface-1"
                 />
                 <Input
@@ -306,18 +316,38 @@ function PeopleRows({
                   aria-invalid={shown?.field === 'email' ? true : undefined}
                   aria-describedby={noteIds(noteId)}
                   disabled={disabled}
-                  className="col-span-2 bg-surface-1 sm:col-span-1"
+                  className="col-span-2 bg-surface-1 md:col-span-1"
                 />
                 {locked ? (
-                  <LockedRole />
+                  <LockedRole className="col-span-2 md:col-span-1" />
                 ) : (
                   <RoleSelect
+                    className="col-span-2 md:col-span-1"
                     aria-label={`Role, ${person}`}
                     value={row.role}
                     disabled={disabled}
                     onChange={(role) => people.update(row.id, { role })}
                   />
                 )}
+                <label
+                  htmlFor={fieldId('method', row.id)}
+                  className="flex min-w-0 items-center gap-2 text-sm max-md:flex-col max-md:items-start"
+                >
+                  <span className="shrink-0 md:hidden">Sign-in method</span>
+                  <InviteMethod
+                    id={fieldId('method', row.id)}
+                    label={`Sign-in method, ${person}`}
+                    value={method ?? row.sign_in_method ?? 'any'}
+                    disabled={disabled || !people.domains.ready}
+                    locked={
+                      method &&
+                      (people.adminMethod
+                        ? 'Set for all initial org admins.'
+                        : 'Required by the email domain.')
+                    }
+                    onChange={(sign_in_method) => people.update(row.id, { sign_in_method })}
+                  />
+                </label>
                 {locked || rows.length === 1 ? (
                   <span />
                 ) : (
@@ -343,6 +373,7 @@ function PeopleRows({
           )
         })}
       </div>
+      <InviteMethodError retry={people.domains.retry} />
       <Button
         type="button"
         variant="ghost"
@@ -366,6 +397,7 @@ function PeopleRows({
    without a trigger, so it returns focus to whatever had it before. */
 function InviteDialog({
   title,
+  orgName,
   narrow = false,
   busy,
   dirty,
@@ -373,6 +405,7 @@ function InviteDialog({
   children,
 }: {
   title: string
+  orgName?: string
   narrow?: boolean
   busy: boolean
   dirty: boolean
@@ -404,11 +437,14 @@ function InviteDialog({
         }}
         className={cn(
           'max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] gap-5 overflow-y-auto p-6',
-          narrow ? 'max-w-[480px]' : 'max-w-[760px]',
+          narrow ? 'max-w-[480px]' : 'max-w-[880px]',
         )}
       >
         <DialogHeader className="min-w-0 pr-7 [overflow-wrap:anywhere]">
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>
+            {title}
+            {orgName && <span className="block text-2xl">{orgName}</span>}
+          </DialogTitle>
         </DialogHeader>
         {children}
       </DialogContent>
@@ -541,11 +577,17 @@ export function NewOrganizationDialog({
   const [planId, setPlanId] = useState('')
   const [defaultPlanId, setDefaultPlanId] = useState('')
   const [grant, setGrant] = useState(false)
-  const people = usePeopleRows({ adminFirst: true })
+  const [adminMethod, setAdminMethod] = useState<SignInMethod>('any')
+  const people = usePeopleRows({ adminFirst: true, adminMethod })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const dirty =
-    name.trim() !== '' || address.edited || planId !== defaultPlanId || grant || people.dirty
+    name.trim() !== '' ||
+    address.edited ||
+    planId !== defaultPlanId ||
+    grant ||
+    people.dirty ||
+    adminMethod !== 'any'
   useUpdateBlocker(dirty || busy)
 
   useEffect(() => {
@@ -567,7 +609,7 @@ export function NewOrganizationDialog({
       active = false
     }
   }, [])
-  useEffect(() => setError(''), [name, address.value, people.rows])
+  useEffect(() => setError(''), [name, address.value, people.rows, adminMethod])
 
   const free = planId === FREE_PLAN_ID
   const count = people.review.people.length
@@ -601,6 +643,7 @@ export function NewOrganizationDialog({
       unchanged()
       const created = await createOrganization({
         name: name.trim(),
+        ...(adminMethod !== 'any' ? { sign_in_method: adminMethod } : {}),
         ...(slug !== '' ? { slug } : {}),
         ...(planId ? { plan_id: planId } : {}),
         ...(planId && !free && grant ? { complimentary_months: FREE_MONTHS } : {}),
@@ -724,6 +767,19 @@ export function NewOrganizationDialog({
           </div>
         )}
         <div className="border-t border-border pt-5">
+          <label htmlFor={`${ids}-admin-method`} className={LABEL}>
+            Sign-in method for org admins
+          </label>
+          <InviteMethod
+            id={`${ids}-admin-method`}
+            value={adminMethod}
+            disabled={busy}
+            onChange={setAdminMethod}
+            className="w-44"
+          />
+          <p className={cn(HINT, 'mt-2 mb-4')}>
+            Applies to org admins invited here and suggests a default for the organization.
+          </p>
           <PeopleRows people={people} lockFirst disabled={busy} />
         </div>
         {error && (
@@ -767,7 +823,7 @@ export function InvitePeopleDialog({
   useEffect(() => setError(''), [people.rows])
 
   const count = people.review.people.length
-  const canSubmit = !busy && people.review.ready && count > 0
+  const canSubmit = !busy && people.domains.ready && people.review.ready && count > 0
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -792,7 +848,8 @@ export function InvitePeopleDialog({
 
   return (
     <InviteDialog
-      title={`Invite people to ${orgName}`}
+      title="Invite people to"
+      orgName={orgName}
       busy={busy}
       dirty={people.dirty}
       onClose={onClose}
@@ -817,15 +874,15 @@ export function InvitePeopleDialog({
 
 /* ------------------------------------------------------------- edit invite */
 
-/* Corrects a pending person's name or address. A new address is checked like
-   a row in Invite people, and the server emails it at once. */
 export function EditInviteDialog({
   orgId,
+  orgName,
   member,
   onClose,
   onSaved,
 }: {
   orgId: string
+  orgName: string
   member: OrgMember
   onClose: () => void
   /* Resolves once the organization page shows the change. */
@@ -834,6 +891,11 @@ export function EditInviteDialog({
   const ids = useId()
   const [name, setName] = useState(member.name)
   const [email, setEmail] = useState(member.email ?? '')
+  const domains = useInviteDomains(orgId, true)
+  const initialMethod = personalMethod(member)
+  const [method, setMethod] = useState<SignInMethod>(initialMethod)
+  const required = domains.required(email)
+  const methodChanged = !required && method !== initialMethod
   const [emailLeft, setEmailLeft] = useState(false)
   const [check, setCheck] = useState<PeopleCheck | null>(null)
   const [busy, setBusy] = useState(false)
@@ -842,7 +904,7 @@ export function EditInviteDialog({
   // the address as the server stores it; checked by shapeIssue
   const cleanedEmail = asciiEmail(email)
   const emailChanged = cleanedEmail !== (member.email ?? '')
-  const changed = cleanedName !== member.name || emailChanged
+  const changed = cleanedName !== member.name || emailChanged || methodChanged
   const nameIssue = nameProblem(name)
   // only a changed address is checked, so an invitation stored before the
   // address rule can still have its name corrected
@@ -866,8 +928,8 @@ export function EditInviteDialog({
   const conflict = checkable !== '' && check?.email === checkable ? conflictMessage(check) : ''
   const emailIssue = conflict || (emailLeft ? shapeIssue : '')
   useUpdateBlocker(changed || busy)
-  useEffect(() => setError(''), [name, email])
-  const canSave = !busy && changed && !nameIssue && !shapeIssue && !conflict
+  useEffect(() => setError(''), [name, email, method])
+  const canSave = !busy && domains.ready && changed && !nameIssue && !shapeIssue && !conflict
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -883,7 +945,12 @@ export function EditInviteDialog({
         if (conflictMessage(result)) return
       }
       unchanged()
-      await editInvite(member.profile_id, cleanedName, cleanedEmail)
+      await editInvite(
+        member.profile_id,
+        cleanedName,
+        cleanedEmail,
+        methodChanged ? method : undefined,
+      )
       await onSaved()
     } catch (cause) {
       setError(errorText(cause))
@@ -894,7 +961,14 @@ export function EditInviteDialog({
   }
 
   return (
-    <InviteDialog title="Edit invite" narrow busy={busy} dirty={changed} onClose={onClose}>
+    <InviteDialog
+      title="Edit invite"
+      orgName={orgName}
+      narrow
+      busy={busy}
+      dirty={changed}
+      onClose={onClose}
+    >
       <form className="contents" onSubmit={submit} data-edit-invite-form="">
         <div className="space-y-4">
           <div className="min-w-0">
@@ -932,12 +1006,23 @@ export function EditInviteDialog({
               disabled={busy}
               className="bg-surface-1"
             />
-            <FieldNote
-              id={`${ids}-email`}
-              error={emailIssue}
-              hint="A new address gets a new invite."
-              className="mt-2"
+            <FieldNote id={`${ids}-email`} error={emailIssue} className="mt-2" />
+          </div>
+          <div>
+            <label htmlFor={`${ids}-method`} className={LABEL}>
+              Sign-in method
+            </label>
+            <InviteMethod
+              id={`${ids}-method`}
+              value={required ?? method}
+              disabled={busy || !domains.ready}
+              locked={required && 'Required by the email domain.'}
+              onChange={setMethod}
             />
+            <InviteMethodError retry={domains.retry} />
+            <p className={cn(HINT, 'mt-2')}>
+              Changing the address or sign-in method sends a new invite.
+            </p>
           </div>
         </div>
         {error && (

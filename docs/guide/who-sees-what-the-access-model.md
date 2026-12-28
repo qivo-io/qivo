@@ -238,12 +238,17 @@ created. You don't have access to it.**
 ## People outside your organization
 
 Invite a guest by email in project settings, choosing **Viewer** or **User**.
+Under **Sign-in method for new guests**, leave **Any method** or require
+**Microsoft** (work or school) or **Google** (Google Workspace). A matching
+[domain rule](./organization-and-team-settings.md#sign-in) locks the choice.
+Sharing another project with an existing user leaves their sign-in method
+unchanged.
+
 When you paste a name together with its address, as a mail program copies
 it, the field keeps only the address.
 Qivo emails them an invitation to join your organization as a guest, and
 says once the email went out. If it could not be sent, a line under the form
-says so. Check the address. They can join later by creating an account with it,
-once Qivo can email them. An organization can send up to 50 invitation emails
+says so. Check the address. An organization can send up to 50 invitation emails
 an hour. When the email was held back by that limit or could not be sent,
 **Send invitation** beside that line emails it again, or **Send after 14:10** says
 when the hour frees a send. Organization admins can use it, and so can the
@@ -265,9 +270,11 @@ Guests cannot manage the label list, join teams, create top-level projects,
 or open Organization settings or billing. They appear in the separate
 **Guests** list.
 
-An invitation waits until the person signs in with its email address.
-Existing users see the project on their next visit, without a second account
-or acceptance step. Shared projects appear in their sidebar among their own
+An invitation waits until the person signs in with its email address and
+meets any [sign-in requirement](./working-together.md#required-sign-ins)
+for the inviting organization. They can use their existing Qivo account
+without a separate acceptance step, even if the invitation email didn't
+arrive. Shared projects appear in their sidebar among their own
 projects, each with the inviting organization's name. Revoking access
 removes the project unless another grant still gives access.
 

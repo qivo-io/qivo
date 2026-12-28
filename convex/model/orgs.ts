@@ -466,6 +466,10 @@ export function tallyRow(
  * (model/cascade.ts deleteOrgDeep, the last step of model/orgDeletion.ts,
  * the demo purge) calls it before it deletes the organization row. */
 export async function deleteOrgBookkeeping(ctx: MutationCtx, orgId: string): Promise<void> {
+  const domains = ctx.db
+    .query('sign_in_domains')
+    .withIndex('by_org_domain', (q) => q.eq('org_id', orgId))
+  for await (const domain of domains) await ctx.db.delete(domain._id)
   const counters = await countersRow(ctx, orgId)
   if (counters !== null) await ctx.db.delete(counters._id)
   const ready = await readyRow(ctx, orgId)

@@ -87,6 +87,8 @@ describe('invitations from the app', () => {
     const token = mailedToken(letter, 'signup')
     expect(await t.query(api.invites.landing, { token })).toEqual({
       email: 'anna.l@example.se',
+      org_id: f.org.id,
+      sign_in_method: 'any',
       org_name: 'Testbed Labs',
     })
     expect(
@@ -127,6 +129,8 @@ describe('invitations from the app', () => {
     const token = mailedToken(letter, 'signin')
     expect(await t.query(api.invites.landing, { token })).toEqual({
       email,
+      org_id: f.org.id,
+      sign_in_method: 'any',
       org_name: 'Testbed Labs',
     })
   })
@@ -139,7 +143,12 @@ describe('invitations from the app', () => {
     await flush(t)
     const original = mailedToken(letters()[0], 'signup')
     const read = (token: string) => t.query(api.invites.landing, { token })
-    expect(await read(original)).toEqual({ email, org_name: 'Testbed Labs' })
+    expect(await read(original)).toEqual({
+      email,
+      org_id: f.org.id,
+      org_name: 'Testbed Labs',
+      sign_in_method: 'any',
+    })
     const changed = (original.startsWith('0') ? '1' : '0') + original.slice(1)
     for (const token of [changed, email, '', 'a'.repeat(4096)]) {
       expect(await read(token)).toBeNull()
@@ -175,7 +184,8 @@ describe('invitations from the app', () => {
     await admin.mutation(api.profiles.update, { ...seat, patch: { email } })
     await flush(t)
     expect(await read(0)).toBeNull()
-    expect(await read(1)).toEqual({ email, org_name: 'Testbed Labs' })
+    const landing = { email, org_id: f.org.id, org_name: 'Testbed Labs', sign_in_method: 'any' }
+    expect(await read(1)).toEqual(landing)
     await admin.mutation(api.profiles.update, { ...seat, patch: { active: false } })
     expect(await read(1)).toBeNull()
     await admin.mutation(api.profiles.remove, seat)
@@ -183,7 +193,7 @@ describe('invitations from the app', () => {
     await admin.mutation(api.profiles.create, { ...added, email })
     await flush(t)
     expect(await read(1)).toBeNull()
-    expect(await read(2)).toEqual({ email, org_name: 'Testbed Labs' })
+    expect(await read(2)).toEqual(landing)
     await t.run(async (ctx) => {
       const current = await ctx.db
         .query('profiles')
@@ -192,6 +202,142 @@ describe('invitations from the app', () => {
       if (current) await ctx.db.patch(current._id, { auth_user_id: 'claimed', accepted_at: NOW })
     })
     expect(await read(2)).toBeNull()
+  })
+
+  it('sends corrected work sign-in instructions and applies them to the original link', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const admin = as(t, f.admin)
+    const email = 'selma@example.se'
+    const added = person(f.org.id, email)
+    const seat = { org_id: f.org.id, id: added.id }
+    await admin.mutation(api.profiles.create, { ...added, sign_in_method: 'google' })
+    await admin.mutation(api.profiles.update, {
+      ...seat,
+      patch: { sign_in_method: 'microsoft' },
+      expected: { sign_in_method: 'google' },
+    })
+    await flush(t)
+    expect(letters()).toHaveLength(1)
+    const [letter] = letters()
+    const token = mailedToken(letter, 'signin')
+    const landing = () => t.query(api.invites.landing, { token })
+    expect(await landing()).toEqual({
+      org_id: f.org.id,
+      org_name: 'Testbed Labs',
+      email,
+      sign_in_method: 'microsoft',
+    })
+    expect(letter.text).toContain('\nTestbed Labs\n')
+    expect(letter.html).toMatch(/<p[^>]*><strong[^>]*>Testbed Labs<\/strong><\/p>/)
+    for (const body of [letter.text, letter.html]) {
+      expect(body).toContain('Microsoft work or school account')
+      expect(body).toContain(email)
+      expect(body).not.toMatch(/sign up|create an account/i)
+    }
+    await admin.mutation(api.profiles.update, {
+      ...seat,
+      patch: { sign_in_method: 'google' },
+      expected: { sign_in_method: 'microsoft' },
+    })
+    await flush(t)
+    const corrected = letters()[1]
+    mailedToken(corrected, 'signin')
+    expect(corrected.text).toContain('Google Workspace account')
+    expect(corrected.html).toContain('Google Workspace account')
+    expect((await landing())?.sign_in_method).toBe('google')
+    await expectRefusal(
+      admin.mutation(api.profiles.update, {
+        ...seat,
+        patch: { sign_in_method: 'any' },
+        expected: { sign_in_method: 'microsoft' },
+      }),
+      'conflict',
+    )
+    expect(await admin.query(api.people.get, seat)).toMatchObject({
+      person: { pending: true, sign_in_method: 'google' },
+    })
+    await admin.mutation(api.profiles.update, { ...seat, patch: { sign_in_method: 'any' } })
+    await flush(t)
+    mailedToken(letters()[2], 'signup')
+    expect((await landing())?.sign_in_method).toBe('any')
+  })
+
+  it('follows a live domain rule without copying it to the invitation', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const admin = as(t, f.admin)
+    const org_id = f.org.id
+    const policy = await t.run((ctx) =>
+      ctx.db.insert('sign_in_domains', {
+        org_id,
+        domain: 'example.se',
+        requirement: { method: 'google', company: 'example.se' },
+        version: uuid(),
+      }),
+    )
+    const added = person(org_id, 'lena@example.se')
+    await admin.mutation(api.profiles.create, { ...added, sign_in_method: 'microsoft' })
+    await flush(t)
+    const [letter] = letters()
+    expect(letter.text).toContain('Google Workspace account')
+    const token = mailedToken(letter, 'signin')
+    const landing = () => t.query(api.invites.landing, { token })
+    const seat = { org_id, id: added.id }
+    await admin.mutation(api.profiles.update, { ...seat, patch: { sign_in_method: 'any' } })
+    expect(await admin.query(api.people.get, seat)).toMatchObject({
+      person: { sign_in_method: 'google', sign_in_locked: true },
+    })
+    expect((await landing())?.sign_in_method).toBe('google')
+    await t.run((ctx) => ctx.db.patch(policy, { requirement: undefined, version: uuid() }))
+    expect((await landing())?.sign_in_method).toBe('any')
+  })
+
+  it('refuses invitation sign-in choices for agents and claimed seats', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const admin = as(t, f.admin)
+    await expectRefusal(
+      admin.mutation(api.profiles.create, {
+        ...person(f.org.id, ''),
+        kind: 'agent',
+        sign_in_method: 'google',
+      }),
+      'rule',
+      /sign-in method/,
+    )
+    for (const { id } of [f.agent, f.user]) {
+      await expectRefusal(
+        admin.mutation(api.profiles.update, {
+          org_id: f.org.id,
+          id,
+          patch: { sign_in_method: 'microsoft' },
+        }),
+        'rule',
+        /sign-in method/,
+      )
+    }
+  })
+
+  it('keeps the original guest requirement when another grant uses the same address', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const invite = (sign_in_method: 'google' | 'any') =>
+      as(t, f.admin).mutation(api.projects.inviteGuest, {
+        org_id: f.org.id,
+        project_id: f.meta.id,
+        email: 'guest@example.se',
+        level: 'viewer',
+        sign_in_method,
+      })
+    await invite('google')
+    await flush(t)
+    const [letter] = letters()
+    expect(letter.text).toContain('as a guest')
+    expect(letter.html).toContain('Google Workspace account')
+    const token = mailedToken(letter, 'signin')
+    expect((await invite('any')).emailed).toBe(false)
+    expect((await t.query(api.invites.landing, { token }))?.sign_in_method).toBe('google')
   })
 
   it('emails a new project guest once, with the guest ending', async () => {

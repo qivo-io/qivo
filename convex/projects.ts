@@ -56,6 +56,7 @@ import {
 import { limitedEmail } from './lib/limitRules'
 import { cutText, DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS } from './lib/limits'
 import { named, nameKey } from './lib/nameKey'
+import { vSignInMethod } from './lib/signInPolicy'
 import { logActivity } from './model/activity'
 import { cleanReason, moveProjectToTrash } from './model/deletedItems'
 import {
@@ -66,7 +67,7 @@ import {
   vMilestoneExpected,
 } from './model/milestones'
 import { newUuid } from './model/orgs'
-import { cleanName, organizationSeat } from './model/people'
+import { cleanName, invitationMethod, organizationSeat } from './model/people'
 import {
   type AccessSubject,
   assertGrantExpected,
@@ -362,11 +363,12 @@ export const inviteGuest = orgMutation({
   args: {
     project_id: v.string(),
     email: v.string(),
+    sign_in_method: v.optional(vSignInMethod),
     level: v.string(),
     // the level the inviter saw for a person the address already names
     expected: v.optional(vGrantExpected),
   },
-  handler: async (ctx, { project_id, email, level, expected }) => {
+  handler: async (ctx, { project_id, email, level, expected, sign_in_method }) => {
     refuseDemoFeature()
     const now = new Date().toISOString()
     const project = await myProject(ctx, project_id)
@@ -433,10 +435,12 @@ export const inviteGuest = orgMutation({
       sibs.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
       const retention =
         sibs.length > 0 ? sibs[0].message_retention_days : DEFAULT_MESSAGE_RETENTION_DAYS
+      const method = await invitationMethod(ctx, org.id, em, sign_in_method)
       await ctx.db.insert('profiles', {
         id: pid,
         org_id: ctx.me.org_id,
         email: em,
+        sign_in_method: method,
         ...named(nm),
         initials,
         color: '#8A8F98',
@@ -446,6 +450,9 @@ export const inviteGuest = orgMutation({
         plannable_hours: org.default_plannable_hours,
         message_retention_days: retention,
         created_at: now,
+      })
+      await ctx.scheduler.runAfter(0, internal.invites.sendFromApp, {
+        invites: [{ profile_id: pid, email: em, method: method ?? 'any', by: ctx.me.id }],
       })
       grantee = nm
     }
@@ -474,10 +481,6 @@ export const inviteGuest = orgMutation({
       )
     if (existing === null) {
       await markBillingMembershipChanged(ctx, ctx.me.org_id, [em])
-      // A new guest seat is an invitation; email it once this mutation commits.
-      await ctx.scheduler.runAfter(0, internal.invites.sendFromApp, {
-        invites: [{ profile_id: pid, email: em, by: ctx.me.id }],
-      })
     }
     return { id: pid, emailed: existing === null }
   },

@@ -705,8 +705,10 @@ key leaves all OAuth connections and other keys intact.
 
 The **Connected apps** list below **Personal agents** shows connections
 approved as **Me** and any whose agent isn't listed, including retired
-agents and agents in other organizations. Each connection appears in one
-list and shows who the app acts as. **Delete** stops access and renewal
+agents and agents in other organizations. Connections for an organization
+that requires a different sign-in stay hidden until you sign in with the
+required account. Each connection appears in one list and shows who the
+app acts as. **Delete** stops access and renewal
 for that connection alone and removes it from the list. Previously revoked
 connections can also be deleted.
 
@@ -722,6 +724,14 @@ The owner must remain eligible and able to sign in for calls and event
 deliveries to continue. Retiring the agent permanently ends all its
 connections, renewals and event deliveries
 and revokes all its keys. Reusing the name cannot restore access.
+
+When an organization [requires a work account for an email domain](https://qivo.io/docs/organization-and-team-settings/#sign-in),
+existing OAuth connections, personal access tokens and personal agent keys
+for people with that domain stop working in that organization. Removing
+the rule does not restore them. Sign in with the required account and
+reconnect each OAuth client, whether it acts as **Me** or a personal agent.
+For manual setup, replace the token or personal agent key. Organization
+agent keys are unaffected.
 
 Organization admins see all three kinds for every member under **Settings →
 Organization → API access**, with each credential's owner, access, last use
@@ -1362,9 +1372,11 @@ it names and send the request again.
 Each approval binds the signed-in person, the selected person or agent,
 the organization, client and resource for the life of the connection,
 including renewals. Changing identity requires a new approval. Qivo checks
-revocation, current membership and token expiry on each request. Deleting a
-connection prevents access and refresh and hides the grant from the person's
-list. Signing out of the browser session that approved a connection ends the
+revocation, current membership, sign-in requirements and token expiry on
+each request. A new domain requirement ends both access and renewal for
+affected connections. Deleting a connection prevents access and refresh
+and hides the grant from the person's list. Signing out of the browser
+session that approved a connection ends the
 access tokens issued in that session, so the client's next request gets HTTP
 `401`; its refresh token renews access without a new approval. Apart from
 the account checks and the replay rules this section names, a connection
@@ -1676,8 +1688,9 @@ or OAuth connection at most 20. Delete an unused subscription first.` REST
 answers it as HTTP `409`.
 Delete unwanted subscriptions to release that capacity. Registration automatically
 removes expired registrations and reclaims capacity held by subscriptions whose
-credential was revoked, expired or deleted, whose account was removed, or whose
-connected app no longer exists in Qivo. Temporary
+credential was revoked, expired, deleted or invalidated by a new domain
+sign-in requirement, whose account was removed, or whose connected app no
+longer exists in Qivo. Register again with the replacement credential. Temporary
 deactivation and lost project access do not remove subscriptions. A personal
 token's subscriptions stop delivering when the token expires, and the next
 registration in the organization removes them.

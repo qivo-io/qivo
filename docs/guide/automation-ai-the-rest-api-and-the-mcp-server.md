@@ -7,6 +7,14 @@ you choose whose name appears on its work. The private demo is browser-only.
 - For an agent with **its own project access and workload**, ask an admin
   to add an [organization agent](./administration-guard-rails-and-the-demo.md#agent-users).
 
+If your organization starts [requiring a work account for your email domain](./organization-and-team-settings.md#sign-in),
+your existing personal access tokens, personal agent keys and assistant
+connections stop working in that organization. Sign in with the required
+account, replace the tokens and keys you use, and reconnect assistants
+that use OAuth. Register any task event subscriptions again with the new
+credentials. Removing the rule won't restore the old credentials.
+Organization agent keys keep working.
+
 ## Personal agents
 
 A personal agent has its own name and Inbox. You can connect several apps
@@ -296,8 +304,10 @@ Use **OAuth** if your assistant supports it. You approve access in the
 browser without copying a key or token.
 
 1. Add `https://api.qivo.io/mcp` as a remote MCP server in the assistant.
-2. Start the connection and sign in to Qivo as yourself. Check the app,
-   your account and the organization.
+2. Start the connection and sign in to Qivo as yourself. If Qivo asks for
+   a [work account](./working-together.md#required-sign-ins), sign in with
+   it and restart the connection from the assistant. Check the app, your
+   account and the organization.
 3. Under **Connect as**, keep **Me** (the default) to work under your name,
    choose one of your [personal agents](#personal-agents), or choose
    **Create personal agent** and enter an **Agent name**. If two agent
@@ -344,6 +354,9 @@ Once the assistant finishes connecting, open **Settings → Account
   below **Personal agents**. This includes connections for retired agents
   and agents in other organizations. If the agent list can't load, look
   here for all your connections.
+
+Connections for an organization that requires a different sign-in appear
+only after you sign in with the required account.
 
 Each list shows the newest connections first, 25 at a time. When a list
 has more than 25 connections, use **Load more** or search that list by

@@ -26,6 +26,7 @@ import { usePlannerVersion } from '../../store/usePlannerVersion'
 import { OrganizationDeletion } from '../OrganizationDeletion'
 import { OrganizationExport } from '../OrganizationExport'
 import { DraftConflictLine, TextField } from './controls'
+import { SignInSettings } from './SignInSettings'
 
 // Address changes need an explicit save and an inline refusal. The store checks
 // the format locally; reserved names remain a server-owned rule. A draft
@@ -380,13 +381,10 @@ function OrgNumberField({
   )
 }
 
-/** Organization › General, from the organization's row of the root part
-    (P.org), which every member holds. While the root part may be out of
-    date (P.rootStale), as after a reconnect or while the socket is down,
-    the page says so in its state attribute and `aria-busy`, with no
-    visible mark, and every field stays editable. A draft stays against its
-    base, a save waits while offline, and each save sends its base so the
-    server refuses one over a change made meanwhile. */
+/** General keeps the fields from P.org editable while the root is stale.
+    Their saves wait while offline and send their base so the server
+    refuses a change over another one. Sign-in, export and deletion each
+    read their own state. */
 export function OrgGeneralPage({ setPage }: { setPage: (page: string) => void }) {
   // P.rootStale, read below, changes with the store's health
   usePlannerVersion('health')
@@ -448,6 +446,7 @@ export function OrgGeneralPage({ setPage }: { setPage: (page: string) => void })
             }}
           />
         </SettingsSection>
+        {canManage && !DEMO_MODE && <SignInSettings key={`sign-in:${P.org.id}`} orgId={P.org.id} />}
         <SettingsSection title="Calendar">
           <SettingsField label="Date format" width={330}>
             <NativeSelect

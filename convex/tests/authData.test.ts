@@ -8,9 +8,11 @@
  * absent. */
 /// <reference types="vite/client" />
 
+import { createEmailVerificationToken } from 'better-auth/api'
+import { hashPassword } from 'better-auth/crypto'
 import { generateCodeChallenge } from 'better-auth/oauth2'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from '../_generated/api'
+import { api, components } from '../_generated/api'
 import { createAuthOptions } from '../auth'
 import { PROVIDER_TOKEN_FIELDS } from '../lib/authData'
 import { mcpResource } from '../lib/oauth'
@@ -19,6 +21,7 @@ import { expectRefusal, newT, plantSeat, runInAuth, type T, withOrg } from './he
 declare function btoa(value: string): string
 
 const APP = 'http://localhost:5199'
+const AUTH_SECRET = 'test-only-auth-data-secret-at-least-32-characters'
 const BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0 Safari/537.36'
 const ASSISTANT = 'https://assistant.example.test/callback'
 const DAY_MS = 86_400_000
@@ -122,10 +125,10 @@ async function signIn(
 }
 
 /* Redeems the one-time token the return's redirect carries, as the app does. */
-const redeem = (t: T, callback: Response) =>
+const redeem = (t: T, callback: Response, cookie = '') =>
   t.fetch('/api/auth/cross-domain/one-time-token/verify', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: APP, 'Better-Auth-Cookie': '' },
+    headers: { 'Content-Type': 'application/json', Origin: APP, 'Better-Auth-Cookie': cookie },
     body: JSON.stringify({
       token: new URL(callback.headers.get('location') ?? '').searchParams.get('ott'),
     }),
@@ -134,7 +137,7 @@ const redeem = (t: T, callback: Response) =>
 let network: ReturnType<typeof providerNetwork>
 beforeEach(() => {
   vi.stubEnv('SITE_URL', APP)
-  vi.stubEnv('BETTER_AUTH_SECRET', 'test-only-auth-data-secret-at-least-32-characters')
+  vi.stubEnv('BETTER_AUTH_SECRET', AUTH_SECRET)
   vi.stubEnv('APP_MODE', '')
   vi.stubEnv('GOOGLE_CLIENT_ID', 'test-google-client')
   vi.stubEnv('GOOGLE_CLIENT_SECRET', 'test-google-secret')
@@ -735,4 +738,312 @@ describe('a Google sign-in on the connection page', () => {
       )
     },
   )
+})
+
+const workIdentity = (t: T, session: { id: string; userId: string }) =>
+  t.query(components.betterAuth.sessions.workIdentity, {
+    sessionId: session.id,
+    userId: session.userId,
+  })
+
+async function redeemedSession(response: Response) {
+  expect(response.status, await response.clone().text()).toBe(200)
+  const { session } = (await response.json()) as { session: { id: string; userId: string } }
+  return session
+}
+
+const password = 'Test-only password for work sign-in'
+let passwordHash: Promise<string> | undefined
+
+async function passwordLogin(t: T, email = 'bo@example.test') {
+  passwordHash ??= hashPassword(password)
+  const hash = await passwordHash
+  await runInAuth(t, async (ctx) => {
+    const now = Date.now()
+    const userId = await ctx.db.insert('user', {
+      name: 'Bo',
+      email,
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+    await ctx.db.insert('account', {
+      userId,
+      providerId: 'credential',
+      accountId: userId,
+      password: hash,
+      createdAt: now,
+      updatedAt: now,
+    })
+  })
+  return async () => {
+    const response = await t.fetch('/api/auth/sign-in/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: APP, 'Better-Auth-Cookie': '' },
+      body: JSON.stringify({ email, password, provider: 'microsoft', company: MICROSOFT_TENANT }),
+    })
+    expect(response.status).toBe(200)
+    return sessionCookie(response)
+  }
+}
+
+async function startLink(t: T, cookie: string) {
+  return t.fetch('/api/auth/sign-in/social', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: APP, 'Better-Auth-Cookie': cookie },
+    body: JSON.stringify({
+      provider: 'microsoft',
+      callbackURL: `${APP}/app`,
+      errorCallbackURL: `${APP}/app`,
+      additionalData: { linkMicrosoft: true },
+    }),
+  })
+}
+
+async function microsoftReturn(t: T, start: Response) {
+  expect(start.status, await start.clone().text()).toBe(200)
+  const state = new URL(((await start.json()) as { url: string }).url).searchParams.get('state')
+  const response = await t.fetch(`/api/auth/callback/microsoft?code=test-code&state=${state}`)
+  expect(response.status).toBe(302)
+  return response
+}
+
+describe('work identity of the current sign-in', () => {
+  it('accepts a work Microsoft session only after confirmation and never reuses a stored tenant', async () => {
+    const t = newT()
+    const tid = MICROSOFT_TENANT.toUpperCase()
+    vi.stubGlobal(
+      'fetch',
+      providerNetwork({
+        tid,
+        iss: `https://login.microsoftonline.com/${tid}/v2.0`,
+        email_verified: false,
+      }),
+    )
+    const { callback } = await signIn(t, 'microsoft')
+    const response = await redeem(t, callback)
+    const session = await redeemedSession(response)
+    expect(await workIdentity(t, session)).toBeNull()
+    const token = await createEmailVerificationToken(AUTH_SECRET, 'bo@example.test')
+    const verified = await t.fetch(`/api/auth/verify-email?token=${token}`, {
+      headers: { Origin: APP, 'Better-Auth-Cookie': sessionCookie(response) },
+    })
+    expect(verified.status).toBe(200)
+    expect(await workIdentity(t, session)).toEqual({
+      provider: 'microsoft',
+      company: MICROSOFT_TENANT,
+    })
+    expect((await redeem(t, callback)).status).toBe(400)
+    expect((await authRows(t)).sessions).toHaveLength(1)
+    const personal = '9188040D-6C67-4C5B-B112-36A304B66DAD'
+    for (const claims of [
+      { tid: undefined },
+      { tid: personal, iss: `https://login.microsoftonline.com/${personal}/v2.0` },
+    ]) {
+      vi.stubGlobal('fetch', providerNetwork(claims))
+      const next = await redeemedSession(await redeem(t, (await signIn(t, 'microsoft')).callback))
+      expect(next.userId).toBe(session.userId)
+      expect(await workIdentity(t, next)).toBeNull()
+    }
+  })
+
+  it('keeps a Workspace sign-in separate from previous and later password and consumer sessions', async () => {
+    const t = newT()
+    const login = await passwordLogin(t, 'ana@example.test')
+    await login()
+    vi.stubGlobal('fetch', providerNetwork({}, { hd: 'WORK.Example' }))
+    const { callback } = await signIn(t, 'google')
+    const work = await redeemedSession(await redeem(t, callback))
+    expect(await workIdentity(t, work)).toEqual({ provider: 'google', company: 'work.example' })
+    await login()
+    vi.stubGlobal('fetch', providerNetwork())
+    const consumer = await redeemedSession(await redeem(t, (await signIn(t, 'google')).callback))
+    expect(consumer.userId).toBe(work.userId)
+    const { sessions } = await authRows(t)
+    expect(sessions).toHaveLength(4)
+    for (const session of sessions) {
+      if (session._id !== work.id)
+        expect(await workIdentity(t, { id: session._id, userId: session.userId })).toBeNull()
+    }
+  })
+
+  it('rejects a foreign, banned, reassigned, changed or expired work session', async () => {
+    const t = newT()
+    const { callback } = await signIn(t, 'microsoft')
+    const session = await redeemedSession(await redeem(t, callback))
+    const {
+      users: [user],
+      sessions: [row],
+      accounts: [account],
+    } = await authRows(t)
+    expect(await workIdentity(t, session)).toEqual({
+      provider: 'microsoft',
+      company: MICROSOFT_TENANT,
+    })
+    expect(await workIdentity(t, { ...session, userId: 'another' })).toBeNull()
+    await runInAuth(t, (ctx) => ctx.db.patch(user._id, { banned: true }))
+    expect(await workIdentity(t, session)).toBeNull()
+    await runInAuth(t, (ctx) =>
+      ctx.db.patch(user._id, { banned: false, email: 'new@example.test' }),
+    )
+    expect(await workIdentity(t, session)).toBeNull()
+    await runInAuth(t, async (ctx) => {
+      await ctx.db.patch(user._id, { email: user.email })
+      await ctx.db.patch(account._id, { userId: 'another' })
+    })
+    expect(await workIdentity(t, session)).toBeNull()
+    await runInAuth(t, (ctx) =>
+      ctx.db.patch(account._id, { userId: user._id, accountId: 'changed' }),
+    )
+    expect(await workIdentity(t, session)).toBeNull()
+    await runInAuth(t, (ctx) => ctx.db.patch(account._id, { accountId: account.accountId }))
+    expect(await workIdentity(t, session)).toEqual({
+      provider: 'microsoft',
+      company: MICROSOFT_TENANT,
+    })
+    await runInAuth(t, (ctx) => ctx.db.patch(row._id, { expiresAt: Date.now() }))
+    expect(await workIdentity(t, session)).toBeNull()
+  })
+
+  it('links Microsoft only on a single return to the verified session that started it', async () => {
+    const t = newT()
+    const login = await passwordLogin(t)
+    const first = await login()
+    const second = await login()
+    vi.stubGlobal('fetch', providerNetwork({ email_verified: false }))
+    const callback = await microsoftReturn(t, await startLink(t, first))
+    expect(callback.headers.get('location')).toMatch(/\?ott=/)
+    expect((await redeem(t, callback, second)).status).toBe(403)
+    expect((await authRows(t)).accounts.map((a) => a.providerId)).toEqual(['credential'])
+    const response = await redeem(t, callback, first)
+    const session = await redeemedSession(response)
+    expect(sessionCookie(response)).not.toBe(first)
+    expect(response.headers.get('set-cookie')).toBeNull()
+    expect(response.headers.get('set-better-auth-cookie')).toContain('.convex_jwt=; Max-Age=0')
+    expect(await workIdentity(t, session)).toEqual({
+      provider: 'microsoft',
+      company: MICROSOFT_TENANT,
+    })
+    expect((await redeem(t, callback, first)).status).toBe(403)
+    const { users, sessions, accounts } = await authRows(t)
+    expect(users.map((u) => u._id)).toEqual([session.userId])
+    expect(sessions).toHaveLength(3)
+    expect(accounts.map((a) => a.providerId).sort()).toEqual(['credential', 'microsoft'])
+    const returned = await redeemedSession(await redeem(t, (await signIn(t, 'microsoft')).callback))
+    expect(returned.userId).toBe(session.userId)
+    expect(await workIdentity(t, returned)).toEqual({
+      provider: 'microsoft',
+      company: MICROSOFT_TENANT,
+    })
+  })
+
+  it('does not link a matching unverified Microsoft address from browser-supplied state', async () => {
+    const t = newT()
+    const cookie = await (await passwordLogin(t))()
+    const {
+      users: [user],
+    } = await authRows(t)
+    vi.stubGlobal('fetch', providerNetwork({ email_verified: false }))
+    const start = await t.fetch('/api/auth/sign-in/social', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: APP, 'Better-Auth-Cookie': cookie },
+      body: JSON.stringify({
+        provider: 'microsoft',
+        callbackURL: `${APP}/app`,
+        errorCallbackURL: `${APP}/app`,
+        additionalData: {
+          link: { userId: user._id, email: user.email },
+          serverContext: { microsoftLink: 'from-browser' },
+        },
+      }),
+    })
+    const callback = await microsoftReturn(t, start)
+    const landing = new URL(callback.headers.get('location') ?? '')
+    expect(landing.searchParams.get('error')).toBe('account_not_linked')
+    expect(landing.searchParams.has('ott')).toBe(false)
+    const { accounts, sessions } = await authRows(t)
+    expect(accounts.map((a) => a.providerId)).toEqual(['credential'])
+    expect(sessions).toHaveLength(1)
+  })
+
+  it('refuses Microsoft linking without a session, for another address or a personal account', async () => {
+    const t = newT()
+    const cookie = await (await passwordLogin(t))()
+    expect((await startLink(t, '')).status).toBe(403)
+    const personal = '9188040d-6c67-4c5b-b112-36a304b66dad'
+    for (const [claims, error] of [
+      [{ email: 'other@example.test' }, 'email_does_not_match'],
+      [
+        { tid: personal, iss: `https://login.microsoftonline.com/${personal}/v2.0` },
+        'unable_to_link_account',
+      ],
+    ] as const) {
+      vi.stubGlobal('fetch', providerNetwork(claims))
+      const callback = await microsoftReturn(t, await startLink(t, cookie))
+      expect(callback.headers.get('location')).toBe(`${APP}/app?error=${error}`)
+    }
+    const { accounts, sessions } = await authRows(t)
+    expect(accounts.map((a) => a.providerId)).toEqual(['credential'])
+    expect(sessions).toHaveLength(1)
+  })
+
+  it('requires a fresh login for a new Microsoft link but lets an existing link sign in again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const t = newT()
+    const login = await passwordLogin(t)
+    const old = await login()
+    vi.setSystemTime(Date.now() + DAY_MS)
+    vi.stubGlobal('fetch', providerNetwork({ email_verified: false }))
+    const link = async (cookie: string) =>
+      redeem(t, await microsoftReturn(t, await startLink(t, cookie)), cookie)
+    const refused = await link(old)
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toMatchObject({ code: 'SESSION_NOT_FRESH' })
+    expect((await authRows(t)).accounts.map((a) => a.providerId)).toEqual(['credential'])
+    const first = await redeemedSession(await link(await login()))
+    const next = await redeemedSession(await link(old))
+    expect(next.userId).toBe(first.userId)
+    expect(await workIdentity(t, next)).toEqual({
+      provider: 'microsoft',
+      company: MICROSOFT_TENANT,
+    })
+  })
+
+  it('refuses an expired Microsoft return and a provider identity already owned by someone else', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const t = newT()
+    const cookie = await (await passwordLogin(t))()
+    vi.stubGlobal('fetch', providerNetwork({ email_verified: false }))
+    const expired = await microsoftReturn(t, await startLink(t, cookie))
+    vi.setSystemTime(Date.now() + 240_000)
+    expect((await redeem(t, expired, cookie)).status).toBe(403)
+    const pending = await microsoftReturn(t, await startLink(t, cookie))
+    vi.stubGlobal('fetch', providerNetwork({ email: 'another@example.test' }))
+    const owner = await redeemedSession(await redeem(t, (await signIn(t, 'microsoft')).callback))
+    expect((await redeem(t, pending, cookie)).status).toBe(403)
+    const accounts = (await authRows(t)).accounts.filter((a) => a.providerId === 'microsoft')
+    expect(accounts.map((a) => a.userId)).toEqual([owner.userId])
+  })
+
+  it('ends a Convex token at the work session deadline and keeps the company out of its claims', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const t = newT()
+    const answer = await redeem(t, (await signIn(t, 'microsoft')).callback)
+    const {
+      sessions: [session],
+    } = await authRows(t)
+    const expiresAt = Date.now() + 60_000
+    await runInAuth(t, (ctx) => ctx.db.patch(session._id, { expiresAt }))
+    const response = await t.fetch('/api/auth/convex/token?disableRefresh=true', {
+      headers: { Origin: APP, 'Better-Auth-Cookie': sessionCookie(answer) },
+    })
+    expect(response.status).toBe(200)
+    const { token } = (await response.json()) as { token: string }
+    const payload = atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))
+    expect(JSON.parse(payload)).toMatchObject({
+      sessionId: session._id,
+      exp: Math.floor(expiresAt / 1000),
+    })
+    expect(payload).not.toContain(MICROSOFT_TENANT)
+  })
 })

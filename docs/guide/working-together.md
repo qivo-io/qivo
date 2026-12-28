@@ -7,11 +7,19 @@ the form sets the person's weekly hours (**h/wk**), which start at the
 organization's default, their role and, under **Select teams**, the teams they join.
 Qivo adds the person with all of these at once, or not at all.
 
-Choose **Accept invitation** in the email to see which organization invited
-you. Qivo fills in your email address on both the signup and sign-in forms.
-You can't change it there. If you use Google or Microsoft, choose the
-account with that address. If the address is wrong, ask the admin to
-correct it and use the new invitation.
+Leave **Sign-in method** at **Any method** to let the person choose how to
+sign in. Choose **Microsoft** to require a Microsoft work or school account
+or **Google** to require a Google Workspace account. The requirement applies
+every time they sign in to this organization. If a
+[company domain rule](./organization-and-team-settings.md#sign-in)
+matches the address, Qivo selects and locks the method.
+
+Choose **Accept invitation** in the email to see the organization and the
+address it invited. If the organization requires a work account, Qivo offers
+only that provider. Otherwise, Qivo fills in the address on the signup and
+sign-in forms. You can't change it there. If the address is wrong, ask the
+admin to correct it and use the new invitation. If you already have a
+Qivo account, see [Required sign-ins](#required-sign-ins).
 
 If you're signed in to a different account, Qivo shows both addresses.
 Choose **Switch accounts** to sign out and use the invitation, or
@@ -21,21 +29,23 @@ When you paste a name together with its address, as a mail program copies
 it, such as `Anna Berg <anna@example.com>`, into the name or the email field,
 Qivo puts the name in the name field and the address in the email field. It
 fills the other field only when that field is empty.
-Qivo takes only an address that can also sign in with a password. Before the
+Qivo checks the address the same way for every sign-in method. Before the
 @ it holds only letters a to z, digits and . _ ' + -. It does not start or end
 with a dot, has no two dots in a row and does not end with an apostrophe. Its
 domain ends in at least two letters a to z, such as .com. A domain such as
-bücher.de works. Their seat shows **Invited** until they sign in with that email address, or
+bücher.de works. Their seat shows **Invited** until they sign in with that
+address and meet any sign-in requirement, or
 **invitation not sent** or **invitation may not have arrived** when the email
 did not go out; hover it for the reason. When Qivo cannot check whether the
 email went out, the seat says **couldn't check invitation** and the page
-offers **Try again**. Admins can
-correct the email before sign-in, which sends a new invitation; afterward it
-is read-only. An organization can send up to 50 invitation emails an hour.
+offers **Try again**. While an invitation is pending, an admin can correct
+the address or change an unlocked sign-in method. Either change sends a new
+invitation. An organization can send up to 50 invitation emails an hour.
 An invitation held back by that limit says so on the seat, with
 **Send after 14:10** beside it, the time the hour frees a send. It then reads
-**Send invitation** and emails it again. It also appears when an email could not be sent. People
-can still join by creating an account with the invited address.
+**Send invitation** and emails it again. It also appears when an email could
+not be sent. People can still join by signing in with the invited address
+and the required method.
 [Agents](./administration-guard-rails-and-the-demo.md#agent-users) need no
 email address or invitation.
 
@@ -102,6 +112,21 @@ short IDs to show who wrote or edited a comment or made a change. Names
 in the description of a change, such as the previous and new assignees,
 stay as recorded. Invisible formatting characters don't count when
 comparing labels. Former personal agents show **Retired** and a short ID.
+
+## Required sign-ins
+
+If you're signed in but can't see an organization, open **Settings →
+Account → Profile → View required sign-ins**. This option appears when
+an organization or a pending invitation needs a different sign-in. If
+no workspace is available with your current sign-in, Qivo shows the
+required sign-ins directly. Choose the button for the organization you
+want to open and use the work account with the address shown.
+
+If Qivo says the email already has an account when you try Microsoft,
+choose **Sign in to your existing account**. Use your usual method and
+verify your email if prompted. Then choose **Sign in with Microsoft** for
+that organization to connect your work or school account with the same
+address. If Qivo asks for a recent sign-in, sign out and back in first.
 
 ## When someone else changed it first
 

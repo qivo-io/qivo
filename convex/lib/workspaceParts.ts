@@ -57,7 +57,7 @@ export function relationRow<
  * number comes from org_counters (model/orgs.ts numbersOf), which the
  * creates preview the next number from. No count of tasks goes out. The
  * retired gravatar_avatars setting stays out. */
-type OrgRow = Omit<AppRow<'organizations'>, 'billing' | 'gravatar_avatars'> &
+type OrgRow = Omit<AppRow<'organizations'>, 'billing' | 'gravatar_avatars' | 'sign_in_default'> &
   Pick<OrgCounters, 'next_issue_num'> & { billing?: Doc<'organizations'>['billing'] }
 
 const orgRowFor = (
@@ -65,7 +65,7 @@ const orgRowFor = (
   counters: Pick<OrgCounters, 'next_issue_num'>,
   isAdmin: boolean,
 ): OrgRow => {
-  const { _id, _creationTime, billing, gravatar_avatars: _gravatar, ...rest } = doc
+  const { _id, _creationTime, billing, gravatar_avatars: _gravatar, sign_in_default, ...rest } = doc
   const row = { ...rest, ...counters }
   return isAdmin && billing !== undefined ? { ...row, billing } : row
 }
@@ -106,7 +106,7 @@ export async function appDelegates(ctx: QueryCtx, me: Doc<'profiles'>, task: Doc
 /* The caller's own rows the root part sends: each profile without its name
  * key and with its color as clients paint it (model/people.ts
  * shownAvatarColor), each membership and each team without its name key. */
-type OwnProfile = KeyFree<AppRow<'profiles'>>
+type OwnProfile = Omit<KeyFree<AppRow<'profiles'>>, 'sign_in_method' | 'sign_in_company'>
 type OwnMembership = KeyFree<AppRow<'team_members'>>
 type OwnTeam = KeyFree<AppRow<'teams'>>
 
@@ -173,7 +173,8 @@ export async function readRoot(
   for (const me of ctx.myProfiles.values()) {
     const org = await byId(ctx, 'organizations', me.org_id)
     if (org === null) continue // a seat in a vanished org contributes nothing
-    profiles.push({ ...keyFree(rowOf(me)), color: shownAvatarColor(me.color) })
+    const { sign_in_method, sign_in_company, ...profile } = keyFree(rowOf(me))
+    profiles.push({ ...profile, color: shownAvatarColor(me.color) })
     const own = await ownTeamsOf(ctx, me)
     for (const m of own.memberships) teamMembers.push(keyFree(rowOf(m)))
     for (const team of own.teams) teams.push(keyFree(rowOf(team)))

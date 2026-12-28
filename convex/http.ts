@@ -26,7 +26,12 @@ import { boundValidationAnswer } from './lib/authValidation'
 import { isDemoDeployment } from './lib/demo'
 import { demoVisitorPlatform } from './lib/demoVisitor'
 import { appOrigins } from './lib/deployment'
-import { FILE_TOKEN_TTL_SECONDS, type FileTokenKind, verifyFileToken } from './lib/fileTokens'
+import {
+  FILE_TOKEN_TTL_SECONDS,
+  type FileTokenKind,
+  verifiedFileLink,
+  verifyFileToken,
+} from './lib/fileTokens'
 import { badRequest } from './lib/functions'
 import { AUTH_BODY_MAX_BYTES } from './lib/limits'
 import { mcpResource, OAUTH_SCOPES, oauthIssuer } from './lib/oauth'
@@ -348,16 +353,15 @@ for (const path of isDemoDeployment()
 
 /* ----------------------------------- /files + /avatars + /backgrounds gateway
  *
- *   GET /files/<attachment uuid>?e=<exp>&m=<minter profile uuid>&t=<mac>[&download=1]
- *   GET /avatars/<profile uuid>?e=<exp>&m=<minter auth-user id>&t=<mac>&v=<storage id>
+ *   GET /files/<attachment uuid>?e=<exp>&m=<minter profile uuid>&t=<token>[&download=1]
+ *   GET /avatars/<profile uuid>?e=<exp>&m=<minter auth-user id>&t=<token>&v=<storage id>
  *   GET /background-previews/<image uuid>?e=<exp>&m=<owner auth-user id>&t=<mac>
  *   GET /backgrounds/<image uuid>?e=<exp>&m=<owner auth-user id>&t=<mac>
  *
  * The organization export's /exports/ route below shares these headers,
  * this 404 and the preflight, and also exposes Retry-After.
  *
- * The MAC (lib/fileTokens: HMAC-SHA256 over kind/uuid/minter/exp, key derived
- * from BETTER_AUTH_SECRET) admits the request; the MINTER's access is then
+ * The signature (lib/fileTokens) admits the request; the MINTER's access is then
  * RE-CHECKED per request (files.gatewayAttachment / gatewayAvatar) — exp only
  * bounds the forwarded-link window, revocation bites on the next fetch. `v`
  * on avatars is pure cache-busting; lookup ignores it.
@@ -435,12 +439,13 @@ const serve = (
     if (id === '' || id.includes('/') || e === null || m === null || t === null) return refuse()
     const exp = Number(e)
     // one answer for tampered/expired/malformed alike
-    if (!(await verifyFileToken({ kind, id, minter: m, exp, token: t }))) return refuse()
+    const link = await verifiedFileLink({ kind, id, minter: m, exp, token: t })
+    if (!link) return refuse()
     const rec =
       kind === 'attachment'
-        ? await ctx.runQuery(internal.files.gatewayAttachment, { id, minter: m })
+        ? await ctx.runQuery(internal.files.gatewayAttachment, { id, minter: m, ...link })
         : kind === 'avatar'
-          ? await ctx.runQuery(internal.files.gatewayAvatar, { id, minter: m })
+          ? await ctx.runQuery(internal.files.gatewayAvatar, { id, minter: m, ...link })
           : await ctx.runQuery(internal.appearance.gatewayCustom, {
               id,
               minter: m,
@@ -507,7 +512,7 @@ http.route({ pathPrefix: '/background-previews/', method: 'OPTIONS', handler: pr
 
 /* ------------------------------------------------- /exports/ download route
  *
- *   GET /exports/<export uuid>?e=<exp>&m=<minter admin profile document id>&t=<mac>
+ *   GET /exports/<export uuid>?e=<exp>&m=<minter admin profile document id>&t=<token>
  *
  * A ready organization export as one ZIP (lib/orgExport.ts), for the link
  * orgExport.claimDownload answers an admin: an org_export token, which no
@@ -579,7 +584,7 @@ type Delivery = {
 function archiveStream(
   ctx: ActionCtx,
   archive: Delivery,
-  link: { export_id: string; minter: string; exp: number },
+  link: { export_id: string; minter: string; exp: number; policy?: string },
   stream: string,
 ): ReadableStream<Uint8Array> {
   const runMutation = conflictRetrying(ctx)
@@ -686,9 +691,9 @@ const serveExport = answerAfterBody(async (ctx, request) => {
   if (id === '' || id.includes('/') || e === null || m === null || t === null) return refuse()
   const exp = Number(e)
   // one answer for tampered, expired, malformed and other kinds alike
-  if (!(await verifyFileToken({ kind: 'org_export', id, minter: m, exp, token: t })))
-    return refuse()
-  const link = { export_id: id, minter: m, exp }
+  const signed = await verifiedFileLink({ kind: 'org_export', id, minter: m, exp, token: t })
+  if (!signed) return refuse()
+  const link = { export_id: id, minter: m, exp, ...signed }
   const runMutation = conflictRetrying(ctx)
   const archive = await ctx.runQuery(internal.orgExport.deliveryOf, link)
   if (archive === null) return refuse()

@@ -1,6 +1,6 @@
 Open **Settings → Organization → General** to change the organization's name,
-address, attachment limit, calendar, who can create projects and default
-planning hours. Organization, team, project and milestone names allow up to
+address, attachment limit, calendar, sign-in requirements, who can create
+projects and default planning hours. Organization, team, project and milestone names allow up to
 80 characters ([Limits](./limits.md)). If someone else changes the name,
 address or a number while you edit it, your text stays and the field saves
 nothing until you choose **Use saved** or **Keep mine**
@@ -34,6 +34,46 @@ Attachments are for images, PDF files and similar documents that belong
 with a task. Qivo is not a file store, so 20 MiB is the most any
 organization can choose, and a task holds at most 100 attachments,
 description images included.
+
+## Sign-in
+
+By default, existing organizations allow **Any method**. To require a work
+account for one person, choose a [sign-in method on their invitation](./working-together.md#who-a-person-is).
+To cover current members, guests and future invitees with a company email
+domain, set a rule for that domain.
+
+The rule takes effect immediately. Tell affected people they'll need to
+replace their personal access tokens and personal agent keys and reconnect
+their assistants for this organization. Removing the rule won't restore
+those credentials. Organization agent keys keep working.
+
+As an organization admin, open **Settings → Organization → General →
+Sign-in**. Under **Require a method for an email domain**, choose the
+provider. If prompted, sign in to Qivo with that work account first.
+
+- **Microsoft**. Use your work or school account. Enter the email domain,
+  for example `example.com`, choose **Require Microsoft** and confirm.
+  Microsoft checks that the domain belongs to your directory. Repeat for
+  other domains in the same directory.
+- **Google**. Check the managed domain Google confirms for your current
+  Google Workspace account, choose **Require Google** and confirm. For
+  each additional domain, a Qivo organization admin must sign in with a
+  Google Workspace account from that domain.
+
+You don't need to change your domain's DNS records or grant additional
+permissions. The rule applies only in this Qivo organization. People still
+need invitations to join. The domain must match the part after `@` exactly,
+so `example.com` leaves `sales.example.com` unchanged. Guests with other
+addresses can use any method unless their invitation requires one.
+
+The rule overrides any method chosen on an invitation. Everyone it covers
+must [use their work account](./working-together.md#required-sign-ins)
+each time they sign in, including anyone who signed in another way and
+needs to regain access.
+
+To stop requiring a method, choose **Remove** beside the domain, then
+**Remove requirement**. Any method set on a person's invitation applies
+again.
 
 ## Who can create projects
 

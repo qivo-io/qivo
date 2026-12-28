@@ -494,6 +494,50 @@ describe('createOrganization', () => {
     ])
   })
 
+  it('requires the selected provider for initial admins and honors individual invitations', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const { org_id } = await op.action(api.adminOrgs.createOrganization, {
+      name: 'Brightwater',
+      sign_in_method: 'microsoft',
+      people: [BRIGHTWATER[0], { ...BRIGHTWATER[1], sign_in_method: 'google' }, BRIGHTWATER[2]],
+    })
+    const org = await t.run((ctx) =>
+      ctx.db
+        .query('organizations')
+        .withIndex('by_uuid', (q) => q.eq('id', org_id))
+        .unique(),
+    )
+    expect(org?.sign_in_default).toBe('microsoft')
+    await op.action(api.adminOrgs.invitePeople, {
+      org_id,
+      people: [{ name: 'Mia', email: 'mia@example.test', role: 'user', sign_in_method: 'google' }],
+    })
+    const detail = await op.action(api.adminPeople.orgDetail, { org_id })
+    expect(detail.members.map((m) => [m.email, m.sign_in_method])).toEqual([
+      ['aisha@brightwater.studio', 'any'],
+      ['elin@brightwater.studio', 'microsoft'],
+      ['mia@example.test', 'google'],
+      ['tomas@brightwater.studio', 'google'],
+    ])
+    const letters = stubMail()
+    const [admin] = await seatsOf(t, org_id)
+    const correct = (sign_in_method: 'google' | 'any') =>
+      op.action(api.adminOrgs.editInvite, {
+        profile_id: admin.id,
+        name: admin.name,
+        email: admin.email ?? '',
+        sign_in_method,
+      })
+    expect(await correct('google')).toEqual({ sent: true })
+    expect(await correct('google')).toEqual({ sent: null })
+    expect(await correct('any')).toEqual({ sent: true })
+    expect(letters().map((letter) => letter.text)).toEqual([
+      expect.stringContaining('Google Workspace account'),
+      expect.stringContaining('Sign in or create an account'),
+    ])
+  })
+
   it('emails each invitation from the configured sender, linking to sign-up or sign-in', async () => {
     const t = newAuthT()
     const op = await withOperator(t)
@@ -532,6 +576,8 @@ describe('createOrganization', () => {
       expect(token).toMatch(/^[a-f0-9]+$/)
       expect(await t.query(api.invites.landing, { token })).toEqual({
         email,
+        org_id: out.org_id,
+        sign_in_method: 'any',
         org_name: 'Bright <b>water</b>',
       })
     }
@@ -838,6 +884,38 @@ describe('the home organization fence follows claim order', () => {
 })
 
 describe('editInvite', () => {
+  it('shows which method will apply when correcting an address outside a locked domain', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const { org_id, invites } = await op.action(api.adminOrgs.createOrganization, {
+      name: 'Brightwater',
+      sign_in_method: 'microsoft',
+      people: [BRIGHTWATER[0]],
+    })
+    await t.run((ctx) =>
+      ctx.db.insert('sign_in_domains', {
+        org_id,
+        domain: 'brightwater.studio',
+        requirement: { method: 'google', company: 'brightwater.studio' },
+        version: uuid(),
+      }),
+    )
+    const read = async () => (await op.action(api.adminPeople.orgDetail, { org_id })).members[0]
+    expect(await read()).toMatchObject({
+      sign_in_method: 'google',
+      sign_in_locked: true,
+      sign_in_fallback: 'microsoft',
+    })
+    await op.action(api.adminOrgs.editInvite, {
+      profile_id: invites[0].profile_id,
+      name: BRIGHTWATER[0].name,
+      email: 'elin@example.test',
+    })
+    const corrected = await read()
+    expect(corrected.sign_in_method).toBe('microsoft')
+    expect(corrected.sign_in_locked).toBeUndefined()
+  })
+
   it('corrects the name of an invitation whose stored address the rule now refuses', async () => {
     const t = newAuthT()
     const op = await withOperator(t)

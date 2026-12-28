@@ -117,6 +117,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "userAgent"
                     | "userId"
                     | "impersonatedBy"
+                    | "workSignIn"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -573,6 +574,12 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   updatedAt: number;
                   userAgent?: null | string;
                   userId: string;
+                  workSignIn?: {
+                    account: string;
+                    binding: string;
+                    company: string;
+                    provider: "google" | "microsoft";
+                  };
                 };
                 model: "session";
               }
@@ -804,6 +811,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "userAgent"
                     | "userId"
                     | "impersonatedBy"
+                    | "workSignIn"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -1294,6 +1302,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "userAgent"
                     | "userId"
                     | "impersonatedBy"
+                    | "workSignIn"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -1885,6 +1894,12 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   updatedAt?: number;
                   userAgent?: null | string;
                   userId?: string;
+                  workSignIn?: {
+                    account: string;
+                    binding: string;
+                    company: string;
+                    provider: "google" | "microsoft";
+                  };
                 };
                 where?: Array<{
                   connector?: "AND" | "OR";
@@ -1897,6 +1912,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "userAgent"
                     | "userId"
                     | "impersonatedBy"
+                    | "workSignIn"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -2537,6 +2553,12 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   updatedAt?: number;
                   userAgent?: null | string;
                   userId?: string;
+                  workSignIn?: {
+                    account: string;
+                    binding: string;
+                    company: string;
+                    provider: "google" | "microsoft";
+                  };
                 };
                 where?: Array<{
                   connector?: "AND" | "OR";
@@ -2549,6 +2571,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "userAgent"
                     | "userId"
                     | "impersonatedBy"
+                    | "workSignIn"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -3187,6 +3210,12 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   updatedAt?: number;
                   userAgent?: null | string;
                   userId?: string;
+                  workSignIn?: {
+                    account: string;
+                    binding: string;
+                    company: string;
+                    provider: "google" | "microsoft";
+                  };
                 };
                 where?: Array<{
                   connector?: "AND" | "OR";
@@ -3199,6 +3228,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "userAgent"
                     | "userId"
                     | "impersonatedBy"
+                    | "workSignIn"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -3923,6 +3953,33 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       >;
     };
     sessions: {
+      attestWorkIdentity: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          accountId: string;
+          company: string;
+          providerId: "google" | "microsoft";
+          sessionId: string;
+          userId: string;
+        },
+        null,
+        Name
+      >;
+      linkMicrosoft: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          accountId: string;
+          company: string;
+          email: string;
+          freshAge: number;
+          sessionId: string;
+          userId: string;
+        },
+        boolean | "stale",
+        Name
+      >;
       liveSessionUser: FunctionReference<
         "query",
         "internal",
@@ -3934,6 +3991,13 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           isAnonymous: boolean | null;
           name: string;
         },
+        Name
+      >;
+      workIdentity: FunctionReference<
+        "query",
+        "internal",
+        { sessionId: string; userId: string },
+        null | { company: string; provider: "google" | "microsoft" },
         Name
       >;
     };

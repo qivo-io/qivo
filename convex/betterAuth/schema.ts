@@ -3,6 +3,8 @@ import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 import { tables as generatedTables } from './schema.generated'
 
+export const workProvider = v.union(v.literal('google'), v.literal('microsoft'))
+
 /* The adapter reads a table through an index only when one starts with every
  * field the lookup compares for equality, and scans the table otherwise. Its
  * generator knows the lookups of Better Auth itself and only some of the OAuth
@@ -10,6 +12,21 @@ import { tables as generatedTables } from './schema.generated'
  * own. */
 export const tables = {
   ...generatedTables,
+  session: defineTable({
+    ...generatedTables.session.validator.fields,
+    workSignIn: v.optional(
+      v.object({
+        provider: workProvider,
+        company: v.string(),
+        account: v.id('account'),
+        binding: v.string(),
+      }),
+    ),
+  })
+    .index('expiresAt', ['expiresAt'])
+    .index('expiresAt_userId', ['expiresAt', 'userId'])
+    .index('token', ['token'])
+    .index('userId', ['userId']),
   /* The Microsoft tenant (`tid`) and Google hosted domain (`hd`) stay out
    * of Better Auth's own fields so it never returns them to the browser. */
   account: defineTable({

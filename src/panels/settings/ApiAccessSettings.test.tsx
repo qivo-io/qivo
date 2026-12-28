@@ -1145,6 +1145,61 @@ describe('revoking', () => {
   })
 })
 
+it('explains how to replace tokens and reconnect apps after a sign-in change', async () => {
+  network.query.mockImplementation((ref) => {
+    const name = getFunctionName(ref)
+    const ended = {
+      id: 'old',
+      signInChanged: true,
+      revokedAt: null,
+      revokedByAdmin: false,
+      createdAt: local(2026, 9, 2),
+      lastUsedAt: null,
+    }
+    const batch = (row: unknown) => ({ rows: [row], next: null, stopped: false })
+    if (name === 'tokens:personalTokens')
+      return Promise.resolve(
+        batch({
+          ...ended,
+          name: 'Reports',
+          prefix: 'qvt_0123456',
+          access: 'read',
+          expiresAt: null,
+        }),
+      )
+    if (name === 'connectedApps:list')
+      return Promise.resolve(
+        batch({
+          ...ended,
+          clientId: 'client',
+          clientName: 'Writer',
+          profileId: me,
+          profileName: 'Planner',
+          orgId: 'org',
+          orgName: 'Testbed Labs',
+          scopes: ['qivo:read'],
+          appGone: false,
+        }),
+      )
+    return Promise.resolve(null)
+  })
+  await render(
+    <>
+      <tokensUi.PersonalTokens mcpUrl="https://api.qivo.io/mcp" />
+      <appsUi.ConnectedApps />
+    </>,
+  )
+  expect(find('[data-mcp-token="old"]').textContent).toContain(
+    'Sign-in requirements changed. Create a new token.',
+  )
+  expect(find('[data-mcp-token="old"] button').getAttribute('aria-label')).toBe(
+    'Delete revoked token',
+  )
+  expect(find('[data-oauth-connection="old"]').textContent).toContain(
+    'Sign-in requirements changed. Reconnect from your app.',
+  )
+})
+
 describe('what the owner sees after an admin revoked their credential', () => {
   it('tags the token "revoked by an admin", the connection "Revoked by an admin", and one whose app is gone', async () => {
     network.query.mockImplementation((ref) => {

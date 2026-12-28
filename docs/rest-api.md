@@ -108,6 +108,14 @@ offers **Never** or a last day, and a token with a last day expires when that
 day ends in the creator's time zone.
 `GET /v1/me` reports which credential a request used and what it may do.
 
+When an organization [requires a work account for an email domain](https://qivo.io/docs/organization-and-team-settings/#sign-in),
+existing personal access tokens, personal agent keys and OAuth connections
+for people with that domain stop working in that organization. REST requests
+with those personal tokens or agent keys get the same `401` as a revoked
+credential. Removing the rule does not restore them. Sign in with the
+required account, replace the tokens and keys and reconnect OAuth clients.
+Organization agent keys are unaffected.
+
 `401` means the credential is missing, unknown, revoked, expired or belongs to
 a deactivated user. Once an organization's deletion begins, a key or token of
 that organization that would otherwise work, also one the deletion has
@@ -3960,8 +3968,9 @@ of a disabled subscription clears the streak and re-enables delivery, while
 retaining previous success, failure and HTTP-status history. Quiet callbacks
 are not probed. Finite subscriptions must be renewed before expiry to remain
 active through the health window. Registration removes expired registrations
-and reclaims quota held by revoked, expired or deleted credentials, removed
-accounts and connected apps that no longer exist in Qivo. A personal token's
+and reclaims quota held by revoked, expired or deleted credentials, credentials
+invalidated by a new domain sign-in requirement, removed accounts and
+connected apps that no longer exist in Qivo. A personal token's
 subscriptions stop delivering when the token expires.
 Deleting then registering again cannot revive the deleted registration's
 queued events. Registering after expiry also starts fresh.
@@ -3988,8 +3997,9 @@ quota, including callbacks owned by inactive users. They do not expose signing
 keys or transfer subscription ownership. Each listed subscription also has
 `owner` with `profile_id`, `credential_type` and `credential_id`. The list
 shows `status: "unauthorized"` for a subscription whose owner can no longer
-authorize it, because its credential was revoked, expired or deleted, its
-account was removed, or its connected app no longer exists in Qivo. Such a
+authorize it, because its credential was revoked, expired, deleted or
+invalidated by a new domain sign-in requirement, its account was removed,
+or its connected app no longer exists in Qivo. Such a
 subscription receives no events and holds no quota, and the next registration
 in the organization removes it. The list shows `status: "suspended"` for an
 active subscription whose owner Qivo refuses for now, for example because the

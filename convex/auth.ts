@@ -1,4 +1,8 @@
-import { getCurrentAuthContext } from '@better-auth/core/context'
+import {
+  type AuthEndpointContext,
+  getCurrentAuthContext,
+  tryGetCurrentAuthEndpointContext,
+} from '@better-auth/core/context'
 import { oauthProviderAuthServerMetadata } from '@better-auth/oauth-provider'
 import { type AuthFunctions, createClient, type GenericCtx } from '@convex-dev/better-auth'
 import { convex, crossDomain } from '@convex-dev/better-auth/plugins'
@@ -31,6 +35,7 @@ import {
 } from './lib/deployment'
 import { firstSignIn } from './lib/firstSignIn'
 import { rekeyMicrosoftAccount } from './lib/microsoftAccounts'
+import { microsoftLink, microsoftLinkReturn } from './lib/microsoftLink'
 import { oauthAdapter } from './lib/oauthAdapter'
 import {
   oauthHooks,
@@ -95,8 +100,8 @@ async function countAuthMail(ctx: GenericCtx<DataModel>, intent: AuthLetterInten
    same second are otherwise the same bytes, and the Convex client, which
    then sees no new sign-in, never schedules the next refresh. The app asks
    twice at boot, so that is common. The rest is the plugin's own payload,
-   every user field but its id and image, or for the demo only an expiry
-   that ends with the demo. */
+   every user field but its id and image, with expiry capped at the end of
+   the session. A demo token also ends with the demo and omits the user. */
 export const tokenPayload =
   (ctx: GenericCtx<DataModel>, demo: boolean) =>
   async ({
@@ -107,16 +112,18 @@ export const tokenPayload =
     session: { expiresAt: Date }
   }) => {
     const jti = crypto.randomUUID()
-    if (!demo) return { ...userClaims(user), jti }
+    const expiresAt = new Date(session.expiresAt).getTime()
+    if (!demo) {
+      const expiry = expiresAt < Date.now() + 900_000 ? { exp: Math.floor(expiresAt / 1_000) } : {}
+      return { ...userClaims(user), ...expiry, jti }
+    }
     if (!('runQuery' in ctx)) throw demoRefusal()
     const deadline = await ctx.runQuery(
       makeFunctionReference<'query', { auth_user_id: string }, number>('demo:tokenDeadline'),
       { auth_user_id: user.id },
     )
     return {
-      exp: Math.floor(
-        Math.min(Date.now() + 900_000, new Date(session.expiresAt).getTime(), deadline) / 1_000,
-      ),
+      exp: Math.floor(Math.min(Date.now() + 900_000, expiresAt, deadline) / 1_000),
       jti,
     }
   }
@@ -168,12 +175,19 @@ export const createAuthOptions = (
     if (outcome === 'sent' && process.env.LETTERMINT_API_KEY) await countAuthMail(ctx, intent)
   }
   const recovery = opts?.recovery
-  let signIn: {
+  type ProviderSignIn = {
     providerId: 'microsoft' | 'google'
     accountId: string
     company: string | null
-  } | null = null
+  }
+  const providerSignIns = new WeakMap<AuthEndpointContext, ProviderSignIn>()
+  const rememberSignIn = (signIn: ProviderSignIn | null) => {
+    const endpoint = tryGetCurrentAuthEndpointContext()
+    if (endpoint && signIn) providerSignIns.set(endpoint, signIn)
+  }
   const recordCompany = async (account: { id: string; providerId: string; accountId: string }) => {
+    const endpoint = tryGetCurrentAuthEndpointContext()
+    const signIn = endpoint && providerSignIns.get(endpoint)
     if (!signIn || !('runMutation' in ctx)) return
     if (account.providerId !== signIn.providerId || account.accountId !== signIn.accountId) return
     await ctx.runMutation(components.betterAuth.accounts.setCompany, { id: account.id, ...signIn })
@@ -198,6 +212,19 @@ export const createAuthOptions = (
           before: async (session) => ({
             data: { ...session, ...fieldsSetTo(SESSION_REQUEST_FIELDS, undefined) },
           }),
+          after: async (session, endpoint) => {
+            if (!endpoint?.path?.startsWith('/callback/') || !('runMutation' in ctx)) return
+            const signIn = providerSignIns.get(endpoint)
+            providerSignIns.delete(endpoint)
+            if (!signIn?.company) return
+            await ctx.runMutation(components.betterAuth.sessions.attestWorkIdentity, {
+              sessionId: session.id,
+              userId: session.userId,
+              providerId: signIn.providerId,
+              accountId: signIn.accountId,
+              company: signIn.company,
+            })
+          },
         },
       },
       account: {
@@ -316,7 +343,9 @@ export const createAuthOptions = (
                * account Better Auth 1.6 keyed by `sub` moves to `oid`. The
                * account hooks record the token's tenant beside it. */
               mapProfileToUser: async (profile) => {
-                signIn = await rekeyMicrosoftAccount(ctx, profile)
+                const signIn = await rekeyMicrosoftAccount(ctx, profile)
+                await microsoftLinkReturn(origins, profile.email, signIn)
+                rememberSignIn(signIn)
                 return {}
               },
             },
@@ -329,11 +358,11 @@ export const createAuthOptions = (
               clientSecret: process.env.GOOGLE_CLIENT_SECRET,
               prompt: 'select_account' as const,
               mapProfileToUser: (profile) => {
-                signIn = {
+                rememberSignIn({
                   providerId: 'google',
                   accountId: profile.sub,
                   company: googleHostedDomain(profile),
-                }
+                })
                 return {}
               },
             },
@@ -347,6 +376,7 @@ export const createAuthOptions = (
       }),
       ...(!demo ? [qivoOAuthProvider(ctx, siteUrl, opts?.schemaOnly)] : []),
       firstLogin.plugin,
+      ...(!demo ? [microsoftLink(ctx)] : []),
       crossDomain({ siteUrl }),
       ...(recovery
         ? []

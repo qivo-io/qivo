@@ -139,6 +139,7 @@ export function OrgPeople({
       {editing && (
         <EditInviteDialog
           orgId={orgId}
+          orgName={orgName}
           member={editing}
           onClose={() => setEditing(null)}
           onSaved={async () => {

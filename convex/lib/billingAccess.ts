@@ -2,7 +2,10 @@ import type { WithoutSystemFields } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
+import { liveAuthUser } from './authUser'
+import { asciiEmail } from './email'
 import type { RemovedAccessKind } from './enums'
+import { signInRequirement } from './signInPolicy'
 
 export const FREE_PLAN_ID = 'free'
 
@@ -157,9 +160,28 @@ export const isHomeSeat = (profile: Pick<Doc<'profiles'>, 'org_role' | 'accepted
  * it: `now` with no home seat, `after_deletion` while running organization
  * deletions hold its only home seats, which their first phase deletes, and
  * `blocked` while an organization that is not being deleted holds one,
- * active or not, as a deactivated member's, or on the demo, which creates
- * none. createOrganization refuses exactly while it is not `now`. */
+ * active or not, as a deactivated member's. A pending home invitation
+ * requiring a work sign-in also blocks creation, as does the demo. */
 export type OrgCreate = 'now' | 'after_deletion' | 'blocked'
+
+export const pendingInvitations = (ctx: QueryCtx, email: string) =>
+  ctx.db
+    .query('profiles')
+    .withIndex('by_email_active_auth', (q) =>
+      q.eq('email', asciiEmail(email)).eq('active', true).eq('auth_user_id', undefined),
+    )
+
+export async function pendingWorkHome(ctx: QueryCtx, email: string, claimed: Set<string>) {
+  for await (const seat of pendingInvitations(ctx, email)) {
+    if (seat.org_role === 'guest' || claimed.has(seat.org_id)) continue
+    if (
+      (await signInRequirement(ctx, seat)).method !== 'any' &&
+      !(await deletionBegun(ctx, seat.org_id))
+    )
+      return true
+  }
+  return false
+}
 
 /** The login's profiles judged for a new organization: when it may create
  * one (OrgCreate), and whether a running organization deletion holds one of
@@ -172,15 +194,22 @@ async function seatsOfLogin(
   // whether a home seat is in an organization that is not being deleted
   let kept = false
   let homes = 0
+  const claimed = new Set<string>()
   const profiles = ctx.db
     .query('profiles')
     .withIndex('by_auth', (q) => q.eq('auth_user_id', authUserId))
   for await (const profile of profiles) {
+    claimed.add(profile.org_id)
     const deleting = await deletionBegun(ctx, profile.org_id)
     held ||= deleting
     if (!isHomeSeat(profile)) continue
     homes += 1
     kept ||= !deleting
+  }
+  if (!kept && process.env.APP_MODE !== 'demo') {
+    const user = await liveAuthUser(ctx)
+    if (user?._id === authUserId && user.emailVerified)
+      kept = await pendingWorkHome(ctx, user.email, claimed)
   }
   // createOrganization refuses the demo before it looks at any seat
   const create =
@@ -190,8 +219,7 @@ async function seatsOfLogin(
 
 /** When the login `authUserId` may create an organization (OrgCreate). The
  * app's root part tells it to a login with a seat (lib/workspaceParts.ts
- * readRoot), and the app offers creation only for `now`. It reads the
- * ranges the login's memberships already read (lib/functions.ts). */
+ * readRoot), and the app offers creation only for `now`. */
 export async function orgCreateFor(ctx: QueryCtx, authUserId: string): Promise<OrgCreate> {
   return (await seatsOfLogin(ctx, authUserId)).create
 }

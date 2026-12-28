@@ -26,6 +26,7 @@ import type { ActionCtx } from '../_generated/server'
 import { internalMutation, internalQuery } from '../_generated/server'
 import {
   credentialAccess,
+  credentialSignInCurrent,
   findAuthUser,
   liveCredentialRow,
   loginBanned,
@@ -57,8 +58,8 @@ export const sha256hex = async (text: string): Promise<string> => {
  * deactivated agent answers "revoked"):
  *   missing     bad/absent prefix — decided in the action, pre-hash
  *   unknown     no row for the hash
- *   revoked     revoked_at set, or a personal token past its expires_at (an
- *               expired token answers exactly like a revoked one)
+ *   revoked     revoked_at set, an outdated sign-in requirement or a
+ *               personal token past its expires_at
  *   wrong_kind  missing profile, mismatched credential kind or unclaimed person
  *   inactive    deactivated profile, ineligible personal agent owner or a
  *               missing or banned login for the person or agent owner.
@@ -137,6 +138,11 @@ export const lookupCredential = internalQuery({
           profile.auth_user_id !== undefined)
     if (profile === null || !shapeOk) return { ok: false, why: 'wrong_kind', isAgent }
     const ownerAccess = agentKey && (await personalOwnerAccess(ctx, profile, nowMs, agentKey))
+    if (
+      ownerAccess === 'revoked' ||
+      (personal && !(await credentialSignInCurrent(ctx, personal, profile)))
+    )
+      return { ok: false, why: 'revoked', isAgent }
     if (ownerAccess === 'denied') return { ok: false, why: 'inactive', isAgent }
     const inactive = !profile.active || ownerAccess === 'deactivated'
     if (

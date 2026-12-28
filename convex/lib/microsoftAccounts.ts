@@ -1,16 +1,14 @@
 import type { GenericCtx } from '@convex-dev/better-auth'
 import { components } from '../_generated/api'
 import type { DataModel } from '../_generated/dataModel'
-
-/** A Microsoft object or tenant id: a GUID, which a `sub` never is. */
-const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import { MICROSOFT_GUID } from './workMicrosoft'
 
 /** The tenant of a Microsoft ID token: its `tid`, when it is a GUID and the
  * token's issuer names it, the check Better Auth's Microsoft provider makes
  * of a token it verifies. Otherwise null. */
 function tenantOf(profile: { tid?: unknown; iss?: unknown }): string | null {
   const tid = profile.tid
-  if (typeof tid !== 'string' || !GUID.test(tid)) return null
+  if (typeof tid !== 'string' || !MICROSOFT_GUID.test(tid)) return null
   return profile.iss === `https://login.microsoftonline.com/${tid}/v2.0` ? tid.toLowerCase() : null
 }
 

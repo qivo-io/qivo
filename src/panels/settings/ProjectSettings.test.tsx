@@ -169,6 +169,10 @@ async function load(
   }
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
+    if (name === 'signIn:domains') {
+      next([{ domain: 'company.test', method: 'google' }])
+      return () => {}
+    }
     if (isProjectSettingsRead(name)) return server.reads.watch(name, args, next, fail)
     if (isProjectListRead(name)) return server.lists.watch(name, args, next, fail)
     if (name === 'workspace:whole') {
@@ -1127,6 +1131,31 @@ describe('changing access', () => {
     await click(leo)
     expect(sent('projects:update')).toEqual([])
     expect(leadName()).toBe('Mira Holm')
+  })
+
+  it('sends a sign-in choice only for a new guest and leaves existing seats alone', async () => {
+    await open()
+    const email = find<HTMLInputElement>('[data-invite-email]')
+    await type(email, 'new@COMPANY.test')
+    const method = find<HTMLSelectElement>('[aria-label="Guest sign-in method"]')
+    expect(method.value).toBe('google')
+    expect(method.disabled).toBe(true)
+    await type(email, 'new@example.test')
+    expect(method.value).toBe('any')
+    await select(method, 'microsoft')
+    await click(find('[data-invite-send]'))
+    expect(sent('projects:inviteGuest').at(-1)).toMatchObject({
+      email: 'new@example.test',
+      sign_in_method: 'microsoft',
+    })
+    await answer('projects:inviteGuest', undefined, { id: 'new', emailed: true })
+    expect(method.value).toBe('any')
+    await type(email, 'leo@example.test')
+    await select(method, 'google')
+    await click(find('[data-invite-send]'))
+    const grant = sent('projects:inviteGuest').at(-1)
+    expect(grant).toMatchObject({ email: 'leo@example.test', expected: { level: 'user' } })
+    expect(grant).not.toHaveProperty('sign_in_method')
   })
 
   it('looks the address up at the press and sends the level it found as expected', async () => {

@@ -2,16 +2,15 @@
  * people.
  *
  * An invitation is a pending seat (see profiles.ts), a person profile with an
- * email address and no login. The person joins by signing in or creating an
- * account with that address (identity.claimSeatsForLogin). The doors here:
+ * email address and no login. The doors here:
  *
  *   createOrganization  the organization, its address, starter team and
  *                       labels, billing plan (optionally months free) and
  *                       its first people, in one transaction
  *   invitePeople        more people for an existing organization
  *   resendInvite        another invitation email for a pending seat
- *   editInvite          corrects a pending seat's name or address, and
- *                       emails the corrected address
+ *   editInvite          corrects a pending seat and emails new instructions
+ *                       when its address or sign-in method changes
  *   cancelInvite        removes a pending seat
  *   setMemberRole       Org admin, Standard user or Viewer for a person
  *   suggestAddress, checkAddress, checkPeople
@@ -33,9 +32,8 @@
  * The actions send invitation email after the seat mutation commits, through
  * invites.sendInvites (From is the deployment's MAIL_FROM,
  * no-reply@qivo.io in production), which records every attempt. A failed or
- * unconfigured send keeps the seat, and the console offers the sign-up link
- * instead. A seat claimed between saving and sending is skipped rather than
- * failing a request whose writes already committed. Every write is audited as
+ * unconfigured send keeps the seat. A seat claimed between saving and sending
+ * is skipped because the writes already committed. Every write is audited as
  * the operator.
  *
  * Nothing here runs on the public demo. The doors refuse demo mode, and so do
@@ -66,6 +64,7 @@ import {
 import { limitedEmail } from './lib/limitRules'
 import { LIMITS } from './lib/limits'
 import { named } from './lib/nameKey'
+import { type SignInMethod, vSignInMethod } from './lib/signInPolicy'
 import { audit, operatorEmail } from './model/admin'
 import {
   assignOrganizationPlan,
@@ -93,6 +92,7 @@ import {
   cleanName,
   homeElsewhere,
   inheritedRetention,
+  invitationMethod,
   normalizeEmail,
   organizationSeat,
   organizationSeats,
@@ -101,7 +101,12 @@ import {
 /* The roles an operator assigns. Guests come from project invitations and
  * agents from the in-app Users page, so neither is offered here. */
 const vRole = v.union(v.literal('admin'), v.literal('user'), v.literal('viewer'))
-const vPerson = v.object({ name: v.string(), email: v.string(), role: vRole })
+const vPerson = v.object({
+  name: v.string(),
+  email: v.string(),
+  role: vRole,
+  sign_in_method: v.optional(vSignInMethod),
+})
 const vActor = v.object({ auth_user_id: v.string(), email: v.string() })
 type Person = Infer<typeof vPerson>
 type Actor = Infer<typeof vActor>
@@ -133,6 +138,7 @@ async function addPeople(
   org: Doc<'organizations'>,
   people: Person[],
   actor: Actor,
+  initialAdminMethod?: SignInMethod,
 ): Promise<string[]> {
   // their mail sends share one time budget (sendInvites)
   require(people.length <= LIMITS.invitePeople.max, rule(LIMITS.invitePeople.refusal))
@@ -156,7 +162,7 @@ async function addPeople(
     const home = await homeElsewhere(ctx, email, org.id)
     if (home !== null) throw memberElsewhere(email, home)
     if (person.role === 'admin') admin = true
-    rows.push({ name, email, role: person.role })
+    rows.push({ ...person, name, email })
   }
 
   const now = new Date().toISOString()
@@ -164,10 +170,14 @@ async function addPeople(
   const ids: string[] = []
   for (const [i, row] of rows.entries()) {
     const id = newUuid()
+    const requested =
+      row.role === 'admin' ? (initialAdminMethod ?? row.sign_in_method) : row.sign_in_method
+    const sign_in_method = await invitationMethod(ctx, org.id, row.email, requested)
     await ctx.db.insert('profiles', {
       id,
       org_id: org.id,
       email: row.email,
+      sign_in_method,
       ...named(row.name),
       initials: nameInitials(row.name),
       color: AVATAR_COLORS[(existing.length + i) % AVATAR_COLORS.length],
@@ -185,7 +195,7 @@ async function addPeople(
       action: 'invite_member',
       target_org_id: org.id,
       target_profile_id: id,
-      detail: { email: row.email, role: row.role },
+      detail: { email: row.email, role: row.role, sign_in_method },
     })
     ids.push(id)
   }
@@ -207,6 +217,7 @@ async function addPeople(
 export const insertOrganization = internalMutation({
   args: {
     name: v.string(),
+    sign_in_method: v.optional(vSignInMethod),
     slug: v.optional(v.string()),
     plan_id: v.optional(v.string()),
     complimentary_months: v.optional(v.number()),
@@ -225,11 +236,17 @@ export const insertOrganization = internalMutation({
     }
     const now = new Date().toISOString()
     const orgId = newUuid()
-    await insertOrgRows(ctx, { id: orgId, name, slug, ...newOrgDefaults(now) })
+    await insertOrgRows(ctx, {
+      id: orgId,
+      name,
+      slug,
+      ...newOrgDefaults(now),
+      sign_in_default: a.sign_in_method === 'any' ? undefined : a.sign_in_method,
+    })
     const org = await byId(ctx, 'organizations', orgId)
     require(org !== null, notFound('organization not found'))
     await createStarterLabels(ctx, { org_id: orgId, now })
-    const profileIds = await addPeople(ctx, org, a.people, a.actor)
+    const profileIds = await addPeople(ctx, org, a.people, a.actor, a.sign_in_method)
     const firstAdmin = profileIds.find((_, i) => a.people[i].role === 'admin')
     const leader = firstAdmin === undefined ? null : await byId(ctx, 'profiles', firstAdmin)
     await createStarterTeam(ctx, { org_id: orgId, name, leader: leader ?? undefined, now })
@@ -259,6 +276,7 @@ export const insertOrganization = internalMutation({
         plan_id: a.plan_id ?? null,
         complimentary_until: complimentaryUntil,
         people: profileIds.length,
+        sign_in_default: org.sign_in_default,
       },
     })
     return { org_id: orgId, profile_ids: profileIds }
@@ -281,6 +299,7 @@ export const insertPeople = internalMutation({
 export const createOrganization = platformAction({
   args: {
     name: v.string(),
+    sign_in_method: v.optional(vSignInMethod),
     slug: v.optional(v.string()),
     plan_id: v.optional(v.string()),
     complimentary_months: v.optional(v.number()),
@@ -328,13 +347,16 @@ export const resendInvite = platformAction({
   },
 })
 
-/* Corrects an active pending seat's name or address. A new address is judged
- * like a new invitation, so an address with any non-guest seat elsewhere,
- * claimed or pending, is refused. Returns whether the address changed, so the
- * action knows to email it. */
+const editFields = {
+  profile_id: v.string(),
+  name: v.string(),
+  email: v.string(),
+  sign_in_method: v.optional(vSignInMethod),
+}
+
 export const updateInvite = internalMutation({
-  args: { profile_id: v.string(), name: v.string(), email: v.string(), actor: vActor },
-  handler: async (ctx, a): Promise<{ email_changed: boolean }> => {
+  args: { ...editFields, actor: vActor },
+  handler: async (ctx, a): Promise<{ send: boolean }> => {
     refuseDemoFeature()
     const seat = await byId(ctx, 'profiles', a.profile_id)
     require(seat !== null &&
@@ -352,7 +374,7 @@ export const updateInvite = internalMutation({
       asciiEmail(typed) === seat.email
         ? seat.email
         : limitedEmail(typed, `${typed} is not an email address.`)
-    const patch: { name?: string; name_key?: string; initials?: string; email?: string } = {}
+    const patch: Partial<Doc<'profiles'>> = {}
     if (name !== seat.name) {
       Object.assign(patch, named(name))
       patch.initials = nameInitials(name)
@@ -368,7 +390,16 @@ export const updateInvite = internalMutation({
       if (home !== null) throw memberElsewhere(email, home)
       patch.email = email
     }
-    if (Object.keys(patch).length === 0) return { email_changed: false }
+    const method = await invitationMethod(
+      ctx,
+      seat.org_id,
+      email,
+      a.sign_in_method,
+      seat.sign_in_method,
+    )
+    const methodChanged = method !== seat.sign_in_method
+    if (methodChanged) patch.sign_in_method = method
+    if (Object.keys(patch).length === 0) return { send: false }
     await ctx.db.patch(seat._id, patch)
     // a pending seat can hold memberships and project grants already
     if (patch.name !== undefined)
@@ -380,8 +411,8 @@ export const updateInvite = internalMutation({
       target_org_id: seat.org_id,
       target_profile_id: seat.id,
       detail: {
-        from: { name: seat.name, email: seat.email ?? null },
-        to: { name, email },
+        from: { name: seat.name, email: seat.email ?? null, sign_in_method: seat.sign_in_method },
+        to: { name, email, sign_in_method: method },
       },
     })
     if (emailChanged) {
@@ -391,19 +422,18 @@ export const updateInvite = internalMutation({
         [seat.email, email].filter((e): e is string => e !== undefined),
       )
     }
-    return { email_changed: emailChanged }
+    return { send: emailChanged || methodChanged }
   },
 })
 
-/* sent is null when the address did not change and no email went out. */
 export const editInvite = platformAction({
-  args: { profile_id: v.string(), name: v.string(), email: v.string() },
+  args: editFields,
   handler: async (ctx, args): Promise<{ sent: boolean | null }> => {
-    const { email_changed } = await ctx.runMutation(internal.adminOrgs.updateInvite, {
+    const { send } = await ctx.runMutation(internal.adminOrgs.updateInvite, {
       ...args,
       actor: { auth_user_id: ctx.operator.auth_user_id, email: ctx.operator.email },
     })
-    if (!email_changed) return { sent: null }
+    if (!send) return { sent: null }
     // The edit is saved. A seat claimed since then needs no email.
     const [result] = await sendInvites(ctx, [{ profile_id: args.profile_id }], {
       resend: false,

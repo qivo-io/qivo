@@ -51,6 +51,7 @@ const auth = vi.hoisted(() => ({
   // what the provider return in the address came to
   handleOAuthReturn: vi.fn<(refused: boolean) => Promise<ProviderReturn>>(async () => 'none'),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
+  redeem: vi.fn<AuthCall>(),
   // whether the jar holds no session token once the sign-out is done
   signOutIfHeld: vi.fn<() => Promise<boolean>>(async () => true),
 }))
@@ -58,6 +59,7 @@ vi.mock('./lib/auth', () => ({
   authClient: {
     getCookie: auth.getCookie,
     getSession: () => auth.getSession(),
+    crossDomain: { oneTimeToken: { verify: auth.redeem } },
     signIn: { email: auth.signIn, social: auth.social },
     signUp: { email: auth.signUp },
     verifyEmail: auth.verifyEmail,
@@ -75,6 +77,7 @@ vi.mock('./lib/auth', () => ({
 const backend = vi.hoisted(() => ({
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
   calls: [] as { name: string; args: Record<string, unknown> }[],
+  changes: new Set<(transition: { tokens: Set<string>; connection: number }) => void>(),
 }))
 vi.mock('./lib/convex', async () => {
   const { getFunctionName } = await import('convex/server')
@@ -83,12 +86,22 @@ vi.mock('./lib/convex', async () => {
     backend.calls.push({ name, args })
     return await backend.answers[name]?.(args)
   }
-  return { convex: { query: call, mutation: call, action: call } }
+  const live = {
+    watch: (ref: unknown) => ({ token: getFunctionName(ref as never), joined: true, stop() {} }),
+    read: (name: string) => backend.answers[name]?.({}),
+    onTransition(fn: Parameters<typeof backend.changes.add>[0]) {
+      backend.changes.add(fn)
+      return () => backend.changes.delete(fn)
+    },
+  }
+  return { convex: { query: call, mutation: call, action: call }, live }
 })
 /* What the gate passes the store's boot. */
 type InitArgs = Parameters<typeof import('./store/planner').initStore>
 // a login with no seat, unless a test says otherwise
 const planner = vi.hoisted(() => ({
+  seatIn: vi.fn((_org: string) => ''),
+  discard: vi.fn(),
   initStore: vi.fn<(...args: InitArgs) => Promise<boolean | null>>(async () => null),
   // the root part's answer when the seatless boot found a seat the login
   // cannot open, in an organization being deleted or one that deactivated it
@@ -104,11 +117,13 @@ const planner = vi.hoisted(() => ({
   })),
 }))
 vi.mock('./store/planner', () => ({
+  discardRevokedWorkspace: planner.discard,
   initStore: planner.initStore,
   // the task key's prefix, which the router reads an address's task by
   ISSUE_PREFIX: 'QN',
   MINE_SCOPE: 'mine',
   P: {
+    seatIn: planner.seatIn,
     seatless: planner.seatless,
     getOAuthConnectionContext: planner.getOAuthConnectionContext,
     // the organization a boot after a create opens
@@ -138,7 +153,12 @@ beforeEach(() => {
   auth.signOutIfHeld.mockReset()
   auth.getSession.mockImplementation(async () => auth.session)
   planner.seatless.mockReturnValue(null)
-  backend.answers = { 'identity:companyOrganizationStatus': () => 'none' }
+  planner.seatIn.mockReset()
+  planner.discard.mockClear()
+  backend.answers = {
+    'identity:companyOrganizationStatus': () => 'none',
+    'identity:requiredSignIns': () => [],
+  }
   backend.calls = []
   assign.mockReset()
   planner.initStore.mockReset()
@@ -264,7 +284,168 @@ describe('the address the sign-in gate sends', () => {
 })
 
 const inviteToken = 'ab12'.repeat(48)
-const invitation = { org_name: 'Northstar Labs', email: 'ada@example.com' }
+const invitation = {
+  org_id: 'northstar',
+  org_name: 'Northstar Labs',
+  email: 'ada@example.com',
+  sign_in_method: 'any',
+}
+
+describe('required organization sign-in', () => {
+  const requirement = { ...invitation, method: 'microsoft' }
+
+  it.each([
+    ['microsoft', 'Microsoft', 'work or school'],
+    ['google', 'Google', 'Google Workspace'],
+  ])('offers only the required %s account even on a signup link', async (method, name, kind) => {
+    history.replaceState(null, '', `/app#signup?invite=${inviteToken}`)
+    backend.answers['invites:landing'] = () => ({ ...invitation, sign_in_method: method })
+    await render()
+    expect(container.querySelector('h1 bdi')?.textContent).toBe(invitation.org_name)
+    expect(container.textContent).toContain(kind)
+    expect(container.textContent).toContain(invitation.email)
+    expect(container.querySelectorAll('button')).toHaveLength(1)
+    expect(container.querySelector('form')).toBeNull()
+    await act(async () => button(`Sign in with ${name}`).click())
+    expect(auth.social).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        provider: method,
+        callbackURL: expect.stringContaining(inviteToken),
+      }),
+    )
+  })
+
+  it('keeps the invited organization through Microsoft email verification', async () => {
+    history.replaceState(null, '', `/app#signin?invite=${inviteToken}`)
+    backend.answers['invites:landing'] = () => ({ ...invitation, sign_in_method: 'microsoft' })
+    signIn(false)
+    await render()
+    expect(container.textContent).toContain(invitation.org_name)
+    expect(auth.sendVerificationEmail).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        callbackURL: `${location.origin}/app#signin?invite=${inviteToken}`,
+      }),
+    )
+  })
+
+  it('keeps only the invited provider after a failed launch and lets the person retry', async () => {
+    history.replaceState(null, '', `/app#signin?invite=${inviteToken}`)
+    backend.answers['invites:landing'] = () => ({ ...invitation, sign_in_method: 'google' })
+    auth.social.mockResolvedValueOnce({ error: { status: 404, code: 'PROVIDER_NOT_FOUND' } })
+    await render()
+    await press('[data-oauth-google]')
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('unavailable')
+    expect(button('Sign in with Google').disabled).toBe(false)
+    expect(container.querySelector('form')).toBeNull()
+    expect(container.querySelector('[data-oauth-azure]')).toBeNull()
+  })
+
+  it('uses the current requirement when an older reset link names an invitation', async () => {
+    history.replaceState(null, '', `/app?reset=1&token=old#signin?invite=${inviteToken}`)
+    backend.answers['invites:landing'] = () => ({ ...invitation, sign_in_method: 'microsoft' })
+    await render()
+    expect(button('Sign in with Microsoft').disabled).toBe(false)
+    expect(field('new-password')).toBeNull()
+    expect(location.search).toBe('')
+  })
+
+  it('connects Microsoft from a verified login without signing it out or offering creation', async () => {
+    signIn()
+    auth.signOutIfHeld.mockClear()
+    backend.answers['identity:requiredSignIns'] = () => [requirement]
+    await render()
+    expect(container.textContent).toContain(invitation.org_name)
+    expect(field('organization-name')).toBeNull()
+    await press('[data-oauth-azure]')
+    expect(auth.social).toHaveBeenLastCalledWith(
+      expect.objectContaining({ provider: 'microsoft', additionalData: { linkMicrosoft: true } }),
+    )
+    expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+  })
+
+  it('opens the requested sign-in before another workspace and lets the user continue there', async () => {
+    history.replaceState(null, '', `/app#signin?invite=${inviteToken}`)
+    backend.answers['invites:landing'] = () => ({ ...invitation, sign_in_method: 'google' })
+    backend.answers['identity:requiredSignIns'] = () => [{ ...requirement, method: 'google' }]
+    signIn()
+    planner.initStore.mockImplementation(async (onAuthenticated) => {
+      onAuthenticated?.('ada')
+      return true
+    })
+    await render()
+    expect(button('Sign in with Google').disabled).toBe(false)
+    expect(container.querySelector('main')).toBeNull()
+    await act(async () => button('Continue to workspace').click())
+    expect(container.querySelector('main')?.textContent).toBe('Project board')
+  })
+
+  it('offers sign-out when connecting Microsoft requires a fresh Qivo session', async () => {
+    signIn()
+    backend.answers['identity:requiredSignIns'] = () => [requirement]
+    await render()
+    await press('[data-oauth-azure]')
+    const url = new URL(auth.social.mock.lastCall![0].callbackURL)
+    url.searchParams.set('ott', 'link-token')
+    history.replaceState(null, '', url)
+    const { authClient } = await import('./lib/auth')
+    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
+      redeemProviderReturn(authClient, refused),
+    )
+    auth.redeem.mockResolvedValueOnce({ error: { status: 403, code: 'SESSION_NOT_FRESH' } })
+    await reopen()
+    expect(auth.redeem).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'link-token' }))
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Sign out and sign back in',
+    )
+    expect(button('Sign out').disabled).toBe(false)
+    expect(field('auth-password')).toBeNull()
+  })
+
+  it('keeps the existing login after a refused Microsoft return and offers a retry', async () => {
+    signIn()
+    auth.signOutIfHeld.mockClear()
+    backend.answers['identity:requiredSignIns'] = () => [requirement]
+    await render()
+    await press('[data-oauth-azure]')
+    const url = new URL(auth.social.mock.lastCall![0].callbackURL)
+    url.searchParams.set('error', 'email_does_not_match')
+    history.replaceState(null, '', url)
+    const { authClient } = await import('./lib/auth')
+    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
+      redeemProviderReturn(authClient, refused),
+    )
+    await reopen()
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('different email')
+    expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+    expect(button('Sign in with Microsoft').disabled).toBe(false)
+  })
+
+  it('stops showing revoked work and checks for access again when the requirement ends', async () => {
+    signIn()
+    const workspace = async (onAuthenticated: InitArgs[0]) => {
+      onAuthenticated?.('ada')
+      return true
+    }
+    planner.initStore.mockImplementationOnce(workspace)
+    await render()
+    expect(container.querySelector('main')?.textContent).toBe('Project board')
+    const announce = () =>
+      act(async () => {
+        for (const change of backend.changes)
+          change({ tokens: new Set(['identity:requiredSignIns']), connection: 1 })
+      })
+    planner.seatIn.mockReturnValueOnce('member')
+    backend.answers['identity:requiredSignIns'] = () => [requirement]
+    await announce()
+    expect(container.textContent).toContain(invitation.org_name)
+    expect(container.querySelector('main')).toBeNull()
+    expect(planner.discard).toHaveBeenCalledOnce()
+    planner.initStore.mockImplementationOnce(workspace)
+    backend.answers['identity:requiredSignIns'] = () => []
+    await announce()
+    expect(container.querySelector('main')?.textContent).toBe('Project board')
+  })
+})
 
 async function followHash(hash: string) {
   await act(async () => {

@@ -13,7 +13,8 @@ const PENDING_KEY = 'qivo:provider-sign-in'
 export const PROVIDER_SIGN_IN_MS = 10 * 60_000
 
 type Provider = 'azure' | 'google'
-type Pending = { value: string; at: number; provider?: Provider }
+export type WorkAttempt = 'linkMicrosoft' | 'google' | 'microsoft'
+type Pending = { value: string; at: number; provider?: Provider; work?: WorkAttempt }
 type AuthClient = ReturnType<typeof createAuthSession>['authClient']
 
 /** Starts a Google or Microsoft sign-in in this browser, in place of any
@@ -22,12 +23,17 @@ type AuthClient = ReturnType<typeof createAuthSession>['authClient']
     its own state and loads it into the window without the value. `provider`
     names the sign-in when it ends early (endProviderSignIn). Throws when the
     browser refuses storage. */
-export function startProviderSignIn(returnURL: string, provider?: Provider): string {
+export function startProviderSignIn(
+  returnURL: string,
+  provider?: Provider,
+  work?: WorkAttempt,
+): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const pending: Pending = {
     value: Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(''),
     at: Date.now(),
     provider,
+    work,
   }
   localStorage.setItem(PENDING_KEY, JSON.stringify(pending))
   if (window.qivoDesktop) return returnURL
@@ -49,6 +55,13 @@ function readPending(): Pending | null {
       ? {
           value: pending.value,
           at: pending.at,
+          work:
+            'work' in pending &&
+            (pending.work === 'linkMicrosoft' ||
+              pending.work === 'google' ||
+              pending.work === 'microsoft')
+              ? pending.work
+              : undefined,
           provider:
             'provider' in pending && (pending.provider === 'azure' || pending.provider === 'google')
               ? pending.provider
@@ -58,6 +71,13 @@ function readPending(): Pending | null {
   } catch {
     return null
   }
+}
+
+export function returningWorkSignIn(url: URL): WorkAttempt | undefined {
+  const pending = readPending()
+  if (!pending) return
+  const carried = url.searchParams.get(SIGN_IN_PARAM)
+  if (carried === (window.qivoDesktop ? null : pending.value)) return pending.work
 }
 
 function forgetPending() {
@@ -102,8 +122,9 @@ export function claimProviderReturn(carried: string | null): 'ours' | 'late' | '
     connection's authorization. `foreign`: it belongs to no sign-in this
     browser started, so nothing was sent. `failed`: this browser's own
     sign-in came back without signing in, with an error, after its 10
-    minutes or with a token the server refused or never answered for. */
-export type ProviderReturn = 'none' | 'signedIn' | 'foreign' | 'failed'
+    minutes or with a token the server refused or never answered for.
+    `notFresh`: connecting a new Microsoft account needs a recent session. */
+export type ProviderReturn = 'none' | 'signedIn' | 'foreign' | 'failed' | 'notFresh'
 
 /** Redeems the one-time token in this page's address when the return belongs
     to this browser's sign-in (claimProviderReturn), and signs the page in.
@@ -129,6 +150,7 @@ export async function redeemProviderReturn(
   const result = await withinRequestBudget((signal) =>
     authClient.crossDomain.oneTimeToken.verify({ token: ott, fetchOptions: { signal } }),
   ).catch(() => null)
+  if (result?.error?.status === 403 && result.error.code === 'SESSION_NOT_FRESH') return 'notFresh'
   if (!result || result.error) return 'failed'
   const session = result.data?.session
   // A connection's return answers a redirect to its authorization instead.

@@ -27,15 +27,18 @@
    Leaving the page drops every answer; the page remembers only its search
    and page starts (usersKept). */
 import React, { useEffect as useEffectS, useRef as useRefS, useState as useStateS } from 'react'
+import { InviteMethod, InviteMethodError } from '@/components/InviteMethod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { personalMethod, useInviteDomains } from '@/lib/inviteMethods'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
 import { emailRefusal } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
+import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import { CopyValue } from '../../components/CopyValue'
 import { FilterSearch } from '../../components/FilterSearch'
 import { LimitedInput } from '../../components/LimitedField'
@@ -113,6 +116,7 @@ const shownOf = (answer: SettingsPersonRow): ShownPerson => ({
   active: answer.active,
   isAgent: answer.kind === 'agent',
   email: answer.email,
+  signInMethod: answer.pending ? personalMethod(answer) : undefined,
   pending: answer.pending,
   plannableHours: answer.plannable_hours,
   canCreateProjects: answer.can_create_projects,
@@ -415,6 +419,7 @@ function AgentKeyPanel({
 
 /** What the page tells a row, and what a row tells the page. */
 type RowContext = {
+  domains: ReturnType<typeof useInviteDomains>
   pictures: {
     open?: string
     edit: (edit: PictureEdit) => void
@@ -441,6 +446,55 @@ type RowContext = {
   /** Keeps `fields`, the values the server accepted for person `id`, for
       the row a kept row shows (UserControls.tsx OnAccepted). */
   learn: (id: string, fields: Partial<SettingsPersonRow>) => void
+}
+
+function PendingMethod({
+  user,
+  waiting,
+  ctx,
+}: {
+  user: ShownPerson
+  waiting: boolean
+  ctx: RowContext
+}) {
+  const [saving, setSaving] = useStateS(false)
+  const methodId = React.useId()
+  if (!user.pending || user.isAgent || !user.signInMethod || DEMO_MODE || !P.isAdmin()) return null
+  const required = ctx.domains.required(user.email ?? '')
+  return (
+    <label
+      htmlFor={methodId}
+      className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-xs text-text-2"
+    >
+      Sign-in method
+      <InviteMethod
+        id={methodId}
+        label={`Sign-in method for ${user.name}`}
+        value={required ?? user.signInMethod}
+        locked={required && 'Required by the email domain.'}
+        disabled={waiting || saving || !ctx.domains.ready}
+        className="h-control-sm w-36 max-w-full"
+        onChange={(signInMethod) => {
+          setSaving(true)
+          const sent = P.updateUser(
+            user.id,
+            { signInMethod },
+            {
+              accepted: () =>
+                ctx.learn(user.id, {
+                  sign_in_method: signInMethod,
+                  sign_in_locked: undefined,
+                  sign_in_fallback: undefined,
+                }),
+              onSettled: () => setSaving(false),
+            },
+            user,
+          )
+          if (!sent) setSaving(false)
+        }}
+      />
+    </label>
+  )
 }
 
 /* One person or agent of the list, by id. While the store holds the
@@ -511,6 +565,7 @@ function UserRow({
               onAccepted={learn}
             />
           )}
+          <PendingMethod user={u} waiting={waiting} ctx={ctx} />
           {note && (
             <div data-kept-note className="pl-1.5 text-xs text-text-2 italic">
               {note}
@@ -659,6 +714,7 @@ function GuestRow({
                 ? 'Projects not listed here.'
                 : 'no shared projects'}
         </div>
+        <PendingMethod user={u} waiting={waiting} ctx={ctx} />
         {note && (
           <div data-kept-note className="pl-0 text-xs text-text-2 italic">
             {note}
@@ -816,6 +872,8 @@ export function OrgUsersPage({
 }) {
   const [addName, setAddName] = useStateS('')
   const [addEmail, setAddEmail] = useStateS('')
+  const [addMethod, setAddMethod] = useStateS<SignInMethod>('any')
+  const addMethodId = React.useId()
   const [addRole, setAddRole] = useStateS<NewUserInput['orgRole']>('user')
   const [addKind, setAddKind] = useStateS<NonNullable<NewUserInput['kind']>>('person')
   // the typed hours, or null to follow the organization's default
@@ -830,6 +888,7 @@ export function OrgUsersPage({
   useUpdateBlocker(
     !!addName ||
       !!addEmail ||
+      addMethod !== 'any' ||
       addRole !== 'user' ||
       addHours !== null ||
       addTeams.length > 0 ||
@@ -848,6 +907,7 @@ export function OrgUsersPage({
   const search = useSettledSearch(text, LIMITS.search)
   const searchBox = useRefS<HTMLInputElement>(null)
   const org = P.homeOrg
+  const domains = useInviteDomains(admin && !DEMO_MODE ? org : undefined)
   // a seat that is not an admin reads nothing; the server refuses it too
   const listKey =
     admin && org && !personPage ? JSON.stringify(usersArgs(org, search.settled, null)) : null
@@ -1089,6 +1149,7 @@ export function OrgUsersPage({
   )
 
   const ctx: RowContext = {
+    domains,
     pictures: {
       open: picture?.agent.id,
       edit: setPicture,
@@ -1120,6 +1181,7 @@ export function OrgUsersPage({
 
   /* ---- the add form ---- */
   const agentMode = addKind === 'agent'
+  const requiredMethod = domains.required(addEmail)
   // People need a claimable email: empty disables Add, malformed also marks
   // the field invalid. Agents have no email, so both checks must be bypassed.
   const emailMissing = !agentMode && !addEmail.trim()
@@ -1156,12 +1218,19 @@ export function OrgUsersPage({
   const hoursId = React.useId()
   const hoursWhyId = React.useId()
   const addBlocked =
-    !addName.trim() || nameTooLong || emailBad || emailMissing || hoursBad || adding
+    !addName.trim() ||
+    nameTooLong ||
+    emailBad ||
+    emailMissing ||
+    hoursBad ||
+    adding ||
+    (!agentMode && !domains.ready)
   // the add form as it reads now, for a create that answers after the
   // person typed on
   const form = {
     name: addName,
     email: addEmail,
+    method: addMethod,
     role: addRole,
     hours: addHours,
     hoursUnreadable,
@@ -1183,6 +1252,7 @@ export function OrgUsersPage({
         : {
             name: cleanName(addName),
             email: addEmail,
+            signInMethod: requiredMethod || addMethod === 'any' ? undefined : addMethod,
             orgRole: addRole,
             teams,
             ...(hours === null ? {} : { plannableHours: hours }),
@@ -1217,6 +1287,7 @@ export function OrgUsersPage({
     const typedOn = now.name !== submitted.name || now.email !== submitted.email
     if (now.name === submitted.name) setAddName('')
     if (now.email === submitted.email) setAddEmail('')
+    if (now.method === submitted.method) setAddMethod('any')
     if (!typedOn && now.role === submitted.role) setAddRole('user')
     if (
       !typedOn &&
@@ -1276,6 +1347,7 @@ export function OrgUsersPage({
         <div data-settings-user-detail={id ?? ''} data-person-state={person.state}>
           <BackLink to="Users" onClick={() => onBackPage('org-users')} />
           <PageTitle>{name ?? 'User'}</PageTitle>
+          <InviteMethodError retry={domains.retry} />
           {pictureNotice}
           {answer === null && person.state !== 'failed' && (
             <p className="text-sm text-text-2" role="status" data-person-loading>
@@ -1465,6 +1537,9 @@ export function OrgUsersPage({
           )}
           {!DEMO_MODE && (
             <SettingsGroup legend="Add a person or an agent">
+              {!agentMode && P.org.name && (
+                <p className="mb-2 text-lg font-semibold [overflow-wrap:anywhere]">{P.org.name}</p>
+              )}
               {/* Person or agent is the FIRST choice, because it decides what the rest
             of the form even means: a person is an address to sign in with, an
             agent is a key to hand to a machine. */}
@@ -1487,6 +1562,7 @@ export function OrgUsersPage({
                   onChange={(next) => {
                     setAddKind(next)
                     setAddEmail('')
+                    setAddMethod('any')
                     if (next === 'agent' && addRole === 'admin') setAddRole('user')
                     // the hours field unmounts, and its unreadable text with it
                     if (hoursUnreadable) {
@@ -1605,11 +1681,27 @@ export function OrgUsersPage({
                     {!agentMode && <option value="admin">{ORG_ROLE_LABELS.admin}</option>}
                   </NativeSelect>
                 </div>
+                {!agentMode && (
+                  <label
+                    htmlFor={addMethodId}
+                    className="col-start-2 row-start-2 flex items-center gap-2 text-sm text-text-1"
+                  >
+                    <span className="shrink-0">Sign-in method</span>
+                    <InviteMethod
+                      id={addMethodId}
+                      label="New person sign-in method"
+                      value={requiredMethod ?? addMethod}
+                      disabled={!domains.ready}
+                      locked={requiredMethod && 'Required by the email domain.'}
+                      onChange={setAddMethod}
+                    />
+                  </label>
+                )}
                 <div
                   data-add-line="teams"
                   className={cn(
-                    'row-start-2 flex items-center gap-2',
-                    agentMode ? 'col-span-2 col-start-1' : 'col-start-2',
+                    'col-span-2 col-start-1 flex items-center gap-2',
+                    agentMode ? 'row-start-2' : 'row-start-3',
                   )}
                 >
                   {/* no width of its own, so a long team name never widens
@@ -1641,6 +1733,7 @@ export function OrgUsersPage({
                   </Button>
                 </div>
               </div>
+              {!agentMode && <InviteMethodError retry={domains.retry} />}
               {/* always present, so a screen reader hears the note when it appears */}
               <div aria-live="polite">
                 {emailNote && (

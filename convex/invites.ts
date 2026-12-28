@@ -1,16 +1,12 @@
 /* Invitation email for pending seats, shared by the operator console
  * (adminOrgs.ts) and the app's own invitations. The app sends one when an org
  * admin adds a person (profiles.create), corrects a pending person's address
- * or reactivates a pending person with no delivered invitation to that
- * address in the audit log's 90 days (profiles.update), or when an org admin or project lead invites a new
- * project guest (projects.inviteGuest).
+ * or sign-in method, or reactivates a pending person with no delivered
+ * invitation to that address in the audit log's 90 days (profiles.update),
+ * or when an org admin or project lead invites a new guest (projects.inviteGuest).
  *
- * Every letter says "{organization} has invited you to join their
- * organization", ending in "as a guest" when the seat is a guest seat or will
- * become one when it is claimed, because its address has a home organization
- * elsewhere. The link opens sign-in for an address that already has a login
- * and account creation otherwise. Either way the verified address claims the
- * seat (identity.claimSeatsForLogin).
+ * A seat whose address has a home organization elsewhere will become a guest
+ * when claimed, so the letter names it as a guest too.
  *
  * Every attempt is recorded as an 'invite_email' platform audit row before it
  * is sent, with the operator as actor for console sends and 'system' for the
@@ -19,8 +15,7 @@
  * and deliveries() shows it in the app, so whoever caused an app send sees
  * whether it went out. The app's sends are capped per organization, because
  * any org admin can trigger them and they leave from the shared no-reply
- * address. Past the cap, people can still join by creating an account with
- * the invited address, and deliveries() says when the cap frees a send, which
+ * address. Past the cap, deliveries() says when the cap frees a send, which
  * sendAgain() then makes. */
 
 import { type Infer, v } from 'convex/values'
@@ -43,6 +38,7 @@ import {
   rule,
 } from './lib/functions'
 import { BY_IDS_MAX, INVITE_NOT_HELD, INVITE_SENDING, LIMITS } from './lib/limits'
+import { type SignInMethod, signInRequirement, vSignInMethod } from './lib/signInPolicy'
 import { sendInviteEmail } from './mail'
 import { audit } from './model/admin'
 import { newUuid } from './model/orgs'
@@ -51,8 +47,8 @@ import { countUsage } from './model/usage'
 
 export type InviteResult = { profile_id: string; email: string; sent: boolean }
 
-/* One seat to email. The app schedules the address it saw, so a send that a
- * later correction superseded is skipped, and a reactivation sends only if
+/* The app schedules the address and explicit method it saw, so a send that
+ * a later correction superseded is skipped. A reactivation sends only if
  * the audit log, which keeps 90 days, holds no delivered email to that
  * address (unless_sent). `by` is the profile whose change caused an app send,
  * which deliveries() lets see the outcome. `row` is a send sendAgain()
@@ -60,6 +56,7 @@ export type InviteResult = { profile_id: string; email: string; sent: boolean }
 const vInvite = v.object({
   profile_id: v.string(),
   email: v.optional(v.string()),
+  method: v.optional(vSignInMethod),
   unless_sent: v.optional(v.boolean()),
   by: v.optional(v.string()),
   row: v.optional(v.id('platform_audit_log')),
@@ -82,6 +79,7 @@ type InviteTarget = {
   org_id: string
   org_name: string
   email: string
+  sign_in_method: SignInMethod
   has_account: boolean
   as_guest: boolean
   by?: string
@@ -179,21 +177,28 @@ export const targets = internalQuery({
       }
       if (!operator) {
         if (invite.email !== undefined && invite.email !== email) continue
+        if (invite.method !== undefined && invite.method !== (seat.sign_in_method ?? 'any'))
+          continue
         if (invite.unless_sent) {
           const retained = await recentSends(ctx, { profile_id: seat.id }, '')
           if (retained.some((r) => r.detail.email === email && r.detail.sent === true)) continue
         }
       }
-      const account = await ctx.runQuery(components.betterAuth.adapter.findOne, {
-        model: 'user',
-        where: [{ field: 'email', value: email }],
-      })
+      const { method } = await signInRequirement(ctx, seat)
+      const account =
+        method === 'any'
+          ? await ctx.runQuery(components.betterAuth.adapter.findOne, {
+              model: 'user',
+              where: [{ field: 'email', value: email }],
+            })
+          : null
       out.push({
         seat_id: seat._id,
         profile_id: seat.id,
         org_id: org.id,
         org_name: org.name,
         email,
+        sign_in_method: method,
         has_account: account !== null,
         as_guest:
           seat.org_role === 'guest' ||
@@ -283,14 +288,22 @@ export const settle = internalMutation({
 })
 
 async function joinUrl(target: InviteTarget) {
-  const page = target.has_account ? 'signin' : 'signup'
+  const page = target.sign_in_method !== 'any' || target.has_account ? 'signin' : 'signup'
   const token = await sealInviteText([target.seat_id, target.org_id, target.email].join('\n'))
   return `${process.env.SITE_URL}/app#${page}?invite=${token}`
 }
 
 export const landing = inviteLandingQuery({
   args: {},
-  returns: v.union(v.null(), v.object({ email: v.string(), org_name: v.string() })),
+  returns: v.union(
+    v.null(),
+    v.object({
+      email: v.string(),
+      org_id: v.string(),
+      org_name: v.string(),
+      sign_in_method: vSignInMethod,
+    }),
+  ),
   handler: async (ctx) => {
     if (ctx.inviteToken === null) return null
     const invitation = await openInviteText(ctx.inviteToken)
@@ -302,12 +315,14 @@ export const landing = inviteLandingQuery({
     if (!isInvitation(seat, false) || seat.org_id !== orgId || seat.email !== email) return null
     if (await deletionBegun(ctx, orgId)) return null
     const org = await byId(ctx, 'organizations', orgId)
-    return org === null ? null : { email, org_name: org.name }
+    if (org === null) return null
+    const { method } = await signInRequirement(ctx, seat)
+    return { email, org_id: org.id, org_name: org.name, sign_in_method: method }
   },
 })
 
 /* Bounds a batch's wait. Letters still unsent when the budget runs out count
- * as not sent, and the console offers the sign-up link for them. */
+ * as not sent. */
 const SEND_BUDGET_MS = 60_000
 const SEND_CONCURRENCY = 5
 
@@ -358,6 +373,7 @@ export async function sendInvites(
       const outcome = await sendInviteEmail({
         to: target.email,
         org_name: target.org_name,
+        sign_in_method: target.sign_in_method,
         as_guest: target.as_guest,
         url: await joinUrl(target),
         send_key: `invite:${target.profile_id}:${newUuid()}`,

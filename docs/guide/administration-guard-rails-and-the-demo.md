@@ -261,8 +261,9 @@ looks the same for every address. Resetting your password keeps you signed
 in on your other devices and browsers, and your connected apps, personal
 tokens and agent keys keep working. Google sign-in supplies a verified email address.
 Microsoft sign-in still requires verification. Choosing Google or Microsoft on the
-sign-in page first signs the browser or desktop app out of any account it is
-still signed in to. A Google or Microsoft sign-in completes only in the
+regular sign-in page first signs the browser or desktop app out of any account
+it is still signed in to. To [connect Microsoft to an existing account](./working-together.md#required-sign-ins),
+start from that verified Qivo account. A Google or Microsoft sign-in completes only in the
 browser or desktop app where you started it, within 10 minutes. When it fails,
 or you come back from Google or Microsoft after those 10 minutes, Qivo stays
 signed out and shows **Sign-in failed. Try again.** or the reason. Starting
@@ -281,7 +282,9 @@ the return of a sign-in started in the desktop app to the desktop app. When
 Qivo cannot check whether you are signed in, because the service cannot be
 reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
 of the sign-in page. **Verify your email address** shows the address
-you signed in with. A verified address claims its pending invitations.
+you signed in with. Qivo accepts pending invitations for that verified
+address when you meet each organization's
+[sign-in requirement](./working-together.md#required-sign-ins).
 
 If you see **Your company already uses Qivo**, check the email address
 under the heading. It's the address you signed in with. This message
@@ -492,14 +495,19 @@ organization starts with a team of the same name, led by the first org admin
 you add while creating it. Choose its billing plan.
 
 Add each person with a name, email address and role, either **Org admin**,
-**Standard user** or **Viewer**. The first
-person must be an org admin, and no
-other role can be invited until the organization has one. Each person
-receives an invitation email from no-reply@qivo.io. **Accept invitation**
-opens sign-in for an existing account or signup for a new one. Both show
-the organization and fill in the invited address, which the recipient
-cannot edit. People keep the role on their
-invitation, even if they sign in before the org admin.
+**Standard user** or **Viewer**. The first person must be an org admin,
+and no other role can be invited until the organization has one.
+**Sign-in method for org admins** applies to all admins invited at creation.
+For everyone else, choose **Sign-in method** on each invitation. Leave
+**Any method** or require **Microsoft** (work or school) or **Google**
+(Google Workspace). Only an organization admin can set a
+[domain rule](./organization-and-team-settings.md#sign-in).
+
+Each person receives an invitation email from no-reply@qivo.io.
+**Accept invitation** shows the organization and the invited address,
+which the recipient cannot edit. If a method is required, only that
+provider appears. People keep the role on their invitation, even if
+they sign in before the org admin.
 
 When you paste a name together with its address, as a mail program copies
 it, into the name or the email field of a person's row, here or when you
@@ -509,7 +517,8 @@ that field is empty.
 
 Open an organization to invite more people, change roles, edit, resend or
 cancel a pending invitation, or copy the sign-up link when an email could not
-be sent. Editing the address sends a new invitation. The last org admin
+be sent. Editing the address or sign-in method sends a new invitation.
+A matching domain rule locks the method. The last org admin
 cannot be demoted. The only invited org admin can be cancelled only while
 nobody else is in the organization. An account belongs to one home
 organization, so an address that already belongs to another organization can

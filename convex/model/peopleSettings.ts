@@ -55,7 +55,7 @@ import { canCreateProjects } from '../lib/projectCreators'
 import { allWordsMatcher } from '../lib/search'
 import { idTieOf, nameKeysReady, profileRoleIndex } from './nameKeys'
 import { activeAdmins } from './orgs'
-import { organizationSeat, shownAvatarColor } from './people'
+import { organizationSeat, type PendingSignIn, pendingSignIn, shownAvatarColor } from './people'
 import { type ListArgs, orderedListAsk, type PersonRow, personRow } from './projectSettings'
 
 /* ------------------------------------------------------------- the rules */
@@ -115,12 +115,13 @@ export type GuestProject = { id: string; name: string; level: GrantLevel | 'lead
  * default), and for a guest the first projects they lead or hold a grant on
  * (null for anyone else). No avatar, color, initials, login or hash field;
  * the app paints faces from people.byIds through its profile cache. */
-export type SettingsPersonRow = PersonRow & {
-  email: string | null
-  can_create_projects: boolean
-  plannable_hours: number | null
-  guest: { projects: GuestProject[]; more: boolean } | null
-}
+export type SettingsPersonRow = PersonRow &
+  PendingSignIn & {
+    email: string | null
+    can_create_projects: boolean
+    plannable_hours: number | null
+    guest: { projects: GuestProject[]; more: boolean } | null
+  }
 
 /** What people.settingsPage answers, `not_ready` while the organization's
  * rows are not all name keyed, else one page with `admins`, the
@@ -237,6 +238,7 @@ async function settingsRow(
 ): Promise<SettingsPersonRow> {
   return {
     ...personRow(profile),
+    ...(await pendingSignIn(ctx, profile)),
     email: profile.email ?? null,
     can_create_projects: profile.can_create_projects === true,
     plannable_hours: profile.plannable_hours ?? null,

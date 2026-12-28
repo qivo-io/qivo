@@ -13,6 +13,7 @@ import type { QueryCtx } from './_generated/server'
 import { internalMutation, internalQuery } from './_generated/server'
 import {
   credentialAccess,
+  credentialSignInCurrent,
   findAuthUser,
   loginBanned,
   oauthBinding,
@@ -121,7 +122,7 @@ export const touch = internalMutation({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
     const row = await byId(ctx, 'oauth_connections', id)
-    if (!row || row.revoked_at) return false
+    if (!row || row.revoked_at || !(await credentialSignInCurrent(ctx, row))) return false
     await ctx.db.patch(row._id, { last_used_at: new Date().toISOString() })
     return true
   },

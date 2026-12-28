@@ -5,13 +5,13 @@ import { cleanName, limitSentence, overLimit, sentence } from '@/lib/fieldLimits
 import { addCalendarMonths } from '../../convex/lib/billingAccess'
 import { asciiEmail, cleanEmail, emailRefusal } from '../../convex/lib/email'
 import { LIMITS } from '../../convex/lib/limits'
-import type { InviteRole, PeopleCheck, PersonInput } from './api'
+import type { PeopleCheck, PersonInput } from './api'
 
 /* The complimentary months offered while creating an organization. */
 export const FREE_MONTHS = 6
 
 /* One person row in a dialog. `id` keys the row while rows come and go. */
-export type PersonDraft = { id: number; name: string; email: string; role: InviteRole }
+export type PersonDraft = PersonInput & { id: number }
 
 /* A row's problem, worded for the line under it. `field` is the input to mark
    invalid. An incomplete row is reported once the operator leaves it, so a
@@ -94,7 +94,12 @@ export function reviewPeople(
     const shaped = cleanEmail(row.email) !== null
     const repeated = shaped && seen.has(email)
     if (shaped) seen.add(email)
-    people.push({ name, email, role: row.role })
+    people.push({
+      name,
+      email,
+      role: row.role,
+      ...(row.sign_in_method ? { sign_in_method: row.sign_in_method } : {}),
+    })
     const named = nameProblem(row.name)
     if (named) return { message: named, field: 'name', incomplete: name === '' }
     const addressed = emailProblem(row.email)
