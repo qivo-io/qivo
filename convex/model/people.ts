@@ -16,6 +16,7 @@
 import { v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
+import { isHomeSeat } from '../lib/billingAccess'
 import { byId } from '../lib/db'
 import { asciiEmail } from '../lib/email'
 import { ORG_ROLES } from '../lib/enums'
@@ -117,6 +118,17 @@ export const byCreated = (a: Doc<'profiles'>, b: Doc<'profiles'>) =>
  * login's home; every later one becomes a guest seat. */
 export const byClaimOrder = (a: Doc<'profiles'>, b: Doc<'profiles'>) =>
   a.created_at === b.created_at ? (a.id < b.id ? -1 : 1) : a.created_at < b.created_at ? -1 : 1
+
+export async function assertCanPromoteGuest(ctx: QueryCtx, guest: Doc<'profiles'>) {
+  const login = guest.auth_user_id
+  if (login === undefined) return
+  const seats = ctx.db.query('profiles').withIndex('by_auth', (q) => q.eq('auth_user_id', login))
+  for await (const seat of seats) {
+    if (seat.org_id !== guest.org_id && isHomeSeat(seat)) {
+      throw rule('This person belongs to another organization and can only be a guest here.')
+    }
+  }
+}
 
 /* The organization that would be this address's home instead of `orgId`, or
  * null. A claimed non-guest seat elsewhere is a home already. A pending one

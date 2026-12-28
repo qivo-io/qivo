@@ -47,15 +47,22 @@ person, change **Sign-in method** and confirm.
 - Choose **Microsoft** to require a work or school account or **Google**
   to require a Google Workspace account. If you're changing your own method,
   Qivo verifies that you can sign in with the selected work account before
-  saving the change. Sign in with it if prompted.
+  saving the change. Sign in with it if prompted. If sign-in fails, return
+  to **Users** with your previous account and check the setting before
+  trying again.
 - Choose **Any method** and confirm with **Allow any method** to let the
   person sign in with a password even without a work account.
+
+For an individual requirement, the first qualifying work sign-in sets the
+Microsoft directory or Google Workspace domain that person must keep
+using. To specify the company in advance, set a domain rule.
 
 A domain rule takes priority and locks the choice for everyone with a
 matching address, including guests and future invitees. To set one, open
 **Settings → Organization → General → Sign-in**. Under **Require a method
-for an email domain**, choose the provider. If prompted, sign in to Qivo
-with that work account first.
+for an email domain**, Qivo suggests the method chosen for the first
+admins in Qivo Admin, or **Any method** by default. Choose the provider.
+If prompted, sign in to Qivo with that work account first.
 
 - **Microsoft**. Use your work or school account. Enter the email domain,
   for example `example.com`, choose **Require Microsoft** and confirm.

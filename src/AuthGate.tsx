@@ -411,8 +411,15 @@ export function AuthGate() {
   const [accountRecovery, setAccountRecovery] = useState<'offer' | 'signIn' | null>(() =>
     new URL(location.href).searchParams.get('reset') === 'existing' ? 'signIn' : null,
   )
-  const [retryWork, setRetryWork] = useState<WorkMethod | null>(null)
-  const workReturn = useRef<{ attempt: WorkAttempt; failed: boolean } | null>(null)
+  const [retryWork, setRetryWork] = useState<{
+    method: WorkMethod
+    requiredOrgId?: string
+  } | null>(null)
+  const workReturn = useRef<{
+    attempt: WorkAttempt
+    failed: boolean
+    requiredOrgId?: string
+  } | null>(null)
   const switchTicket = useRef<string | undefined>(undefined)
   const [heldLogin, setHeldLogin] = useState<{
     id: string
@@ -509,6 +516,16 @@ export function AuthGate() {
     setError('')
     setErrorDetail('')
     setNote('')
+  }
+
+  function failSwitch(freshSessionNeeded = false) {
+    switchTicket.current = undefined
+    workReturn.current = null
+    setWorkRequest(null)
+    setRetryWork(null)
+    setOauth('')
+    if (freshSessionNeeded) showError(FRESH_SESSION_TEXT, 'oauth')
+    setPhase('switchFailed')
   }
 
   // The person's move to another form, which drops the request of the one
@@ -738,7 +755,12 @@ export function AuthGate() {
         return
       }
       setRequired(needs)
-      if (phase === 'workSignIn' && (!workRequest || workRequest === 'required') && !needs.length)
+      if (
+        phase === 'workSignIn' &&
+        (!workRequest || workRequest === 'required') &&
+        (!needs.length ||
+          (retryWork?.requiredOrgId && !needs.some((r) => r.org_id === retryWork.requiredOrgId)))
+      )
         recheckSession()
       if (
         phase !== 'ready' &&
@@ -749,7 +771,7 @@ export function AuthGate() {
       )
         recheckSession()
     })
-  }, [watchAccess, phase, workRequest])
+  }, [watchAccess, phase, workRequest, retryWork])
 
   /* initStore returns null only when this login genuinely holds no seat, and
      THROWS when the load failed. Conflating the two would answer a network
@@ -855,21 +877,22 @@ export function AuthGate() {
       if (attempt !== loadAttempt.current) return
       setRequired(needs)
       const invited = targetInvite && needs.some((r) => r.org_id === targetInvite.org_id)
-      const { attempt: attempted, failed } = workReturn.current ?? {}
+      const { attempt: attempted, failed, requiredOrgId } = workReturn.current ?? {}
       workReturn.current = null
       const method = attempted === 'linkMicrosoft' ? 'microsoft' : attempted
+      const target = targetInvite?.org_id ?? requiredOrgId
       const stillBlocked =
-        method &&
-        needs.some(
-          (r) => r.method === method && (targetInvite ? r.org_id === targetInvite.org_id : !ok),
-        )
+        method && needs.find((r) => (target ? r.org_id === target : !ok && r.method === method))
+      setRetryWork(
+        stillBlocked && requiredOrgId ? { method: stillBlocked.method, requiredOrgId } : null,
+      )
       if (stillBlocked && !failed) {
         showError(
           'That account didn’t meet your organization’s sign-in requirement. Choose your company account or contact your admin.',
           'oauth',
         )
       }
-      const linkFailed = attempted === 'linkMicrosoft' && failed
+      const linkFailed = attempted === 'linkMicrosoft' && failed && !target
       if (linkFailed && !stillBlocked && ok) setWorkRequest('microsoft')
       const creatingSeparately =
         next === 'noProfile' &&
@@ -1005,26 +1028,33 @@ export function AuthGate() {
         return
       }
       if (authError) console.warn('[auth] sign-in round-trip failed', { code: authError })
-      const { work, switchTicket: ticket } = returningWorkSignIn(url) ?? {}
+      const { work, switchTicket: ticket, requiredOrgId } = returningWorkSignIn(url) ?? {}
       const redemption = handleOAuthReturn(errorReturned)
       if (link) rememberInvite(link.invite, link.signup)
       const returned = await redemption
       if (!active) return
+      if (ticket && (returned === 'failed' || returned === 'notFresh')) {
+        if (work !== 'linkMicrosoft') await signOutIfHeld()
+        if (active) failSwitch(returned === 'notFresh')
+        return
+      }
       if (ticket && returned === 'signedIn') {
         try {
           const authenticated = await armConvexAuth()
           if (!active) return
-          if (!authenticated) return setPhase('switchFailed')
+          if (!authenticated) return failSwitch()
           await withinRequestBudget(() => convex.mutation(api.signIn.finishSwitch, { ticket }))
         } catch {
-          if (active) setPhase('switchFailed')
+          if (active) failSwitch()
           return
         }
         if (!active) return
       }
       workReturn.current =
-        work && (returned === 'signedIn' || returned === 'failed' || returned === 'notFresh')
-          ? { attempt: work, failed: returned !== 'signedIn' }
+        !ticket &&
+        work &&
+        (returned === 'signedIn' || returned === 'failed' || returned === 'notFresh')
+          ? { attempt: work, failed: returned !== 'signedIn', requiredOrgId }
           : null
       const token = link?.takeVerificationToken?.()
       if (token != null && returned === 'none' && !errorReturned) {
@@ -1085,7 +1115,7 @@ export function AuthGate() {
           return
         }
         if (work && authError.toUpperCase() === 'ACCOUNT_NOT_LINKED') setAccountRecovery('offer')
-        if (work && pendingInvite.current === null) setRetryWork(work)
+        if (work && pendingInvite.current === null) setRetryWork({ method: work, requiredOrgId })
         /* This browser's own Google or Microsoft sign-in came back without
            signing in. A session the browser holds now is not the one the
            person chose, and can be another person's, so it ends and the
@@ -1150,6 +1180,7 @@ export function AuthGate() {
         setInvitation(null)
         setRetryWork(null)
         setAccountRecovery(null)
+        if (switchTicket.current) leaveProviderSignIn()
         switchTicket.current = undefined
         setWorkRequest(null)
         setHeldLogin(null)
@@ -1182,10 +1213,15 @@ export function AuthGate() {
      bfcache restore, and covers the never-committed navigation too, since the
      page was never hidden. */
   useEffect(() => {
-    const onShow = () => setOauth('')
+    const onShow = () => {
+      if (oauth && switchTicket.current) {
+        leaveProviderSignIn()
+        failSwitch()
+      } else setOauth('')
+    }
     window.addEventListener('pageshow', onShow)
     return () => window.removeEventListener('pageshow', onShow)
-  }, [])
+  }, [oauth])
 
   useEffect(
     () => () => {
@@ -1363,9 +1399,11 @@ export function AuthGate() {
       work === 'microsoft' && phase === 'workSignIn' && account.current?.verified
     const ticket =
       work && work === workRequest && phase === 'workSignIn' ? switchTicket.current : undefined
+    const requiredOrgId = work && work !== workRequest ? orgId : undefined
     try {
       // Connecting Microsoft requires the original session at both ends of the trip.
       if (!linkMicrosoft && !(await signOutIfHeld())) {
+        if (ticket) return failSwitch()
         // another tab stored a session while the sign-out ran
         flushSync(() => {
           setOauth('')
@@ -1378,7 +1416,7 @@ export function AuthGate() {
         account.current = null
         if (hasWorkspace) discardRevokedWorkspace()
         setHasWorkspace(false)
-        setRetryWork(work)
+        setRetryWork({ method: work, requiredOrgId })
         setPhase('signedOut')
       }
       const desktop = window.qivoDesktop
@@ -1394,6 +1432,7 @@ export function AuthGate() {
         provider,
         linkMicrosoft ? 'linkMicrosoft' : work,
         ticket,
+        requiredOrgId,
       )
       const { data, error } = await withinRequestBudget((signal) =>
         authClient.signIn.social({
@@ -1412,7 +1451,8 @@ export function AuthGate() {
         }),
       )
       if (error) throw error
-      if (desktop && data?.url) {
+      if (!data?.url) throw new Error('The sign-in provider could not be opened.')
+      if (desktop) {
         const opened = await desktop.auth.openOAuth(data.url)
         if (!opened) throw new Error('The sign-in provider could not be opened.')
         // The window stays usable while it waits, so the person can sign in
@@ -1428,6 +1468,10 @@ export function AuthGate() {
         desktopWait.current = setTimeout(() => {
           desktopWait.current = null
           if (!mounted.current) return
+          if (ticket) {
+            leaveProviderSignIn()
+            return failSwitch()
+          }
           if (shownMode.current !== 'in' && shownMode.current !== 'up') return setWaiting('')
           flushSync(() => {
             setWaiting('')
@@ -1439,6 +1483,7 @@ export function AuthGate() {
     } catch (error) {
       // a sign-in that did not start leaves no record to end later
       endProviderSignIn()
+      if (ticket) return failSwitch()
       // fetch fails on the network with a TypeError, and the deadline aborts
       const unanswered =
         error instanceof TypeError ||
@@ -1867,8 +1912,8 @@ export function AuthGate() {
         </div>
         {phase === 'switchFailed' && (
           <p role="alert" className="mb-4 text-sm text-text-2">
-            Check your sign-in method in Settings under Users. If you can’t open the organization,
-            sign in with your previous account.
+            Check your sign-in method in Settings under Users and start the change again if needed.
+            If you can’t open the organization, sign in with your previous account.
           </p>
         )}
         {error && (
@@ -2315,7 +2360,7 @@ export function AuthGate() {
          buys nothing and breaks every drive that keys on it. */
       {...{ [`data-oauth-${provider}`]: true }}
       className={`w-full justify-center ${extraClass ?? ''}`}
-      disabled={oauth !== '' || busy || signOutPending}
+      disabled={oauth !== '' || busy || signOutPending || (!!waiting && !!switchTicket.current)}
       aria-busy={oauth === provider}
       onClick={() => void social(provider, work, orgId)}
     >
@@ -2333,12 +2378,14 @@ export function AuthGate() {
   const workOnly = requiredInvite || !!retryWork
   const recovering = workOnly && accountRecovery === 'signIn' && mode === 'in'
   if (phase === 'workSignIn' || (workOnly && !challenge && !recovering)) {
-    const invited = required.filter((row) => row.org_id === invitation?.org_id)
+    const selected = required.filter(
+      (row) => row.org_id === (invitation?.org_id ?? retryWork?.requiredOrgId),
+    )
     const signedIn = phase === 'workSignIn'
     const requested = workRequest === 'google' || workRequest === 'microsoft' ? workRequest : null
     const options = signedIn
-      ? invited.length
-        ? invited
+      ? selected.length
+        ? selected
         : requested && hasWorkspace
           ? [
               {
@@ -2351,10 +2398,10 @@ export function AuthGate() {
           : required
       : [
           {
-            org_id: invitation?.org_id,
+            org_id: invitation?.org_id ?? retryWork?.requiredOrgId,
             org_name: invitation?.org_name,
             email: invitation?.email,
-            method: requiredInvite ? invitedMethod : retryWork,
+            method: requiredInvite ? invitedMethod : retryWork?.method,
           },
         ]
     return shell(
@@ -2385,7 +2432,7 @@ export function AuthGate() {
             </p>
             {method === 'microsoft'
               ? providerButton('azure', 'Microsoft', <MicrosoftMark />, undefined, method, org_id)
-              : providerButton('google', 'Google', <GoogleMark />, undefined, 'google')}
+              : providerButton('google', 'Google', <GoogleMark />, undefined, 'google', org_id)}
           </div>
         ))}
         {providerWait}
@@ -2401,6 +2448,7 @@ export function AuthGate() {
                   leaveProviderSignIn()
                   switchTicket.current = undefined
                   setWorkRequest(null)
+                  setRetryWork(null)
                   setInvitation(null)
                   rememberInvite(null)
                   clearMessages()

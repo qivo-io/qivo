@@ -41,8 +41,10 @@ address and meet any sign-in requirement, or
 did not go out; hover it for the reason. When Qivo cannot check whether the
 email went out, the seat says **couldn't check invitation** and the page
 offers **Try again**. While an invitation is pending, an admin can correct
-the address or change an unlocked sign-in method. Either change sends a new
-invitation. An organization can send up to 50 invitation emails an hour.
+the address or change an unlocked sign-in method. To allow passwords on a
+work invitation, choose **Any method** and confirm with **Allow any method**.
+Either change sends a new invitation. An organization can send up to 50
+invitation emails an hour.
 An invitation held back by that limit says so on the seat, with
 **Send after 14:10** beside it, the time the hour frees a send. It then reads
 **Send invitation** and emails it again. It also appears when an email could

@@ -141,7 +141,12 @@ describe('Edit invite', () => {
     await act(async () => type(field('Email address'), 'jorn@example.no'))
     expect(method.disabled).toBe(false)
     await choose(method, 'any')
-    await act(async () => save()?.click())
+    const confirm = document.querySelector<HTMLButtonElement>(
+      '[data-edit-invite-form] button[type=submit]',
+    )
+    expect(confirm?.textContent).toBe('Allow any method')
+    expect(api.editInvite).not.toHaveBeenCalled()
+    await act(async () => confirm?.click())
     expect(api.editInvite).toHaveBeenCalledWith('seat-1', 'Jørn Lie', 'jorn@example.no', 'any')
   })
 

@@ -123,8 +123,19 @@ it('asks for the suggested work account before allowing a requirement', async ()
   expect(container.textContent).not.toContain('Require Google')
 })
 
+it('keeps Any method without a suggestion even when the admin signs in with a work account', async () => {
+  await open({ ...defaults, signed_in_with: 'microsoft' })
+  expect(method()?.value).toBe('any')
+  expect(container.textContent).not.toContain('Require Microsoft')
+})
+
 it('requires Google only for the signed-in Workspace domain after confirmation', async () => {
-  const orgId = await open({ ...defaults, signed_in_with: 'google', google_domain: 'work.example' })
+  const orgId = await open({
+    ...defaults,
+    suggested: 'google',
+    signed_in_with: 'google',
+    google_domain: 'work.example',
+  })
   await click('Require Google')
   expect(dialog()?.textContent).toContain('work.example')
   await click('Cancel')

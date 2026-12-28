@@ -169,13 +169,12 @@ it('keeps an invited admin’s home until a work session claims and pins its dir
 
 it('lets an invited admin choose a separate home and join the company only as a guest', async () => {
   const t = newT()
-  const { org, admin, user, team } = await withOrg(t)
+  const { org, admin, user, viewer, team } = await withOrg(t)
   const [userId] = await plantLogins(t, [{ name: 'Alex', email }])
   const password = await session(t, userId)
-  await t.run(async (ctx) => {
-    await ctx.db.patch(admin._id, { email, auth_user_id: undefined, accepted_at: undefined })
-    await ctx.db.patch(user._id, { created_at: '2025-12-01T00:00:00.000Z' })
-  })
+  await t.run((ctx) =>
+    ctx.db.patch(admin._id, { email, auth_user_id: undefined, accepted_at: undefined }),
+  )
   await protectDomain(t, org.id)
   const create = (accept_guest: boolean) =>
     password.mutation(api.identity.createOrganization, { name: 'Next', accept_guest })
@@ -203,7 +202,8 @@ it('lets an invited admin choose a separate home and join the company only as a 
     org_role: 'guest',
   })
   expect(await memberships()).toEqual([])
-  expect(await t.run((ctx) => ctx.db.get(user._id))).toMatchObject({ org_role: 'admin' })
+  expect(await t.run((ctx) => ctx.db.get(user._id))).toMatchObject({ org_role: 'user' })
+  expect(await t.run((ctx) => ctx.db.get(viewer._id))).toMatchObject({ org_role: 'viewer' })
 })
 
 it('applies the current domain rule to billing and deletion even with a different seat method', async () => {
@@ -214,6 +214,7 @@ it('applies the current domain rule to billing and deletion even with a differen
   const google = await session(t, auth_user_id, 'testbed.test')
   const microsoft = await session(t, auth_user_id, tenant)
   await t.run((ctx) => ctx.db.patch(admin._id, { sign_in_method: 'google' }))
+  await google.mutation(api.identity.claimMySeats)
   expect(await google.query(internal.billing.adminContext, { org_id })).toMatchObject({
     auth_user_id,
   })

@@ -30,7 +30,12 @@ import {
 } from './lib/functions'
 import { audit, operatorEmail } from './model/admin'
 import { leaveAllTeams } from './model/orgs'
-import { adminElsewhere, homeElsewhere, organizationSeat } from './model/people'
+import {
+  adminElsewhere,
+  assertCanPromoteGuest,
+  homeElsewhere,
+  organizationSeat,
+} from './model/people'
 
 /* ------------------------------------------------------------------ the gate */
 
@@ -54,13 +59,8 @@ export const isOperator = query({
 
 /* --------------------------------------------------------- promoteOrgAdmin */
 
-/* admin_promote_org_admin (0102:431-451) — the console's lockout rescue.
- * A viewer IS promotable on purpose; the server guards are the agent
- * sentence, verbatim ("the console's one job here is to be readable when it
- * says no") and the home-organization fence for a pending seat. A promoted
- * guest starts with no team, as in profiles.update: any team row a guest
- * still holds is stale. Writes the promote_org_admin audit row as the
- * operator. */
+/* A promoted guest starts with no team, as in profiles.update: any team row
+ * a guest still holds is stale. */
 export const promoteOrgAdmin = platformMutation({
   args: { profile_id: v.string() },
   handler: async (ctx, { profile_id }): Promise<null> => {
@@ -69,14 +69,14 @@ export const promoteOrgAdmin = platformMutation({
     require(profile.kind !== 'agent', rule(
       'an agent cannot be an organization admin, because it reaches only the projects it is added to',
     ))
-    /* A pending seat whose address has a home elsewhere would arrive as a
-     * guest, so it cannot be the admin. A signed-in seat is promoted as is,
-     * which keeps the lockout rescue working. */
     if (profile.auth_user_id === undefined && profile.email !== undefined) {
       const home = await homeElsewhere(ctx, profile.email, profile.org_id, profile)
       if (home !== null) throw adminElsewhere(profile.email, home)
     }
-    if (profile.org_role === 'guest') await leaveAllTeams(ctx, profile)
+    if (profile.org_role === 'guest') {
+      await assertCanPromoteGuest(ctx, profile)
+      await leaveAllTeams(ctx, profile)
+    }
     // An admin creates projects by role, so the per-person right is cleared.
     await ctx.db.patch(profile._id, { org_role: 'admin', can_create_projects: undefined })
     if (profile.org_role !== 'admin') {

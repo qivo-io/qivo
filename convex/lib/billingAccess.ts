@@ -148,11 +148,7 @@ export async function removedWithOrg(
   return removed !== null && (await deletionRunning(ctx, removed.org_id))
 }
 
-/** Whether `profile` is a home seat of its login: accepted, and not a
- * guest's. Joining demotes a second one to a guest (identity.ts), though an
- * admin who promotes a guest can give a login two. While a login holds any,
- * active or not, it cannot create an organization (identity.ts
- * createOrganization), which OrgCreate tells the app. */
+/** Deactivating a seat suspends access but keeps the login's home organization. */
 export const isHomeSeat = (profile: Pick<Doc<'profiles'>, 'org_role' | 'accepted_at'>) =>
   profile.org_role !== 'guest' && profile.accepted_at !== undefined
 

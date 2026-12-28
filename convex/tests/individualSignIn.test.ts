@@ -28,7 +28,7 @@ afterEach(() => {
 async function session(t: T, seat: Doc<'profiles'>, company?: string) {
   const userId = seat.auth_user_id!
   const accountId = uuid()
-  const providerId = company === domain ? 'google' : 'microsoft'
+  const providerId = company?.includes('.') ? 'google' : 'microsoft'
   const sessionId = await runInAuth(t, async (ctx) => {
     const data = { userId, createdAt: Date.now(), updatedAt: Date.now() }
     if (company) await ctx.db.insert('account', { ...data, providerId, accountId })
@@ -116,6 +116,11 @@ it.each([
     const lookup = () =>
       t.query(internal.machine.auth.lookupCredential, { hash, now: NOW, isAgent: false })
     expect(await lookup()).toMatchObject({ ok: true })
+    const memberMicrosoft = await session(t, user, tenant)
+    await memberMicrosoft.mutation(api.identity.claimMySeats)
+    expect(await memberMicrosoft.query(api.signIn.domains, { org_id })).toEqual([
+      { domain, method: 'microsoft' },
+    ])
     await microsoft.mutation(api.signIn.removeDomain, confirmed)
     expect(await lookup()).toMatchObject({ ok: false, why: 'revoked' })
     expect((await microsoft.query(api.signIn.settings, { org_id })).domains).toEqual([])
@@ -124,7 +129,6 @@ it.each([
     await expectRefusal(otherCompany.query(api.signIn.domains, { org_id }), 'forbidden')
     const member = await session(t, user, company)
     expect(await member.query(api.signIn.domains, { org_id })).toEqual([])
-    const memberMicrosoft = await session(t, user, tenant)
     await expectRefusal(memberMicrosoft.query(api.signIn.domains, { org_id }), 'forbidden')
   },
 )
@@ -190,6 +194,106 @@ it('limits individual changes to joined people in the admin’s organization and
   await expectRefusal(change(user.id), 'rule', /Google Workspace/)
 })
 
+it('allows just one Microsoft directory to claim a joined member and skips disabled seats', async () => {
+  const t = newT()
+  const { admin, user, org, otherOrg } = await withOrg(t)
+  const org_id = org.id
+  await plantSeat(t, {
+    org_id: otherOrg.id,
+    email: user.email,
+    auth_user_id: user.auth_user_id,
+    org_role: 'guest',
+    accepted_at: NOW,
+  })
+  const actor = as(t, admin)
+  await actor.mutation(api.signIn.setIndividual, {
+    org_id,
+    profile_id: user.id,
+    method: 'microsoft',
+    expected: 'any',
+  })
+  const disabled = await session(t, user, uuid())
+  await t.run((ctx) => ctx.db.patch(user._id, { active: false }))
+  await disabled.mutation(api.identity.claimMySeats)
+  await t.run((ctx) => ctx.db.patch(user._id, { active: true }))
+  const google = await session(t, user, domain)
+  await google.mutation(api.identity.claimMySeats)
+  const contenders = [await session(t, user, tenant), await session(t, user, uuid())]
+  const required = [{ org_id, org_name: org.name, email: user.email, method: 'microsoft' }]
+  await Promise.all(contenders.map((login) => login.mutation(api.identity.claimMySeats)))
+  const blocked = await Promise.all(
+    contenders.map((login) => login.query(api.identity.requiredSignIns)),
+  )
+  expect(blocked).toEqual(expect.arrayContaining([[], required]))
+  const winner = blocked[0].length === 0 ? contenders[0] : contenders[1]
+  const loser = winner === contenders[0] ? contenders[1] : contenders[0]
+  await loser.mutation(api.identity.claimMySeats)
+  expect(await winner.query(api.signIn.domains, { org_id })).toEqual([])
+  for (const login of [disabled, google, loser]) {
+    await expectRefusal(login.query(api.signIn.domains, { org_id }), 'forbidden')
+    expect(await login.query(api.signIn.domains, { org_id: otherOrg.id })).toEqual([])
+  }
+})
+
+async function removeBeforeClaim() {
+  const t = newT()
+  const { admin, user, org } = await withOrg(t)
+  const org_id = org.id
+  const version = uuid()
+  await t.run(async (ctx) => {
+    await ctx.db.patch(user._id, {
+      sign_in_method: 'microsoft',
+      sign_in_company: tenant,
+      sign_in_version: uuid(),
+    })
+    await ctx.db.insert('sign_in_domains', {
+      org_id,
+      domain,
+      requirement: { method: 'microsoft', company: tenant },
+      version,
+    })
+  })
+  const member = await session(t, user, tenant)
+  const hash = 'a'.repeat(64)
+  await member.mutation(api.tokens.createMcpToken, {
+    id: uuid(),
+    profile_id: user.id,
+    name: 'Reports',
+    token_prefix: 'qvt_0123456',
+    token_hash: hash,
+    access: 'read',
+  })
+  const lookup = () =>
+    t.query(internal.machine.auth.lookupCredential, { hash, now: NOW, isAgent: false })
+  expect(await lookup()).toMatchObject({ ok: true })
+  await t.run((ctx) => ctx.db.patch(user._id, { sign_in_company: undefined }))
+  const microsoft = await session(t, admin, tenant)
+  await microsoft.mutation(api.signIn.removeDomain, { org_id, domain, version })
+  expect(await lookup()).toMatchObject({ ok: false, why: 'revoked' })
+  return { t, user, org_id, member, microsoft, lookup }
+}
+
+it('keeps domain credentials revoked when another directory claims the individual requirement', async () => {
+  const { t, user, org_id, member, lookup } = await removeBeforeClaim()
+  const other = await session(t, user, uuid())
+  await other.mutation(api.identity.claimMySeats)
+  expect(await other.query(api.signIn.domains, { org_id })).toEqual([])
+  await expectRefusal(member.query(api.signIn.domains, { org_id }), 'forbidden')
+  expect(await lookup()).toMatchObject({ ok: false, why: 'revoked' })
+})
+
+it('keeps domain credentials revoked when the unclaimed individual requirement is cleared', async () => {
+  const { t, user, org_id, microsoft, lookup } = await removeBeforeClaim()
+  await microsoft.mutation(api.signIn.setIndividual, {
+    org_id,
+    profile_id: user.id,
+    method: 'any',
+    expected: 'microsoft',
+  })
+  expect(await as(t, user).query(api.signIn.domains, { org_id })).toEqual([])
+  expect(await lookup()).toMatchObject({ ok: false, why: 'revoked' })
+})
+
 it('requires the selected work sign-in for a guest and never revives older credentials', async () => {
   const t = newT()
   const { admin, guest, org } = await withOrg(t)
@@ -219,9 +323,12 @@ it('requires the selected work sign-in for a guest and never revives older crede
   )
   await expectRefusal(password.query(api.signIn.domains, { org_id }), 'forbidden')
   await expectRefusal(microsoft.query(api.signIn.domains, { org_id }), 'forbidden')
+  await expectRefusal(google.query(api.signIn.domains, { org_id }), 'forbidden')
+  const next = { ...token, id: uuid(), token_hash: 'b'.repeat(64) }
+  await expectRefusal(google.mutation(api.tokens.createMcpToken, next), 'not_found')
+  expect(await google.mutation(api.identity.claimMySeats)).toBe(0)
   expect(await google.query(api.signIn.domains, { org_id })).toEqual([])
   expect(await lookup(token.token_hash)).toMatchObject({ ok: false, why: 'revoked' })
-  const next = { ...token, id: uuid(), token_hash: 'b'.repeat(64) }
   await google.mutation(api.tokens.createMcpToken, next)
   await actor.mutation(api.signIn.setIndividual, { ...change, method: 'any', expected: 'google' })
   expect(await password.query(api.signIn.domains, { org_id })).toEqual([])
@@ -232,18 +339,25 @@ it('requires the selected work sign-in for a guest and never revives older crede
   const companyAdmin = await session(t, admin, domain)
   await companyAdmin.action(api.signIn.requireMethod, { org_id, domain, method: 'google' })
   const current = { ...token, id: uuid(), token_hash: 'c'.repeat(64) }
+  const otherGoogle = await session(t, guest, 'other.test')
+  await otherGoogle.mutation(api.identity.claimMySeats)
+  await expectRefusal(google.mutation(api.tokens.createMcpToken, current), 'not_found')
+  await google.mutation(api.identity.claimMySeats)
   await google.mutation(api.tokens.createMcpToken, current)
   const {
     domains: [active],
   } = await companyAdmin.query(api.signIn.settings, { org_id })
   await companyAdmin.mutation(api.signIn.removeDomain, { org_id, domain, version: active.version })
   expect(await lookup(current.token_hash)).toMatchObject({ ok: true })
+  expect(await google.query(api.signIn.domains, { org_id })).toEqual([])
+  await expectRefusal(otherGoogle.query(api.signIn.domains, { org_id }), 'forbidden')
   await actor.mutation(api.signIn.setIndividual, {
     ...change,
     method: 'microsoft',
     expected: 'google',
   })
   expect(await lookup(current.token_hash)).toMatchObject({ ok: false, why: 'revoked' })
+  await microsoft.mutation(api.identity.claimMySeats)
   expect(await microsoft.query(api.signIn.domains, { org_id })).toEqual([])
 })
 

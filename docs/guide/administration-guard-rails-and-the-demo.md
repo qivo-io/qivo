@@ -518,6 +518,12 @@ provider appears. Signing in before the invited org admin doesn't change
 a person's role. Anyone who already has a home organization joins as a
 guest, even if invited as an org admin.
 
+If that leaves the organization without an org admin, open the organization
+in Qivo Admin. Invite a new org admin or change an eligible person's role
+to **Org admin**. Nobody else becomes an admin automatically. A guest who
+still has a home organization elsewhere can't become an org admin here,
+even when you're restoring admin access.
+
 When you paste a name together with its address, as a mail program copies
 it, into the name or the email field of a person's row, here or when you
 invite more people to an organization, Qivo Admin puts the name in the name
@@ -529,7 +535,9 @@ cancel a pending invitation, or copy the sign-up link when an email could not
 be sent. **Copy sign-up link** gives you a link to the same invitation
 without sending another email. It shows the invited address, organization
 and current sign-in requirement. Share it only with the intended recipient.
-Editing the address or sign-in method sends a new invitation.
+Editing the address or sign-in method sends a new invitation. To remove an
+individual work sign-in requirement, choose **Any method** and confirm with
+**Allow any method**.
 A matching domain rule locks the method. The last org admin
 cannot be demoted. The only invited org admin can be cancelled only while
 nobody else is in the organization. Qivo Admin does not invite guests.

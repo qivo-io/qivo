@@ -289,4 +289,7 @@ already uses Qivo**. Ask your organization's admin for an invitation to join it.
 If you create your own organization, you become its first admin, with an
 initial team. Invitations to other organizations then add guest access
 alongside your home organization. Team memberships from such an invitation
-end, because guests cannot join teams.
+end, because guests cannot join teams. You can have only one home
+organization. Before another organization can make you a member or admin,
+your original home membership must end. Deactivating it keeps that
+membership.

@@ -21,6 +21,7 @@ import {
 } from './lib/functions'
 import {
   domainPolicy,
+  needsCompany,
   overridesIndividual,
   signInDomain,
   signInRequirement,
@@ -98,7 +99,7 @@ async function saveIndividual(
   await ctx.db.patch(seat._id, {
     sign_in_method: method,
     sign_in_company: company,
-    sign_in_version: method ? newUuid() : seat.sign_in_version,
+    sign_in_version: method || needsCompany(seat) ? newUuid() : seat.sign_in_version,
   })
   return null
 }

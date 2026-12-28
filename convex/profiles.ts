@@ -76,6 +76,7 @@ import {
   setPlannableHoursCore,
 } from './model/orgs'
 import {
+  assertCanPromoteGuest,
   assertNameShape,
   assertProfileExpected,
   assertViewerLeadsNothing,
@@ -407,6 +408,7 @@ async function updateProfile(
   const adds: Doc<'teams'>[] = []
   const becomesGuest = newRole === 'guest' && row.org_role !== 'guest'
   const leavesGuest = row.org_role === 'guest' && newRole !== 'guest'
+  if (leavesGuest) await assertCanPromoteGuest(ctx, row)
   // An unrelated edit to a guest that still has a stale membership skips
   // this block, so it is never refused.
   if (patch.teams !== undefined || becomesGuest || leavesGuest) {

@@ -896,6 +896,7 @@ export function EditInviteDialog({
   const [method, setMethod] = useState<SignInMethod>(initialMethod)
   const required = domains.required(email)
   const methodChanged = !required && method !== initialMethod
+  const allowAny = !required && method === 'any' && (member.sign_in_method ?? 'any') !== 'any'
   const [emailLeft, setEmailLeft] = useState(false)
   const [check, setCheck] = useState<PeopleCheck | null>(null)
   const [busy, setBusy] = useState(false)
@@ -1021,6 +1022,7 @@ export function EditInviteDialog({
             />
             <InviteMethodError retry={domains.retry} />
             <p className={cn(HINT, 'mt-2')}>
+              {allowAny && 'This allows sign-in with a password, even without a work account. '}
               Changing the address or sign-in method sends a new invite.
             </p>
           </div>
@@ -1035,7 +1037,7 @@ export function EditInviteDialog({
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={!canSave}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? 'Saving…' : allowAny ? 'Allow any method' : 'Save'}
           </Button>
         </DialogFooter>
       </form>

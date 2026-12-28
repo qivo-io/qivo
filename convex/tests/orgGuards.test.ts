@@ -157,7 +157,7 @@ describe('membership growth without a purchased-seat cap', () => {
     const claimed = (await profileByUuid(t, seat.id))!
     expect(claimed.auth_user_id).toBe('auth_newhire')
     expect(claimed.accepted_at).toBeDefined()
-    expect(claimed.org_role).toBe('user') // no bootstrap promotion either — an admin holds a login
+    expect(claimed.org_role).toBe('user')
     // arm 2: the guest-ward demotion is an org_role change and STILL passes
     await plantSeat(t, {
       org_id: f.otherOrg.id,

@@ -903,7 +903,52 @@ describe('setMemberRole', () => {
   })
 })
 
-describe('the home organization fence follows claim order', () => {
+describe('one home organization per login', () => {
+  it('refuses guest promotion by an org admin even when the home seat is inactive', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    await plantSeat(t, {
+      org_id: f.otherOrg.id,
+      auth_user_id: f.guest.auth_user_id,
+      email: 'previous@example.test',
+      org_role: 'viewer',
+      accepted_at: NOW,
+      active: false,
+    })
+    for (const org_role of ['user', 'viewer', 'admin'] as const) {
+      await expectRefusal(
+        as(t, f.admin).mutation(api.profiles.update, {
+          org_id: f.org.id,
+          id: f.guest.id,
+          patch: { org_role },
+        }),
+        'rule',
+        /^This person belongs to another organization and can only be a guest here\.$/,
+      )
+    }
+    expect((await seatsOf(t, f.org.id)).find((p) => p.id === f.guest.id)?.org_role).toBe('guest')
+  })
+
+  it('refuses guest promotion during admin recovery when the login has a home', async () => {
+    const t = newAuthT()
+    const f = await withOrg(t)
+    const op = await withOperator(t)
+    const guest = await plantSeat(t, {
+      org_id: f.otherOrg.id,
+      auth_user_id: f.user.auth_user_id,
+      email: f.user.email,
+      org_role: 'guest',
+      accepted_at: NOW,
+    })
+    await expectRefusal(
+      op.mutation(api.admin.promoteOrgAdmin, { profile_id: guest.id }),
+      'rule',
+      /can only be a guest here/,
+    )
+    expect((await seatsOf(t, f.otherOrg.id)).find((p) => p.id === guest.id)?.org_role).toBe('guest')
+    expect(await auditFor(t, 'promote_org_admin')).toEqual([])
+  })
+
   it('lets an older invitation become org admin despite a newer one elsewhere', async () => {
     const t = newAuthT()
     const op = await withOperator(t)
@@ -945,7 +990,7 @@ describe('the home organization fence follows claim order', () => {
     ])
   })
 
-  it('applies to Make org admin for a pending seat, but not a signed-in one', async () => {
+  it('refuses a pending admin with a home elsewhere but promotes a viewer at home', async () => {
     const t = newAuthT()
     const op = await withOperator(t)
     const f = await withOrg(t)
@@ -960,6 +1005,7 @@ describe('the home organization fence follows claim order', () => {
       /already belongs to Testbed Labs/,
     )
     await op.mutation(api.admin.promoteOrgAdmin, { profile_id: f.viewer.id })
+    expect((await seatsOf(t, f.org.id)).find((p) => p.id === f.viewer.id)?.org_role).toBe('admin')
   })
 })
 

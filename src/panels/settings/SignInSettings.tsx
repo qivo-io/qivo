@@ -87,7 +87,7 @@ function DomainRequirements({
   const opener = useRef<HTMLButtonElement>(null)
   useUpdateBlocker(!!change)
 
-  const method = choice ?? settings.suggested ?? settings.signed_in_with ?? 'any'
+  const method = choice ?? settings.suggested ?? 'any'
   const microsoft = typed ?? settings.email_domain ?? ''
   const domain =
     method === 'microsoft'

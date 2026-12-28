@@ -20,8 +20,6 @@
  * Rules every door enforces:
  *   - Admin first. Until the organization has an active org admin, invited or
  *     signed in, the first person added must be an org admin.
- *     claimSeatsForLogin counts invited admins too, so a person invited with
- *     another role keeps it even if they sign in before the admin.
  *   - No guests. An operator invites people to a new customer's
  *     organization, and its org admins and project leads invite guests. A
  *     login has one home organization, and a non-guest seat elsewhere turns

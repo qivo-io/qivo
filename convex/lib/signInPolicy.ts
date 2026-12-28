@@ -25,6 +25,10 @@ export function signInDomain(seat: PolicySeat) {
   return seat.email && asciiEmail(seat.email).split('@')[1]
 }
 
+export function needsCompany(seat: PolicySeat) {
+  return seat.sign_in_method !== undefined && seat.sign_in_company === undefined
+}
+
 export function overridesIndividual(
   seat: PolicySeat,
   { method, company }: NonNullable<Doc<'sign_in_domains'>['requirement']>,
@@ -38,21 +42,20 @@ export function overridesIndividual(
 export async function signInRequirement(ctx: QueryCtx, seat: PolicySeat): Promise<Requirement> {
   const domain = signInDomain(seat)
   const policy = domain ? await domainPolicy(ctx, seat.org_id, domain) : null
-  const version =
+  const savedVersion =
     seat.sign_in_version === undefined
       ? policy?.version
       : `${policy?.version ?? ''}:${seat.sign_in_version}`
-  if (policy?.requirement) {
-    return {
-      ...policy.requirement,
-      version: overridesIndividual(seat, policy.requirement) ? `${version}:override` : version,
-    }
-  }
-  return {
+  if (policy?.requirement && overridesIndividual(seat, policy.requirement))
+    return { ...policy.requirement, version: `${savedVersion}:override` }
+  const requirement = policy?.requirement ?? {
     method: seat.sign_in_method ?? 'any',
     company: seat.sign_in_company,
-    version,
   }
+  // Credentials issued under a matching domain can already carry savedVersion.
+  // Binding or clearing an unbound requirement must also write a fresh version.
+  const version = needsCompany(seat) ? `${savedVersion ?? ''}:unbound` : savedVersion
+  return { ...requirement, version }
 }
 
 export async function workIdentity(
@@ -70,10 +73,10 @@ export async function workIdentity(
 
 export async function seatAccess(
   ctx: QueryCtx,
-  seat: PolicySeat,
+  seat: Doc<'profiles'>,
   userId: string,
   sessionId?: string,
-): Promise<Requirement & { allowed: boolean }> {
+): Promise<Requirement & { allowed: boolean; companyToBind?: string }> {
   const requirement = await signInRequirement(ctx, seat)
   if (requirement.method === 'any') return { ...requirement, allowed: true }
   const work = await workIdentity(ctx, userId, sessionId)
@@ -84,5 +87,11 @@ export async function seatAccess(
   ) {
     return { ...requirement, allowed: false }
   }
+  if (
+    seat.auth_user_id !== undefined &&
+    seat.sign_in_method === work.provider &&
+    seat.sign_in_company === undefined
+  )
+    return { ...requirement, allowed: false, companyToBind: work.company }
   return { ...requirement, company: work.company, allowed: true }
 }

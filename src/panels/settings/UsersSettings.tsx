@@ -50,7 +50,7 @@ import { restoreFocus } from '@/lib/focusVisibility'
 import { personalMethod, useInviteDomains } from '@/lib/inviteMethods'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
-import { useWorkSignIn } from '@/lib/workSignIn'
+import { useWorkSignIn, type WorkMethod } from '@/lib/workSignIn'
 import { api } from '../../../convex/_generated/api'
 import { emailRefusal } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
@@ -89,6 +89,7 @@ import { AvatarPicker } from './ProfileControls'
 import { RevokeWindow } from './RevokeWindow'
 import { type ChosenTeam, TeamsSelect } from './TeamsSelect'
 import {
+  type AddressChange,
   InviteLabel,
   PLANNABLE_HOURS_HINT,
   PlannableHoursInput,
@@ -468,9 +469,11 @@ type MethodChange = {
   method: SignInMethod
   expected: SignInMethod
   email: string
+  pending: boolean
+  address?: AddressChange & { required: WorkMethod }
 }
 
-function PersonMethod({
+function PersonSignIn({
   user,
   answer,
   waiting,
@@ -490,11 +493,18 @@ function PersonMethod({
   const email = user.email ?? answer?.email ?? ''
   const required = ctx.domains.required(email)
   const self = user.id === P.CURRENT_USER
+  const stale =
+    change &&
+    (current !== change.expected ||
+      email !== change.email ||
+      user.pending !== change.pending ||
+      required !== change.address?.required ||
+      (change.address && ctx.domains.required(change.address.email)))
   const blocked = !change
     ? null
     : waiting || !ctx.domains.ready
       ? 'Wait for current sign-in settings or cancel and try again.'
-      : current !== change.expected || email !== change.email || required || user.pending
+      : stale
         ? 'Sign-in settings changed. Cancel and check the sign-in method again.'
         : self && change.method !== 'any' && !start
           ? 'Verify your email address first.'
@@ -504,16 +514,46 @@ function PersonMethod({
   useFocusWhenGone(!blocked || saving, () => cancel.current)
   const shown = useClosingWords(!!change, { change, saving, error: blocked || error })
   const question = shown.change
-  if (user.isAgent || !current || DEMO_MODE || !P.isAdmin()) return null
+
+  function beforeSave(address: AddressChange) {
+    if (!ctx.domains.ready || !current) {
+      window.showToast?.('Wait for current sign-in settings and try again.', 'error')
+      return
+    }
+    if (!required || current !== 'any' || ctx.domains.required(address.email)) return address.save()
+    setError('')
+    setChange({
+      method: 'any',
+      expected: current,
+      email,
+      pending: true,
+      address: { ...address, required },
+    })
+  }
+
+  const emailField = user.orgRole !== 'guest' && (
+    <UserEmail
+      user={user}
+      waiting={waiting}
+      beforeSave={beforeSave}
+      onUnsaved={ctx.onUnsaved('email')}
+      onAccepted={(fields) => ctx.learn(user.id, fields)}
+    />
+  )
+  if (!current || DEMO_MODE || !P.isAdmin()) return emailField
 
   function choose(method: SignInMethod) {
     if (!current || method === current || required || waiting || saving || !ctx.domains.ready)
       return
-    if (!user.pending) {
+    if (!user.pending || method === 'any') {
       setError('')
-      setChange({ method, expected: current, email })
+      setChange({ method, expected: current, email, pending: user.pending })
       return
     }
+    updateInvitation(method)
+  }
+
+  function updateInvitation(method: SignInMethod) {
     setSaving(true)
     const sent = P.updateUser(
       user.id,
@@ -525,7 +565,10 @@ function PersonMethod({
             sign_in_locked: undefined,
             sign_in_fallback: undefined,
           }),
-        onSettled: () => setSaving(false),
+        onSettled: () => {
+          setSaving(false)
+          setChange(undefined)
+        },
       },
       user,
     )
@@ -535,6 +578,12 @@ function PersonMethod({
   async function save() {
     if (!change || saving || blocked || P.refusePausedEdit()) return
     const { method, expected } = change
+    if (change.address) {
+      change.address.save()
+      setChange(undefined)
+      return
+    }
+    if (change.pending) return updateInvitation(method)
     setSaving(true)
     setError('')
     let result: FunctionReturnType<typeof api.signIn.setIndividual>
@@ -572,6 +621,7 @@ function PersonMethod({
   const allowAny = question?.method === 'any'
   return (
     <>
+      {emailField}
       <label
         htmlFor={methodId}
         className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-xs text-text-2"
@@ -591,24 +641,30 @@ function PersonMethod({
         <AlertDialog
           open={!!change}
           onOpenChange={(open) => {
-            if (!open && !saving) setChange(undefined)
+            if (!open && !saving) {
+              change?.address?.cancel()
+              setChange(undefined)
+            }
           }}
         >
           <AlertDialogContent
             className="max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere]"
             onCloseAutoFocus={(event) => {
               event.preventDefault()
-              const field = document.getElementById(methodId)
-              restoreFocus(field?.matches(':enabled') ? field : ctx.pictures.focus(user.id))
+              const field = question.address?.field ?? document.getElementById(methodId)
+              const enabled = field?.isConnected && field.matches(':enabled')
+              restoreFocus(enabled ? field : ctx.pictures.focus(user.id))
             }}
           >
             <AlertDialogHeader>
               <AlertDialogTitle>
                 {allowAny ? 'Allow any sign-in method' : `Require ${provider}`} for{' '}
-                {question.email || user.name}?
+                {question.address?.email || question.email || user.name}?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {allowAny ? (
+                {question.pending ? (
+                  'Qivo will send a new invitation to this address. The recipient can sign in with a password, even without a work account.'
+                ) : allowAny ? (
                   'This allows sign-in with a password, even without a work account.'
                 ) : (
                   <>
@@ -714,14 +770,8 @@ function UserRow({
               <KeyLineText line={ctx.keyLine(id)} />
             </div>
           ) : (
-            <UserEmail
-              user={u}
-              waiting={waiting}
-              onUnsaved={ctx.onUnsaved('email')}
-              onAccepted={learn}
-            />
+            <PersonSignIn key={id} user={u} answer={answer} waiting={waiting} ctx={ctx} />
           )}
-          <PersonMethod key={id} user={u} answer={answer} waiting={waiting} ctx={ctx} />
           {note && (
             <div data-kept-note className="pl-1.5 text-xs text-text-2 italic">
               {note}
@@ -870,7 +920,7 @@ function GuestRow({
                 ? 'Projects not listed here.'
                 : 'no shared projects'}
         </div>
-        <PersonMethod key={id} user={u} answer={answer} waiting={waiting} ctx={ctx} />
+        <PersonSignIn key={id} user={u} answer={answer} waiting={waiting} ctx={ctx} />
         {note && (
           <div data-kept-note className="pl-0 text-xs text-text-2 italic">
             {note}

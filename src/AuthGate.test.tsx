@@ -144,6 +144,9 @@ vi.mock('./lib/workspacePreload', async () => {
         <Button type="button" onClick={() => start?.('microsoft', 'switch-proof')}>
           Change my requirement
         </Button>
+        <Button type="button" onClick={() => start?.('google', 'switch-proof')}>
+          Require Google for me
+        </Button>
       </>
     )
   }
@@ -623,6 +626,113 @@ describe('required organization sign-in', () => {
     await act(async () => button('Continue').click())
     expect(planner.initStore).toHaveBeenCalledOnce()
     expect(backend.calls.filter((c) => c.name === 'signIn:finishSwitch')).toHaveLength(1)
+  })
+
+  function openAcme() {
+    signIn()
+    planner.initStore.mockImplementation(async (onAuthenticated) => {
+      onAuthenticated?.('ada')
+      return true
+    })
+  }
+
+  async function returnFromProvider(result: 'cancel' | 'stale' | 'signedIn' | 'refused') {
+    const url = new URL(auth.social.mock.lastCall![0].callbackURL)
+    if (result === 'cancel' || result === 'refused')
+      url.searchParams.set('error', result === 'cancel' ? 'access_denied' : 'email_does_not_match')
+    else {
+      url.searchParams.set('ott', 'provider-token')
+      auth.redeem.mockResolvedValueOnce(
+        result === 'stale'
+          ? { error: { status: 403, code: 'SESSION_NOT_FRESH' } }
+          : { data: { session: { token: 'new-session' } } },
+      )
+    }
+    history.replaceState(null, '', url)
+    const { authClient } = await import('./lib/auth')
+    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
+      redeemProviderReturn(authClient, refused),
+    )
+    await reopen()
+  }
+
+  it.each(['launch', 'cancel', 'stale'] as const)(
+    'ends a failed self change at %s without offering a sign-in that cannot apply it',
+    async (failure) => {
+      openAcme()
+      await render()
+      const microsoft = failure === 'stale'
+      await act(async () =>
+        button(microsoft ? 'Change my requirement' : 'Require Google for me').click(),
+      )
+      if (failure === 'launch') auth.social.mockRejectedValueOnce(new TypeError())
+      auth.signOutIfHeld.mockImplementation(async () => {
+        auth.session = { data: null, error: null }
+        return true
+      })
+      await press(microsoft ? '[data-oauth-azure]' : '[data-oauth-google]')
+      if (failure !== 'launch') await returnFromProvider(failure)
+      expect(container.textContent).toContain('Couldn’t change your sign-in method')
+      expect(container.textContent).toContain('Settings under Users')
+      if (microsoft) expect(container.textContent).toContain('Sign out and sign back in')
+      expect(container.querySelector('[data-oauth-google], [data-oauth-azure]')).toBeNull()
+      expect(JSON.stringify([localStorage, sessionStorage, location.href])).not.toContain(
+        'switch-proof',
+      )
+      expect(button('Sign out').disabled).toBe(false)
+      await act(async () => button('Continue').click())
+      if (microsoft) expect(container.querySelector('main')?.textContent).toBe('Project board')
+      else expect(field('auth-email')).not.toBeNull()
+      expect(backend.calls.some((c) => c.name === 'signIn:finishSwitch')).toBe(false)
+    },
+  )
+
+  it.each([
+    ['microsoft', 'refused'],
+    ['microsoft', 'signedIn'],
+    ['google', 'signedIn'],
+  ] as const)('keeps the selected organization after %s returns %s', async (method, result) => {
+    history.replaceState(null, '', '/app?work_sign_in=required')
+    openAcme()
+    backend.answers['identity:requiredSignIns'] = () => [
+      { ...requirement, method, org_id: 'studio', org_name: 'Studio' },
+      { ...requirement, method },
+    ]
+    await render()
+    const selector = method === 'microsoft' ? '[data-oauth-azure]' : '[data-oauth-google]'
+    await act(async () => container.querySelectorAll<HTMLButtonElement>(selector).item(1).click())
+    if (method === 'google') {
+      await returnFromProvider('cancel')
+      expect(button('Sign in with Google').disabled).toBe(false)
+      await press(selector)
+    }
+    backend.answers['identity:requiredSignIns'] = () => [
+      { ...requirement, method, org_name: 'Northstar', email: 'ada@northstar.example' },
+      { ...requirement, method, org_id: 'studio', org_name: 'Studio' },
+    ]
+    await returnFromProvider(result)
+    expect(container.querySelector('h1 bdi')?.textContent).toBe('Northstar')
+    expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(
+      'ada@northstar.example',
+    )
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      result === 'refused' ? 'different email' : 'didn’t meet',
+    )
+    expect(button('Continue to workspace').disabled).toBe(false)
+    await press(selector)
+    if (method === 'microsoft')
+      expect(auth.social).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          additionalData: { linkMicrosoft: true, microsoftOrgId: invitation.org_id },
+        }),
+      )
+    else {
+      backend.answers['identity:requiredSignIns'] = () => [
+        { ...requirement, method, org_id: 'studio', org_name: 'Studio' },
+      ]
+      await returnFromProvider('signedIn')
+      expect(container.querySelector('main')?.textContent).toBe('Project board')
+    }
   })
 
   it('offers sign-out when connecting Microsoft requires a fresh Qivo session', async () => {
@@ -2691,6 +2801,24 @@ describe('a provider sign-in', () => {
     return shell
   }
   const waitingNote = () => container.querySelector('[data-oauth-waiting]')?.textContent
+
+  it('ends a desktop self change when the browser wait expires', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    desktopShell()
+    signIn()
+    planner.initStore.mockImplementation(async (onAuthenticated) => {
+      onAuthenticated?.('ada')
+      return true
+    })
+    await render()
+    await act(async () => button('Require Google for me').click())
+    await press('[data-oauth-google]')
+    expect(waitingNote()).toContain('Google')
+    await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000))
+    expect(container.textContent).toContain('Couldn’t change your sign-in method')
+    expect(claimProviderReturn(null)).toBe('foreign')
+    expect(container.querySelector('[data-oauth-google]')).toBeNull()
+  })
 
   it('in the desktop app stops waiting after 10 minutes and says it failed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })

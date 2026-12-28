@@ -1994,15 +1994,16 @@ describe('New key', () => {
   })
 })
 
-describe('individual sign-in after joining', () => {
+const dialog = () => find('[role="alertdialog"]', document)
+const action = (label: string) => {
+  const button = [...dialog().querySelectorAll('button')].find((b) => b.textContent === label)
+  if (!button) throw new Error(`Missing ${label}`)
+  return button
+}
+
+describe('individual sign-in', () => {
   const method = (name: string) =>
     find<HTMLSelectElement>(`[aria-label="Sign-in method for ${name}"]`)
-  const dialog = () => find('[role="alertdialog"]', document)
-  const action = (label: string) => {
-    const button = [...dialog().querySelectorAll('button')].find((b) => b.textContent === label)
-    if (!button) throw new Error(`Missing ${label}`)
-    return button
-  }
   async function choose(field: HTMLSelectElement, value: SignInMethod) {
     await act(async () => {
       field.focus()
@@ -2010,6 +2011,27 @@ describe('individual sign-in after joining', () => {
       field.dispatchEvent(new Event('change', { bubbles: true }))
     })
   }
+
+  it('blocks an invitation confirmation if the guest has since joined with the same method', async () => {
+    const guest = { org_role: 'guest', auth_user_id: undefined } as const
+    await load((s) => s.profiles.push(person('lee', 'Lee Park', guest)))
+    extra.methods.set('lee', 'microsoft')
+    await show()
+    const field = method('Lee Park')
+    await choose(field, 'any')
+    expect(pending).toHaveLength(0)
+    expect(dialog().textContent).toContain('lee@example.test')
+    await click(action('Cancel'))
+    expect(field.value).toBe('microsoft')
+    await choose(field, 'any')
+    const lee = snap.profiles.find((p) => p.id === 'lee')
+    if (!lee) throw new Error('Missing guest')
+    lee.auth_user_id = 'joined'
+    await act(async () => server.rerun())
+    expect(action('Allow any method').disabled).toBe(true)
+    await click(action('Cancel'))
+    expect(pending).toHaveLength(0)
+  })
 
   it('warns before allowing passwords, shows a refusal and locks the new domain requirement', async () => {
     await load((s) => s.profiles.push(person('ina', 'Ina Berg')))
@@ -2144,6 +2166,10 @@ describe('Add person', () => {
       edit.value = 'any'
       edit.dispatchEvent(new Event('change', { bubbles: true }))
     })
+    expect(sentNames()).not.toContain('profiles:update')
+    expect(dialog().textContent).toContain('new invitation')
+    expect(dialog().textContent).toContain('password')
+    await click(action('Allow any method'))
     expect(pending.at(-1)).toMatchObject({
       name: 'profiles:update',
       args: {
@@ -2629,6 +2655,37 @@ describe('Add person: weekly hours and teams', () => {
 })
 
 describe("An invitation's address", () => {
+  it('asks before moving a pending invitation outside a required domain to Any method', async () => {
+    await load()
+    await show()
+    await act(async () => publishDomains([{ domain: 'xn--bcher-kva.de', method: 'google' }]))
+    const field = find<HTMLInputElement>('input[data-user-email="anna"]')
+    const edit = async () => {
+      await act(async () => field.focus())
+      await type(field, 'anna@example.test')
+      await act(async () => field.blur())
+    }
+    await edit()
+    expect(pending).toHaveLength(0)
+    expect(dialog().textContent).toContain('anna@example.test')
+    expect(dialog().textContent).toContain('password')
+    await click(action('Cancel'))
+    expect(field.value).toBe('anna@xn--bcher-kva.de')
+    await edit()
+    await click(action('Allow any method'))
+    expect(pending).toMatchObject([
+      {
+        name: 'profiles:update',
+        args: {
+          id: 'anna',
+          patch: { email: 'anna@example.test' },
+          expected: { email: 'anna@xn--bcher-kva.de' },
+        },
+      },
+    ])
+    await act(async () => pending[0].resolve(null))
+  })
+
   it('sends nothing when the address is retyped with a Unicode domain', async () => {
     await load()
     await show()

@@ -398,6 +398,13 @@ export function InviteOutcome({
   )
 }
 
+export type AddressChange = {
+  email: string
+  field: HTMLInputElement
+  save: () => void
+  cancel: () => void
+}
+
 // Only unclaimed invitations can change email. Claimed seats retain the
 // login address; empty or invalid edits restore the saved value, and an
 // invalid one says why (P.updateUser). The typed address is a draft against
@@ -410,34 +417,40 @@ export function InviteOutcome({
 export function UserEmail({
   user,
   waiting = false,
+  beforeSave,
   onUnsaved,
   onAccepted,
 }: {
   user: ShownPerson
   waiting?: boolean
+  beforeSave: (change: AddressChange) => void
   onUnsaved?: (id: string, unsaved: boolean) => void
   onAccepted?: OnAccepted
 }) {
   const canEdit = !DEMO_MODE && P.isAdmin() && user.pending && !waiting
   const draft = useSavedDraft(`${user.id}:email`, user.email, EMAIL, 'email', !canEdit)
   const send = useHeldRow(user.id, draft.unsaved, onUnsaved)
-  // Addresses are stored as asciiEmail writes them, so an edit that only
-  // changes case or writes the domain in Unicode changes nothing.
-  const commit = () => {
-    const next = draft.text.trim()
-    if (next === '' || draft.isSaved(next)) return draft.showSaved()
-    // a conflict waits for Use saved or Keep mine; a paused change keeps it
-    if (draft.conflict || P.refusePausedEdit()) return
+  const write = (next: string, email: string | null) => {
     const save = draft.save(next).as('email')
-    // the address as the store sends it (P.updateUser), lower case and
-    // with an ASCII domain
-    const stored = { email: cleanEmail(next) }
     if (
       !send(save, (sent) =>
-        P.updateUser(user.id, { email: next }, learning(sent, stored, onAccepted), user),
+        P.updateUser(user.id, { email: next }, learning(sent, { email }, onAccepted), user),
       )
     )
       draft.discard()
+  }
+  const commit = (event: React.FocusEvent<HTMLInputElement>) => {
+    const next = draft.text.trim()
+    if (next === '' || draft.isSaved(next)) return draft.showSaved()
+    if (draft.conflict || P.refusePausedEdit()) return
+    const email = cleanEmail(next)
+    if (!email) return write(next, null)
+    beforeSave({
+      email,
+      field: event.currentTarget,
+      save: () => write(next, email),
+      cancel: draft.discard,
+    })
   }
   if (!canEdit) {
     const line = (

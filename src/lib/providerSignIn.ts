@@ -20,6 +20,7 @@ type Pending = {
   provider?: Provider
   work?: WorkAttempt
   switchTicket?: string
+  requiredOrgId?: string
 }
 type AuthClient = ReturnType<typeof createAuthSession>['authClient']
 
@@ -34,6 +35,7 @@ export function startProviderSignIn(
   provider?: Provider,
   work?: WorkAttempt,
   switchTicket?: string,
+  requiredOrgId?: string,
 ): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const pending: Pending = {
@@ -42,6 +44,7 @@ export function startProviderSignIn(
     provider,
     work,
     switchTicket,
+    requiredOrgId,
   }
   localStorage.setItem(PENDING_KEY, JSON.stringify(pending))
   if (window.qivoDesktop) return returnURL
@@ -63,6 +66,10 @@ function readPending(): Pending | null {
       ? {
           value: pending.value,
           at: pending.at,
+          requiredOrgId:
+            'requiredOrgId' in pending && typeof pending.requiredOrgId === 'string'
+              ? pending.requiredOrgId
+              : undefined,
           switchTicket:
             'switchTicket' in pending && typeof pending.switchTicket === 'string'
               ? pending.switchTicket
@@ -90,7 +97,11 @@ export function returningWorkSignIn(url: URL) {
   if (!pending?.work) return
   const carried = url.searchParams.get(SIGN_IN_PARAM)
   if (carried === (window.qivoDesktop ? null : pending.value))
-    return { work: pending.work, switchTicket: pending.switchTicket }
+    return {
+      work: pending.work,
+      switchTicket: pending.switchTicket,
+      requiredOrgId: pending.requiredOrgId,
+    }
 }
 
 function forgetPending() {

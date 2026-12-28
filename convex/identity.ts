@@ -1,21 +1,11 @@
 /* Login ↔ seat linking. A Better Auth user is the LOGIN (component tables,
- * never mirrored); a profile is a per-org SEAT, possibly unclaimed. The three
- * entry points:
- *
- *   claim loop      claimSeatsForLogin — the boot path, whose extra
- *                   not-exists clause is the (org_id, auth_user_id)
- *                   uniqueness guard
- *   bootstrap       the predicate "no admin holding a login and no active
- *                   invited admin", framed as promote-the-adopted-seat
- *                   rather than create-a-profile
- *   createOrganization  minus the cut domain gate; internals in model/orgs
+ * never mirrored); a profile is a per-org SEAT, possibly unclaimed.
  *
  * A claim accepts the invitation only after the login proves its address
  * and satisfies the organization's sign-in requirement. */
 
 import { v } from 'convex/values'
 import { components } from './_generated/api'
-import type { Doc } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { internalMutation } from './_generated/server'
 import { requireLiveAuthUser } from './lib/authUser'
@@ -27,7 +17,7 @@ import { asciiEmail } from './lib/email'
 import { authedMutation, require, rule, sessionQuery } from './lib/functions'
 import { cutText, DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS } from './lib/limits'
 import { named } from './lib/nameKey'
-import { seatAccess } from './lib/signInPolicy'
+import { needsCompany, seatAccess } from './lib/signInPolicy'
 import { enrollOrganization } from './model/billing'
 import {
   cleanOrgName,
@@ -47,34 +37,6 @@ const seatsOf = (ctx: QueryCtx, authUserId: string) =>
     .query('profiles')
     .withIndex('by_auth', (q) => q.eq('auth_user_id', authUserId))
     .collect()
-
-/* The bootstrap's admin test. An admin holding a login counts, active or not
- * as 0002 had it, and so does an active invited admin. */
-const countsAsAdmin = (p: Doc<'profiles'>) =>
-  p.org_role === 'admin' && (p.auth_user_id !== undefined || p.active)
-
-/* An invited org admin whose address had meanwhile gained a home elsewhere
- * arrives as a guest. People who signed in earlier kept their invited roles
- * because that invitation counted as the admin, so repeat the bootstrap for
- * them. The earliest active person who already signed in becomes the admin.
- * With nobody signed in yet, the next sign-in is promoted as usual. */
-async function replaceLostAdmin(ctx: MutationCtx, orgId: string): Promise<void> {
-  const seats = await ctx.db
-    .query('profiles')
-    .withIndex('by_org', (q) => q.eq('org_id', orgId))
-    .collect()
-  if (seats.some(countsAsAdmin)) return
-  const [first] = seats
-    .filter(
-      (p) =>
-        p.kind === 'person' && p.active && p.org_role !== 'guest' && p.auth_user_id !== undefined,
-    )
-    .sort(byClaimOrder)
-  // A role change clears the project-creation right (profiles.update).
-  if (first !== undefined) {
-    await ctx.db.patch(first._id, { org_role: 'admin', can_create_projects: undefined })
-  }
-}
 
 /* Claim in invitation order. A deactivated invitation waits until it is
  * active again, so it cannot give the login a home it cannot open. */
@@ -122,23 +84,6 @@ export async function claimSeatsForLogin(
     if (role === 'guest') await leaveAllTeams(ctx, seat)
     adopted += 1
     changedOrgId = seat.org_id
-    // An invited org admin who arrives as a guest stops counting as an admin.
-    if (seat.org_role === 'admin' && role === 'guest') await replaceLostAdmin(ctx, seat.org_id)
-    /* Bootstrap (0002): an org with no admin makes its first login an admin.
-     * An active invited admin counts too (countsAsAdmin), so someone invited
-     * as a standard user or viewer who signs in before the invited admin
-     * keeps that role. Skipped when the seat landed as guest beside an
-     * existing home seat: promotion would mint a second non-guest seat, which
-     * the profiles_home_org_uniq index (0118) refused at the database. */
-    if (role === 'guest' && hasHome) continue
-    if (role === 'admin') continue
-    const orgSeats = await ctx.db
-      .query('profiles')
-      .withIndex('by_org', (q) => q.eq('org_id', seat.org_id))
-      .collect()
-    if (!orgSeats.some((p) => p._id !== seat._id && countsAsAdmin(p))) {
-      await ctx.db.patch(seat._id, { org_role: 'admin', can_create_projects: undefined })
-    }
   }
   if (changedOrgId !== undefined) await markBillingMembershipChanged(ctx, changedOrgId, [em])
   return adopted
@@ -158,6 +103,18 @@ export const claimMySeats = authedMutation({
   args: {},
   handler: async (ctx) => {
     const user = await requireLiveAuthUser(ctx)
+    if (!isDemoDeployment() && user.emailVerified) {
+      for (const seat of await seatsOf(ctx, user._id)) {
+        if (!seat.active || !needsCompany(seat) || (await deletionBegun(ctx, seat.org_id))) continue
+        const { companyToBind } = await seatAccess(ctx, seat, user._id)
+        if (companyToBind) {
+          await ctx.db.patch(seat._id, {
+            sign_in_company: companyToBind,
+            sign_in_version: newUuid(),
+          })
+        }
+      }
+    }
     return await claimSeatsForLogin(ctx, {
       userId: user._id,
       email: user.email,
