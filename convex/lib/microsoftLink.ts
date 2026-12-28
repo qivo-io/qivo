@@ -75,8 +75,9 @@ export async function microsoftLinkReturn(
     url.searchParams.set('error', 'email_does_not_match')
   } else {
     const orgId = state.serverContext?.microsoftOrgId
-    if (orgId !== undefined && typeof orgId !== 'string') throw refused()
-    const link: Link = { nonce, accountId: signIn.accountId, company: signIn.company, orgId }
+    const link: Link = { nonce, accountId: signIn.accountId, company: signIn.company }
+    if (typeof orgId === 'string') link.orgId = orgId
+    else if (orgId !== undefined) throw refused()
     const token = await symmetricEncodeJWT(link, endpoint.context.secretConfig, PURPOSE, 180)
     url.searchParams.set('ott', PREFIX + token)
   }

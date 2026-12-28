@@ -3,6 +3,7 @@ import { ConvexError } from 'convex/values'
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Seatless } from '../convex/lib/workspaceJoin'
 import { createAuthSession } from './lib/authSession'
@@ -140,9 +141,9 @@ vi.mock('./lib/workspacePreload', async () => {
     return (
       <>
         <main>Project board</main>
-        <button type="button" onClick={() => start?.('microsoft', 'switch-proof')}>
+        <Button type="button" onClick={() => start?.('microsoft', 'switch-proof')}>
           Change my requirement
-        </button>
+        </Button>
       </>
     )
   }
