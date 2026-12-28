@@ -108,7 +108,7 @@ export async function appDelegates(ctx: QueryCtx, me: Doc<'profiles'>, task: Doc
  * shownAvatarColor), each membership and each team without its name key. */
 type OwnProfile = Omit<
   KeyFree<AppRow<'profiles'>>,
-  'sign_in_method' | 'sign_in_company' | 'sign_in_version'
+  'sign_in_method' | 'sign_in_company' | 'sign_in_version' | 'invitation_revision'
 >
 type OwnMembership = KeyFree<AppRow<'team_members'>>
 type OwnTeam = KeyFree<AppRow<'teams'>>
@@ -176,7 +176,8 @@ export async function readRoot(
   for (const me of ctx.myProfiles.values()) {
     const org = await byId(ctx, 'organizations', me.org_id)
     if (org === null) continue // a seat in a vanished org contributes nothing
-    const { sign_in_method, sign_in_company, sign_in_version, ...profile } = keyFree(rowOf(me))
+    const { sign_in_method, sign_in_company, sign_in_version, invitation_revision, ...profile } =
+      keyFree(rowOf(me))
     profiles.push({ ...profile, color: shownAvatarColor(me.color) })
     const own = await ownTeamsOf(ctx, me)
     for (const m of own.memberships) teamMembers.push(keyFree(rowOf(m)))

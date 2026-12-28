@@ -59,6 +59,7 @@ import {
   orgMutation,
   orgQuery,
 } from './lib/functions'
+import { vRecipientRevision } from './model/people'
 import { vHeldTasks } from './model/projectAccess'
 import {
   addableOf,
@@ -233,12 +234,17 @@ export const deleteDeep = orgMutation({
  * member (0081 — the WITH CHECK had no sentence). An existing membership is a
  * silent no-op: no insert, no narration (the old client returned early). */
 export const addMember = orgMutation({
-  args: { team_id: v.string(), profile_id: v.string() },
-  handler: async (ctx, { team_id, profile_id }) => {
+  args: {
+    team_id: v.string(),
+    profile_id: v.string(),
+    expected_recipient: v.optional(vRecipientRevision),
+  },
+  handler: async (ctx, { team_id, profile_id, expected_recipient }) => {
     await addTeamMemberCore(ctx, {
       me: ctx.me,
       team: await myTeam(ctx, team_id),
       profileId: profile_id,
+      expectedRecipient: expected_recipient,
       now: new Date().toISOString(),
     })
     return null
@@ -286,13 +292,19 @@ export const removeMember = accessRemovalMutation({
  * leader rows can be cleared. There is no last-leader guard: a team may have
  * zero leaders. */
 export const setLeader = orgMutation({
-  args: { team_id: v.string(), profile_id: v.string(), is_leader: v.boolean() },
-  handler: async (ctx, { team_id, profile_id, is_leader }) => {
+  args: {
+    team_id: v.string(),
+    profile_id: v.string(),
+    is_leader: v.boolean(),
+    expected_recipient: v.optional(vRecipientRevision),
+  },
+  handler: async (ctx, { team_id, profile_id, is_leader, expected_recipient }) => {
     await setTeamLeaderCore(ctx, {
       me: ctx.me,
       team: await myTeam(ctx, team_id),
       profileId: profile_id,
       isLeader: is_leader,
+      expectedRecipient: expected_recipient,
       now: new Date().toISOString(),
     })
     return null

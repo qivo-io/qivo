@@ -300,6 +300,7 @@ export function exportRow(
   delete row.sign_in_method
   delete row.sign_in_default
   delete row.sign_in_version
+  delete row.invitation_revision
   delete row.message_retention_days
   delete row.assignee_agent_id
   delete row.reviewer_agent_id

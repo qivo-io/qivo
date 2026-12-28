@@ -424,6 +424,7 @@ export const updateInvite = internalMutation({
       const home = await homeElsewhere(ctx, email, seat.org_id)
       if (home !== null) throw memberElsewhere(email, home)
       patch.email = email
+      patch.invitation_revision = newUuid()
     }
     const method = await editedInvitationMethod(ctx, seat, email, a.sign_in_method)
     if (emailChanged) await assertInvitationAccess(ctx, seat, email, a.access_confirmation)

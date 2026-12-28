@@ -67,7 +67,7 @@ import {
   vMilestoneExpected,
 } from './model/milestones'
 import { newUuid } from './model/orgs'
-import { cleanName, invitationMethod, organizationSeat } from './model/people'
+import { cleanName, invitationMethod, organizationSeat, vRecipientRevision } from './model/people'
 import {
   type AccessSubject,
   assertGrantExpected,
@@ -129,6 +129,7 @@ export const create = orgMutation({
     track_delay: v.optional(v.boolean()),
     access: v.optional(vCreateAccessMap),
     team_access: v.optional(vTeamAccessMap),
+    expected_recipients: v.optional(v.record(v.string(), vRecipientRevision)),
   },
   handler: async (ctx, args) => {
     if ((args.team_id ?? undefined) !== undefined) {
@@ -149,6 +150,7 @@ export const create = orgMutation({
         track_delay: args.track_delay,
         access: args.access,
         team_access: args.team_access,
+        expected_recipients: args.expected_recipients,
       },
     })
     return { id: project.id, num: project.num, key: project.key }
@@ -173,8 +175,9 @@ export const update = orgMutation({
       review_hours: v.optional(v.union(v.number(), v.null())),
     }),
     expected: v.optional(vProjectExpected),
+    expected_recipient: v.optional(vRecipientRevision),
   },
-  handler: async (ctx, { id, patch, expected }) => {
+  handler: async (ctx, { id, patch, expected, expected_recipient }) => {
     const project = await myProject(ctx, id)
     await updateProjectCore(ctx, {
       me: ctx.me,
@@ -182,6 +185,7 @@ export const update = orgMutation({
       patch,
       now: new Date().toISOString(),
       expected,
+      expectedRecipient: expected_recipient,
     })
     return null
   },
@@ -201,6 +205,7 @@ export const setAccess = orgMutation({
     team_id: v.optional(v.string()),
     level: vGrantLevel,
     expected: v.optional(vGrantExpected),
+    expected_recipient: v.optional(vRecipientRevision),
   },
   handler: async (ctx, a) => {
     const project = await myProject(ctx, a.id)
@@ -211,6 +216,7 @@ export const setAccess = orgMutation({
       level: a.level,
       now: new Date().toISOString(),
       expected: a.expected,
+      expectedRecipient: a.expected_recipient,
     })
   },
 })
@@ -407,7 +413,7 @@ export const inviteGuest = orgMutation({
     // the grant copies the person's name key (model/nameKeys.ts)
     let grantee: string
     if (existing !== null) {
-      await assertGrantee(ctx, project, existing.id, level)
+      assertGrantee(project, existing, level)
       if (existing.id === ctx.me.id && !(await canManageOwnProjectAccess(ctx, ctx.me, project))) {
         throw forbidden(
           'only organization admins or project leads can change their own project access',

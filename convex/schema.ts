@@ -1579,6 +1579,7 @@ export default defineSchema({
     sign_in_method: v.optional(v.union(v.literal('microsoft'), v.literal('google'))),
     sign_in_company: v.optional(v.string()),
     sign_in_version: v.optional(v.string()),
+    invitation_revision: v.optional(v.string()),
     personal_owner_id: v.optional(v.string()),
     auth_user_id: v.optional(v.string()), // Better Auth user id; absent = unclaimed seat
     org_id: v.string(),

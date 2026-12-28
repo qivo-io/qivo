@@ -80,6 +80,7 @@ import {
   AGENT_HAS_NO_WEEK,
   assertNotLastAdmin,
   nameInitials,
+  newUuid,
   setPlannableHoursCore,
 } from './model/orgs'
 import {
@@ -409,6 +410,7 @@ async function updateProfile(
         .first()
       if (dup !== null) throw rule(`${email} already has a seat in this organization`)
       upd.email = email
+      upd.invitation_revision = newUuid()
     }
   }
 

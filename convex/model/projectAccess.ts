@@ -49,7 +49,7 @@ import { logActivity, signedDetail } from './activity'
 import { assertExpected, exact, type Fields, oneOf } from './expected'
 import { assertAssigneeRule, hasSubtasks, holderKey, updateIssueCore } from './issues'
 import { newNotifyPreload } from './messages'
-import { organizationSeats } from './people'
+import { assertRecipient, organizationSeats } from './people'
 import { deleteGrant, deleteShare, grantBatch, insertGrant, insertShare } from './projectNav'
 import { assertGrantee, assertTeamGrantee } from './projects'
 
@@ -242,6 +242,7 @@ export async function setProjectGrantCore(
     now: string
     provenance?: string
     expected?: Readonly<Record<string, unknown>>
+    expectedRecipient?: string | null
   },
 ): Promise<{ changed: boolean }> {
   const { project, subject, level } = a
@@ -251,7 +252,7 @@ export async function setProjectGrantCore(
   const name_key = nameKey(
     'team' in subject
       ? (await assertTeamGrantee(ctx, project, subject.team.id)).name
-      : (await assertGrantee(ctx, project, subject.profile.id, level)).name,
+      : assertGrantee(project, subject.profile, level).name,
   )
   const row = await grantOf(ctx, project, subject)
   await assertGrantExpected(ctx, {
@@ -263,6 +264,7 @@ export async function setProjectGrantCore(
     next: level,
   })
   if (row?.level === level) return { changed: false }
+  if ('profile' in subject) assertRecipient(subject.profile, a.expectedRecipient)
   // a new grant or share writes its reach rows (model/projectNav.ts); a
   // level change leaves them as they are
   if (row !== null) await ctx.db.patch(row._id, { level, name_key })

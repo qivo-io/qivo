@@ -65,6 +65,14 @@ export async function pendingSignIn(ctx: QueryCtx, seat: Doc<'profiles'>): Promi
   return { sign_in_method: method, sign_in_locked: true, sign_in_fallback: seat.sign_in_method }
 }
 
+export const vRecipientRevision = v.union(v.string(), v.null())
+
+export function assertRecipient(profile: Doc<'profiles'>, expected: string | null | undefined) {
+  if (expected !== undefined && expected !== (profile.invitation_revision ?? null)) {
+    throw rule('The invitation recipient changed. Select the person again before saving.')
+  }
+}
+
 export const vExpectedMember = v.optional(
   v.object({
     name: v.string(),
