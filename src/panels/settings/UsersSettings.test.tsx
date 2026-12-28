@@ -2175,8 +2175,8 @@ describe('Add person', () => {
       name: 'profiles:update',
       args: {
         id: create?.args.id,
-        patch: { sign_in_method: 'any' },
-        expected: { sign_in_method: 'google' },
+        patch: { email: 'ina@example.test', sign_in_method: 'any' },
+        expected: { email: 'ina@example.test', sign_in_method: 'google' },
       },
     })
     extra.methods.delete(invited.id)
@@ -2657,10 +2657,10 @@ describe('Add person: weekly hours and teams', () => {
 
 describe("An invitation's address", () => {
   const rule = { domain: 'xn--bcher-kva.de', method: 'google' } as const
-  const edit = async (submit = false) => {
+  const edit = async (submit = false, email = 'anna@example.test') => {
     const field = find<HTMLInputElement>('input[data-user-email="anna"]')
     await act(async () => field.focus())
-    await type(field, 'anna@example.test')
+    await type(field, email)
     if (submit) {
       const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
       await act(async () => field.dispatchEvent(enter))
@@ -2669,6 +2669,32 @@ describe("An invitation's address", () => {
     return field
   }
   const choice = () => find<HTMLSelectElement>('select', dialog())
+
+  it('can replace an individual Google requirement when correcting a locked invitation to Gmail', async () => {
+    await load()
+    extra.methods.set('anna', 'google')
+    await show()
+    await act(async () => publishDomains([{ ...rule, method: 'microsoft' }]))
+    await edit(false, 'anna@gmail.com')
+    expect(pending).toHaveLength(0)
+    expect(choice().value).toBe('google')
+    await choose(choice(), 'any')
+    expect(dialog().textContent).toContain('anna@gmail.com')
+    expect(dialog().textContent).toContain('password')
+    expect(pending).toHaveLength(0)
+    await click(action('Allow any method'))
+    expect(pending).toMatchObject([
+      {
+        name: 'profiles:update',
+        args: {
+          id: 'anna',
+          patch: { email: 'anna@gmail.com', sign_in_method: 'any' },
+          expected: { email: 'anna@xn--bcher-kva.de', sign_in_method: 'microsoft' },
+        },
+      },
+    ])
+    await act(async () => pending[0].resolve(null))
+  })
 
   it.each([
     ['google', 'Require Google'],

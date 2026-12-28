@@ -520,10 +520,10 @@ function PersonSignIn({
       window.showToast?.('Wait for current sign-in settings and try again.', 'error')
       return
     }
-    if (!required || current !== 'any' || ctx.domains.required(address.email)) return address.save()
+    if (!required || ctx.domains.required(address.email)) return address.save()
     setError('')
     setChange({
-      method: required,
+      method: current === 'any' ? required : current,
       expected: current,
       email,
       pending: true,

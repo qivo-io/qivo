@@ -376,6 +376,8 @@ function authErrorText(
   }
   if (code === 'EMAIL_NOT_VERIFIED') return 'Verify your email first. We sent you a new link.'
   if (code === 'BANNED_USER') return BANNED_TEXT
+  if (code.toUpperCase() === 'STATE_MISMATCH')
+    return 'This sign-in attempt expired or couldn’t be verified. Sign in again or reopen your invitation.'
   if (code.toUpperCase() === 'EMAIL_DOES_NOT_MATCH')
     return 'That Microsoft account uses a different email. Choose the account shown here.'
   if (code.toUpperCase() === 'UNABLE_TO_LINK_ACCOUNT')
@@ -521,13 +523,7 @@ export function AuthGate() {
   )
   // the first organization's name, typed and not created yet
   useUnsaved(phase === 'noProfile' && !!orgName.trim() && !created)
-  /* The pressed button, so focus can be handed back to it when the call
-     fails: disabling it drops focus to <body>, and the message then renders
-     somewhere focus is not. */
-  const btns: Record<'azure' | 'google', React.RefObject<HTMLButtonElement | null>> = {
-    azure: useRef<HTMLButtonElement>(null),
-    google: useRef<HTMLButtonElement>(null),
-  }
+  const signInButtons = useRef(new Map<string, HTMLButtonElement>())
 
   /* Every entry point must record the login because load() uses it to
      decide whether the address still needs verification. */
@@ -1277,13 +1273,6 @@ export function AuthGate() {
     [],
   )
 
-  /* Gives focus back to `provider`'s button, which lost it when it was
-     disabled, unless the person has put focus somewhere else meanwhile. */
-  function focusIfLost(provider: 'azure' | 'google') {
-    const active = document.activeElement
-    if (!active || active === document.body) btns[provider].current?.focus()
-  }
-
   /* Ends the provider sign-in this browser started and has not finished,
      also one that a reload or a new window lost track of. Its return must
      sign nobody in once the person has chosen another way, so the browser
@@ -1431,6 +1420,15 @@ export function AuthGate() {
      swallows it). */
   async function social(provider: 'azure' | 'google', work?: WorkMethod, orgId?: string) {
     if (oauth || busy) return
+    function focusButton() {
+      const buttons = signInButtons.current
+      const button = buttons.get(orgId ?? provider) ?? buttons.get(provider)
+      button?.focus()
+    }
+    function focusIfLost() {
+      const active = document.activeElement
+      if (!active || active === document.body) focusButton()
+    }
     // A connection page whose address holds no signed request can connect
     // nothing, so it says so before a trip to the provider.
     clearMessages()
@@ -1462,7 +1460,7 @@ export function AuthGate() {
           setOauth('')
           showError('Sign-in failed. Try again.', 'oauth')
         })
-        btns[provider].current?.focus()
+        focusButton()
         return
       }
       if (work && !linkMicrosoft && phase === 'workSignIn') {
@@ -1515,7 +1513,7 @@ export function AuthGate() {
           setOauth('')
           setWaiting(provider)
         })
-        focusIfLost(provider)
+        focusIfLost()
         /* The shell drops a return that comes after its 10 minutes and tells
            the window nothing, so the window stops waiting by itself. It says
            so on a form with the provider buttons, not on a reset form. */
@@ -1533,7 +1531,7 @@ export function AuthGate() {
             if (work && !linkMicrosoft && !invitation) setRetryWork({ method: work, requiredOrgId })
             showError(work ? EXPIRED_TEXT : 'Sign-in failed. Try again.', 'oauth')
           })
-          focusIfLost(provider)
+          focusIfLost()
         }, PROVIDER_SIGN_IN_MS)
       }
     } catch (error) {
@@ -1566,7 +1564,7 @@ export function AuthGate() {
         else if (unanswered) showError(UNANSWERED_TEXT, 'oauth')
         else showError('Sign-in failed. Try again.', 'oauth', detail)
       })
-      btns[provider].current?.focus()
+      focusButton()
     }
   }
 
@@ -2406,7 +2404,11 @@ export function AuthGate() {
   ) => (
     <Button
       type="button"
-      ref={btns[provider]}
+      ref={(button) => {
+        const key = orgId ?? provider
+        if (button) signInButtons.current.set(key, button)
+        else signInButtons.current.delete(key)
+      }}
       variant="provider"
       size="lg"
       /* The hook says `azure` while the label says Microsoft, on purpose:
@@ -2501,9 +2503,12 @@ export function AuthGate() {
                 variant="ghost"
                 disabled={!!oauth || signOutPending}
                 onClick={() => {
-                  leaveProviderSignIn()
-                  setRetryWork(null)
-                  clearMessages()
+                  if (waiting) leaveProviderSignIn()
+                  flushSync(() => {
+                    setRetryWork(null)
+                    clearMessages()
+                  })
+                  signInButtons.current.get(selected[0].org_id)?.focus()
                 }}
               >
                 View all required sign-ins

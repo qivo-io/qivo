@@ -16683,17 +16683,16 @@ const PLANNER = {
     // Deactivation alone has its own door, which an admin can still use while
     // billing has paused editing. Every other change, reactivation included,
     // goes through update.
-    // a field sent with the value the page showed changes nothing the
-    // person chose, such as active: true for someone shown active, so it
-    // goes unsent and unchecked, and cannot undo a change someone else made
-    // to it
     for (const key of ['org_role', 'active', 'email', 'can_create_projects'] as const)
       if (key in wire && (wire[key] ?? null) === (shownRow[key] ?? null)) delete wire[key]
     if (
       patch.signInMethod &&
       (wire.email !== undefined || patch.signInMethod !== shown.signInMethod)
-    )
+    ) {
       wire.sign_in_method = patch.signInMethod
+      // The field check compares only submitted keys. A method change must target the same recipient.
+      if (wire.email === undefined && shown.email) wire.email = shown.email
+    }
     const deactivateOnly = wire.active === false && Object.keys(wire).length === 1
     if (deactivateOnly)
       void send(api.profiles.deactivate, { org_id: shown.orgId, id }, view, fieldSendOptions(save))

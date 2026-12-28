@@ -51,6 +51,7 @@ import { markBillingMembershipChanged } from './lib/billableUsers'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
 import { asciiEmail, cleanEmail } from './lib/email'
+import { vOrgRole } from './lib/enums'
 import {
   notFound,
   platformAction,
@@ -63,7 +64,12 @@ import {
 import { limitedEmail } from './lib/limitRules'
 import { LIMITS } from './lib/limits'
 import { named } from './lib/nameKey'
-import { type SignInMethod, vSignInMethod } from './lib/signInPolicy'
+import {
+  type SignInMethod,
+  signInRequirement,
+  vSignInMethod,
+  vWorkMethod,
+} from './lib/signInPolicy'
 import { audit, operatorEmail } from './model/admin'
 import {
   assignOrganizationPlan,
@@ -358,6 +364,16 @@ const editFields = {
   name: v.string(),
   email: v.string(),
   sign_in_method: v.optional(vSignInMethod),
+  expected: v.optional(
+    v.object({
+      name: v.string(),
+      email: v.union(v.string(), v.null()),
+      org_role: vOrgRole,
+      sign_in_method: vSignInMethod,
+      original_domain_method: v.optional(vWorkMethod),
+      new_domain_method: v.optional(vWorkMethod),
+    }),
+  ),
 }
 
 export const updateInvite = internalMutation({
@@ -370,6 +386,18 @@ export const updateInvite = internalMutation({
       seat.auth_user_id === undefined &&
       seat.active &&
       seat.org_role !== 'guest', notFound('invitation not found'))
+    const { expected } = a
+    const changed =
+      'The invitation or sign-in settings changed. Reload the page and check the invitation before editing it again.'
+    if (
+      expected &&
+      (expected.name !== seat.name ||
+        expected.email !== (seat.email ?? null) ||
+        expected.org_role !== seat.org_role ||
+        expected.sign_in_method !== (seat.sign_in_method ?? 'any'))
+    ) {
+      throw rule(changed)
+    }
     const name = cleanName(a.name)
     assertNameShape(name)
     const typed = normalizeEmail(a.email)
@@ -380,6 +408,19 @@ export const updateInvite = internalMutation({
       asciiEmail(typed) === seat.email
         ? seat.email
         : limitedEmail(typed, `${typed} is not an email address.`)
+    if (expected) {
+      const { org_id } = seat
+      const [original, next] = await Promise.all([
+        signInRequirement(ctx, { org_id, email: seat.email }),
+        signInRequirement(ctx, { org_id, email }),
+      ])
+      if (
+        (expected.original_domain_method ?? 'any') !== original.method ||
+        (expected.new_domain_method ?? 'any') !== next.method
+      ) {
+        throw rule(changed)
+      }
+    }
     const patch: Partial<Doc<'profiles'>> = {}
     if (name !== seat.name) {
       Object.assign(patch, named(name))

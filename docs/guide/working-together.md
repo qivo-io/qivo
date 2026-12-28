@@ -42,9 +42,10 @@ did not go out; hover it for the reason. When Qivo cannot check whether the
 email went out, the seat says **couldn't check invitation** and the page
 offers **Try again**. While an invitation is pending, an admin can correct
 the address or change an unlocked sign-in method. When an address moves
-from a domain with a rule to one without, any individual work requirement
-applies again. If there was none, you can keep the previous domain's method
-or choose another one before sending. To allow passwords on a work invitation, choose
+from a domain with a rule to one without, Qivo asks you to confirm the
+sign-in method for the new address. It selects the person's individual
+work requirement if they have one, or the previous domain's method otherwise.
+You can change it before sending. To allow passwords on a work invitation, choose
 **Any method** and confirm with **Allow any method**. Qivo sends one new
 invitation with the updated address and method.
 

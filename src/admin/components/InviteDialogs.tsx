@@ -948,12 +948,20 @@ export function EditInviteDialog({
         if (conflictMessage(result)) return
       }
       unchanged()
-      await editInvite(
-        member.profile_id,
-        cleanedName,
-        cleanedEmail,
-        methodChanged || allowAny ? method : undefined,
-      )
+      await editInvite({
+        profile_id: member.profile_id,
+        name: cleanedName,
+        email: cleanedEmail,
+        sign_in_method: methodChanged || allowAny ? method : undefined,
+        expected: {
+          name: member.name,
+          email: member.email,
+          org_role: member.org_role,
+          sign_in_method: initialMethod,
+          original_domain_method: originalRule,
+          new_domain_method: required,
+        },
+      })
       await onSaved()
     } catch (cause) {
       setError(errorText(cause))

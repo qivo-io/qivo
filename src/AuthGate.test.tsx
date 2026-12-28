@@ -711,6 +711,22 @@ describe('required organization sign-in', () => {
     },
   )
 
+  it('returns focus to the selected Microsoft sign-in when it cannot start', async () => {
+    signIn()
+    backend.answers['identity:requiredSignIns'] = () => [
+      { ...requirement, org_id: 'studio', org_name: 'Studio' },
+      requirement,
+    ]
+    auth.social.mockRejectedValueOnce(new TypeError())
+    await render()
+    await act(async () =>
+      container.querySelectorAll<HTMLButtonElement>('[data-oauth-azure]').item(1).click(),
+    )
+    expect(container.querySelectorAll('h1 bdi')).toHaveLength(1)
+    expect(container.querySelector('h1 bdi')?.textContent).toBe(invitation.org_name)
+    expect(document.activeElement).toBe(button('Sign in with Microsoft'))
+  })
+
   it('lets a blocked member choose another organization after a Microsoft refusal', async () => {
     signIn()
     auth.signOutIfHeld.mockClear()
@@ -724,9 +740,12 @@ describe('required organization sign-in', () => {
     )
     await returnFromProvider('refused')
     expect(container.querySelector('h1 bdi')?.textContent).toBe(invitation.org_name)
-    await act(async () => button('View all required sign-ins').click())
+    const all = button('View all required sign-ins')
+    all.focus()
+    await act(async () => all.click())
     expect(container.querySelector('[role="alert"]')).toBeNull()
     expect(container.querySelectorAll('h1 bdi')).toHaveLength(2)
+    expect(container.querySelectorAll('[data-oauth-azure]')).toContain(document.activeElement)
     await press('[data-oauth-azure]')
     expect(auth.social).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -734,6 +753,53 @@ describe('required organization sign-in', () => {
       }),
     )
     expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+  })
+
+  it('leaves a sign-in started in another tab intact when showing all organizations', async () => {
+    signIn()
+    backend.answers['identity:requiredSignIns'] = () => [
+      requirement,
+      { ...requirement, org_id: 'studio', org_name: 'Studio' },
+    ]
+    await render()
+    await press('[data-oauth-azure]')
+    await returnFromProvider('cancel')
+    const other = new URL(startProviderSignIn(location.href, 'azure', 'linkMicrosoft'))
+    await act(async () => button('View all required sign-ins').click())
+    expect(container.querySelectorAll('h1 bdi')).toHaveLength(2)
+    expect(claimProviderReturn(other.searchParams.get(SIGN_IN_PARAM))).toBe('ours')
+  })
+
+  it('explains an expired provider return without an identifier or company context', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    startProviderSignIn(location.href, 'google', 'google', undefined, requirement.org_id, {
+      org_name: invitation.org_name,
+      email: invitation.email,
+    })
+    vi.advanceTimersByTime(11 * 60_000)
+    history.replaceState(null, '', '/app?error=state_mismatch')
+    const { authClient } = await import('./lib/auth')
+    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
+      redeemProviderReturn(authClient, refused),
+    )
+    await render()
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'reopen your invitation',
+    )
+    expect(container.textContent).not.toMatch(/ada@example.com|Northstar Labs|state_mismatch/)
+    expect(field('auth-email')?.value).toBe('')
+  })
+
+  it('returns focus to Google when a sign-in from organization settings fails after sign-out', async () => {
+    history.replaceState(null, '', '/app?work_sign_in=google')
+    openAcme()
+    auth.social.mockRejectedValueOnce(new TypeError())
+    await render()
+    await press('[data-oauth-google]')
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Check your connection',
+    )
+    expect(document.activeElement).toBe(button('Sign in with Google'))
   })
 
   it('keeps the blocked Google target across launch failure and repeated cancellations', async () => {

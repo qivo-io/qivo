@@ -1010,6 +1010,80 @@ describe('one home organization per login', () => {
 })
 
 describe('editInvite', () => {
+  it('refuses a stale name edit without sending an admin invitation back to the old address', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const { org_id, invites } = await op.action(api.adminOrgs.createOrganization, {
+      name: 'Brightwater',
+      people: [BRIGHTWATER[0]],
+    })
+    const { name, email } = BRIGHTWATER[0]
+    const expected = { name, email, org_role: 'admin', sign_in_method: 'any' } as const
+    const profile_id = invites[0].profile_id
+    const letters = stubMail()
+    const corrected = 'elin.strand@brightwater.studio'
+    await op.action(api.adminOrgs.editInvite, { profile_id, name, email: corrected, expected })
+    await expectRefusal(
+      op.action(api.adminOrgs.editInvite, { profile_id, name: 'Elin Berg', email, expected }),
+      'rule',
+      /Reload/,
+    )
+    expect(await seatsOf(t, org_id)).toMatchObject([{ name, email: corrected }])
+    expect(letters().map((letter) => letter.to)).toEqual([[corrected]])
+    expect(await auditFor(t, 'edit_invite')).toHaveLength(1)
+  })
+
+  it('refuses to remove a work requirement that changed since the operator confirmed Any method', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const { org_id, invites } = await op.action(api.adminOrgs.createOrganization, {
+      name: 'Brightwater',
+      sign_in_method: 'google',
+      people: [BRIGHTWATER[0]],
+    })
+    const { name, email } = BRIGHTWATER[0]
+    const edit = { profile_id: invites[0].profile_id, name, email }
+    const expected = { name, email, org_role: 'admin', sign_in_method: 'google' } as const
+    const letters = stubMail()
+    await op.action(api.adminOrgs.editInvite, { ...edit, sign_in_method: 'microsoft', expected })
+    await expectRefusal(
+      op.action(api.adminOrgs.editInvite, { ...edit, sign_in_method: 'any', expected }),
+      'rule',
+      /Reload/,
+    )
+    expect(await seatsOf(t, org_id)).toMatchObject([{ sign_in_method: 'microsoft' }])
+    expect(letters().map((letter) => letter.to)).toEqual([[email]])
+  })
+
+  it('refuses an address correction when the new domain no longer requires the displayed method', async () => {
+    const t = newAuthT()
+    const op = await withOperator(t)
+    const { org_id, invites } = await op.action(api.adminOrgs.createOrganization, {
+      name: 'Brightwater',
+      people: [BRIGHTWATER[0]],
+    })
+    const { name, email } = BRIGHTWATER[0]
+    const letters = stubMail()
+    await expectRefusal(
+      op.action(api.adminOrgs.editInvite, {
+        profile_id: invites[0].profile_id,
+        name,
+        email: 'elin@example.test',
+        expected: {
+          name,
+          email,
+          org_role: 'admin',
+          sign_in_method: 'any',
+          new_domain_method: 'google',
+        },
+      }),
+      'rule',
+      /Reload/,
+    )
+    expect(await seatsOf(t, org_id)).toMatchObject([{ email }])
+    expect(letters()).toEqual([])
+  })
+
   it('requires an explicit Any when correcting an invitation out of a newly protected domain', async () => {
     const t = newAuthT()
     const op = await withOperator(t)
