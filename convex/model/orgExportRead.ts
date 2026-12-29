@@ -22,6 +22,7 @@ import type { PaginationOptions, PaginationResult } from 'convex/server'
 import { getDocumentSize } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
+import { chosenPortrait, defaultPortrait } from '../lib/agentPortraits'
 import { byId, usedMoreThan } from '../lib/db'
 import { DELETED_ITEM_STATES } from '../lib/enums'
 import { notFound } from '../lib/functions'
@@ -305,6 +306,10 @@ export function exportRow(
   delete row.assignee_agent_id
   delete row.reviewer_agent_id
   delete row.agent_picture_version
+  if (section === 'profiles' && 'kind' in doc && doc.kind === 'agent' && 'org_role' in doc) {
+    row.agent_default_portrait = defaultPortrait(doc.id, doc.agent_default_portrait)
+    if (doc.agent_portrait !== undefined) row.agent_portrait = chosenPortrait(doc)
+  }
   // the retired Gravatar setting (schema.ts)
   delete row.gravatar_avatars
   // a task's archive-mark flag is the archive steps' bookkeeping

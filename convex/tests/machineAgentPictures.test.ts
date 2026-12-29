@@ -87,7 +87,7 @@ it('rejects an old Settings save after the agent switches portraits and restores
   const opened = await listed()
   const other = await change({ expected_version: (await read()).version, portrait: 7 })
   const restored = await change({ expected_version: other.picture.version, portrait: 3 })
-  await expectRefusal(settings(opened.picture_version, 12), 'conflict', /Reload the page/)
+  await expectRefusal(settings(opened.picture_version, 21), 'conflict', /Reload the page/)
   expect(await read()).toEqual(restored.picture)
 })
 
@@ -105,7 +105,7 @@ it('refuses another target, mixed or incomplete choices, and malformed versions 
     { portrait: 1 },
     { expected_version: ' ', portrait: 1 },
     { expected_version: 1, portrait: 1 },
-    ...[0, 21, 1.5, '1'].map((portrait) => ({ expected_version, portrait })),
+    ...[0, 6, 9, 10, 12, 13, 31, 1.5, '1'].map((portrait) => ({ expected_version, portrait })),
     [],
     null,
   ]) {

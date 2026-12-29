@@ -342,7 +342,7 @@ describe('organization export', () => {
     expect(row).not.toHaveProperty('gravatar_avatars')
   })
 
-  it('exports an agent’s portrait without the version used to protect picture edits', async () => {
+  it('exports active robot numbers and defaults without the version used to protect picture edits', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const owner = as(t, f.user)
@@ -355,9 +355,16 @@ describe('organization export', () => {
       expected_version: agents[0].picture_version,
       picture: 3,
     })
+    await t.run((ctx) => ctx.db.patch(f.agent._id, { agent_portrait: 13 }))
     const profiles = await sectionRows(t, org_id, 'profiles')
     const agent = profiles.find((row) => row.id === agent_id)
-    expect(agent).toMatchObject({ name: 'Atlas', agent_portrait: 3 })
+    expect(agent).toMatchObject({
+      name: 'Atlas',
+      agent_portrait: 3,
+      agent_default_portrait: agents[0].default_portrait,
+    })
+    const older = profiles.find((row) => row.id === f.agent.id)
+    expect([7, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]).toContain(older?.agent_portrait)
     expect(agent).not.toHaveProperty('agent_picture_version')
   })
 

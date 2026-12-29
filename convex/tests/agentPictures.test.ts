@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { Id } from '../_generated/dataModel'
-import { as, expectRefusal, fileState, newT, withOrg } from './helpers.setup'
+import { byId } from '../lib/db'
+import { as, expectRefusal, fileState, newT, uuid, withOrg } from './helpers.setup'
 import { installTrashTimers, runSteps } from './trash.setup'
 
 installTrashTimers()
@@ -11,6 +12,7 @@ beforeEach(() => {
 })
 
 type Picture = Id<'_storage'> | number | null
+const defaults = [7, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
 
 async function fixture(kind: 'personal' | 'organization' = 'personal') {
   const t = newT({ transactionLimits: true })
@@ -21,7 +23,17 @@ async function fixture(kind: 'personal' | 'organization' = 'personal') {
   const agent_id =
     kind === 'personal'
       ? await owner.mutation(api.personalAgents.create, { org_id, name: 'Proofreader' })
-      : f.agent.id
+      : uuid()
+  if (kind === 'organization') {
+    await admin.mutation(api.profiles.create, {
+      org_id,
+      id: agent_id,
+      name: 'Proofreader',
+      kind: 'agent',
+      org_role: 'user',
+      color: '#50b070',
+    })
+  }
   const editor = kind === 'personal' ? owner : admin
   const upload = { profile_id: agent_id, agent_org_id: org_id, size: 128 }
   const set = (expected_version: string, picture: Picture) =>
@@ -43,15 +55,21 @@ async function fixture(kind: 'personal' | 'organization' = 'personal') {
 it('lets admins choose, upload and reset an organization agent’s picture even after deactivation', async () => {
   const { t, f, admin, owner, org_id, agent_id, face, version, set, upload, file } =
     await fixture('organization')
-  expect(await face()).toMatchObject({
+  const created = await face()
+  expect(defaults).toContain(created.default_portrait)
+  expect(created).toMatchObject({
     avatar: null,
     portrait: null,
     picture_version: expect.any(String),
   })
-  const initial = await version()
-  await set(initial, 7)
+  const initial = created.picture_version!
+  await set(initial, 8)
   const memberView = await face(owner)
-  expect(memberView).toMatchObject({ portrait: 7, avatar: null })
+  expect(memberView).toMatchObject({
+    portrait: 8,
+    avatar: null,
+    default_portrait: created.default_portrait,
+  })
   expect(memberView).not.toHaveProperty('picture_version')
   const chosen = await version()
   await admin.mutation(api.profiles.deactivate, { org_id, id: agent_id })
@@ -65,7 +83,11 @@ it('lets admins choose, upload and reset an organization agent’s picture even 
   ).toMatchObject({ storage_id: id })
   await set(await version(), null)
   await expectRefusal(set(initial, 8), 'conflict')
-  expect(await face(owner)).toMatchObject({ avatar: null, portrait: null })
+  expect(await face(owner)).toMatchObject({
+    avatar: null,
+    portrait: null,
+    default_portrait: created.default_portrait,
+  })
   expect(await fileState(t, id)).toBe('held')
 })
 
@@ -73,7 +95,7 @@ it('restricts organization agent pictures to admins of that writable organizatio
   const { t, f, org_id, admin, owner, agent_id, upload, version, set } =
     await fixture('organization')
   const expected_version = await version()
-  const change = { org_id, agent_id, expected_version, picture: 6 }
+  const change = { org_id, agent_id, expected_version, picture: 21 }
   for (const [caller, org, target] of [
     [owner, org_id, agent_id],
     [as(t, f.otherAdmin), f.otherOrg.id, agent_id],
@@ -95,9 +117,9 @@ it('restricts organization agent pictures to admins of that writable organizatio
   }
   vi.stubEnv('BILLING_ENABLED', 'true')
   await expectRefusal(admin.mutation(api.files.avatarUploadUrl, upload), 'forbidden', /read-only/)
-  await expectRefusal(set(expected_version, 6), 'forbidden', /read-only/)
+  await expectRefusal(set(expected_version, 21), 'forbidden', /read-only/)
   vi.stubEnv('BILLING_ENABLED', 'false')
-  await set(expected_version, 6)
+  await set(expected_version, 21)
   await t.run((ctx) => ctx.db.patch(f.admin._id, { active: false }))
   await expectRefusal(admin.mutation(api.files.avatarUploadUrl, upload), 'not_found')
   await expectRefusal(set(expected_version, 7), 'forbidden')
@@ -119,7 +141,7 @@ it('detects conflicting picture changes between older tabs and the agent picker'
   })
   await expectRefusal(set(uploaded, 4), 'conflict')
   expect(await fileState(t, first)).toBe('held')
-  await set(await version(), 12)
+  await set(await version(), 30)
   const storage_id = await file()
   await expectRefusal(
     admin.mutation(api.files.setAvatar, { profile_id, storage_id, expected }),
@@ -129,7 +151,7 @@ it('detects conflicting picture changes between older tabs and the agent picker'
     admin.mutation(api.files.clearAvatar, { profile_id, expected: { avatar_storage_id: first } }),
     'conflict',
   )
-  expect(await face()).toMatchObject({ portrait: 12, avatar: null })
+  expect(await face()).toMatchObject({ portrait: 30, avatar: null })
   await set(await version(), null)
   await expectRefusal(
     admin.mutation(api.files.setAvatar, { profile_id, storage_id, expected }),
@@ -138,9 +160,13 @@ it('detects conflicting picture changes between older tabs and the agent picker'
 })
 
 it('keeps Settings and history on the same personal agent through preset, upload and reset', async () => {
-  const { t, f, owner, agent_id, upload, set, listed, version, face, file } = await fixture()
-  const identity = { id: agent_id, name: 'Proofreader' }
-  expect(await listed()).toMatchObject({ ...identity, avatar: null, portrait: null })
+  const { t, f, owner, org_id, agent_id, upload, set, listed, version, face, file } =
+    await fixture()
+  const created = await listed()
+  expect(defaults).toContain(created.default_portrait)
+  expect(created).toMatchObject({ id: agent_id, name: 'Proofreader', avatar: null, portrait: null })
+  const identity = { id: agent_id, name: 'Editor', default_portrait: created.default_portrait }
+  await owner.mutation(api.personalAgents.rename, { org_id, agent_id, name: identity.name })
   await set(await version(), 1)
   await set(await version(), 20)
   expect(await listed()).toMatchObject({ ...identity, avatar: null, portrait: 20 })
@@ -162,6 +188,24 @@ it('keeps Settings and history on the same personal agent through preset, upload
   expect(await face()).toMatchObject({ ...identity, avatar: null, portrait: 4 })
   await set(await version(), null)
   expect(await listed()).toMatchObject({ ...identity, avatar: null, portrait: null })
+})
+
+it('replaces a removed portrait consistently and preserves the old default on reset', async () => {
+  const { t, agent_id, listed, face, set } = await fixture()
+  await t.run(async (ctx) => {
+    const agent = await byId(ctx, 'profiles', agent_id)
+    await ctx.db.patch(agent!._id, { agent_default_portrait: undefined, agent_portrait: 6 })
+  })
+  const settings = await listed()
+  expect(defaults).toContain(settings.portrait)
+  expect(settings).not.toHaveProperty('default_portrait')
+  const history = await face()
+  expect(history.portrait).toBe(settings.portrait)
+  expect(history).not.toHaveProperty('default_portrait')
+  await set(settings.picture_version, null)
+  const reset = await listed()
+  expect(reset).toMatchObject({ avatar: null, portrait: null })
+  expect(reset).not.toHaveProperty('default_portrait')
 })
 
 it('refuses stale changes across resets, presets and uploads without releasing the newer picture', async () => {
@@ -192,7 +236,7 @@ it('refuses stale changes across resets, presets and uploads without releasing t
 it('rejects invalid portraits, disallowed files and pictures already used by another profile', async () => {
   const { f, owner, file, set, listed, version } = await fixture()
   const start = await version()
-  for (const n of [0, 21, 1.5]) await expectRefusal(set(start, n), 'rule')
+  for (const n of [0, 6, 9, 10, 12, 13, 31, 1.5]) await expectRefusal(set(start, n), 'rule')
   await expectRefusal(set(start, await file('image/svg+xml')), 'rule', /PNG/)
   await expectRefusal(set(start, await file('image/png', 2_097_153)), 'rule', /2/)
   const used = await file()

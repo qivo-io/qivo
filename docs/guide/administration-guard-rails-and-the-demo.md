@@ -81,9 +81,9 @@ and fingerprint before you confirm. Revoking the key also ends its task
 event subscriptions. Other keys keep working. Agent and key names, like
 personal token names, allow up to 80 characters.
 
-Qivo picks one of 20 robots at random for each new organization agent.
+Qivo picks one of 11 robots at random for each new organization agent.
 As an organization admin, select the agent's picture in **Organization → Users**
-to open **Agent picture**. Choose a robot or use **Upload image**.
+to open **Agent picture**. Choose from 25 robots or use **Upload image**.
 **Use default** brings back the agent's original robot. Check the preview
 and choose **Save**.
 

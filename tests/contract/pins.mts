@@ -1,7 +1,7 @@
 import { expect } from 'vitest'
 
-export const SHA_TOOLS_LEGACY = 'b5f828cd85a82959c62c4a17f81bc9dd4ef87cc30ba31172e37bb4859f39c9f2'
-export const SHA_TOOLS_MODERN = '41d3d9ab8a2c70928e00f60095e6c2b11be74aba2b9b4a24ddc03e402f7fb27b'
+export const SHA_TOOLS_LEGACY = 'f944a7cb8bfc8612893fb5473dfc714815e0d1250390b8f15dbe2142e3af49db'
+export const SHA_TOOLS_MODERN = '59f9f24e0ee15f9fc8e2d1b85e5f23cb39370add352ef1db5671314c2bb359f5'
 
 export const INSTRUCTIONS = [
   'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',

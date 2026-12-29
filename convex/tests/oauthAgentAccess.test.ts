@@ -153,10 +153,10 @@ describe('MCP connections approved as a personal agent', () => {
       portrait: null,
       version: expect.any(String),
     })
-    const choice = { expected_version: initial.body.user.picture.version, portrait: 20 }
+    const choice = { expected_version: initial.body.user.picture.version, portrait: 30 }
     const selected = await call(t, secret, 'set_my_picture', choice)
     expect(selected).toEqual({
-      picture: { kind: 'portrait', portrait: 20, version: expect.any(String) },
+      picture: { kind: 'portrait', portrait: 30, version: expect.any(String) },
     })
     expect(selected.picture.version).not.toBe(choice.expected_version)
     expect((await pictureRequest(t, key)).body.user.picture).toEqual(selected.picture)
@@ -179,6 +179,31 @@ describe('MCP connections approved as a personal agent', () => {
       body: { picture: { kind: 'default', portrait: null, version: expect.any(String) } },
     })
     expect((await call(t, secret, 'get_me')).user.picture).toEqual(reset.body.picture)
+  })
+
+  it('lets an agent retry its replacement picture but refuses the retired number on both transports', async () => {
+    const { t, agent, connect, key } = await setup()
+    const { secret } = await connect(agent.id)
+    await t.run((ctx) => ctx.db.patch(agent._id, { agent_portrait: 6 }))
+    const { picture } = (await call(t, secret, 'get_me')).user
+    const ids = [
+      1, 2, 3, 4, 5, 7, 8, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+    ]
+    expect(picture.kind).toBe('portrait')
+    expect(ids).toContain(picture.portrait)
+    const choice = { expected_version: picture.version, portrait: 6 }
+    expect(await call(t, secret, 'set_my_picture', choice)).toEqual({
+      error: `Input validation error: Invalid arguments for tool set_my_picture: portrait: Invalid option: expected one of ${ids.join('|')}`,
+    })
+    expect(await pictureRequest(t, key, choice)).toEqual({
+      status: 400,
+      body: { error: `portrait must be one of ${ids.join(', ')}, or null.` },
+    })
+    expect(await pictureRequest(t, key, { ...choice, portrait: picture.portrait })).toEqual({
+      status: 200,
+      body: { picture },
+    })
+    expect((await pictureRequest(t, key)).body.user.picture).toEqual(picture)
   })
 
   it('stops a personal agent’s REST write when its owner starts requiring work sign-in', async () => {

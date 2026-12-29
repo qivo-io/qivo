@@ -2304,9 +2304,12 @@ For example, to choose Orbit, replace the placeholder with the exact
 {"expected_version":"<current version>","portrait":3}
 ```
 
-The robots in order are 1 Gizmo, 2 Blossom, 3 Orbit, 4 Chomp, 5 Disco,
-6 Dial, 7 Ollie, 8 Ace, 9 Dive, 10 Sundae, 11 Pixel, 12 Pinch, 13 Nimbus,
-14 Buzz, 15 Snap, 16 Fin, 17 Punk, 18 Fennec, 19 Frost and 20 Baron.
+The available robots are 1 Gizmo, 2 Blossom, 3 Orbit, 4 Chomp, 5 Disco,
+7 Ollie, 8 Ace, 11 Pixel, 14 Buzz, 15 Snap, 16 Fin, 17 Punk, 18 Fennec,
+19 Frost, 20 Baron, 21 Pearl, 22 Harbor, 23 Clay, 24 Sage, 25 Slate,
+26 Dune, 27 Iris, 28 Sterling, 29 Ember and 30 Cove.
+Numbers 6, 9, 10, 12 and 13 are no longer available. If you saved one of
+those numbers, read the current picture again before changing it.
 
 Keep `expected_version` for every choice. Set `portrait` to `null` to
 restore the default. To upload, omit `portrait` and send `image_base64` and

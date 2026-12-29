@@ -3,6 +3,7 @@ import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server'
 import { agentPictureVersion } from './lib/agentPicture'
+import { chosenPortrait, newAgentPortrait } from './lib/agentPortraits'
 import { AVATAR_COLORS, shownAvatarColor } from './lib/avatarColors'
 import { byId, insertUnique } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
@@ -74,7 +75,10 @@ export const list = orgQuery({
           color: shownAvatarColor(agent.color),
           initials: agent.initials,
           avatar: agent.avatar_storage_id ?? null,
-          portrait: agent.agent_portrait ?? null,
+          portrait: chosenPortrait(agent),
+          ...(agent.agent_default_portrait !== undefined && {
+            default_portrait: agent.agent_default_portrait,
+          }),
           picture_version: agentPictureVersion(agent),
           keys: (await unrevokedKeys(ctx, agent)).map((key) => ({
             id: key.id,
@@ -111,6 +115,7 @@ export async function createPersonalAgent(ctx: MutationCtx, profile: Profile, na
       color,
       active: true,
       kind: 'agent',
+      agent_default_portrait: newAgentPortrait(id),
       org_role: 'user',
       message_retention_days: DEFAULT_MESSAGE_RETENTION_DAYS,
       created_at: now,

@@ -20,30 +20,36 @@ export const AVATAR_COLORS = [
   '#0E7490',
 ] as const
 
-export const portraitNames = [
-  'Gizmo',
-  'Blossom',
-  'Orbit',
-  'Chomp',
-  'Disco',
-  'Dial',
-  'Ollie',
-  'Ace',
-  'Dive',
-  'Sundae',
-  'Pixel',
-  'Pinch',
-  'Nimbus',
-  'Buzz',
-  'Snap',
-  'Fin',
-  'Punk',
-  'Fennec',
-  'Frost',
-  'Baron',
+export const agentPortraits = [
+  { id: 1, name: 'Gizmo' },
+  { id: 2, name: 'Blossom' },
+  { id: 3, name: 'Orbit' },
+  { id: 4, name: 'Chomp' },
+  { id: 5, name: 'Disco' },
+  { id: 7, name: 'Ollie' },
+  { id: 8, name: 'Ace' },
+  { id: 11, name: 'Pixel' },
+  { id: 14, name: 'Buzz' },
+  { id: 15, name: 'Snap' },
+  { id: 16, name: 'Fin' },
+  { id: 17, name: 'Punk' },
+  { id: 18, name: 'Fennec' },
+  { id: 19, name: 'Frost' },
+  { id: 20, name: 'Baron' },
+  { id: 21, name: 'Pearl' },
+  { id: 22, name: 'Harbor' },
+  { id: 23, name: 'Clay' },
+  { id: 24, name: 'Sage' },
+  { id: 25, name: 'Slate' },
+  { id: 26, name: 'Dune' },
+  { id: 27, name: 'Iris' },
+  { id: 28, name: 'Sterling' },
+  { id: 29, name: 'Ember' },
+  { id: 30, name: 'Cove' },
 ] as const
 
-export const AGENT_PORTRAIT_COUNT = portraitNames.length
+export const agentPortraitIds: readonly number[] = agentPortraits.map(({ id }) => id)
+export const defaultPortraitIds = [7, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30] as const
 
 /** The gray a read sends in place of a stored color that breaks the rule. */
 const FALLBACK_AVATAR_COLOR = '#8A8F98'

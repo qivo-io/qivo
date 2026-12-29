@@ -90,7 +90,11 @@ function Picker({
   )
 }
 
-async function show(readOnly = false, picture = agent, fallback?: () => HTMLElement | null) {
+async function show(
+  readOnly = false,
+  picture: PictureEdit['agent'] = agent,
+  fallback?: () => HTMLElement | null,
+) {
   await act(async () => {
     root.render(
       <TooltipProvider>
@@ -116,15 +120,20 @@ function button(name: string) {
 }
 const press = async (name: string) => act(async () => button(name).click())
 
-it('previews all 20 choices, guards a pending save and keeps a refused choice for retry', async () => {
+it('offers the active robots in order and keeps the selected ID through a refused save and retry', async () => {
   await show()
   await press(trigger)
-  expect(dialog()?.querySelectorAll('button[aria-label^="Choose "]')).toHaveLength(20)
+  const choices = dialog()!.querySelectorAll('button[aria-label^="Choose "] img')
+  const ids = '01 02 03 04 05 07 08 11 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30'
+  expect(Array.from(choices, (img) => img.getAttribute('src'))).toEqual(
+    ids.split(' ').map((id) => `/agent-portraits/${id}.webp`),
+  )
   expect(button('Choose Blossom').getAttribute('aria-pressed')).toBe('true')
   expect(button('Save').disabled).toBe(true)
-  await press('Choose Baron')
+  await press('Choose Cove')
   await show(false, { ...agent, picture_version: 'restored-version' })
-  expect(preview()).toBe('/agent-portraits/20.webp')
+  expect(preview()).toBe('/agent-portraits/30.webp')
+  expect(dialog()?.querySelector('img')?.alt).toBe('Cove')
   expect(button(trigger).querySelector('img')?.getAttribute('src')).toBe('/agent-portraits/02.webp')
   expect(writes()).toEqual([])
 
@@ -140,15 +149,15 @@ it('previews all 20 choices, guards a pending save and keeps a refused choice fo
   expect(document.activeElement?.matches(':disabled')).toBe(false)
   const change = [
     'files:setAgentPicture',
-    { org_id: org, agent_id: 'atlas', expected_version: 'opening-version', picture: 20 },
+    { org_id: org, agent_id: 'atlas', expected_version: 'opening-version', picture: 30 },
   ]
   expect(writes()).toEqual([change])
   await press('Cancel')
   await press('Choose Gizmo')
-  expect(preview()).toBe('/agent-portraits/20.webp')
+  expect(preview()).toBe('/agent-portraits/30.webp')
   await act(async () => refuse(new ConvexError({ code: 'rule', message: 'try again.' })))
   expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe('Try again.')
-  expect(button('Choose Baron').getAttribute('aria-pressed')).toBe('true')
+  expect(button('Choose Cove').getAttribute('aria-pressed')).toBe('true')
   expect(reload).not.toHaveBeenCalled()
   await press('Save')
   expect(writes()).toEqual([change, change])
@@ -175,8 +184,8 @@ it('focuses Retry if reloading after a save replaces the agent list with an erro
   })
 })
 
-it('discards a cancelled choice and resets a previous upload to the default on save', async () => {
-  await show(false, { ...agent, avatar: 'previous-image', portrait: null })
+it('discards a cancelled choice and resets an upload to the assigned default on save', async () => {
+  await show(false, { ...agent, avatar: 'previous-image', portrait: null, default_portrait: 24 })
   await press(trigger)
   await press('Choose Orbit')
   await press('Cancel')
@@ -184,7 +193,8 @@ it('discards a cancelled choice and resets a previous upload to the default on s
   expect(dialog()?.querySelector('[aria-pressed="true"]')).toBeNull()
   expect(button('Save').disabled).toBe(true)
   await press('Use default')
-  expect(dialog()?.querySelector('[aria-pressed="true"] img')?.getAttribute('src')).toBe(preview())
+  expect(preview()).toBe('/agent-portraits/24.webp')
+  expect(button('Choose Sage').getAttribute('aria-pressed')).toBe('true')
   await press('Save')
   expect(writes()).toEqual([
     [

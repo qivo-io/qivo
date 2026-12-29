@@ -6,7 +6,7 @@ import type { Id } from '../../convex/_generated/dataModel'
 import type { PersonFaceRow } from '../../convex/model/peopleSettings'
 import type { Whole } from './guard/liveDouble.setup'
 import { peopleSettingsStandIn } from './peopleSettingsStandIn.setup'
-import type { PersonView } from './viewModels'
+import { type PersonView, shapeUser } from './viewModels'
 
 type Snapshot = Whole
 type Minted = FunctionReturnType<typeof api.files.mintUrls>
@@ -230,6 +230,29 @@ describe('uploaded profile pictures through the planner store', () => {
     vi.unstubAllGlobals()
   })
 
+  it('replaces retired robot pictures on raw profiles while preserving other defaults', () => {
+    const agent: Snapshot['profiles'][number] = {
+      id: 'relay',
+      org_id: snap.orgs[0].id,
+      name: 'Relay',
+      initials: 'R',
+      color: '#335577',
+      org_role: 'user',
+      active: true,
+      kind: 'agent',
+      created_at: NOW.toISOString(),
+    }
+    const picture = (profile: Snapshot['profiles'][number]) =>
+      shapeUser(profile, [], [], null, false).avatarUrl
+    const replacement = /^\/agent-portraits\/(07|2[1-9]|30)\.webp$/
+    expect(picture(agent)).toBe('/agent-portraits/11.webp')
+    expect(picture({ ...agent, agent_portrait: 6 })).toMatch(replacement)
+    expect(picture({ ...agent, agent_default_portrait: 27 })).toBe('/agent-portraits/27.webp')
+    const retired = { ...agent, id: '7301c508-52e6-40eb-be5a-5528ffc02316' }
+    expect(picture(retired)).toMatch(replacement)
+    expect(picture({ ...retired, agent_portrait: 20 })).toBe('/agent-portraits/20.webp')
+  })
+
   it('shares an agent’s picture between Settings and history outside the workspace', async () => {
     const org = snap.orgs[0].id
     const id = '7301c508-52e6-40eb-be5a-5528ffc02316'
@@ -238,6 +261,7 @@ describe('uploaded profile pictures through the planner store', () => {
       kind: 'agent',
       org_role: 'user',
       personal_owner_id: snap.myProfileIds[0],
+      default_portrait: 29,
       name: 'Proofreader',
       initials: 'P',
       active: true,
@@ -247,7 +271,12 @@ describe('uploaded profile pictures through the planner store', () => {
       plannable_hours: null,
       color: '#335577',
     }
-    const organization = { ...personal, id: 'relay', personal_owner_id: undefined }
+    const organization = {
+      ...personal,
+      id: 'relay',
+      personal_owner_id: undefined,
+      default_portrait: undefined,
+    }
     faces = [personal, organization]
     await store.initStore()
     store.P.namePeople(
@@ -257,10 +286,10 @@ describe('uploaded profile pictures through the planner store', () => {
     await vi.advanceTimersByTimeAsync(20)
     const picture = () => pictureOf(store.P.person(id, org))
     const original = picture()
-    expect(original).toMatch(/^\/agent-portraits\/(0[1-9]|1\d|20)\.webp$/)
+    expect(original).toBe('/agent-portraits/29.webp')
     const orgPicture = () => pictureOf(store.P.person(organization.id, org))
     const orgDefault = orgPicture()
-    expect(orgDefault).toMatch(/^\/agent-portraits\/(0[1-9]|1\d|20)\.webp$/)
+    expect(orgDefault).toBe('/agent-portraits/11.webp')
     faces = [
       { ...personal, portrait: 3, picture_version: 'chosen' },
       { ...organization, portrait: 4, sample_avatar: 'atlas' },
@@ -270,7 +299,13 @@ describe('uploaded profile pictures through the planner store', () => {
     expect(picture()).toBe('/agent-portraits/03.webp')
     expect(orgPicture()).toBe('/agent-portraits/04.webp')
     const opened = store.P.agentPicture(id)!
-    expect(opened).toEqual({ id, avatar: null, portrait: 3, picture_version: 'chosen' })
+    expect(opened).toEqual({
+      id,
+      avatar: null,
+      portrait: 3,
+      default_portrait: 29,
+      picture_version: 'chosen',
+    })
     expect(mint).not.toHaveBeenCalled()
     faces = [
       { ...personal, avatar: 'picture-version', picture_version: 'upload' },
@@ -290,8 +325,10 @@ describe('uploaded profile pictures through the planner store', () => {
       id,
       avatar: null,
       portrait: null,
+      default_portrait: 29,
       picture_version: 'reset',
     })
+    expect(store.P.agentPictureUrl(store.P.agentPicture(id)!)).toBe(original)
   })
 
   it('publishes ready portraits without waiting for another portrait to decode', async () => {

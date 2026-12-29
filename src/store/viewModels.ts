@@ -44,7 +44,12 @@ export const shapeUser = (
   avatarUrl: u.avatar_storage_id
     ? avatarUrl
     : u.kind === 'agent'
-      ? agentPortraitUrl(u.id, u.agent_portrait, sampleAvatarUrl(u.sample_avatar))
+      ? agentPortraitUrl(
+          u.id,
+          u.agent_portrait,
+          sampleAvatarUrl(u.sample_avatar),
+          u.agent_default_portrait,
+        )
       : sampleAvatarUrl(u.sample_avatar),
   sampleAvatar: !!u.sample_avatar && !u.avatar_storage_id && !u.agent_portrait,
   // Team memberships receive each team's explicit project grants.
@@ -187,7 +192,12 @@ export const personOfFace = (
   picture: face.avatar
     ? pictureUrl
     : face.kind === 'agent'
-      ? agentPortraitUrl(face.id, face.portrait, sampleAvatarUrl(face.sample_avatar ?? undefined))
+      ? agentPortraitUrl(
+          face.id,
+          face.portrait,
+          sampleAvatarUrl(face.sample_avatar ?? undefined),
+          face.default_portrait,
+        )
       : sampleAvatarUrl(face.sample_avatar ?? undefined),
   avatar: face.avatar,
   sample: !face.avatar && !face.portrait && !!face.sample_avatar,

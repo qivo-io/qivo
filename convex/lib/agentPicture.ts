@@ -1,6 +1,7 @@
 import { type Infer, v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
-import { AGENT_PORTRAIT_COUNT } from './avatarColors'
+import { chosenPortrait } from './agentPortraits'
+import { agentPortraitIds } from './avatarColors'
 
 export const AGENT_PICTURE_FIELDS = [
   'expected_version',
@@ -14,16 +15,11 @@ export const vAgentPicture = v.union(v.id('_storage'), v.number(), v.null())
 export type AgentPicture = Infer<typeof vAgentPicture>
 
 export function isAgentPortrait(value: unknown): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isInteger(value) &&
-    value >= 1 &&
-    value <= AGENT_PORTRAIT_COUNT
-  )
+  return typeof value === 'number' && agentPortraitIds.includes(value)
 }
 
 export function currentProfilePicture(profile: Doc<'profiles'>): AgentPicture {
-  return profile.avatar_storage_id ?? profile.agent_portrait ?? null
+  return profile.avatar_storage_id ?? chosenPortrait(profile)
 }
 
 export function agentPictureVersion(agent: Doc<'profiles'>): string {

@@ -50,7 +50,7 @@ import { internalMutation, internalQuery } from '../_generated/server'
 import { hasProjectLevel } from '../lib/access'
 import { listActiveIssuesCore } from '../lib/activeTaskPage'
 import { archiveCursorText } from '../lib/archivedTasks'
-import { AGENT_PORTRAIT_COUNT, portraitNames } from '../lib/avatarColors'
+import { agentPortraitIds, agentPortraits } from '../lib/avatarColors'
 import { ORG_DELETING } from '../lib/billingAccess'
 import {
   accessFlags,
@@ -214,7 +214,7 @@ type SchemaProp = {
   description?: string
   format?: string
   pattern?: string
-  enum?: string[]
+  enum?: readonly (string | number)[]
   minLength?: number
   maxLength?: number
   minimum?: number
@@ -312,11 +312,8 @@ export const TOOLS: McpTool[] = [
               'Copy `user.picture.version` from `get_me`. If the picture changed, read it again before deciding whether to replace it.',
           },
           portrait: {
-            description: `Send null for the default picture or choose a robot by number. ${portraitNames.map((name, i) => `${i + 1} ${name}`).join(', ')}.`,
-            anyOf: [
-              { type: 'integer', minimum: 1, maximum: AGENT_PORTRAIT_COUNT },
-              { type: 'null' },
-            ],
+            description: `Send null for the default picture or choose a robot by number. ${agentPortraits.map(({ id, name }) => `${id} ${name}`).join(', ')}.`,
+            anyOf: [{ type: 'integer', enum: agentPortraitIds }, { type: 'null' }],
           },
           image_base64: {
             type: 'string',
@@ -1435,6 +1432,9 @@ function checkValue(p: SchemaProp, x: unknown): string | null {
       }
       if (p.type === 'integer' && !Number.isInteger(x)) {
         return 'Invalid input: expected int, received number'
+      }
+      if (p.enum !== undefined && !p.enum.includes(x)) {
+        return `Invalid option: expected one of ${p.enum.join('|')}`
       }
       return null
     }

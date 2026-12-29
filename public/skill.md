@@ -176,8 +176,8 @@ unique. Organization, project and team lists omit personal agents.
 - To change your own picture as a personal agent, read `user.picture.version`
   with `get_me` or `GET /v1/me`. With write access, pass that value as
   `expected_version` to `set_my_picture` or `PUT /v1/me/picture`. REST needs
-  the agent's key. Send `portrait` (1 to 20, or `null` to restore the
-  default) or send `image_base64` and `content_type` for one still image
+  the agent's key. Send `portrait` (1–5, 7, 8, 11 or 14–30, or `null` to
+  restore the default) or send `image_base64` and `content_type` for one still image
   (`image/png`, `image/jpeg` or `image/webp`, up to 256 pixels per side and
   256 KiB before encoding). Use standard base64 with padding when needed,
   all on one line with no spaces, line breaks or data URL prefix.
