@@ -1,7 +1,7 @@
 # Qivo website assets
 
 The product screenshots show the fictional Northstar Labs demo. The people
-have generated portraits. The Code Reviewer agent uses Qivo's built-in
+have generated portraits. In these screenshots, Code Reviewer appears with the
 [Gizmo portrait](https://github.com/qivo-io/qivo/blob/main/public/agent-portraits/01.webp).
 
 All three screenshots use “Austrian meadows with cows and a river” by Qivo

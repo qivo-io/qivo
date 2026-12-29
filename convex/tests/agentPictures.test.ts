@@ -269,7 +269,8 @@ it('refuses stale changes across resets, presets and uploads without releasing t
 it('rejects invalid portraits, disallowed files and pictures already used by another profile', async () => {
   const { f, owner, file, set, listed, version } = await fixture()
   const start = await version()
-  for (const n of [0, 6, 9, 10, 12, 13, 31, 1.5]) await expectRefusal(set(start, n), 'rule')
+  for (const n of [6, 9, 10, 12, 13]) await expectRefusal(set(start, n), 'rule', /Reload the page/)
+  for (const n of [0, 31, 1.5]) await expectRefusal(set(start, n), 'rule')
   await expectRefusal(set(start, await file('image/svg+xml')), 'rule', /PNG/)
   await expectRefusal(set(start, await file('image/png', 2_097_153)), 'rule', /2/)
   const used = await file()

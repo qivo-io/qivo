@@ -383,7 +383,7 @@ export async function changeAgentPicture(
   caller: 'settings' | 'agent',
 ): Promise<AgentPictureJson> {
   if (typeof picture === 'number' && !isAgentPortrait(picture))
-    throw rule('choose a picture from the available portraits')
+    throw rule('That robot is unavailable. Reload the page and choose another picture.')
   const current = currentProfilePicture(agent)
   if (picture === current) return agentPictureJson(agent)
   const stale = expectedVersion !== agentPictureVersion(agent)
