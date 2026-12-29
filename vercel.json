@@ -23,6 +23,11 @@
     }
   ],
   "rewrites": [
+    { "source": "/agent-portraits/06.webp", "destination": "/agent-portraits/26.webp" },
+    { "source": "/agent-portraits/09.webp", "destination": "/agent-portraits/22.webp" },
+    { "source": "/agent-portraits/10.webp", "destination": "/agent-portraits/21.webp" },
+    { "source": "/agent-portraits/12.webp", "destination": "/agent-portraits/29.webp" },
+    { "source": "/agent-portraits/13.webp", "destination": "/agent-portraits/30.webp" },
     {
       "source": "/app",
       "destination": "/app.html"

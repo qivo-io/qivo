@@ -1908,37 +1908,40 @@ describe('the picture editor', () => {
 
   it('keeps the opening version during a concurrent picture change and restores the sample on reset', async () => {
     await load()
-    const atlasSample = '/agent-portraits/01.webp'
+    const atlasSample = '/agent-portraits/21.webp'
     const atlas = snap.profiles.find((p) => p.id === 'atlas')!
     atlas.sample_avatar = 'atlas'
     atlas.agent_picture_version = 'first'
     await show()
+    const openingVersion = store.P.agentPicture('atlas')!.picture_version
+    expect(openingVersion).not.toBe('first')
     expect(picture()).toBe(atlasSample)
     await click(find(trigger))
     expect(preview()).toBe(atlasSample)
-    expect(pictureButton('Choose Gizmo').getAttribute('aria-pressed')).toBe('true')
+    expect(pictureButton('Choose Pearl').getAttribute('aria-pressed')).toBe('true')
     await press('Choose Orbit')
-    atlas.agent_portrait = 2
+    atlas.agent_portrait = 1
     atlas.agent_picture_version = 'second'
     await act(async () => server.rerun())
     await settle()
-    expect(picture()).toBe('/agent-portraits/02.webp')
+    expect(picture()).toBe('/agent-portraits/01.webp')
     expect(preview()).toBe('/agent-portraits/03.webp')
     await press('Save')
     const write = pending.at(-1)!
     expect(write).toMatchObject({
       name: 'files:setAgentPicture',
-      args: { org_id: me.org_id, agent_id: 'atlas', expected_version: 'first', picture: 3 },
+      args: { org_id: me.org_id, agent_id: 'atlas', expected_version: openingVersion, picture: 3 },
     })
     const message = 'This agent’s picture changed. Reload the page and try again.'
     await act(async () => write.reject(new ConvexError({ code: 'conflict', message })))
     expect(find('[role="dialog"] [role="alert"]', document).textContent).toBe(message)
     await press('Cancel')
     await click(find(trigger))
-    expect(preview()).toBe('/agent-portraits/02.webp')
+    expect(preview()).toBe('/agent-portraits/01.webp')
+    expect(pictureButton('Choose Gizmo').getAttribute('aria-pressed')).toBe('true')
     await press('Use default')
     expect(preview()).toBe(atlasSample)
-    expect(pictureButton('Choose Gizmo').getAttribute('aria-pressed')).toBe('true')
+    expect(pictureButton('Choose Pearl').getAttribute('aria-pressed')).toBe('true')
     await press('Save')
     const reset = pending.at(-1)!
     expect(reset.args).toEqual({

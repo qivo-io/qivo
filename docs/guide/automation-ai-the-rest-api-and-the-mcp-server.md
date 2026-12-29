@@ -82,16 +82,17 @@ listen for [task events](#automatic-task-events).
 
 Open **Settings → Account → MCP access → Personal agents**.
 To create an agent here, choose **Add agent**, enter an **Agent name**
-and choose **Add agent**. Qivo picks a robot at random for each new
+and choose **Add agent**. Qivo picks one of 11 robots at random for each new
 personal agent.
 
 - Select the agent's **name** to see its **Connected apps** and
   **Manual keys**. To stop one connection, choose **Delete** beside it.
   Here you can also **Rename** or **Retire** the agent.
-- Select its **picture** to open **Agent picture**. Pick one of 20 robots
+- Select its **picture** to open **Agent picture**. Pick one of 25 robots
   or use **Upload image** to choose a PNG, JPEG, WebP or GIF. **Use default**
-  brings back the original robot. Check the preview, especially for an
-  animated image. **Save** uses the still picture shown in the preview.
+  restores the agent's default picture. If the original robot is no longer
+  available, Qivo shows its replacement. Check the preview, especially for
+  an animated image. **Save** uses the still picture shown in the preview.
   Qivo removes details such as the camera's location from the image file.
 
 You can also ask a personal agent with write access to change its own

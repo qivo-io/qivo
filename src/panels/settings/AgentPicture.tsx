@@ -10,12 +10,13 @@ import {
 import { Icon } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { defaultPortrait, portraitUrl } from '@/lib/agentPortraits'
+import { portraitUrl } from '@/lib/agentPortraits'
 import { useFocusWhenGone } from '@/lib/focusWhenGone'
 import { AVATAR_TYPES, avatarImage } from '@/lib/images'
-import { portraitNames } from '@/lib/portraitNames'
 import { cn } from '@/lib/utils'
 import { P, type AgentPicture as SavedAgentPicture } from '@/store/planner'
+import { defaultPortrait, resolvePortrait } from '../../../convex/lib/agentPortraits'
+import { agentPortraits } from '../../../convex/lib/avatarColors'
 import { ModalShell } from '../Modals'
 import type { AgentAccess } from './useAgentAccess'
 
@@ -122,19 +123,23 @@ export function AgentPictureDialog({
   const uploadButton = useRef<HTMLButtonElement>(null)
   const retryButton = useRef<HTMLButtonElement>(null)
   const notice = useRef<HTMLParagraphElement>(null)
-  const original = agent.avatar ? undefined : (agent.portrait ?? null)
+  const original = agent.avatar
+    ? undefined
+    : agent.portrait == null
+      ? null
+      : resolvePortrait(agent.portrait)
   const [choice, setChoice] = useState<number | null | File | undefined>(original)
   const [upload, setUpload] = useState<Upload>()
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const fallback = agent.sampleUrl
-    ? portraitNames.findIndex((_, i) => portraitUrl(i + 1) === agent.sampleUrl) + 1
-    : defaultPortrait(agent.id)
-  const selected = choice === null ? fallback : typeof choice === 'number' ? choice : undefined
+    ? agentPortraits.find(({ id }) => portraitUrl(id) === agent.sampleUrl)?.id
+    : defaultPortrait(agent.id, agent.default_portrait)
+  const selected = agentPortraits.find(({ id }) => id === (choice === null ? fallback : choice))
   const file = choice instanceof File ? choice : undefined
   const preview =
-    upload?.url ?? (selected ? portraitUrl(selected) : choice === null ? agent.sampleUrl : null)
+    upload?.url ?? (selected ? portraitUrl(selected.id) : choice === null ? agent.sampleUrl : null)
   const previewLabel = upload ? 'Upload preview' : 'Default picture'
   const disabled = busy || access.state === 'readOnly' || access.state === 'unavailable'
   const canSave =
@@ -243,7 +248,7 @@ export function AgentPictureDialog({
               <img
                 key={preview}
                 src={preview}
-                alt={selected ? portraitNames[selected - 1] : previewLabel}
+                alt={selected?.name ?? previewLabel}
                 className="size-full rounded-[inherit] object-cover"
                 onLoad={() => upload && setLoaded(true)}
                 onError={() => {
@@ -310,12 +315,11 @@ export function AgentPictureDialog({
           </p>
         )}
         <div className="grid grid-cols-5 gap-2">
-          {portraitNames.map((name, index) => {
-            const id = index + 1
-            const active = selected === id
+          {agentPortraits.map(({ id, name }) => {
+            const active = selected?.id === id
             return (
               <Button
-                key={name}
+                key={id}
                 type="button"
                 variant="unstyled"
                 noTooltip

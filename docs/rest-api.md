@@ -586,7 +586,7 @@ cannot make this change (`403`). The organization must allow changes.
 
 Send exactly one choice alongside `expected_version`.
 
-- Set `portrait` to an integer from 1 to 20 to choose a robot.
+- Set `portrait` to one of the robot numbers listed below.
 - Set `portrait` to `null` to restore the agent's default robot.
 - For an upload, omit `portrait` and supply `image_base64` and `content_type`
   (`image/png`, `image/jpeg` or `image/webp`). Use standard base64 with padding
@@ -595,9 +595,12 @@ Send exactly one choice alongside `expected_version`.
   Qivo removes embedded metadata such as camera location before saving.
   Invalid requests return `400`.
 
-The robots in order are 1 Gizmo, 2 Blossom, 3 Orbit, 4 Chomp, 5 Disco,
-6 Dial, 7 Ollie, 8 Ace, 9 Dive, 10 Sundae, 11 Pixel, 12 Pinch, 13 Nimbus,
-14 Buzz, 15 Snap, 16 Fin, 17 Punk, 18 Fennec, 19 Frost and 20 Baron.
+The available robots are 1 Gizmo, 2 Blossom, 3 Orbit, 4 Chomp, 5 Disco,
+7 Ollie, 8 Ace, 11 Pixel, 14 Buzz, 15 Snap, 16 Fin, 17 Punk, 18 Fennec,
+19 Frost, 20 Baron, 21 Pearl, 22 Harbor, 23 Clay, 24 Sage, 25 Slate,
+26 Dune, 27 Iris, 28 Sterling, 29 Ember and 30 Cove.
+Numbers 6, 9, 10, 12 and 13 are no longer available. If you saved one of
+those numbers, read the current picture again before changing it.
 
 A successful request returns the saved picture, for example
 `{"picture":{"kind":"portrait","portrait":3,"version":"<new version>"}}`.

@@ -50,6 +50,8 @@
 
 import { ConvexError, compareValues } from 'convex/values'
 import type { InviteDeliveryRow } from '../../convex/invites'
+import { agentPictureVersion } from '../../convex/lib/agentPicture'
+import { chosenPortrait } from '../../convex/lib/agentPortraits'
 import { BY_IDS_MAX, LIMITS, LIST_BATCH, overText } from '../../convex/lib/limits'
 import { nameKey } from '../../convex/lib/nameKey'
 import { canCreateProjects } from '../../convex/lib/projectCreators'
@@ -329,20 +331,26 @@ export function peopleSettingsStandIn(
     const rows: PersonFaceRow[] = []
     for (const id of new Set(ids)) {
       const p = people.find((row) => row.id === id)
-      if (p)
-        rows.push({
-          ...personRow(p),
-          color: p.color,
-          initials: p.initials,
-          avatar: p.avatar_storage_id ?? null,
-          ...(p.kind === 'agent' &&
-            p.personal_owner_id === undefined && {
-              portrait: p.agent_portrait ?? null,
-              ...(admin && { picture_version: p.agent_picture_version ?? `initial:${p.id}` }),
-            }),
-          sample_avatar: p.sample_avatar ?? null,
-          plannable_hours: p.plannable_hours ?? null,
-        })
+      if (!p) continue
+      const owner =
+        p.kind === 'agent' && p.personal_owner_id !== undefined
+          ? people.find((row) => row.id === p.personal_owner_id && row.kind === 'person')
+          : undefined
+      const orgAgent = p.kind === 'agent' && p.personal_owner_id === undefined
+      const showVersion = orgAgent ? admin : owner?.id === me.id
+      rows.push({
+        ...personRow(p),
+        color: p.color,
+        initials: p.initials,
+        avatar: p.avatar_storage_id ?? null,
+        ...(owner && { personal_owner_id: owner.id, personal_owner_name: owner.name }),
+        ...((orgAgent || owner) && { portrait: chosenPortrait(p) }),
+        ...(p.kind === 'agent' &&
+          p.agent_default_portrait !== undefined && { default_portrait: p.agent_default_portrait }),
+        ...(showVersion && { picture_version: agentPictureVersion(p) }),
+        sample_avatar: p.sample_avatar ?? null,
+        plannable_hours: p.plannable_hours ?? null,
+      })
     }
     return { rows }
   }

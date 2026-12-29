@@ -44,6 +44,7 @@ import { type Infer, v } from 'convex/values'
 import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
+import { newAgentPortrait } from './lib/agentPortraits'
 import { markBillingMembershipChanged } from './lib/billableUsers'
 import { assertNewRowId, byId, insertUnique } from './lib/db'
 import { isDemoDeployment, refuseDemoFeature, requireActiveDemo } from './lib/demo'
@@ -226,6 +227,7 @@ export const create = adminMutation({
         org_role: args.org_role,
         active: true,
         kind: args.kind,
+        ...(isAgent && { agent_default_portrait: newAgentPortrait(args.id) }),
         // (kind='agent') = (hours is null), 0103
         plannable_hours: isAgent ? undefined : (hours ?? org.default_plannable_hours),
         message_retention_days: await inheritedRetention(ctx, { email }),

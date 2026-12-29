@@ -50,7 +50,7 @@ import { internalMutation, internalQuery } from '../_generated/server'
 import { hasProjectLevel } from '../lib/access'
 import { listActiveIssuesCore } from '../lib/activeTaskPage'
 import { archiveCursorText } from '../lib/archivedTasks'
-import { AGENT_PORTRAIT_COUNT, portraitNames } from '../lib/avatarColors'
+import { agentPortraitIds, agentPortraits } from '../lib/avatarColors'
 import { ORG_DELETING } from '../lib/billingAccess'
 import {
   accessFlags,
@@ -312,9 +312,9 @@ export const TOOLS: McpTool[] = [
               'Copy `user.picture.version` from `get_me`. If the picture changed, read it again before deciding whether to replace it.',
           },
           portrait: {
-            description: `Send null for the default picture or choose a robot by number. ${portraitNames.map((name, i) => `${i + 1} ${name}`).join(', ')}.`,
+            description: `Send null for the default picture or choose a robot by number. ${agentPortraits.map(({ id, name }) => `${id} ${name}`).join(', ')}.`,
             anyOf: [
-              { type: 'integer', minimum: 1, maximum: AGENT_PORTRAIT_COUNT },
+              { type: 'integer', minimum: 1, maximum: Math.max(...agentPortraitIds) },
               { type: 'null' },
             ],
           },

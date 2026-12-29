@@ -11,7 +11,7 @@ import {
   PERSONAL_AGENT_ONLY,
 } from '../lib/agentPicture'
 import { agentPictureBlob } from '../lib/agentPictureImage'
-import { AGENT_PORTRAIT_COUNT } from '../lib/avatarColors'
+import { agentPortraitIds } from '../lib/avatarColors'
 import { badRequest, forbidden } from '../lib/functions'
 import { storeThenAttach } from './records'
 import { conflictRetrying, vPrincipal } from './registry'
@@ -29,7 +29,7 @@ function pictureFields(input: unknown, personalAgent: boolean) {
   if ('portrait' in fields && !('image_base64' in fields) && !('content_type' in fields)) {
     if (portrait === null) return { expected_version, portrait: null }
     if (!isAgentPortrait(portrait))
-      throw badRequest(`portrait must be an integer from 1 to ${AGENT_PORTRAIT_COUNT}, or null.`)
+      throw badRequest(`portrait must be one of ${agentPortraitIds.join(', ')}, or null.`)
     return { expected_version, portrait }
   }
   if (

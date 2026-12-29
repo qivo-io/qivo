@@ -136,6 +136,15 @@ const HOSTS = [
 ]
 
 describe('one deployment serves the website and the application', () => {
+  it('serves the replacement robots to older tabs that request retired picture URLs', () => {
+    for (const [old, current] of Object.entries({ '06': 26, '09': 22, 10: 21, 12: 29, 13: 30 })) {
+      const path = `/agent-portraits/${current}.webp`
+      expect(route(config, 'qivo.io', `/agent-portraits/${old}.webp`).file).toBe(path)
+      expect(existsSync(new URL(`../public${path}`, import.meta.url))).toBe(true)
+    }
+    expect(route(config, 'qivo.io', '/agent-portraits/31.webp').status).toBe(404)
+  })
+
   it.each(HOSTS)('serves website pages, app routes and deployed files on %s', (host) => {
     for (const [path, served] of Object.entries(WEBSITE_PATHS))
       expect(route(config, host, path).file, path).toBe(served)

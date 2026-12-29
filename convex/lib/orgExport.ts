@@ -1,5 +1,5 @@
 import { type Infer, type Value, v } from 'convex/values'
-import { AGENT_PORTRAIT_COUNT } from './avatarColors'
+import { agentPortraits } from './avatarColors'
 import type { StoredTable } from './enums'
 
 /* The live sections of an organization export, which the export job reads
@@ -146,9 +146,10 @@ export const JOB_ORDER: readonly JobSection[] = [
 ]
 
 const PICTURE_FIELDS = `In data/profiles/, avatar_storage_id identifies an uploaded picture.
-For an agent, agent_portrait is the number of the chosen robot (1 to ${AGENT_PORTRAIT_COUNT}).
-An agent with neither field uses its default robot, or its sample portrait
-if it has one in sample_avatar.`
+For an agent, agent_portrait identifies a chosen robot. Without an upload
+or a choice, an agent uses sample_avatar if present, otherwise its default
+robot (agent_default_portrait).
+Robot numbers: ${agentPortraits.map(({ id, name }) => `${id} ${name}`).join(', ')}.`
 
 /** What a format 4 archive leaves out. */
 const JOB_EXCLUSIONS = [

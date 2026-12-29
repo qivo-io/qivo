@@ -7415,6 +7415,7 @@ export type AgentPicture = {
   id: string
   avatar: string | null
   portrait: number | null
+  default_portrait?: number
   picture_version: string
   sampleUrl?: string | null
 }
@@ -15900,19 +15901,20 @@ const PLANNER = {
   agentPicture: (id: string): AgentPicture | undefined => {
     const known = profileCache.look(id, HOME_ORG)
     if (known.state !== 'face' || !known.face.picture_version) return
-    const { avatar, portrait, picture_version, sample_avatar } = known.face
+    const { avatar, portrait, default_portrait, picture_version, sample_avatar } = known.face
     return {
       id,
       avatar,
       portrait: portrait ?? null,
+      ...(default_portrait !== undefined && { default_portrait }),
       picture_version,
       ...(sample_avatar && { sampleUrl: sampleAvatarUrl(sample_avatar) }),
     }
   },
-  agentPictureUrl: ({ id, avatar, portrait, sampleUrl }: AgentPicture) =>
+  agentPictureUrl: ({ id, avatar, portrait, default_portrait, sampleUrl }: AgentPicture) =>
     avatar
       ? avatarSources.url(`avatar:${id}:${avatar}`)
-      : agentPortraitUrl(id, portrait, sampleUrl),
+      : agentPortraitUrl(id, portrait, sampleUrl, default_portrait),
   setAgentPicture: withUpdateBlock(
     async (
       agent: AgentPicture,

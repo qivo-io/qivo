@@ -1592,6 +1592,7 @@ export default defineSchema({
     kind: vProfileKind,
     plannable_hours: v.optional(v.number()), // whole hours; agents have none (0103)
     message_retention_days: v.optional(v.number()), // LIMITS.messageRetention; absent = keep forever
+    agent_default_portrait: v.optional(v.number()),
     agent_portrait: v.optional(v.number()),
     agent_picture_version: v.optional(v.string()),
     avatar_storage_id: v.optional(v.id('_storage')), // replaces avatar_path

@@ -77,7 +77,9 @@ export const get = orgQuery({
  * id and a profile of another organization are left out, a definite answer,
  * since each was looked up. More than BY_IDS_MAX (100) ids are refused
  * (model/peopleSettings.ts peopleByIdsOf). Any active seat of the
- * organization reads it. Agents carry their chosen `portrait` or null.
+ * organization reads it. Agents carry their chosen `portrait` (or its
+ * replacement if retired), null for none, and `default_portrait` if one was
+ * assigned at creation.
  * Only the organization agent's admins or the personal agent's owner see
  * `picture_version`. A personal agent also names its owner in this
  * organization, including after retirement. A report in qivo-internal

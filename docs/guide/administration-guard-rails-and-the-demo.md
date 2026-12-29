@@ -81,11 +81,12 @@ and fingerprint before you confirm. Revoking the key also ends its task
 event subscriptions. Other keys keep working. Agent and key names, like
 personal token names, allow up to 80 characters.
 
-Qivo picks one of 20 robots at random for each new organization agent.
+Qivo picks one of 11 robots at random for each new organization agent.
 As an organization admin, select the agent's picture in **Organization → Users**
-to open **Agent picture**. Choose a robot or use **Upload image**.
-**Use default** brings back the agent's original robot. Check the preview
-and choose **Save**.
+to open **Agent picture**. Choose from 25 robots or use **Upload image**.
+**Use default** restores the agent's default picture. If the original robot
+is no longer available, Qivo shows its replacement. Check the preview and
+choose **Save**.
 
 An agent's row shows its newest active key's fingerprint, read when the page
 opens, and its keys load when you open them. Both are read again when you
@@ -121,7 +122,7 @@ agent rate limits, budgets or queues. One agent key works with both REST and
 MCP ([Automation and AI](./automation-ai-the-rest-api-and-the-mcp-server.md)).
 
 The Northstar Labs demo includes eight fictional people and an organization
-agent named **Code Reviewer**. Its default picture is **Gizmo**, the orange robot.
+agent named **Code Reviewer**. Its default picture is **Pearl**, the white robot.
 The Luma Sensor, Luma Cloud and Pilot & Launch projects contain planned work,
 reviews, comments and archived tasks. Nora is the organization admin. Her
 teams' shares give her **User** on every project, so she works on all of

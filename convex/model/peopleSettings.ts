@@ -35,6 +35,7 @@
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { agentPictureVersion } from '../lib/agentPicture'
+import { chosenPortrait } from '../lib/agentPortraits'
 import { byId } from '../lib/db'
 import type { GrantLevel } from '../lib/enums'
 import { badRequest, forbidden, notFound, require } from '../lib/functions'
@@ -140,16 +141,18 @@ export type PersonSettingsAnswer =
 /** A person row with the face the workspace paints for every seat today,
  * the avatar color (gray for an older non-hex value, model/people.ts
  * shownAvatarColor), the stored initials, the uploaded picture's storage id
- * (`avatar`, null for none), which keys the app's image cache, the chosen
- * agent portrait and the picture version for the personal agent's owner or
- * the organization agent's admins, the demo's sample portrait (`sample_avatar`,
- * null for none), and the plannable hours as stored (null for an agent and for a
- * seat that stores none, which plans the organization's default), the
+ * (`avatar`, null for none), which keys the app's image cache, the current
+ * agent portrait and any default assigned at creation, the picture version
+ * for the personal agent's owner or the organization agent's admins,
+ * the demo's sample portrait (`sample_avatar`, null for none), and the
+ * plannable hours as stored (null for an agent and for a seat that stores
+ * none, which plans the organization's default), the
  * fields the workspace's people part sent every seat before it was removed
  * (people.byIds). */
 export type PersonFaceRow = PersonRow & {
   personal_owner_name?: string
   portrait?: number | null
+  default_portrait?: number
   picture_version?: string
   color: string
   initials: string
@@ -367,11 +370,13 @@ export async function peopleByIdsOf(
           : null
       const personal = owner?.kind === 'person' && owner.org_id === me.org_id
       const orgAgent = p.kind === 'agent' && p.personal_owner_id === undefined
+      const default_portrait = p.kind === 'agent' ? p.agent_default_portrait : undefined
       const showVersion = orgAgent ? me.org_role === 'admin' : personal && owner.id === me.id
       return {
         ...personRow(p),
         ...(personal && { personal_owner_id: owner.id, personal_owner_name: owner.name }),
-        ...((orgAgent || personal) && { portrait: p.agent_portrait ?? null }),
+        ...((orgAgent || personal) && { portrait: chosenPortrait(p) }),
+        ...(default_portrait !== undefined && { default_portrait }),
         ...(showVersion && { picture_version: agentPictureVersion(p) }),
         color: shownAvatarColor(p.color),
         initials: p.initials,
