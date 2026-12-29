@@ -244,12 +244,15 @@ describe('uploaded profile pictures through the planner store', () => {
     }
     const picture = (profile: Snapshot['profiles'][number]) =>
       shapeUser(profile, [], [], null, false).avatarUrl
-    const replacement = /^\/agent-portraits\/(07|2[1-9]|30)\.webp$/
     expect(picture(agent)).toBe('/agent-portraits/11.webp')
-    expect(picture({ ...agent, agent_portrait: 6 })).toMatch(replacement)
+    for (const [old, current] of Object.entries({ 6: 26, 9: 22, 10: 21, 12: 29, 13: 30 })) {
+      expect(picture({ ...agent, agent_portrait: Number(old) })).toBe(
+        `/agent-portraits/${current}.webp`,
+      )
+    }
     expect(picture({ ...agent, agent_default_portrait: 27 })).toBe('/agent-portraits/27.webp')
     const retired = { ...agent, id: '7301c508-52e6-40eb-be5a-5528ffc02316' }
-    expect(picture(retired)).toMatch(replacement)
+    expect(picture(retired)).toBe('/agent-portraits/21.webp')
     expect(picture({ ...retired, agent_portrait: 20 })).toBe('/agent-portraits/20.webp')
   })
 

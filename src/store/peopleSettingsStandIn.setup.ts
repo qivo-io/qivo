@@ -50,6 +50,7 @@
 
 import { ConvexError, compareValues } from 'convex/values'
 import type { InviteDeliveryRow } from '../../convex/invites'
+import { agentPictureVersion } from '../../convex/lib/agentPicture'
 import { chosenPortrait } from '../../convex/lib/agentPortraits'
 import { BY_IDS_MAX, LIMITS, LIST_BATCH, overText } from '../../convex/lib/limits'
 import { nameKey } from '../../convex/lib/nameKey'
@@ -346,7 +347,7 @@ export function peopleSettingsStandIn(
         ...((orgAgent || owner) && { portrait: chosenPortrait(p) }),
         ...(p.kind === 'agent' &&
           p.agent_default_portrait !== undefined && { default_portrait: p.agent_default_portrait }),
-        ...(showVersion && { picture_version: p.agent_picture_version ?? `initial:${p.id}` }),
+        ...(showVersion && { picture_version: agentPictureVersion(p) }),
         sample_avatar: p.sample_avatar ?? null,
         plannable_hours: p.plannable_hours ?? null,
       })

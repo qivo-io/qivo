@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { Id } from '../_generated/dataModel'
 import { byId } from '../lib/db'
-import { as, expectRefusal, fileState, newT, uuid, withOrg } from './helpers.setup'
+import { as, expectRefusal, fileState, newT, plantSeat, uuid, withOrg } from './helpers.setup'
 import { installTrashTimers, runSteps } from './trash.setup'
 
 installTrashTimers()
@@ -192,12 +192,18 @@ it('keeps Settings and history on the same personal agent through preset, upload
 
 it('replaces a removed portrait consistently and preserves the old default on reset', async () => {
   const { t, agent_id, listed, face, set } = await fixture()
+  const previous = uuid()
   await t.run(async (ctx) => {
     const agent = await byId(ctx, 'profiles', agent_id)
-    await ctx.db.patch(agent!._id, { agent_default_portrait: undefined, agent_portrait: 6 })
+    await ctx.db.patch(agent!._id, {
+      agent_default_portrait: undefined,
+      agent_portrait: 6,
+      agent_picture_version: previous,
+    })
   })
   const settings = await listed()
-  expect(defaults).toContain(settings.portrait)
+  await expectRefusal(set(previous, 3), 'conflict')
+  expect(settings.portrait).toBe(26)
   expect(settings).not.toHaveProperty('default_portrait')
   const history = await face()
   expect(history.portrait).toBe(settings.portrait)
@@ -206,6 +212,33 @@ it('replaces a removed portrait consistently and preserves the old default on re
   const reset = await listed()
   expect(reset).toMatchObject({ avatar: null, portrait: null })
   expect(reset).not.toHaveProperty('default_portrait')
+})
+
+it('protects a replaced default from an older tab without invalidating an unchanged picture', async () => {
+  const t = newT()
+  const { org, admin } = await withOrg(t)
+  const editor = as(t, admin)
+  const id = '7301c508-52e6-40eb-be5a-5528ffc02316'
+  const agent = await plantSeat(t, {
+    org_id: org.id,
+    id,
+    kind: 'agent',
+    plannable_hours: undefined,
+  })
+  const earlier = `initial:${id}`
+  const save = (expected_version: string) =>
+    editor.mutation(api.files.setAgentPicture, {
+      org_id: org.id,
+      agent_id: id,
+      expected_version,
+      picture: 3,
+    })
+  await expectRefusal(save(earlier), 'conflict')
+  const selected = uuid()
+  await t.run((ctx) =>
+    ctx.db.patch(agent._id, { agent_portrait: 11, agent_picture_version: selected }),
+  )
+  await save(selected)
 })
 
 it('refuses stale changes across resets, presets and uploads without releasing the newer picture', async () => {

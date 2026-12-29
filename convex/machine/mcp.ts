@@ -214,7 +214,7 @@ type SchemaProp = {
   description?: string
   format?: string
   pattern?: string
-  enum?: readonly (string | number)[]
+  enum?: string[]
   minLength?: number
   maxLength?: number
   minimum?: number
@@ -313,7 +313,10 @@ export const TOOLS: McpTool[] = [
           },
           portrait: {
             description: `Send null for the default picture or choose a robot by number. ${agentPortraits.map(({ id, name }) => `${id} ${name}`).join(', ')}.`,
-            anyOf: [{ type: 'integer', enum: agentPortraitIds }, { type: 'null' }],
+            anyOf: [
+              { type: 'integer', minimum: 1, maximum: Math.max(...agentPortraitIds) },
+              { type: 'null' },
+            ],
           },
           image_base64: {
             type: 'string',
@@ -1432,9 +1435,6 @@ function checkValue(p: SchemaProp, x: unknown): string | null {
       }
       if (p.type === 'integer' && !Number.isInteger(x)) {
         return 'Invalid input: expected int, received number'
-      }
-      if (p.enum !== undefined && !p.enum.includes(x)) {
-        return `Invalid option: expected one of ${p.enum.join('|')}`
       }
       return null
     }

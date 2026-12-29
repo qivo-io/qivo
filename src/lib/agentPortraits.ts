@@ -10,6 +10,6 @@ export function agentPortraitUrl(
   sampleUrl?: string | null,
   assigned?: number,
 ): string {
-  if (portrait != null) return portraitUrl(resolvePortrait(id, portrait))
+  if (portrait != null) return portraitUrl(resolvePortrait(portrait))
   return sampleUrl ?? portraitUrl(defaultPortrait(id, assigned))
 }

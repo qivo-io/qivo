@@ -508,16 +508,13 @@ describe('body shape and leg selection', () => {
     ])
     expect(JSON.stringify(catalogue.result.tools)).not.toMatch(/\bissues?\b|_issues?\b/)
     const picture = catalogue.result.tools.find((tool) => tool.name === 'set_my_picture')
-    const ids = [
-      1, 2, 3, 4, 5, 7, 8, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-    ]
     expect(picture).toMatchObject({
       inputSchema: {
         properties: {
           portrait: {
             description:
               'Send null for the default picture or choose a robot by number. 1 Gizmo, 2 Blossom, 3 Orbit, 4 Chomp, 5 Disco, 7 Ollie, 8 Ace, 11 Pixel, 14 Buzz, 15 Snap, 16 Fin, 17 Punk, 18 Fennec, 19 Frost, 20 Baron, 21 Pearl, 22 Harbor, 23 Clay, 24 Sage, 25 Slate, 26 Dune, 27 Iris, 28 Sterling, 29 Ember, 30 Cove.',
-            anyOf: [{ type: 'integer', enum: ids }, { type: 'null' }],
+            anyOf: [{ type: 'integer', minimum: 1, maximum: 30 }, { type: 'null' }],
           },
         },
       },

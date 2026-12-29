@@ -184,16 +184,22 @@ describe('MCP connections approved as a personal agent', () => {
   it('lets an agent retry its replacement picture but refuses the retired number on both transports', async () => {
     const { t, agent, connect, key } = await setup()
     const { secret } = await connect(agent.id)
-    await t.run((ctx) => ctx.db.patch(agent._id, { agent_portrait: 6 }))
+    const previous = uuid()
+    await t.run((ctx) =>
+      ctx.db.patch(agent._id, { agent_portrait: 6, agent_picture_version: previous }),
+    )
     const { picture } = (await call(t, secret, 'get_me')).user
     const ids = [
       1, 2, 3, 4, 5, 7, 8, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
     ]
     expect(picture.kind).toBe('portrait')
-    expect(ids).toContain(picture.portrait)
+    expect(picture.portrait).toBe(26)
+    expect((await pictureRequest(t, key, { expected_version: previous, portrait: 3 })).status).toBe(
+      409,
+    )
     const choice = { expected_version: picture.version, portrait: 6 }
     expect(await call(t, secret, 'set_my_picture', choice)).toEqual({
-      error: `Input validation error: Invalid arguments for tool set_my_picture: portrait: Invalid option: expected one of ${ids.join('|')}`,
+      error: `portrait must be one of ${ids.join(', ')}, or null.`,
     })
     expect(await pictureRequest(t, key, choice)).toEqual({
       status: 400,

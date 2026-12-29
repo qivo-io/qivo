@@ -633,6 +633,10 @@ Personal agents also receive `user.picture` in `get_me`. Refresh the tool
 list to discover [`set_my_picture`](#personal-agent-picture). Existing
 connections keep their access and identity.
 
+Refresh the tool list for the current robot numbers in `set_my_picture`.
+Numbers 21 through 30 are new. Clients that saved 6, 9, 10, 12 or 13
+should read the replacement and its version with `get_me` before editing.
+
 In December 2026 the `set_following` description changed from “Follow a
 task (`following: true`) to receive its updates in your inbox, or stop
 following it” to “Follow a task (`following: true`) or stop following it.”

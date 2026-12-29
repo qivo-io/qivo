@@ -127,7 +127,7 @@ export function AgentPictureDialog({
     ? undefined
     : agent.portrait == null
       ? null
-      : resolvePortrait(agent.id, agent.portrait)
+      : resolvePortrait(agent.portrait)
   const [choice, setChoice] = useState<number | null | File | undefined>(original)
   const [upload, setUpload] = useState<Upload>()
   const [loaded, setLoaded] = useState(false)
