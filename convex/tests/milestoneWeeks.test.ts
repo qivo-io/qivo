@@ -86,10 +86,8 @@ const plant = (t: T, projectId: string, week: string, name = 'Planted') =>
   })
 
 /* The refusal of a week `holder` holds, in `org`'s calendar. */
-const taken = (
-  org: Doc<'organizations'>,
-  holder: { name: string; week: string },
-): string => milestoneWeekTaken(weekPhrase(holder.week, org), holder.name)
+const taken = (org: Doc<'organizations'>, holder: { name: string; week: string }): string =>
+  milestoneWeekTaken(weekPhrase(holder.week, org), holder.name)
 
 /* Expects the weekly rule's refusal for `holder`. */
 async function expectTaken(
