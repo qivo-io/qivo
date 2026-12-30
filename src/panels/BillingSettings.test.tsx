@@ -39,7 +39,7 @@ vi.mock('@/lib/demoMode', () => ({
   get DEMO_MODE() {
     return demo.on
   },
-  WORKSPACE_SIGNUP_URL: 'https://qivo.io/signup',
+  workspaceSignupUrl: () => 'https://qivo.io/signup',
 }))
 // the planner holds no roster here: the page must not need one
 vi.mock('../store/planner', () => ({

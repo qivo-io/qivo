@@ -13,7 +13,7 @@ import { useLanguageAccount } from './i18n/useLanguageAccount'
 import { armConvexAuth, authClient, clearLocalSession } from './lib/auth'
 import { NO_QUERY } from './lib/authSession'
 import { convex } from './lib/convex'
-import { DEMO_ENDED_EVENT, WORKSPACE_SIGNUP_URL } from './lib/demoMode'
+import { DEMO_ENDED_EVENT, workspaceSignupUrl } from './lib/demoMode'
 import {
   DEMO_MARKER_KEY,
   type DemoEnding,
@@ -52,7 +52,7 @@ export function DemoGate() {
   )
   const [error, setError] = useState<ReturnType<typeof startupFailure> | null>(null)
   const [accountId, setAccountId] = useState<string | null>(null)
-  const { signedIn, languageStartup } = useLanguageAccount(accountId)
+  const { signedIn, signupLanguage, languageStartup } = useLanguageAccount(accountId)
   // the demo backend's own sentence for a lost demo (lib/demoSession.ts demoEnding)
   const [refusal, setRefusal] = useState('')
   const [remaining, setRemaining] = useState(0)
@@ -172,13 +172,12 @@ export function DemoGate() {
         ? `/app/${result.orgSlug}`
         : location.pathname
       preloadWorkspacePage(openingPath, location.hash)
+      let authenticatedId: string | undefined
       const [ready] = await demoStartupStep(
         () =>
           Promise.all([
             initStore((id) => {
-              if (cancelled || ended.current) return
-              signedIn(id)
-              setAccountId(id)
+              authenticatedId = id
             }),
             loadWorkspace(),
           ]),
@@ -186,7 +185,9 @@ export function DemoGate() {
       )
       if (cancelled || ended.current) return
       signal.throwIfAborted()
-      if (!ready) throw new DemoSessionEnded('lost')
+      if (!ready || !authenticatedId) throw new DemoSessionEnded('lost')
+      signedIn(authenticatedId, signupLanguage())
+      setAccountId(authenticatedId)
       if (['/', '/app', '/app/'].includes(location.pathname))
         history.replaceState(null, '', `/app/${result.orgSlug}`)
       setPhase('ready')
@@ -217,7 +218,7 @@ export function DemoGate() {
       stopLifecycle.current?.()
       stopLifecycle.current = null
     }
-  }, [attempt, end, signedIn])
+  }, [attempt, end, signedIn, signupLanguage])
 
   useEffect(() => {
     const tick = () => {
@@ -286,7 +287,7 @@ export function DemoGate() {
         <div className="demo-workspace">
           <div data-demo-banner className="demo-banner">
             <span>{t('demoCountdown', { duration: demoCountdown(remaining) })}</span>
-            <a href={WORKSPACE_SIGNUP_URL}>{t('signUp')}</a>
+            <a href={workspaceSignupUrl()}>{t('signUp')}</a>
           </div>
           <div className="demo-workspace-content">
             <Suspense fallback={null}>
@@ -304,11 +305,9 @@ export function DemoGate() {
         <a className="text-xl" href="https://qivo.io">
           <Wordmark />
         </a>
-        {phase !== 'preparing' && (
-          <div className="mt-6">
-            <LanguageSelect />
-          </div>
-        )}
+        <div className="mt-6">
+          <LanguageSelect />
+        </div>
         <div role="status" aria-live="polite" className="mt-6">
           <h1 className="text-lg font-semibold">
             {phase === 'intro'

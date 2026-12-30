@@ -8,6 +8,8 @@ if (lang && lang !== 'en') {
   for (const link of document.links) {
     if (link.href === app || link.href === `${app}#signup`)
       link.setAttribute('href', `/app?lang=${encodeURIComponent(lang)}${link.hash}`)
+    else if (link.href === 'https://demo.qivo.io/')
+      link.setAttribute('href', `https://demo.qivo.io/app?lang=${encodeURIComponent(lang)}`)
   }
 }
 

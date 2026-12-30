@@ -59,7 +59,7 @@ function load({ scrollY = 0, withHeader = true, sidebar = null } = {}) {
   return { header, listeners, scrollTo }
 }
 
-it('passes the page language only to sign-in and signup, keeping the signup fragment', () => {
+it('passes the page language to sign-in, signup and the demo, keeping the signup fragment', () => {
   const other = [
     '/app?next=tasks',
     '/app#board',
@@ -67,7 +67,13 @@ it('passes the page language only to sign-in and signup, keeping the signup frag
     '/#features',
     'https://demo.qivo.io/app',
   ]
-  const original = ['/app', '/app#signup', 'https://preview.qivo.io/app', ...other]
+  const original = [
+    '/app',
+    '/app#signup',
+    'https://preview.qivo.io/app',
+    'https://demo.qivo.io',
+    ...other,
+  ]
   const { window } = new JSDOM(
     `<html lang="en"><body>${original.map((href) => `<a href="${href}"></a>`).join('')}</body></html>`,
     { url: 'https://preview.qivo.io/pricing/?lang=fr' },
@@ -79,7 +85,13 @@ it('passes the page language only to sign-in and signup, keeping the signup frag
 
   document.documentElement.lang = 'de'
   runInNewContext(source, { window, document })
-  expect(links()).toEqual(['/app?lang=de', '/app?lang=de#signup', '/app?lang=de', ...other])
+  expect(links()).toEqual([
+    '/app?lang=de',
+    '/app?lang=de#signup',
+    '/app?lang=de',
+    'https://demo.qivo.io/app?lang=de',
+    ...other,
+  ])
 })
 
 describe('sticky header line', () => {

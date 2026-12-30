@@ -8,7 +8,7 @@ import { LimitedInput, LimitedTextarea } from '../../components/LimitedField'
 import { Icon } from '../../components/qivo'
 import { SettingsField } from '../../components/settingsPage'
 import { useText } from '../../i18n/text'
-import { WORKSPACE_SIGNUP_URL } from '../../lib/demoMode'
+import { workspaceSignupUrl } from '../../lib/demoMode'
 import { type DraftSave, type SavedDraft, TRIMMED, useSavedDraft } from '../../lib/savedDraft'
 import { P } from '../../store/planner'
 
@@ -19,7 +19,7 @@ export function DemoCapabilityNotice({ children }: { children: React.ReactNode }
   return (
     <p className="my-3 max-w-lg text-sm text-muted-foreground">
       {children} {before}
-      <a href={WORKSPACE_SIGNUP_URL} className="underline underline-offset-4">
+      <a href={workspaceSignupUrl()} className="underline underline-offset-4">
         {t('createWorkspace')}
       </a>
       {after}

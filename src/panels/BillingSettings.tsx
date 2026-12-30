@@ -5,7 +5,7 @@ import type { ApiAccessEntry } from '@/lib/apiAccess'
 import { billingDate, billingError, PAYMENT_WAITING } from '@/lib/billingDisplay'
 import { checkoutFailure, clearCheckoutFailure, useWaitingForPayment } from '@/lib/checkoutLanding'
 import { convex } from '@/lib/convex'
-import { DEMO_MODE, WORKSPACE_SIGNUP_URL } from '@/lib/demoMode'
+import { DEMO_MODE, workspaceSignupUrl } from '@/lib/demoMode'
 import { holdUnsaved } from '@/lib/leaveGuard'
 import { useKeptLiveView } from '@/lib/liveView'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
@@ -40,7 +40,7 @@ export function BillingSettings({
           <SettingsField label={t('subscription')}>
             <p className="text-sm text-text-2">
               {before}
-              <a href={WORKSPACE_SIGNUP_URL} className="underline underline-offset-4">
+              <a href={workspaceSignupUrl()} className="underline underline-offset-4">
                 {t('createWorkspace')}
               </a>
               {after}

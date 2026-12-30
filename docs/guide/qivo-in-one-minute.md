@@ -55,17 +55,17 @@ If your organization uses Microsoft and sign-in asks for admin approval, see
 
 ## Private demo
 
-The homepage's **Demo** button opens `demo.qivo.io`. The **Language** menu
-on the welcome page currently offers only English. Select **Create demo
+The homepage's **Demo** button opens `demo.qivo.io`. Select **Create demo
 workspace** for a private copy of Northstar Labs with sample projects, tasks
-and teammates. Qivo signs you in as Nora without an email address or
-password. Opening the welcome page alone creates nothing. The welcome page
-links to the [Privacy notice](/privacy/), which says what Qivo records about
-a demo. Other visitors
-receive separate copies, and sharing a task link does not give them access
-to yours. A bar shows how far Qivo has got with preparing your copy, which
-can take several seconds. If you leave before it is ready, returning in the
-same browser continues where it stopped.
+and teammates. You can use the **Language** menu on the welcome page and
+while Qivo prepares your copy. The public demo currently offers only English.
+Qivo signs you in as Nora without an email address or password. Opening the
+welcome page alone creates nothing. The welcome page links to the
+[Privacy notice](/privacy/), which says what Qivo records about a demo.
+Other visitors receive separate copies, and sharing a task link does not
+give them access to yours. A progress bar shows how much of your copy is
+ready. Preparation can take several seconds. If you leave before it is
+ready, returning in the same browser continues where it stopped.
 
 You can edit the sample work, scheduling and team. Demos start with the Dark
 theme and **Image of the month** as the Canvas background. If no image is

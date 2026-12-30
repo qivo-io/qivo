@@ -1,13 +1,19 @@
 import { DEMO_FILE_BYTES, MIB } from '../../convex/lib/limits'
-import { messages } from '../i18n/text'
+import { currentLocale, messages } from '../i18n/text'
 
 const t = messages('helpers')
 
 // A presentation flag only. Convex independently verifies its deployment mode
 // and the caller's owned, unexpired demo before granting any access.
 export const DEMO_MODE = import.meta.env.VITE_APP_MODE === 'demo'
-export const WORKSPACE_SIGNUP_URL = 'https://qivo.io/app#signup'
 export const DEMO_ENDED_EVENT = 'qivo:demo-ended'
+
+export function workspaceSignupUrl() {
+  const language = currentLocale()
+  const url = new URL('https://qivo.io/app#signup')
+  if (language !== 'en') url.searchParams.set('lang', language)
+  return url.href
+}
 
 /** Ends the loaded demo. `cause` is the refusal that ended it, from which
  * DemoGate shows the ending lib/demoSession.ts demoEnding reads, and the

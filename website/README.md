@@ -34,12 +34,13 @@ Then open the address `vite preview` prints. `/` shows the homepage, and
 sends `/` to the app. The tests run with the rest of the suite:
 `npx vitest run website`.
 
-## Sign-in and signup links
+## Sign-in, signup and demo links
 
 The navigation script reads the page language from `<html lang>`. English
 is the app's default, so English pages keep `/app` and `/app#signup`.
 On a page with `lang="de"`, those links on the same origin become
-`/app?lang=de` and `/app?lang=de#signup`. The app uses this hint when
+`/app?lang=de` and `/app?lang=de#signup`. The demo link opens
+`https://demo.qivo.io/app?lang=de`. The app uses this hint when
 there is no saved language.
 
 ## Rules the build enforces
