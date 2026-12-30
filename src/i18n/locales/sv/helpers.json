@@ -42,6 +42,7 @@
   "billingFailed": "Det gick inte att slutföra faktureringsärendet. Försök igen.",
   "userPrice": "{{price}} per användare och månad",
   "deadline": "{{date}} kl. {{time}}",
+  "deletionReadOnly": "Den här organisationen är skrivskyddad och ska enligt plan tas bort den {{deadline}}. En administratör i organisationen kan exportera organisationens data under Inställningar innan dess.",
   "apiWithoutPeriod": "API-anrop debiteras inte utanför en betald period.",
   "storageWithoutPeriod": "Lagring debiteras inte utanför en betald period.",
   "apiPending": "API-anrop debiteras inte medan förnyelsen väntar på bekräftelse.",

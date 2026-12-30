@@ -42,6 +42,7 @@
   "billingFailed": "請求に関するリクエストを処理できませんでした。もう一度お試しください。",
   "userPrice": "1ユーザーあたり月額{{price}}",
   "deadline": "{{date}} {{time}}",
+  "deletionReadOnly": "この組織は読み取り専用です。{{deadline}}に削除される予定です。それまでに組織の管理者は「設定」から組織のデータをエクスポートできます。",
   "apiWithoutPeriod": "有料期間外は API 呼び出しに料金はかかりません。",
   "storageWithoutPeriod": "有料期間外はストレージに料金はかかりません。",
   "apiPending": "更新の確認を待っている間は、API 呼び出しに料金はかかりません。",

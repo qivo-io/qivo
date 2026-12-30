@@ -42,6 +42,7 @@
   "billingFailed": "Impossible de traiter la demande de facturation. Réessayez.",
   "userPrice": "{{price}} par utilisateur et par mois",
   "deadline": "{{date}} à {{time}}",
+  "deletionReadOnly": "Cette organisation est en lecture seule. La suppression est prévue le {{deadline}}. D’ici là, un administrateur de l’organisation peut exporter ses données dans les Paramètres.",
   "apiWithoutPeriod": "Les appels à l’API ne sont pas facturés en dehors d’une période payante.",
   "storageWithoutPeriod": "Le stockage n’est pas facturé en dehors d’une période payante.",
   "apiPending": "Les appels à l’API ne sont pas facturés tant que le renouvellement n’est pas confirmé.",

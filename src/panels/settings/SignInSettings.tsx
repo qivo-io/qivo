@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useText } from '@/i18n/text'
+import { deletionRefusal } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
 import { convex } from '@/lib/convex'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -25,6 +26,7 @@ import { useUpdateBlocker } from '@/lib/updateSafety'
 import { useWorkSignIn, type WorkMethod } from '@/lib/workSignIn'
 import { api } from '../../../convex/_generated/api'
 import { cleanEmail } from '../../../convex/lib/email'
+import type { Refusal } from '../../../convex/lib/functions'
 import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import { P } from '../../store/planner'
 
@@ -86,7 +88,7 @@ function DomainRequirements({
   const [typed, setTyped] = useState<string>()
   const [change, setChange] = useState<Change>()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | { key: 'signInSaveFailed' }>('')
+  const [error, setError] = useState<Refusal | { key: 'signInSaveFailed' }>()
   const opener = useRef<HTMLButtonElement>(null)
   useUpdateBlocker(!!change)
 
@@ -117,14 +119,14 @@ function DomainRequirements({
   function ask(button: HTMLButtonElement, next: Change) {
     opener.current = button
     setChange(next)
-    setError('')
+    setError(undefined)
   }
 
   async function save() {
     if (!change || busy || blocked) return
     const { domain, method, version } = change
     setBusy(true)
-    setError('')
+    setError(undefined)
     const release = holdUnsaved()
     try {
       if (version !== undefined) {
@@ -142,8 +144,8 @@ function DomainRequirements({
       opener.current = null
       setChange(undefined)
     } catch (cause) {
-      const message = cause instanceof ConvexError ? cause.data?.message : null
-      setError(typeof message === 'string' ? message : { key: 'signInSaveFailed' })
+      const data = cause instanceof ConvexError ? cause.data : null
+      setError(typeof data?.message === 'string' ? data : { key: 'signInSaveFailed' })
     } finally {
       release()
       setBusy(false)
@@ -153,7 +155,9 @@ function DomainRequirements({
   const shown = useClosingWords(!!change, {
     change,
     busy,
-    error: blocked || (typeof error === 'string' ? error : t(error.key)),
+    error:
+      blocked ||
+      (error && ('key' in error ? t(error.key) : (deletionRefusal(error) ?? error.message))),
   })
   const question = shown.change
   const removing = question?.version !== undefined

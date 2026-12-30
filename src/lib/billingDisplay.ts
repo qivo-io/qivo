@@ -114,6 +114,23 @@ export function deletionDeadline(deleteAfter: string): string {
   return t('deadline', { date: billingDate(deleteAfter), time })
 }
 
+export function deletionRefusal(data?: { code?: string; reason?: string; delete_after?: string }) {
+  if (
+    data?.code !== 'forbidden' ||
+    data.reason !== 'deletion_scheduled' ||
+    typeof data.delete_after !== 'string' ||
+    currentLocale() === 'en'
+  )
+    return null
+  const at = Date.parse(data.delete_after)
+  if (!Number.isFinite(at)) return null
+  const deadline = t('deadline', {
+    date: billingDate(at, 'UTC'),
+    time: `${new Date(at).toISOString().slice(11, 19)} UTC`,
+  })
+  return t('deletionReadOnly', { deadline })
+}
+
 export function billingBytes(bytes: number): string {
   return displayBytes(bytes, 1000)
 }

@@ -79,6 +79,7 @@ import { avatarCacheScope, createAvatarImageCache } from '../lib/avatarImageCach
 import { createAvatarSources } from '../lib/avatarSources'
 import { browserBackendUrl, configuredConvexDeploymentUrl } from '../lib/backendUrl'
 import { LANE_POOL, type LaneStop, roundsOf, runLanes } from '../lib/batchRunner'
+import { deletionRefusal } from '../lib/billingDisplay'
 import { convex, live } from '../lib/convex'
 import {
   clampBarDrag,
@@ -6161,14 +6162,12 @@ function isTaskContentWrite(name: string) {
   )
 }
 
-/* ConvexError.data = { code, message, reason? } (lib/functions.ts) — the one
-   place the untyped `data` payload is given that shape, so every refusal
-   reader below stays cast-free. A non-ConvexError answers {}: every field
-   read stays undefined and the caller lands on its generic fallback. */
+/* A non-ConvexError answers {} so each reader uses its own fallback. */
 type ErrData = {
   code?: string
   message?: string
   reason?: string
+  delete_after?: string
   changed_recipient?: string
   recipient_changed?: boolean
   changes?: FieldChange[]
@@ -6189,6 +6188,8 @@ function refusalMessage(d: ErrData) {
   switch (d.reason) {
     case 'billing_required':
       return tr('billingRequired')
+    case 'deletion_scheduled':
+      return deletionRefusal(d) ?? d.message
     case 'demo_expired':
       return tr('demoExpired')
     case 'demo_preparing':
@@ -6891,7 +6892,7 @@ function deletedStopNotice(
   kind: DeletedAction['kind'],
   stop: DeletedStop,
   name: string | undefined,
-  { code, message, reason }: ErrData,
+  failure: ErrData,
   noun: (count: number) => string,
 ) {
   return () =>
@@ -6900,7 +6901,7 @@ function deletedStopNotice(
       {
         ...stop,
         org_name: name ?? tr('organization'),
-        reason: deletedRefusal({ code, message, reason }).text,
+        reason: deletedRefusal(failure).text,
       },
       noun,
     )

@@ -45,6 +45,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { useCurrentLocale, useText } from '@/i18n/text'
+import { deletionRefusal } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
 import { convex } from '@/lib/convex'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -54,6 +55,7 @@ import { cn } from '@/lib/utils'
 import { useWorkSignIn, type WorkMethod } from '@/lib/workSignIn'
 import { api } from '../../../convex/_generated/api'
 import { asciiEmail, emailRefusal } from '../../../convex/lib/email'
+import type { Refusal } from '../../../convex/lib/functions'
 import { LIMITS } from '../../../convex/lib/limits'
 import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import { CopyValue } from '../../components/CopyValue'
@@ -529,7 +531,7 @@ function PersonSignIn({
   const start = useWorkSignIn()
   const [change, setChange] = useStateS<MethodChange>()
   const [saving, setSaving] = useStateS(false)
-  const [error, setError] = useStateS<string | { key: 'saveMethodFailed' | 'startFailed' }>('')
+  const [error, setError] = useStateS<Refusal | { key: 'saveMethodFailed' | 'startFailed' }>()
   const methodId = React.useId()
   const current = user.pending ? user.signInMethod : answer?.sign_in_method
   const email = user.email ?? answer?.email ?? ''
@@ -564,7 +566,9 @@ function PersonSignIn({
   const shown = useClosingWords(!!change, {
     change,
     saving,
-    error: blocked || (typeof error === 'string' ? error : t(error.key)),
+    error:
+      blocked ||
+      (error && ('key' in error ? t(error.key) : (deletionRefusal(error) ?? error.message))),
   })
   const question = shown.change
   const transfer = question?.address?.transfer
@@ -578,7 +582,7 @@ function PersonSignIn({
     const destination = ctx.domains.required(address.email)
     const pickMethod = !!method && !destination
     if (!pickMethod && address.access === null) return address.save()
-    setError('')
+    setError(undefined)
     setChange({
       method: destination ?? method ?? current,
       expected: current,
@@ -605,7 +609,7 @@ function PersonSignIn({
     if (!current || method === current || required || methodDisabled) return
     if (!invitation.current()) return
     if (!user.pending || method === 'any') {
-      setError('')
+      setError(undefined)
       setChange({ method, expected: current, email, user })
       return
     }
@@ -653,7 +657,7 @@ function PersonSignIn({
     }
     if (change.user.pending) return updateInvitation(method)
     setSaving(true)
-    setError('')
+    setError(undefined)
     let result: FunctionReturnType<typeof api.signIn.setIndividual>
     const release = holdUnsaved()
     try {
@@ -664,8 +668,8 @@ function PersonSignIn({
         expected,
       })
     } catch (cause) {
-      const message = cause instanceof ConvexError ? cause.data?.message : null
-      setError(typeof message === 'string' ? message : { key: 'saveMethodFailed' })
+      const data = cause instanceof ConvexError ? cause.data : null
+      setError(typeof data?.message === 'string' ? data : { key: 'saveMethodFailed' })
       return
     } finally {
       release()

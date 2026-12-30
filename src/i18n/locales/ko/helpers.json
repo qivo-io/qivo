@@ -42,6 +42,7 @@
   "billingFailed": "결제 관련 요청을 처리하지 못했습니다. 다시 시도하세요.",
   "userPrice": "사용자당 월 {{price}}",
   "deadline": "{{date}} {{time}}",
+  "deletionReadOnly": "이 조직은 읽기 전용입니다. {{deadline}}에 삭제될 예정입니다. 그 전에 조직 관리자가 설정에서 조직 데이터를 내보낼 수 있습니다.",
   "apiWithoutPeriod": "유료 이용 기간이 아니면 API 호출 요금이 부과되지 않습니다.",
   "storageWithoutPeriod": "유료 이용 기간이 아니면 저장 공간 요금이 부과되지 않습니다.",
   "apiPending": "갱신 확인을 기다리는 동안에는 API 호출 요금이 부과되지 않습니다.",

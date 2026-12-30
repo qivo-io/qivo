@@ -42,6 +42,7 @@
   "billingFailed": "無法完成帳務請求。請再試一次。",
   "userPrice": "每位使用者每月 {{price}}",
   "deadline": "{{date}} {{time}}",
+  "deletionReadOnly": "此組織目前為唯讀，預定於 {{deadline}} 刪除。組織管理員可在此之前從「設定」匯出組織資料。",
   "apiWithoutPeriod": "不在付費期間時，API 呼叫不收費。",
   "storageWithoutPeriod": "不在付費期間時，儲存空間不收費。",
   "apiPending": "等候續訂確認期間，API 呼叫不收費。",

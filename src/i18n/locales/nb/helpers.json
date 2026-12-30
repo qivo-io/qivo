@@ -42,6 +42,7 @@
   "billingFailed": "Kunne ikke fullføre faktureringsforespørselen. Prøv igjen.",
   "userPrice": "{{price}} per bruker per måned",
   "deadline": "{{date}} kl. {{time}}",
+  "deletionReadOnly": "Denne organisasjonen er skrivebeskyttet og skal etter planen slettes {{deadline}}. En administrator i organisasjonen kan eksportere organisasjonens data under Innstillinger før det.",
   "apiWithoutPeriod": "API-kall faktureres ikke utenfor en betalt periode.",
   "storageWithoutPeriod": "Lagring faktureres ikke utenfor en betalt periode.",
   "apiPending": "API-kall faktureres ikke mens vi venter på bekreftelse av fornyelsen.",

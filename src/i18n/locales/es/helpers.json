@@ -42,6 +42,7 @@
   "billingFailed": "No se pudo procesar la solicitud de facturación. Vuelve a intentarlo.",
   "userPrice": "{{price}} por usuario al mes",
   "deadline": "{{date}} a las {{time}}",
+  "deletionReadOnly": "Esta organización es de solo lectura. La eliminación está prevista para el {{deadline}}. Antes de esa fecha, un administrador de la organización puede exportar sus datos desde Configuración.",
   "apiWithoutPeriod": "No se cobran las llamadas a la API fuera de un período de pago.",
   "storageWithoutPeriod": "No se cobra el almacenamiento fuera de un período de pago.",
   "apiPending": "No se cobran las llamadas a la API mientras se espera la confirmación de la renovación.",

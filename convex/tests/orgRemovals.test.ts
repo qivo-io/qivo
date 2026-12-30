@@ -424,7 +424,12 @@ describe('cancelling a subscription', () => {
       delete_after: new Date(ended + 30 * DAY).toISOString(),
     })
     const refusal = await expectRefusal(createTask(t, f.admin, f.org.id, f.sub.id), 'forbidden')
-    expect(refusal.data).toMatchObject({ reason: 'deletion_scheduled' })
+    expect(refusal.data).toMatchObject({
+      reason: 'deletion_scheduled',
+      delete_after: '2026-10-31T12:01:00.000Z',
+      message:
+        'This organization is read-only. Deletion is scheduled for 2026-10-31 at 12:01:00 UTC. An organization admin can export its data in Settings before then.',
+    })
     // the record of a saved export still works while the organization waits
     await record(t, f.admin, f.org.id, await plantArchive(t, f.org.id))
     expect(await lastExport(t, f.org.id)).toBe(new Date().toISOString())

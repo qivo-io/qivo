@@ -62,6 +62,7 @@ export type Refusal = {
   code: RefusalCode
   message: string
   reason?: string
+  delete_after?: string
   changes?: FieldChange[]
   retry_after?: number
   task_id?: string

@@ -42,6 +42,7 @@
   "billingFailed": "Could not complete the billing request. Try again.",
   "userPrice": "{{price}} per user/month",
   "deadline": "{{date}} at {{time}}",
+  "deletionReadOnly": "This organization is read-only. Deletion is scheduled for {{deadline}}. An organization admin can export its data in Settings before then.",
   "apiWithoutPeriod": "API calls are not charged without a paid period.",
   "storageWithoutPeriod": "Storage is not charged without a paid period.",
   "apiPending": "API calls are not charged while the renewal awaits confirmation.",

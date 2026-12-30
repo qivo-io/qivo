@@ -42,6 +42,7 @@
   "billingFailed": "无法完成账单请求。请重试。",
   "userPrice": "每位用户每月 {{price}}",
   "deadline": "{{date}} {{time}}",
+  "deletionReadOnly": "此组织处于只读状态，计划于 {{deadline}} 删除。组织管理员可以在此之前通过“设置”导出组织数据。",
   "apiWithoutPeriod": "不在付费周期内时，API 调用不收费。",
   "storageWithoutPeriod": "不在付费周期内时，存储空间不收费。",
   "apiPending": "等待续订确认期间，API 调用不收费。",

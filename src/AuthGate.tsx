@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { api } from '../convex/_generated/api'
 import { CONNECTION_REQUEST_INVALID } from '../convex/lib/connectionRequest'
 import { asciiEmail } from '../convex/lib/email'
+import type { Refusal } from '../convex/lib/functions'
 import { LIMITS, SLUG_SHAPE } from '../convex/lib/limits'
 import type { Seatless } from '../convex/lib/workspaceJoin'
 import { AppearanceProvider } from './AppearanceProvider'
@@ -31,7 +32,7 @@ import {
 } from './lib/auth'
 import { type AuthLanding, emailLink, INVITE_TOKEN } from './lib/authLanding'
 import { NO_QUERY, refusesSession, withinRequestBudget } from './lib/authSession'
-import { billingError, billingMoney } from './lib/billingDisplay'
+import { billingError, billingMoney, deletionRefusal } from './lib/billingDisplay'
 import { noteCheckoutFailure, noteCheckoutReturn } from './lib/checkoutLanding'
 import { convex } from './lib/convex'
 import { overLimit } from './lib/fieldLimits'
@@ -104,7 +105,7 @@ type AuthKey = ParseKeys<'auth'>
 type AuthMessage =
   | AuthKey
   | AuthFailure
-  | { text: string }
+  | { text: string; refusal?: Refusal }
   | { code: string }
   | { ended: NonNullable<ReturnType<typeof endProviderSignIn>> }
 
@@ -406,10 +407,10 @@ function formError(error: { code?: string; message?: string }, action: AuthFailu
   return authErrorMessage(error, { action, code: error.code, message: error.message })
 }
 
-function serverMessage(text: string): AuthMessage {
+function serverMessage(text: string, refusal?: Refusal): AuthMessage {
   if (text === CONNECTION_REQUEST_INVALID) return 'errors.invalidRequest'
   if (text === LOAD_FAULT_TEXT()) return 'errors.loading'
-  return { text }
+  return { text, refusal }
 }
 
 export function AuthGate({ landing }: { landing: AuthLanding }) {
@@ -419,7 +420,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
     if (!message) return null
     if (typeof message === 'string') return t(message)
     if ('action' in message) return <AuthFailure {...message} />
-    if ('text' in message) return message.text
+    if ('text' in message) return deletionRefusal(message.refusal) ?? message.text
     if ('code' in message) return t('errors.signInCode', { code: message.code })
     const provider =
       message.ended === 'azure'
@@ -1156,7 +1157,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
           if (active)
             failSwitch(
               error instanceof ConvexError
-                ? serverMessage(loadFailureText(error))
+                ? serverMessage(loadFailureText(error), error.data)
                 : unansweredRequest(error)
                   ? 'errors.connection'
                   : 'errors.confirmSwitch',

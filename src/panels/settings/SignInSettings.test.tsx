@@ -188,6 +188,27 @@ it('checks an additional Microsoft domain and shows a refusal without applying i
   expect(domain.value.trim().toLowerCase()).toBe('other.example')
 })
 
+it('shows a scheduled deletion in the current language when a sign-in change is refused', async () => {
+  const rule = { domain: 'testbed.example', method: 'microsoft' as const, version: 'first' }
+  await open({ ...defaults, domains: [rule] })
+  await click('Remove')
+  const { createAppI18n } = await import('../../i18n')
+  const { setAppI18n } = await import('../../i18n/active')
+  setAppI18n(await createAppI18n(['zh-Hans']))
+  network.mutation.mockRejectedValueOnce(
+    new ConvexError({
+      code: 'forbidden',
+      reason: 'deletion_scheduled',
+      delete_after: '2026-10-31T23:59:37.000Z',
+      message: 'This organization is read-only.',
+    }),
+  )
+  await click('Remove requirement')
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
+    '此组织处于只读状态，计划于 2026年10月31日 23:59:37 UTC 删除。',
+  )
+})
+
 it('blocks removal on a failed read or a replaced rule and confirms the current version', async () => {
   const rule = { domain: 'testbed.example', method: 'microsoft' as const, version: 'first' }
   const orgId = await open({ ...defaults, domains: [rule] })

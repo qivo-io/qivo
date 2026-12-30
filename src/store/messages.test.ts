@@ -405,6 +405,30 @@ describe('bulk notification actions through the client store', () => {
     ])
   })
 
+  it('translates a scheduled deletion in the Inbox only when the server includes the deadline', async () => {
+    const removal = P.deleteReadMessages()
+    await asked()
+    const refusal = {
+      code: 'forbidden',
+      reason: 'deletion_scheduled',
+      message:
+        'This organization is read-only. Deletion is scheduled for 2026-10-31 at 23:59:37 UTC. An organization admin can export its data in Settings before then.',
+    }
+    requests[0].reject(new ConvexError({ ...refusal, delete_after: '2026-10-31T23:59:37.800Z' }))
+    requests[1].reject(new ConvexError(refusal))
+    await removal
+    const notices = () =>
+      showToast.mock.calls.map(([text, , options]) => options?.getText?.() ?? text)
+    expect(notices()[0]).toContain(refusal.message)
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['zh-Hans']))
+    expect(notices()[0]).toContain(
+      '此组织处于只读状态，计划于 2026年10月31日 23:59:37 UTC 删除。组织管理员可以在此之前通过“设置”导出组织数据。',
+    )
+    expect(notices()[1]).toContain(refusal.message)
+  })
+
   it('updates the count and reason for a failed action on displayed notifications', async () => {
     const [row] = snap.messages
     const action = P.actOnDisplayed('remove', [

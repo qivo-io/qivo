@@ -42,6 +42,7 @@
   "billingFailed": "Die Abrechnungsanfrage konnte nicht verarbeitet werden. Versuche es erneut.",
   "userPrice": "{{price}} pro Benutzer und Monat",
   "deadline": "{{date}} um {{time}}",
+  "deletionReadOnly": "Diese Organisation ist schreibgeschützt. Die Löschung ist für den {{deadline}} geplant. Ein Administrator der Organisation kann die Daten bis dahin unter „Einstellungen“ exportieren.",
   "apiWithoutPeriod": "Außerhalb eines kostenpflichtigen Zeitraums werden API-Aufrufe nicht berechnet.",
   "storageWithoutPeriod": "Außerhalb eines kostenpflichtigen Zeitraums wird der Speicherplatz nicht berechnet.",
   "apiPending": "Bis zur Bestätigung der Verlängerung werden API-Aufrufe nicht berechnet.",

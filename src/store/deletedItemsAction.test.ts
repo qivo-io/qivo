@@ -277,6 +277,24 @@ describe('a restore of more than one round', () => {
     ])
   })
 
+  it('keeps the scheduled deletion deadline when a stopped restore changes language', async () => {
+    await load()
+    const done = P.restoreDeletedItems(tasks(A, 30), { bulk: true })
+    await settle()
+    calls[0].reject(
+      new ConvexError({
+        code: 'forbidden',
+        reason: 'deletion_scheduled',
+        delete_after: '2026-10-31T00:01:03.000Z',
+        message: 'Deletion is scheduled for 2026-10-31 at 00:01:03 UTC.',
+      }),
+    )
+    expect((await done).error).toBe('Deletion is scheduled for 2026-10-31 at 00:01:03 UTC.')
+    expect(await switchLanguage()).toEqual([
+      expect.stringContaining('此组织处于只读状态，计划于 2026年10月31日 00:01:03 UTC 删除。'),
+    ])
+  })
+
   it('stops every organization at the pause with one toast, the queued one before it sends', async () => {
     await load()
     const done = P.restoreDeletedItems([...tasks(A, 30), ...tasks(B, 30), ...tasks(C, 5)], {
