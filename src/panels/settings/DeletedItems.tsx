@@ -1300,10 +1300,10 @@ function PeopleChoices({
           >
             <span className="min-w-0 truncate">{person.name}</span>
             {person.kind === 'agent' && (
-              <span className="ml-auto text-xs text-text-2">{t('agent')}</span>
+              <span className="ml-auto shrink-0 text-xs text-text-2">{t('agent')}</span>
             )}
             {person.pending && person.kind === 'person' && (
-              <span className="ml-auto text-xs text-text-2">{t('invited')}</span>
+              <span className="ml-auto shrink-0 text-xs text-text-2">{t('invited')}</span>
             )}
           </MenuItem>
         ))}

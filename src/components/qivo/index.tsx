@@ -439,7 +439,7 @@ function MenuItem({
       onClick={onClick}
       title={title}
       className={cn(
-        'h-auto! min-h-control w-full justify-start gap-2 px-2 py-px text-left text-base font-normal wrap-anywhere whitespace-normal text-text-1',
+        'h-auto! min-h-control w-full justify-start gap-2 px-2 py-px text-left text-base font-normal wrap-anywhere whitespace-normal text-text-1 has-[[data-slot=avatar]]:py-2',
         (active !== undefined || checkColumn) && 'relative pr-8 has-[>svg]:pr-8',
         active && 'font-semibold',
         danger && 'text-danger hover:bg-danger-soft hover:text-danger',

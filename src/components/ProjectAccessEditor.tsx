@@ -918,10 +918,12 @@ function AccessChoiceList({
       {row.type === 'user' && <Avatar id={row.id} size={20} />}
       <span className="min-w-0 truncate">{row.name}</span>
       {row.type === 'user' && (row.org_role === 'guest' || row.org_role === 'viewer') && (
-        <span className="ml-auto text-xs text-text-2">{ORG_ROLE_LABELS[row.org_role]}</span>
+        <span className="ml-auto shrink-0 text-xs text-text-2">
+          {ORG_ROLE_LABELS[row.org_role]}
+        </span>
       )}
       {row.type === 'user' && row.kind === 'agent' && (
-        <span className="ml-auto text-xs text-text-2">{t('agent')}</span>
+        <span className="ml-auto shrink-0 text-xs text-text-2">{t('agent')}</span>
       )}
     </MenuItem>
   )
@@ -1075,10 +1077,10 @@ function LeadChoiceList({
             <Avatar id={person.id} size={20} />
             <span className="min-w-0 truncate">{person.name}</span>
             {person.kind === 'agent' && (
-              <span className="ml-auto text-xs text-text-2">{t('agent')}</span>
+              <span className="ml-auto shrink-0 text-xs text-text-2">{t('agent')}</span>
             )}
             {person.org_role === 'guest' && (
-              <span className="ml-auto text-xs text-text-2">{ORG_ROLE_LABELS.guest}</span>
+              <span className="ml-auto shrink-0 text-xs text-text-2">{ORG_ROLE_LABELS.guest}</span>
             )}
           </MenuItem>
         ))}

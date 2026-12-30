@@ -2024,7 +2024,7 @@ function ReassignChoiceList({
             <Avatar id={person.id} size={20} />
             <span className="min-w-0 truncate">{person.name}</span>
             {person.kind === 'agent' && (
-              <span className="ml-auto text-xs text-text-2">{t('agent')}</span>
+              <span className="ml-auto shrink-0 text-xs text-text-2">{t('agent')}</span>
             )}
           </MenuItem>
         ))}

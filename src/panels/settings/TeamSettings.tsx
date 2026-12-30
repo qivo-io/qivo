@@ -1066,7 +1066,7 @@ function MemberChoiceList({
             >
               <Avatar id={person.id} size={20} />
               <span className="min-w-0 truncate">{person.name}</span>
-              {status && <span className="ml-auto text-xs text-text-2">{status}</span>}
+              {status && <span className="ml-auto shrink-0 text-xs text-text-2">{status}</span>}
             </MenuItem>
           )
         })}

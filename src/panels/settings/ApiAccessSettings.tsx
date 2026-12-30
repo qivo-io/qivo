@@ -822,7 +822,9 @@ function PersonChoices({
               {person.name}
               {person.id === me ? ` ${t('youSuffix')}` : ''}
             </span>
-            {person.agent && <span className="ml-auto text-xs text-text-2">{t('agent')}</span>}
+            {person.agent && (
+              <span className="ml-auto shrink-0 text-xs text-text-2">{t('agent')}</span>
+            )}
           </MenuItem>
         ))}
         {tooLong ? (
