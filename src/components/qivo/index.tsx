@@ -1161,7 +1161,7 @@ function CalendarPop({
           color: isSel ? '#fff' : inMonth ? 'var(--text-1)' : 'var(--text-3)',
         }}
         className={cn(
-          'grid size-control place-items-center rounded-sm p-0 text-sm font-mono cursor-pointer',
+          'grid h-control w-full place-items-center rounded-sm p-0 text-sm font-mono cursor-pointer',
           isSel ? 'bg-primary' : 'bg-transparent hover:bg-hover',
         )}
         variant="unstyled"
