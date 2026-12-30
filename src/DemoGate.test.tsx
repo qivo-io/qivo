@@ -10,6 +10,7 @@ import { TooltipProvider } from './components/ui/tooltip'
 import type { Catalogs } from './i18n'
 import { AppLanguage } from './i18n/AppLanguage'
 import { LanguageAccount } from './i18n/LanguageAccount'
+import german from './i18n/locales/de/workspace.json'
 import common from './i18n/locales/en/common.json'
 import english from './i18n/locales/en/workspace.json'
 import spanish from './i18n/locales/es/workspace.json'
@@ -94,14 +95,16 @@ afterEach(async () => {
 
 function demoCatalogs(overrides: Catalogs['loaders']): Catalogs {
   return {
-    locales: ['en', 'fr', 'es'],
+    locales: ['en', 'fr', 'es', 'de'],
     loaders: {
       './locales/en/common.json': async () => common,
       './locales/es/common.json': async () => common,
       './locales/fr/common.json': async () => common,
+      './locales/de/common.json': async () => common,
       './locales/en/workspace.json': async () => english,
       './locales/es/workspace.json': async () => spanish,
       './locales/fr/workspace.json': async () => french,
+      './locales/de/workspace.json': async () => german,
       ...overrides,
     },
   }
@@ -156,6 +159,37 @@ async function choose(language: HTMLSelectElement, value: string) {
 }
 
 describe('demo language', () => {
+  it.each(['expired', 'lost'])(
+    'keeps the language chosen on the %s screen through refreshes before Try again',
+    async (state) => {
+      localStorage.setItem('qivo-language', 'es')
+      localStorage.setItem(
+        DEMO_MARKER_KEY,
+        JSON.stringify({ state, expiresAt: EXPIRES_AT - 86_400_000 }),
+      )
+      await showDemo()
+      await choose(container.querySelector('select')!, 'de')
+      for (let reload = 0; reload < 2; reload++) {
+        await act(async () => root.unmount())
+        root = createRoot(container)
+        history.replaceState(null, '', '/app?lang=fr')
+        await showDemo()
+        expect(container.querySelector('select')?.value).toBe('de')
+        expect(container.querySelector('h1')?.textContent).toBe(
+          state === 'expired'
+            ? 'Deine Demo ist abgelaufen.'
+            : 'Deine Demo-Sitzung ist nicht mehr verfügbar.',
+        )
+        expect(localStorage.getItem('qivo-language')).toBe('es')
+      }
+      network.getSession.mockResolvedValueOnce({ data: null, error: null })
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>(`[data-demo-action=${state}]`)!.click(),
+      )
+      expect((await signupLink()).textContent).toBe('Bei Qivo registrieren')
+    },
+  )
+
   it.each(['expired', 'lost'])(
     'keeps the language chosen after a demo is %s through a refresh after sign-in',
     async (state) => {
@@ -276,6 +310,26 @@ describe('demo language', () => {
     await showDemo()
     expect((await signupLink()).textContent).toBe('Registrarse en Qivo')
   })
+
+  it.each(['intro', 'expired', 'lost'])(
+    'keeps choices on a stale %s screen out of a demo already opened in another tab',
+    async (phase) => {
+      if (phase === 'intro') localStorage.removeItem(DEMO_MARKER_KEY)
+      else localStorage.setItem(DEMO_MARKER_KEY, JSON.stringify({ state: phase, expiresAt: 1 }))
+      const save = await showDemo('es')
+      localStorage.setItem(
+        DEMO_MARKER_KEY,
+        JSON.stringify({ state: 'started', expiresAt: EXPIRES_AT }),
+      )
+      await choose(container.querySelector('select')!, 'de')
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>(`[data-demo-action=${phase}]`)!.click(),
+      )
+      expect((await signupLink()).textContent).toBe('Registrarse en Qivo')
+      expect(save).not.toHaveBeenCalled()
+      expect(network.signIn).not.toHaveBeenCalled()
+    },
+  )
 
   it('keeps the menu through preparation and opens in the latest choice without restarting', async () => {
     let provision!: () => void
@@ -434,6 +488,45 @@ describe('demo language', () => {
     await choose(container.querySelector('select')!, 'de')
     expect(container.querySelector('h1')?.textContent).toBe('Deine private Demo wird vorbereitet…')
     expect(save).not.toHaveBeenCalled()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    const retry = await showDemo('es')
+    expect((await signupLink()).textContent).toBe('Bei Qivo registrieren')
+    expect(retry).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'de',
+    })
+  })
+
+  it('keeps a preparation choice across a refresh when sign-in finishes before its download', async () => {
+    localStorage.setItem('qivo-language', 'es')
+    let open!: () => void
+    network.loadStore.mockReturnValueOnce(
+      new Promise((resolve) => {
+        open = () => resolve(true)
+      }),
+    )
+    let finish!: () => void
+    const gate = new Promise<typeof german>((resolve) => {
+      finish = () => resolve(german)
+    })
+    const board = vi.fn(() => new Promise<never>(() => {}))
+    const save = await showDemo(
+      'es',
+      demoCatalogs({
+        './locales/de/workspace.json': () => gate,
+        './locales/en/board.json': async () => ({ title: 'Board' }),
+        './locales/de/board.json': board,
+      }),
+    )
+    await choose(container.querySelector('select')!, 'de')
+    await act(async () => open())
+    expect(container.querySelector('h1')?.textContent).toBe('Preparando tu demo privada…')
+    await act(async () => finish())
+    expect(container.querySelector('h1')?.textContent).toBe('Deine private Demo wird vorbereitet…')
+    expect(board).toHaveBeenCalledOnce()
+    expect(save).not.toHaveBeenCalled()
+    expect(localStorage.getItem('qivo-language')).toBe('es')
     await act(async () => root.unmount())
     root = createRoot(container)
     const retry = await showDemo('es')

@@ -86,7 +86,7 @@ export function withToast(list: readonly Toast[], toast: Toast): Toast[] {
     }
     const [oldest, next] = passing
     if (next !== undefined) passing.splice(0, 2, mergeErrors(oldest, next))
-    else if (last.tone === 'error' && last.key === undefined) {
+    else if (last.tone === 'error' && !separate(last)) {
       passing.shift()
       last = mergeErrors(oldest, last)
     } else break

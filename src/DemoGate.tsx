@@ -7,7 +7,7 @@ import { LegalLink } from './components/LegalLink'
 import { Button } from './components/ui/button'
 import { Progress } from './components/ui/progress'
 import { Wordmark } from './components/Wordmark'
-import { clearDemoLanguage, preparingDemo } from './i18n/demoLanguage'
+import { activeDemo, clearDemoLanguage, preparingDemo } from './i18n/demoLanguage'
 import { LanguageSelect } from './i18n/LanguageSelect'
 import { useText } from './i18n/text'
 import { useLanguageAccount } from './i18n/useLanguageAccount'
@@ -79,6 +79,7 @@ export function DemoGate() {
     stopLifecycle.current?.()
     stopLifecycle.current = null
     const marker = readDemoMarker(localStorage)
+    if (marker?.state === 'started') clearDemoLanguage()
     saveDemoMarker(localStorage, {
       state: next,
       expiresAt: lifecycle.current?.expiresAt ?? marker?.expiresAt ?? null,
@@ -232,8 +233,7 @@ export function DemoGate() {
   }, [attempt, end, prepareDemo])
 
   useEffect(() => {
-    if (phase !== 'ready' && phase !== 'expired' && phase !== 'lost') return
-    clearDemoLanguage()
+    if (phase === 'ready') clearDemoLanguage()
   }, [phase])
 
   useEffect(() => {
@@ -380,9 +380,11 @@ export function DemoGate() {
                 }
                 if (creationRequested.current) return
                 if (phase === 'expired' || phase === 'lost') {
-                  clearLocalSession()
+                  if (!activeDemo()) {
+                    clearLocalSession()
+                    localStorage.removeItem(DEMO_MARKER_KEY)
+                  }
                   disposeDemoStore()
-                  localStorage.removeItem(DEMO_MARKER_KEY)
                   lifecycle.current = null
                   history.replaceState(null, '', '/app')
                 }

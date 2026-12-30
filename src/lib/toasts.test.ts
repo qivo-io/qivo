@@ -88,6 +88,25 @@ describe('withToast', () => {
     expect(list.map((t) => t.id)).toEqual([1, 2, 4, 5])
   })
 
+  it('keeps an earlier error visible when a persistent translated error arrives', () => {
+    let message = '2 tasks could not be restored.'
+    const list = withToast(
+      [
+        { id: 1, text: 'Offline', sticky: true },
+        { id: 2, text: 'Editing paused', sticky: true },
+        { id: 3, text: 'Could not save your comment.', tone: 'error' },
+      ],
+      { id: 4, text: message, getText: () => message, tone: 'error', sticky: true },
+    )
+    message = '无法恢复 2 个任务。'
+    expect(list.map((notice) => notice.getText?.() ?? notice.text)).toEqual([
+      'Offline',
+      'Editing paused',
+      'Could not save your comment.',
+      message,
+    ])
+  })
+
   it('keeps a stream of errors to its newest lines, once each, and counts the rest', () => {
     let list: Toast[] = []
     for (let id = 1; id <= 20; id++)
