@@ -102,6 +102,7 @@
   "roadmapReverted": "Cofnięto zmiany na mapie drogowej",
   "roadmapUndone": "Cofnięto zmianę na mapie drogowej",
   "roadmapStale": "Niektóre zmiany na mapie drogowej zostały zmodyfikowane w innym miejscu. Wyjdź z mapy drogowej i wróć, aby rozpocząć nową historię cofania.",
+  "milestoneWeekTaken": "W tym projekcie na tydzień rozpoczynający się {{date}} ({{week}}) zaplanowano już kamień milowy „{{name}}”. W projekcie może być tylko jeden kamień milowy na tydzień. Wybierz inny tydzień lub najpierw przenieś ten kamień milowy.",
   "roadmapWeekTaken": "Po tej zmianie kamień milowy „{{name}}” zaplanowano na tydzień rozpoczynający się {{date}} ({{week}}). W projekcie może być tylko jeden kamień milowy na tydzień. Wyjdź z mapy drogowej i wróć, aby rozpocząć nową historię cofania.",
   "undoFailed": "Nie udało się cofnąć zmiany. Spróbuj ponownie.",
   "undoReason": "Nie udało się cofnąć zmiany. Przyczyna: {{reason}}. Nie cofnięto żadnych zmian.",

@@ -101,6 +101,7 @@
   "roadmapReverted": "Les modifications de la feuille de route ont été annulées",
   "roadmapUndone": "La modification de la feuille de route a été annulée",
   "roadmapStale": "Certaines modifications de la feuille de route ont été retouchées ailleurs. Quittez la feuille de route et rouvrez-la pour commencer un nouvel historique des annulations.",
+  "milestoneWeekTaken": "Le jalon « {{name}} » est déjà prévu pour la semaine du {{date}} ({{week}}) dans ce projet. Un projet ne peut avoir qu’un seul jalon par semaine. Choisissez une autre semaine ou déplacez d’abord ce jalon.",
   "roadmapWeekTaken": "Depuis cette modification, le jalon « {{name}} » a été planifié pour la semaine du {{date}} ({{week}}). Un projet ne peut avoir qu’un seul jalon par semaine. Quittez la feuille de route et rouvrez-la pour commencer un nouvel historique des annulations.",
   "undoFailed": "Impossible d’annuler la modification. Réessayez.",
   "undoReason": "Annulation impossible : {{reason}}. Aucune modification n’a été annulée.",

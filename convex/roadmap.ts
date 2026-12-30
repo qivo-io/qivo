@@ -46,8 +46,9 @@ import {
   vMilestoneExpected,
   weekHolder,
   weekTaken,
+  weekTakenDetails,
 } from './model/milestones'
-import { weekDetails, weekLabel, weekPhrase } from './model/orgs'
+import { weekLabel, weekPhrase } from './model/orgs'
 
 type Context = MutationCtx & { authUserId: string; myProfiles: Map<string, Doc<'profiles'>> }
 const TTL = 24 * 60 * 60 * 1000
@@ -202,12 +203,7 @@ async function taskGuard(ctx: MutationCtx, row: Doc<'issues'>): Promise<string> 
 const weekTakenSince = (holder: Doc<'milestones'>, org: Doc<'organizations'>) =>
   roadmapChanged(
     `the milestone “${holder.name}” has taken ${weekPhrase(holder.week, org)} since that change, and a project can have at most 1 milestone a week. Leave and reopen the roadmap to start a new undo history.`,
-    {
-      kind: 'week_taken',
-      milestone: holder.name,
-      ...weekDetails(holder.week, org),
-      date_format: org.date_format,
-    },
+    weekTakenDetails(holder, org),
   )
 
 /* Refuses the mutation when one of the milestones `ids`, as it stands now,

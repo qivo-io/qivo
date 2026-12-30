@@ -100,6 +100,7 @@
   "roadmapReverted": "Roadmap changes reverted",
   "roadmapUndone": "Roadmap change undone",
   "roadmapStale": "Some roadmap changes were edited elsewhere. Leave and reopen the roadmap to start a new undo history.",
+  "milestoneWeekTaken": "this project already has the milestone “{{name}}” in the week of {{date}} ({{week}}), and a project can have at most 1 milestone a week. Pick another week, or move that milestone first.",
   "roadmapWeekTaken": "the milestone “{{name}}” has taken the week of {{date}} ({{week}}) since that change, and a project can have at most 1 milestone a week. Leave and reopen the roadmap to start a new undo history.",
   "undoFailed": "Couldn't undo. Try again.",
   "undoReason": "Couldn't undo: {{reason}}. No changes reverted.",

@@ -101,6 +101,7 @@
   "roadmapReverted": "Modificările din foaia de parcurs au fost anulate",
   "roadmapUndone": "Modificarea din foaia de parcurs a fost anulată",
   "roadmapStale": "Unele modificări din foaia de parcurs au fost editate în altă parte. Ieși din foaia de parcurs și revino pentru a începe un istoric nou al anulărilor.",
+  "milestoneWeekTaken": "În acest proiect, reperul „{{name}}” este deja programat pentru săptămâna care începe la {{date}} ({{week}}). Un proiect poate avea cel mult un reper pe săptămână. Alege altă săptămână sau mută mai întâi acel reper.",
   "roadmapWeekTaken": "După acea modificare, reperul „{{name}}” a fost programat pentru săptămâna care începe la {{date}} ({{week}}). Un proiect poate avea cel mult un reper pe săptămână. Ieși din foaia de parcurs și revino pentru a începe un istoric nou al anulărilor.",
   "undoFailed": "Anularea a eșuat. Încearcă din nou.",
   "undoReason": "Anularea a eșuat: {{reason}}. Nu s-a anulat nicio modificare.",

@@ -101,6 +101,7 @@
   "roadmapReverted": "Modifiche alla Roadmap annullate",
   "roadmapUndone": "Modifica alla Roadmap annullata",
   "roadmapStale": "Alcune modifiche alla Roadmap sono state riviste altrove. Esci dalla Roadmap e rientra per avviare una nuova cronologia delle modifiche annullabili.",
+  "milestoneWeekTaken": "In questo progetto il traguardo «{{name}}» è già previsto per la settimana che inizia il {{date}} ({{week}}). Un progetto può avere un solo traguardo a settimana. Scegli un’altra settimana o sposta prima quel traguardo.",
   "roadmapWeekTaken": "Dopo quella modifica, il traguardo «{{name}}» è stato pianificato per la settimana che inizia il {{date}} ({{week}}). Un progetto può avere un solo traguardo a settimana. Esci dalla Roadmap e rientra per avviare una nuova cronologia delle modifiche annullabili.",
   "undoFailed": "Impossibile annullare. Riprova.",
   "undoReason": "Impossibile annullare: {{reason}}. Nessuna modifica annullata.",

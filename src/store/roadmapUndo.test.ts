@@ -302,6 +302,33 @@ describe('roadmap undo through the client store', () => {
     date_format: 'D MMM YYYY',
   }
 
+  it('explains an occupied week in Hindi when adding a milestone and keeps the undo history', async () => {
+    await savePlan()
+    await useHindi()
+    const project = snap.projects[1].id
+    P.nameProjects('the roadmap', [project])
+    await vi.waitFor(() => expect(P.projectState(project)).toBe('ok'))
+    const saved = P.addMilestone({ project, name: 'Beta', week: P.isoToWeek('2026-12-28') })
+    expect(latest()).toMatchObject({
+      name: 'roadmap:change',
+      args: { operations: [{ kind: 'milestone_create', name: 'Beta' }] },
+    })
+    latest().reject(
+      new ConvexError({
+        code: 'rule',
+        reason: 'milestone_week_taken',
+        roadmap_change: takenWeek,
+        message: milestoneWeekTaken('the week of 27 Dec 2026 (W1)', takenWeek.milestone),
+      }),
+    )
+    expect(await saved).toBe(false)
+    expect(showToast).toHaveBeenCalledWith(
+      'इस प्रोजेक्ट में 27 दिस॰ 2026 से शुरू होने वाले हफ़्ते (ह॰1) में पहले से ही माइलस्टोन “Gamma & {{date}}” है। किसी प्रोजेक्ट में एक हफ़्ते में सिर्फ़ एक माइलस्टोन हो सकता है। कोई दूसरा हफ़्ता चुनें या पहले उस माइलस्टोन को किसी और हफ़्ते में ले जाएँ। बदलाव वापस लिया गया।',
+      'error',
+    )
+    expect(P.roadmapUndo).toEqual({ count: 1, busy: false, disabled: false })
+  })
+
   it.each([
     {
       cause: 'edits elsewhere',

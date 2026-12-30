@@ -6187,9 +6187,10 @@ const demoRefusal = (d: ErrData) => typeof d.reason === 'string' && d.reason.sta
 function refusalMessage(d: ErrData) {
   if (currentLocale() === 'en') return d.message
   if (d.code === 'conflict' && d.reason === 'roadmap_expired') return tr('historyExpired')
-  if (d.code === 'conflict' && d.reason === 'roadmap_changed') {
+  const undoConflict = d.code === 'conflict' && d.reason === 'roadmap_changed'
+  if (undoConflict || (d.code === 'rule' && d.reason === 'milestone_week_taken')) {
     const change = d.roadmap_change
-    if (change?.kind === 'stale') return tr('roadmapStale')
+    if (undoConflict && change?.kind === 'stale') return tr('roadmapStale')
     if (
       change?.kind === 'week_taken' &&
       typeof change.milestone === 'string' &&
@@ -6199,7 +6200,7 @@ function refusalMessage(d: ErrData) {
     ) {
       const first = isoToDate(change.first)
       if (isoFromDate(first) === change.first)
-        return tr('roadmapWeekTaken', {
+        return tr(undoConflict ? 'roadmapWeekTaken' : 'milestoneWeekTaken', {
           name: change.milestone,
           date: fmtFullWith(change.date_format, first),
           week: dateWords('weekNumber', { number: change.number.toLocaleString(currentLocale()) }),

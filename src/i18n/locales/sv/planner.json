@@ -100,6 +100,7 @@
   "roadmapReverted": "Ändringarna i Roadmap har återställts",
   "roadmapUndone": "Ändringen i Roadmap har ångrats",
   "roadmapStale": "Vissa ändringar i Roadmap har redigerats på annat håll. Lämna Roadmap och gå tillbaka för att starta en ny ångrahistorik.",
+  "milestoneWeekTaken": "Det här projektet har redan milstolpen ”{{name}}” under veckan som börjar {{date}} ({{week}}). Ett projekt kan ha högst en milstolpe per vecka. Välj en annan vecka eller flytta den befintliga milstolpen först.",
   "roadmapWeekTaken": "Efter den ändringen har milstolpen ”{{name}}” lagts in under veckan som börjar {{date}} ({{week}}). Ett projekt kan ha högst en milstolpe per vecka. Lämna Roadmap och gå tillbaka för att starta en ny ångrahistorik.",
   "undoFailed": "Det gick inte att ångra. Försök igen.",
   "undoReason": "Det gick inte att ångra. {{reason}}. Inga ändringar ångrades.",

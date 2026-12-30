@@ -101,6 +101,7 @@
   "roadmapReverted": "Alterações ao Roadmap revertidas",
   "roadmapUndone": "Alteração ao Roadmap anulada",
   "roadmapStale": "Algumas alterações ao Roadmap foram editadas noutro local. Saia do Roadmap e volte a entrar para iniciar um novo histórico de anulações.",
+  "milestoneWeekTaken": "Este projeto já tem o marco «{{name}}» agendado para a semana que começa a {{date}} ({{week}}). Cada projeto pode ter, no máximo, um marco por semana. Escolha outra semana ou mova primeiro esse marco.",
   "roadmapWeekTaken": "Depois dessa alteração, o marco «{{name}}» foi agendado para a semana que começa a {{date}} ({{week}}). Cada projeto pode ter, no máximo, um marco por semana. Saia do Roadmap e volte a entrar para iniciar um novo histórico de anulações.",
   "undoFailed": "Não foi possível anular. Tente novamente.",
   "undoReason": "Não foi possível anular: {{reason}}. Nenhuma alteração foi revertida.",

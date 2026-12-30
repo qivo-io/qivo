@@ -100,6 +100,7 @@
   "roadmapReverted": "Endringene i Veikart er tilbakestilt",
   "roadmapUndone": "Endringen i Veikart er angret",
   "roadmapStale": "Noen endringer i Veikart er redigert et annet sted. Gå ut av Veikart og tilbake igjen for å starte en ny angrehistorikk.",
+  "milestoneWeekTaken": "Dette prosjektet har allerede milepælen «{{name}}» i uken som starter {{date}} ({{week}}). Et prosjekt kan ha høyst én milepæl per uke. Velg en annen uke, eller flytt den eksisterende milepælen først.",
   "roadmapWeekTaken": "Etter den endringen ble milepælen «{{name}}» lagt til uken som starter {{date}} ({{week}}). Et prosjekt kan ha høyst én milepæl per uke. Gå ut av Veikart og tilbake igjen for å starte en ny angrehistorikk.",
   "undoFailed": "Kunne ikke angre. Prøv igjen.",
   "undoReason": "Kunne ikke angre. {{reason}}. Ingen endringer ble angret.",

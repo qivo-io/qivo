@@ -100,6 +100,7 @@
   "roadmapReverted": "Tiekartan muutokset peruttiin",
   "roadmapUndone": "Tiekartan muutos kumottiin",
   "roadmapStale": "Joitakin tiekartan muutoksia on muokattu muualla. Aloita uusi kumoamishistoria poistumalla tiekartalta ja palaamalla siihen.",
+  "milestoneWeekTaken": "Tässä projektissa on jo välitavoite ”{{name}}” viikolla, joka alkaa {{date}} ({{week}}). Projektilla voi olla vain yksi välitavoite viikossa. Valitse toinen viikko tai siirrä ensin kyseinen välitavoite.",
   "roadmapWeekTaken": "Muutoksen jälkeen välitavoite ”{{name}}” on ajoitettu viikolle, joka alkaa {{date}} ({{week}}). Projektilla voi olla vain yksi välitavoite viikossa. Aloita uusi kumoamishistoria poistumalla tiekartalta ja palaamalla siihen.",
   "undoFailed": "Kumoaminen epäonnistui. Yritä uudelleen.",
   "undoReason": "Kumoaminen epäonnistui: {{reason}}. Yhtään muutosta ei peruttu.",

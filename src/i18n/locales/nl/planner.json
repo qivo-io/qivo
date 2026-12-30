@@ -100,6 +100,7 @@
   "roadmapReverted": "Wijzigingen in de roadmap teruggedraaid",
   "roadmapUndone": "Wijziging in de roadmap ongedaan gemaakt",
   "roadmapStale": "Sommige wijzigingen in de roadmap zijn ergens anders bewerkt. Sluit de roadmap en open die opnieuw om een nieuwe geschiedenis te starten en weer wijzigingen ongedaan te kunnen maken.",
+  "milestoneWeekTaken": "In dit project staat de mijlpaal ‘{{name}}’ al gepland voor de week van {{date}} ({{week}}). Een project kan per week maar één mijlpaal hebben. Kies een andere week of verplaats eerst die mijlpaal.",
   "roadmapWeekTaken": "Na die wijziging is de mijlpaal ‘{{name}}’ gepland voor de week van {{date}} ({{week}}). Een project kan per week maar één mijlpaal hebben. Sluit de roadmap en open die opnieuw om een nieuwe geschiedenis te starten en weer wijzigingen ongedaan te kunnen maken.",
   "undoFailed": "Ongedaan maken is mislukt. Probeer het opnieuw.",
   "undoReason": "Ongedaan maken is mislukt. {{reason}}. Geen wijzigingen teruggedraaid.",

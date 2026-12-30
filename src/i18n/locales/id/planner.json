@@ -99,6 +99,7 @@
   "roadmapReverted": "Perubahan di Peta jalan dibatalkan",
   "roadmapUndone": "Perubahan di Peta jalan diurungkan",
   "roadmapStale": "Beberapa perubahan di Peta jalan telah disunting di tempat lain. Keluar dari Peta jalan lalu kembali untuk memulai riwayat perubahan baru.",
+  "milestoneWeekTaken": "Proyek ini sudah memiliki tonggak “{{name}}” pada minggu yang dimulai pada {{date}} ({{week}}). Setiap proyek hanya boleh memiliki satu tonggak per minggu. Pilih minggu lain atau pindahkan tonggak tersebut terlebih dahulu.",
   "roadmapWeekTaken": "Setelah perubahan itu, tonggak “{{name}}” dijadwalkan pada minggu yang dimulai pada {{date}} ({{week}}). Setiap proyek hanya boleh memiliki satu tonggak per minggu. Keluar dari Peta jalan lalu kembali untuk memulai riwayat perubahan baru.",
   "undoFailed": "Gagal mengurungkan. Coba lagi.",
   "undoReason": "Gagal mengurungkan: {{reason}}. Semua perubahan tetap berlaku.",

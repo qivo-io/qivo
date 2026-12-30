@@ -101,6 +101,7 @@
   "roadmapReverted": "Se revirtieron los cambios en la hoja de ruta",
   "roadmapUndone": "Se deshizo el cambio en la hoja de ruta",
   "roadmapStale": "Algunos cambios de la hoja de ruta se editaron en otro lugar. Sal de la hoja de ruta y vuelve a entrar para iniciar un nuevo historial de cambios que puedas deshacer.",
+  "milestoneWeekTaken": "Este proyecto ya tiene el hito «{{name}}» en la semana que empieza el {{date}} ({{week}}). Un proyecto solo puede tener un hito por semana. Elige otra semana o mueve primero ese hito.",
   "roadmapWeekTaken": "Después de ese cambio, se programó el hito «{{name}}» para la semana que empieza el {{date}} ({{week}}). Un proyecto solo puede tener un hito por semana. Sal de la hoja de ruta y vuelve a entrar para iniciar un nuevo historial de cambios que puedas deshacer.",
   "undoFailed": "No se pudo deshacer el cambio. Vuelve a intentarlo.",
   "undoReason": "No se pudo deshacer la acción. Motivo: {{reason}}. No se revirtió ningún cambio.",
