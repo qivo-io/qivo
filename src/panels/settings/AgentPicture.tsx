@@ -10,6 +10,7 @@ import {
 import { Icon } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useText } from '@/i18n/text'
 import { portraitUrl } from '@/lib/agentPortraits'
 import { useFocusWhenGone } from '@/lib/focusWhenGone'
 import { AVATAR_TYPES, avatarImage } from '@/lib/images'
@@ -36,6 +37,7 @@ function SavedPicture({ agent, alt }: { agent: Props['agent']; alt: string }) {
 }
 
 function Picture({ src, initials, alt }: { src: string | null; initials: string; alt: string }) {
+  const t = useText('access')
   const [failed, setFailed] = useState(false)
   return src && !failed ? (
     <img
@@ -48,7 +50,7 @@ function Picture({ src, initials, alt }: { src: string | null; initials: string;
   ) : (
     <span
       role="img"
-      aria-label="Current picture unavailable"
+      aria-label={t('pictureMissing')}
       className="grid size-full place-items-center rounded-[inherit] bg-surface-2 font-semibold text-text-2"
     >
       {initials}
@@ -69,6 +71,7 @@ export function AgentPictureButton({
   onOpen: (edit: PictureEdit) => void
   children?: ReactNode
 }) {
+  const t = useText('access')
   const trigger = useRef<HTMLButtonElement>(null)
   const heldFocus = useRef(false)
   const setTrigger = useCallback((button: HTMLButtonElement | null) => {
@@ -76,7 +79,7 @@ export function AgentPictureButton({
     trigger.current = button
   }, [])
   useFocusWhenGone(!readOnly, () => (heldFocus.current ? (fallback?.() ?? null) : null))
-  const label = `Change ${agent.label}’s picture`
+  const label = t('changePicture', { agent: agent.label })
   const focusAfterClose = () => {
     const button = trigger.current
     return button?.isConnected && !button.disabled ? button : (fallback?.() ?? null)
@@ -119,6 +122,7 @@ export function AgentPictureDialog({
   onClose,
   focusAfterClose,
 }: PictureEdit & { access: AgentAccess; reload?: () => Promise<void>; onClose: () => void }) {
+  const t = useText('access')
   const input = useRef<HTMLInputElement>(null)
   const uploadButton = useRef<HTMLButtonElement>(null)
   const retryButton = useRef<HTMLButtonElement>(null)
@@ -132,7 +136,9 @@ export function AgentPictureDialog({
   const [upload, setUpload] = useState<Upload>()
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<
+    '' | 'prepareFailed' | 'fileType' | 'imageFailed' | { message: string } | { reason: unknown }
+  >('')
   const fallback = agent.sampleUrl
     ? agentPortraits.find(({ id }) => portraitUrl(id) === agent.sampleUrl)?.id
     : defaultPortrait(agent.id, agent.default_portrait)
@@ -140,16 +146,22 @@ export function AgentPictureDialog({
   const file = choice instanceof File ? choice : undefined
   const preview =
     upload?.url ?? (selected ? portraitUrl(selected.id) : choice === null ? agent.sampleUrl : null)
-  const previewLabel = upload ? 'Upload preview' : 'Default picture'
+  const previewLabel = upload ? t('preview') : t('defaultPicture')
   const disabled = busy || access.state === 'readOnly' || access.state === 'unavailable'
   const canSave =
     !busy && access.state === 'writable' && choice !== original && (!file || (!!upload && loaded))
   const problem =
     access.state === 'readOnly'
-      ? 'Editing is paused in this organization.'
+      ? t('paused')
       : access.state === 'unavailable'
-        ? 'You can no longer change this picture.'
-        : error
+        ? t('cannotChangePicture')
+        : typeof error === 'object'
+          ? 'message' in error
+            ? error.message
+            : P.refusalSentence(error.reason)
+          : error
+            ? t(error)
+            : ''
 
   useLayoutEffect(() => {
     if (disabled) return
@@ -165,7 +177,7 @@ export function AgentPictureDialog({
       if (cancelled) return
       if (!prepared) {
         setChoice(original)
-        setError("Couldn't prepare that picture. Try a smaller image.")
+        setError('prepareFailed')
         return
       }
       url = URL.createObjectURL(prepared)
@@ -189,7 +201,7 @@ export function AgentPictureDialog({
     const type = file.type.toLowerCase().split(';')[0].trim()
     if (!AVATAR_TYPES.some((accepted) => type === accepted)) {
       setChoice(original)
-      setError('Choose a PNG, JPEG, WebP or GIF.')
+      setError('fileType')
       return
     }
     setError('')
@@ -208,13 +220,13 @@ export function AgentPictureDialog({
     try {
       const message = await P.setAgentPicture(agent, next)
       if (message) {
-        setError(message)
+        setError({ message })
         return
       }
       await reload?.()
       onClose()
     } catch (e) {
-      setError(P.refusalSentence(e))
+      setError({ reason: e })
     } finally {
       setBusy(false)
     }
@@ -223,21 +235,21 @@ export function AgentPictureDialog({
   return (
     <ModalShell
       icon="camera"
-      title="Agent picture"
+      title={t('agentPicture')}
       width={440}
       onClose={onClose}
       focusAfterClose={focusAfterClose}
       busy={busy}
       onSubmit={save}
       canSubmit={canSave}
-      submitLabel="Save"
+      submitLabel={t('save')}
       footerLeft={
         busy ? (
           <p ref={notice} tabIndex={-1} className="text-sm text-text-2">
-            Saving…
+            {t('saving')}
           </p>
         ) : (
-          access.state === 'loading' && <p className="text-sm text-text-2">Checking access…</p>
+          access.state === 'loading' && <p className="text-sm text-text-2">{t('checkingAccess')}</p>
         )
       }
     >
@@ -255,11 +267,11 @@ export function AgentPictureDialog({
                   if (!upload) return
                   setUpload(undefined)
                   setChoice(original)
-                  setError('Couldn’t open this image. Choose a different file.')
+                  setError('imageFailed')
                 }}
               />
             ) : (
-              <SavedPicture agent={agent} alt="Current picture" />
+              <SavedPicture agent={agent} alt={t('currentPicture')} />
             )}
           </div>
           <div className="min-w-0 space-y-2">
@@ -280,7 +292,7 @@ export function AgentPictureDialog({
                 disabled={disabled}
                 onClick={() => input.current?.click()}
               >
-                Upload image
+                {t('upload')}
               </Button>
               <Button
                 type="button"
@@ -290,17 +302,17 @@ export function AgentPictureDialog({
                 className="aria-disabled:cursor-default aria-disabled:opacity-55"
                 onClick={() => choice !== null && choose(null)}
               >
-                Use default
+                {t('useDefault')}
               </Button>
             </div>
           </div>
         </div>
-        {file && !upload && !problem && <p role="status">Preparing picture…</p>}
+        {file && !upload && !problem && <p role="status">{t('preparing')}</p>}
         {!busy && access.state === 'failed' && (
           <p role="alert" className="flex items-center gap-2 text-danger">
-            Couldn’t check whether you can change this picture.
+            {t('pictureAccessFailed')}
             <Button ref={retryButton} type="button" size="sm" onClick={access.retry}>
-              Retry
+              {t('retry')}
             </Button>
           </p>
         )}
@@ -323,7 +335,7 @@ export function AgentPictureDialog({
                 type="button"
                 variant="unstyled"
                 noTooltip
-                aria-label={`Choose ${name}`}
+                aria-label={t('choosePortrait', { name })}
                 aria-pressed={active}
                 disabled={disabled}
                 onClick={() => choose(id)}

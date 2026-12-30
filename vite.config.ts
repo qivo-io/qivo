@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { type Connect, defineConfig, loadEnv } from 'vite'
+import { canReviewTranslations } from './convex/lib/locales.ts'
+import { catalogKeys } from './scripts/catalog-keys.mts'
 import { demoProxy } from './scripts/demo-proxy.mjs'
 import { devServerFiles, refuseLinkedFiles } from './scripts/dev-server-files.mjs'
 
@@ -46,6 +48,7 @@ const buildId = crypto.randomUUID()
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, '.', '')
   const demo = env.VITE_APP_MODE === 'demo'
+  const environment = env.QIVO_ENVIRONMENT ?? (env.VERCEL ? undefined : 'development')
   return {
     // The regular app and isolated demo run together. Their different config
     // hashes must not invalidate each other's optimized browser dependencies.
@@ -53,7 +56,11 @@ export default defineConfig(({ mode, command }) => {
     // No single-page fallback: unknown paths return 404, as on Vercel, instead
     // of the website's homepage.
     appType: 'mpa',
-    define: { __QIVO_BUILD_ID__: JSON.stringify(buildId) },
+    define: {
+      __QIVO_BUILD_ID__: JSON.stringify(buildId),
+      __QIVO_CATALOG_KEYS__: catalogKeys,
+      __QIVO_REVIEW_TRANSLATIONS__: canReviewTranslations(environment),
+    },
     server: {
       allowedHosts: [],
       proxy: demoProxy(env, command),

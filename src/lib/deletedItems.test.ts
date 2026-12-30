@@ -8,7 +8,7 @@ import {
   type DeletedRow,
   type Deleter,
   destinations,
-  endText,
+  endNotice,
   faultText,
   fold,
   foldText,
@@ -356,22 +356,28 @@ describe('a restore in steps', () => {
 
   it('ends with what the answers confirmed, deferred items following and never restored', () => {
     const asked = tasks('a', 180)
-    const tally = { kind: 'restore' as const, asked, stepping: 0, refused: 0 }
-    expect(endText({ ...tally, done: 180, following: [], unsent: [] })).toEqual({
-      text: 'Restored 180 tasks.',
-      tone: 'success',
-    })
-    expect(endText({ ...tally, done: 180, stepping: 3, following: [], unsent: [] }).text).toBe(
+    const tally = {
+      kind: 'restore' as const,
+      asked,
+      stepping: 0,
+      refused: 0,
+      following: 0,
+      unsent: [],
+    }
+    const complete = endNotice({ ...tally, done: 180 })
+    expect(complete.getText()).toBe('Restored 180 tasks.')
+    expect(complete.tone).toBe('success')
+    expect(endNotice({ ...tally, done: 180, stepping: 3 }).getText()).toBe(
       'Restored 180 tasks. 3 of them finish restoring in the background.',
     )
-    expect(endText({ ...tally, done: 178, following: asked.slice(0, 2), unsent: [] })).toEqual({
-      text: 'Restored 178 of 180 tasks. 2 follow once their project is back.',
-      tone: 'success',
-    })
-    expect(endText({ ...tally, done: 170, refused: 10, following: [], unsent: [] })).toEqual({
-      text: "Restored 170 of 180 tasks. 10 couldn't be restored.",
-      tone: 'error',
-    })
+    const deferred = endNotice({ ...tally, done: 178, following: 2 })
+    expect(deferred.getText()).toBe(
+      'Restored 178 of 180 tasks. 2 follow once their project is back.',
+    )
+    expect(deferred.tone).toBe('success')
+    const refused = endNotice({ ...tally, done: 170, refused: 10 })
+    expect(refused.getText()).toBe("Restored 170 of 180 tasks. 10 couldn't be restored.")
+    expect(refused.tone).toBe('error')
   })
 
   it('words a stop by organization and the pause once', () => {

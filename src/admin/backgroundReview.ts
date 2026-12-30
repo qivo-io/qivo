@@ -1,3 +1,16 @@
+import { messages } from '@/i18n/text'
+
+const t = messages('adminBackgrounds')
+
+export class BackgroundError extends Error {
+  readonly key: 'timeout' | 'uploadFailed' | 'addFailed'
+
+  constructor(key: BackgroundError['key']) {
+    super(t(key))
+    this.key = key
+  }
+}
+
 /** Release the review dialog after a stalled post-approval read. A subscription
  * lets us stop the read on timeout, including when the connection is offline. */
 export function readBackgroundReviewQueue<T>(
@@ -18,11 +31,7 @@ export function readBackgroundReviewQueue<T>(
       cleanup()
       complete()
     }
-    const timer = setTimeout(
-      () =>
-        finish(() => reject(new Error('Loading timed out. Check your connection and try again.'))),
-      10_000,
-    )
+    const timer = setTimeout(() => finish(() => reject(new BackgroundError('timeout'))), 10_000)
     try {
       unsubscribe = subscribe(
         (value) => finish(() => resolve(value)),

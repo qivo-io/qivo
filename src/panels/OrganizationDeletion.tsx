@@ -24,13 +24,8 @@ import { holdUnsaved } from '@/lib/leaveGuard'
 import { useOrgRemovalState } from '@/lib/orgRemovalState'
 import { useUpdateBlocker } from '@/lib/updateSafety'
 import { api } from '../../convex/_generated/api'
+import { useText } from '../i18n/text'
 import { P } from '../store/planner'
-
-/** A refusal's own sentence, or `fallback` for any other failure. */
-const failure = (cause: unknown, fallback: string) => {
-  const message = cause instanceof ConvexError ? cause.data?.message : null
-  return typeof message === 'string' ? message : fallback
-}
 
 /** Lets an admin delete the organization after its read-only period, or
  * stop a deletion an admin asked for. The question stays mounted when the
@@ -39,11 +34,12 @@ const failure = (cause: unknown, fallback: string) => {
  * closed question left goes to the deletion's date, and once Keep
  * organization is gone, to Delete organization when it is back. */
 export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgName: string }) {
+  const t = useText('billing')
   const { state, refreshing } = useOrgRemovalState(orgId)
   const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ message: string | null } | null>(null)
   const opener = useRef<HTMLButtonElement>(null)
   const scheduled = useRef<HTMLParagraphElement>(null)
   const question = useRef<HTMLDivElement>(null)
@@ -53,7 +49,7 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
   if (state?.deletion && open && !busy) {
     setOpen(false)
     setConfirm('')
-    setError('')
+    setError(null)
   }
   // the deletion or its stop can arrive after the answer, once focus went
   // back to the button it takes away
@@ -66,11 +62,7 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
 
   /** Runs one admin action, closing the dialog on success and handing the
    * refusal to `refused` otherwise. */
-  async function run(
-    work: () => Promise<unknown>,
-    fallback: string,
-    refused: (sentence: string) => void,
-  ) {
+  async function run(work: () => Promise<unknown>, refused: (message: string | null) => void) {
     // offline the request would wait without a word
     const paused = P.cannotSaveText()
     if (paused) {
@@ -78,7 +70,7 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
       return
     }
     setBusy(true)
-    setError('')
+    setError(null)
     // closing the page before the answer would leave the request unknown
     const releaseUnsaved = holdUnsaved()
     try {
@@ -86,7 +78,8 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
       setOpen(false)
       setConfirm('')
     } catch (cause) {
-      refused(failure(cause, fallback))
+      const message = cause instanceof ConvexError ? cause.data?.message : null
+      refused(typeof message === 'string' ? message : null)
     } finally {
       releaseUnsaved()
       setBusy(false)
@@ -94,12 +87,11 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
   }
 
   const deletion = state.deletion
-  const deadline = deletion && deletionDeadline(deletion.delete_after)
   const matches = shown.confirm.trim().toLowerCase() === state.slug
   return (
     <SettingsSection
-      title="Delete organization"
-      description="The organization becomes read-only. Admins have 30 days to export its data before the scheduled deletion."
+      title={t('deleteOrganization')}
+      description={t('deletionDescription')}
       data-org-deletion=""
       // the state held from before a pause, until its new answer arrives
       aria-busy={refreshing || undefined}
@@ -114,17 +106,18 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
           // reached its fading field, such as a paste from the browser's
           // Edit menu, does not carry over.
           setConfirm('')
-          setError('')
+          setError(null)
         }}
       >
         {deletion ? (
           <>
             <p ref={scheduled} tabIndex={-1} data-org-deletion-date className="text-sm text-text-1">
-              {`Deletion is scheduled for ${deadline}.`}
-              {deletion.reason !== 'requested'
-                ? ' Subscribe in Billing before then to keep the organization.'
-                : !deletion.keep_available &&
-                  ' To keep the organization, subscribe again in Billing first.'}
+              {t('deletionDeadline', { deadline: deletionDeadline(deletion.delete_after) })}
+              {deletion.reason !== 'requested' ? (
+                <> {t('subscribeBefore')}</>
+              ) : (
+                !deletion.keep_available && <> {t('subscribeAgain')}</>
+              )}
             </p>
             {deletion.keep_available && (
               <Button
@@ -136,12 +129,11 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
                 onClick={() =>
                   void run(
                     () => convex.mutation(api.orgRemovals.keep, { org_id: orgId }),
-                    'The deletion could not be stopped. Try again.',
-                    (sentence) => window.showToast?.(sentence, 'error'),
+                    (message) => window.showToast?.(message ?? t('keepFailed'), 'error'),
                   )
                 }
               >
-                {busy ? 'Stopping…' : 'Keep organization'}
+                {busy ? t('stopping') : t('keepOrganization')}
               </Button>
             )}
           </>
@@ -149,12 +141,13 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
           // the trigger takes focus back once the dialog has closed
           <AlertDialogTrigger asChild>
             <Button ref={opener} type="button" variant="outline" data-org-delete disabled={busy}>
-              Delete organization
+              {t('deleteOrganization')}
             </Button>
           </AlertDialogTrigger>
         )}
         <AlertDialogContent
           ref={question}
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto [overflow-wrap:anywhere]"
           onCloseAutoFocus={(event) => {
             if (opener.current?.isConnected) return
             event.preventDefault()
@@ -162,18 +155,16 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
           }}
         >
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {orgName}?</AlertDialogTitle>
+            <AlertDialogTitle>{t('deleteQuestion', { name: orgName })}</AlertDialogTitle>
             <AlertDialogDescription>
-              Any paid subscription ends now, and nothing is refunded. The organization becomes
-              read-only and Qivo schedules deletion for 30 days later. Admins can export its data
-              before then. Deletion includes all projects, tasks, comments and files.{' '}
+              {t('deletionTerms')}{' '}
               {state.last_export_confirmed_at
-                ? `The last saved export was confirmed on ${billingDate(state.last_export_confirmed_at)}.`
-                : 'No saved export has been confirmed yet.'}
+                ? t('lastExport', { date: billingDate(state.last_export_confirmed_at) })
+                : t('noExportConfirmed')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="grid gap-1.5">
-            <Label htmlFor="org-delete-confirm">Type {state.slug} to confirm</Label>
+            <Label htmlFor="org-delete-confirm">{t('typeSlug', { slug: state.slug })}</Label>
             <Input
               id="org-delete-confirm"
               value={shown.confirm}
@@ -185,11 +176,11 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
           </div>
           {shown.error && (
             <p role="alert" className="text-sm text-danger">
-              {shown.error}
+              {shown.error.message ?? t('deleteFailed')}
             </p>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={shown.busy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={shown.busy}>{t('cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={shown.busy || !matches}
@@ -198,12 +189,11 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
                 event.preventDefault()
                 void run(
                   () => convex.action(api.orgRemovals.request, { org_id: orgId, confirm: confirm }),
-                  'The organization could not be deleted. Try again.',
-                  setError,
+                  (message) => setError({ message }),
                 )
               }}
             >
-              {shown.busy ? 'Deleting…' : 'Delete organization'}
+              {shown.busy ? t('deleting') : t('deleteOrganization')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

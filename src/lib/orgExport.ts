@@ -2,11 +2,14 @@ import { ConvexError } from 'convex/values'
 import { useSyncExternalStore } from 'react'
 import { api } from '../../convex/_generated/api'
 import { archiveFileName } from '../../convex/lib/orgExport'
+import { messages } from '../i18n/text'
 import { P } from '../store/planner'
 import { browserBackendUrl } from './backendUrl'
 import { convex } from './convex'
 import { holdUnsaved } from './leaveGuard'
 import { beginUpdateBlock } from './updateSafety'
+
+const t = messages('billing')
 
 /* The organization export's delivery: how the export page saves a ready
  * archive of the server job (convex/orgExport.ts) and confirms the save
@@ -38,33 +41,87 @@ import { beginUpdateBlock } from './updateSafety'
 /** What each section of the job is called while the job reads it, by its
  * key (convex/lib/orgExport.ts JOB_ORDER). */
 export const SECTION_LABELS: Record<string, string> = {
-  organizations: 'the organization',
-  teams: 'teams',
-  profiles: 'people',
-  projects: 'projects',
-  tasks: 'tasks',
-  labels: 'labels',
-  activity_events: 'history',
-  team_members: 'team members',
-  project_access: 'project access',
-  project_team_access: 'team access to projects',
-  milestones: 'milestones',
-  task_links: 'task links',
-  task_labels: 'task labels',
-  task_attachments: 'attachment details',
-  comments: 'comments',
-  agent_keys: 'agent keys',
-  'deleted/teams': 'Deleted items: teams',
-  'deleted/projects': 'Deleted items: projects',
-  'deleted/tasks': 'Deleted items: tasks',
-  'deleted/milestones': 'Deleted items: milestones',
-  'deleted/project_access': 'Deleted items: project access',
-  'deleted/project_team_access': 'Deleted items: team access to projects',
-  'deleted/task_links': 'Deleted items: task links',
-  'deleted/task_labels': 'Deleted items: task labels',
-  'deleted/task_attachments': 'Deleted items: attachment details',
-  'deleted/comments': 'Deleted items: comments',
-  'deleted/items': 'Deleted items',
+  get organizations() {
+    return t('sectionOrganization')
+  },
+  get teams() {
+    return t('sectionTeams')
+  },
+  get profiles() {
+    return t('sectionPeople')
+  },
+  get projects() {
+    return t('sectionProjects')
+  },
+  get tasks() {
+    return t('sectionTasks')
+  },
+  get labels() {
+    return t('sectionLabels')
+  },
+  get activity_events() {
+    return t('sectionHistory')
+  },
+  get team_members() {
+    return t('sectionMembers')
+  },
+  get project_access() {
+    return t('sectionAccess')
+  },
+  get project_team_access() {
+    return t('sectionTeamAccess')
+  },
+  get milestones() {
+    return t('sectionMilestones')
+  },
+  get task_links() {
+    return t('sectionLinks')
+  },
+  get task_labels() {
+    return t('sectionTaskLabels')
+  },
+  get task_attachments() {
+    return t('sectionAttachments')
+  },
+  get comments() {
+    return t('sectionComments')
+  },
+  get agent_keys() {
+    return t('sectionKeys')
+  },
+  get 'deleted/teams'() {
+    return t('deletedTeams')
+  },
+  get 'deleted/projects'() {
+    return t('deletedProjects')
+  },
+  get 'deleted/tasks'() {
+    return t('deletedTasks')
+  },
+  get 'deleted/milestones'() {
+    return t('deletedMilestones')
+  },
+  get 'deleted/project_access'() {
+    return t('deletedAccess')
+  },
+  get 'deleted/project_team_access'() {
+    return t('deletedTeamAccess')
+  },
+  get 'deleted/task_links'() {
+    return t('deletedLinks')
+  },
+  get 'deleted/task_labels'() {
+    return t('deletedTaskLabels')
+  },
+  get 'deleted/task_attachments'() {
+    return t('deletedAttachments')
+  },
+  get 'deleted/comments'() {
+    return t('deletedComments')
+  },
+  get 'deleted/items'() {
+    return t('deletedItems')
+  },
 }
 
 /** How this page saves an export. */
@@ -187,12 +244,12 @@ export async function chooseExportFile(
   slug: string,
 ): Promise<{ file: ExportFile | null; reason: string | null }> {
   const picker = pickerOf()
-  if (picker === null) return { file: null, reason: 'This browser cannot choose a file.' }
+  if (picker === null) return { file: null, reason: t('noPicker') }
   const unblock = beginUpdateBlock()
   try {
     const file = await picker({
       suggestedName: archiveFileName(slug, new Date().toISOString()),
-      types: [{ description: 'ZIP archive', accept: { 'application/zip': ['.zip'] } }],
+      types: [{ description: t('zip'), accept: { 'application/zip': ['.zip'] } }],
       startIn: 'downloads',
     })
     return { file, reason: null }
@@ -372,11 +429,14 @@ async function deliverOnce(args: DeliverArgs): Promise<boolean> {
       })
     } catch (error) {
       if (automatic) attempted.add(exportId)
+      const message = refusalOf(error)
       set({
         orgId,
         exportId,
         state: 'refused',
-        message: refusalOf(error) ?? "Couldn't start the download. Try again.",
+        get message() {
+          return message ?? t('downloadFailed')
+        },
       })
       return true
     }

@@ -22,6 +22,7 @@ import {
 } from 'react'
 import { Button } from '@/components/ui/button'
 import { LIMITS } from '../../convex/lib/limits'
+import { useCurrentLocale, useText } from '../i18n/text'
 import { appRect, appScale } from '../lib/appScale'
 import { limitSentence } from '../lib/fieldLimits'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
@@ -105,6 +106,8 @@ export function MilestoneSectionPart({
   rowsClassName?: string
   children: ReactNode[]
 }) {
+  const t = useText('board')
+  const locale = useCurrentLocale()
   const root = useRefS<HTMLElement>(null)
   const { view } = section
   /** `step` for a button that goes with its press, with focus on the
@@ -163,14 +166,22 @@ export function MilestoneSectionPart({
   const empty =
     side === 'upcoming'
       ? searched
-        ? 'No upcoming milestones match.'
+        ? t('noUpcomingMatches')
         : pastKnown
-          ? (sentences.noneYet ?? 'No milestones yet.')
-          : 'No upcoming milestones.'
+          ? (sentences.noneYet ?? t('noMilestones'))
+          : t('noUpcoming')
       : searched
-        ? 'No past milestones match.'
-        : 'No past milestones.'
+        ? t('noPastMatches')
+        : t('noPast')
   const note = view.note
+  const refusal =
+    note?.kind === 'refused'
+      ? locale !== 'en' && note.reason === READ_TOO_LARGE
+        ? t('milestonesTooLarge')
+        : locale !== 'en' && note.reason === 'access_unchecked'
+          ? t('accessUnchecked')
+          : note.sentence
+      : ''
   const hinted =
     hint &&
     (note?.kind === 'too_many' || (note?.kind === 'refused' && note.reason === READ_TOO_LARGE))
@@ -183,7 +194,7 @@ export function MilestoneSectionPart({
       className="h-control-sm text-sm"
       onClick={inSection(section.retry)}
     >
-      Retry
+      {t('retry')}
     </Button>
   )
   return (
@@ -193,7 +204,7 @@ export function MilestoneSectionPart({
       data-milestone-section={side}
       data-milestone-section-state={open ? view.state : undefined}
       aria-busy={(open && (view.state === 'refreshing' || view.more === 'loading')) || undefined}
-      aria-label={side === 'upcoming' ? 'Upcoming milestones' : 'Past milestones'}
+      aria-label={side === 'upcoming' ? t('upcoming') : t('past')}
       className={cn('flex flex-col', className)}
     >
       {header}
@@ -202,10 +213,8 @@ export function MilestoneSectionPart({
           <FilterSearch
             limited
             data-milestone-search
-            aria-label={
-              side === 'upcoming' ? 'Search upcoming milestones' : 'Search past milestones'
-            }
-            placeholder="Search"
+            aria-label={side === 'upcoming' ? t('searchUpcoming') : t('searchPast')}
+            placeholder={t('search')}
             value={section.text}
             onValue={section.setText}
             className="h-control-sm w-full [&_input]:text-sm"
@@ -213,9 +222,7 @@ export function MilestoneSectionPart({
         )}
         {open && view.dropped && (
           <div data-milestone-dropped className={sectionNoteClass}>
-            {side === 'upcoming'
-              ? 'Earlier milestones are not shown.'
-              : 'More recent milestones are not shown.'}
+            {side === 'upcoming' ? t('earlierHidden') : t('recentHidden')}
             <Button
               type="button"
               variant="ghost"
@@ -223,7 +230,7 @@ export function MilestoneSectionPart({
               className="h-control-sm text-sm"
               onClick={inSection(section.fromStart)}
             >
-              Show from the start
+              {t('fromStart')}
             </Button>
           </div>
         )}
@@ -236,7 +243,7 @@ export function MilestoneSectionPart({
             data-milestone-note="loading"
             className="px-0.5 py-1 text-sm text-text-3 italic"
           >
-            {side === 'upcoming' ? 'Loading milestones…' : 'Loading past milestones…'}
+            {side === 'upcoming' ? t('loadingMilestones') : t('loadingPast')}
           </div>
         )}
         {open && view.empty && !children.length && (
@@ -250,7 +257,7 @@ export function MilestoneSectionPart({
         )}
         {open && view.stopped !== null && view.answered && (
           <div data-milestone-note="stopped" className="px-0.5 py-1 text-sm text-text-3 italic">
-            Qivo checked part of the list. Load more continues.
+            {t('milestonesStopped')}
           </div>
         )}
         {open && note && (
@@ -268,12 +275,12 @@ export function MilestoneSectionPart({
             {note.kind === 'too_many'
               ? (sentences.tooMany ?? `${limitSentence(LIMITS.milestoneProjects)}${hinted}`)
               : note.kind === 'refused'
-                ? `${note.sentence}${hinted}`
+                ? `${refusal}${hinted}`
                 : note.more
-                  ? "Couldn't load more milestones."
+                  ? t('moreFailed')
                   : view.answered
-                    ? "Couldn't load the latest milestones."
-                    : "Couldn't load milestones."}
+                    ? t('latestFailed')
+                    : t('milestonesFailed')}
             {retry}
           </div>
         )}
@@ -291,7 +298,7 @@ export function MilestoneSectionPart({
               if (view.more === 'ready') section.more()
             }}
           >
-            {view.more === 'loading' ? 'Loading…' : 'Load more'}
+            {view.more === 'loading' ? t('loading') : t('loadMore')}
           </Button>
         )}
       </div>

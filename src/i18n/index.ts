@@ -1,95 +1,156 @@
 import { createInstance, type i18n, type ResourceLanguage } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
 import { withinRequestBudget } from '../lib/authSession'
-import { matchLocale, releasedLocales } from './locales'
-import type common from './locales/en/common.json'
-import englishUrl from './locales/en/common.json?url&no-inline'
+import { DEMO_MODE } from '../lib/demoMode'
+import { isAdminPage, matchLocale, releasedLocales } from './locales'
 
-type Catalogs = {
+export { getAppI18n } from './active'
+
+export type Catalogs = {
   locales: readonly string[]
   loaders: Record<string, (signal: AbortSignal) => Promise<ResourceLanguage>>
 }
 
-const catalogs: Catalogs = {
-  locales: releasedLocales,
-  loaders: import.meta.glob<ResourceLanguage>('./locales/*/*.json', { import: 'default' }),
-}
+const modules = import.meta.glob<ResourceLanguage>('./locales/*/*.json', { import: 'default' })
+const urls = import.meta.glob<string>('./locales/*/*.json', {
+  import: 'default',
+  query: '?url&no-inline',
+  eager: true,
+})
 
-type MessageKeys<T> = { [K in keyof T]: T[K] extends string ? true : MessageKeys<T[K]> }
 type MessageTree = { [key: string]: true | MessageTree }
+declare const __QIVO_CATALOG_KEYS__: Record<string, MessageTree>
 
-const commonKeys: MessageKeys<typeof common> = {
-  actions: { hideNotice: true },
-  desktopSignIn: { continue: true, open: true },
-  appUpdates: {
-    title: true,
-    updateNow: true,
-    messages: { updating: true, offline: true, edits: true, updateNow: true, soon: true },
-  },
-}
-
-function isCatalog(value: unknown, keys: MessageTree): value is ResourceLanguage {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const messages = Object.entries(value)
-  const expected = Object.keys(keys)
-  return (
-    messages.length === expected.length &&
-    messages.every(([key, message]) => {
-      if (!expected.includes(key)) return false
-      return keys[key] === true
-        ? typeof message === 'string' && message.trim() !== ''
-        : isCatalog(message, keys[key])
-    })
-  )
+export function isCatalog(
+  value: unknown,
+  keys: MessageTree,
+  locale: string,
+): value is ResourceLanguage {
+  const forms = new Intl.PluralRules(locale).resolvedOptions().pluralCategories
+  function matches(node: unknown, expected: MessageTree): boolean {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return false
+    const messages = new Map<string, unknown>(Object.entries(node))
+    for (const [key, shape] of Object.entries(expected)) {
+      if (shape === true && key.endsWith('_one')) continue
+      const names =
+        shape === true && key.endsWith('_other')
+          ? forms.map((form) => `${key.slice(0, -6)}_${form}`)
+          : [key]
+      for (const name of names) {
+        const message = messages.get(name)
+        if (shape === true) {
+          if (typeof message !== 'string' || !message.trim()) return false
+        } else if (!matches(message, shape)) return false
+        messages.delete(name)
+      }
+    }
+    return messages.size === 0
+  }
+  return matches(value, keys)
 }
 
 // A browser can remember a failed module import until the page reloads.
-export const retryCatalogs: Catalogs = {
-  locales: releasedLocales,
-  loaders: {
-    ...catalogs.loaders,
-    './locales/en/common.json': async (signal) => {
-      const response = await fetch(englishUrl, { signal, mode: 'same-origin', cache: 'no-store' })
-      if (!response.ok) throw new Error('English download failed')
-      const messages: unknown = await response.json()
-      if (!isCatalog(messages, commonKeys)) throw new Error('Invalid English catalog')
-      return messages
-    },
-  },
+async function retryCatalog(path: string, namespace: string, locale: string, signal: AbortSignal) {
+  const response = await fetch(urls[path], { signal, mode: 'same-origin', cache: 'no-store' })
+  if (!response.ok) throw new Error('Language download failed')
+  const messages: unknown = await response.json()
+  if (!isCatalog(messages, __QIVO_CATALOG_KEYS__[namespace], locale))
+    throw new Error('Invalid catalog')
+  return messages
 }
 
-export async function createAppI18n(
-  languages: readonly string[],
-  { locales, loaders }: Catalogs = catalogs,
-): Promise<i18n> {
-  const language = matchLocale(languages, locales)
-  const instance = createInstance()
-  const backend = resourcesToBackend(async (locale: string, namespace: string) => {
-    if (!locales.includes(locale) || namespace !== 'common') {
-      throw new Error('Unsupported catalog')
-    }
-    const load = loaders[`./locales/${locale}/${namespace}.json`]
-    if (!load) throw new Error('Missing catalog')
-    return withinRequestBudget(load)
-  })
+export type LanguageScope = 'gate' | 'workspace'
 
-  await instance.use(backend).init({
-    lng: language,
-    supportedLngs: locales,
-    fallbackLng: 'en',
-    load: 'currentOnly',
-    ns: ['common'],
-    defaultNS: 'common',
-    returnEmptyString: false,
-    parseMissingKeyHandler: () => '',
-    interpolation: { escapeValue: false },
-  })
+const shared = ['common', 'auth', 'ui', 'helpers', 'dates', 'projects']
+const gate = ['common', 'auth', 'helpers', 'ui']
+// Root notices, store startup and desktop notifications can run before App mounts.
+const plannerStartup = ['dates', 'modals', 'store', 'planner', 'inbox']
 
-  if (!instance.hasResourceBundle('en', 'common')) {
-    throw new Error('English messages unavailable')
+function requiredNamespaces(loaders: Catalogs['loaders']) {
+  const admin = isAdminPage()
+  const namespaces = new Set(DEMO_MODE ? ['common'] : ['common', 'auth'])
+  for (const path of Object.keys(loaders)) {
+    const name = /^\.\/locales\/en\/([^/]+)\.json$/.exec(path)?.[1]
+    if (!name || (DEMO_MODE && name === 'auth')) continue
+    if (name.startsWith('admin') === admin || shared.includes(name)) namespaces.add(name)
   }
-  if (!instance.hasResourceBundle(language, 'common')) {
-    await instance.changeLanguage('en')
+  const workspace = [...namespaces]
+  return {
+    workspace,
+    gate: workspace.filter(
+      (name) =>
+        gate.includes(name) ||
+        (!admin && plannerStartup.includes(name)) ||
+        (DEMO_MODE && name === 'workspace'),
+    ),
   }
-  return instance
+}
+
+export function createLanguageLoader(
+  { locales, loaders }: Catalogs = { locales: releasedLocales, loaders: modules },
+) {
+  const groups = requiredNamespaces(loaders)
+  const cache = new Map<string, Promise<ResourceLanguage>>()
+  const failed = new Set<string>()
+
+  async function load(locale: string, namespace: string) {
+    const path = `./locales/${locale}/${namespace}.json`
+    const loader = loaders[path]
+    if (!loader) throw new Error('Missing catalog')
+    const cached = cache.get(path)
+    if (cached) return cached
+    const request = withinRequestBudget(async (signal) =>
+      failed.has(path) && loaders === modules
+        ? retryCatalog(path, namespace, locale, signal)
+        : loader(signal),
+    ).catch((error) => {
+      cache.delete(path)
+      failed.add(path)
+      throw error
+    })
+    cache.set(path, request)
+    return request
+  }
+
+  return async function open(languages: readonly string[], scope: LanguageScope): Promise<i18n> {
+    const namespaces = groups[scope]
+    const language = matchLocale(languages, locales)
+    const instance = createInstance()
+    const pending = new Map<string, Promise<ResourceLanguage[]>>()
+    const backend = resourcesToBackend(async (locale: string, namespace: string) => {
+      if (!locales.includes(locale) || !namespaces.includes(namespace)) {
+        throw new Error('Unsupported catalog')
+      }
+      let catalogs = pending.get(locale)
+      if (!catalogs) {
+        catalogs = Promise.all(namespaces.map((name) => load(locale, name)))
+        pending.set(locale, catalogs)
+      }
+      return (await catalogs)[namespaces.indexOf(namespace)]
+    })
+
+    await instance.use(backend).init({
+      initAsync: false,
+      lng: language,
+      supportedLngs: locales,
+      fallbackLng: 'en',
+      load: 'currentOnly',
+      ns: namespaces,
+      maxParallelReads: namespaces.length * 2,
+      defaultNS: 'common',
+      returnEmptyString: false,
+      parseMissingKeyHandler: () => '',
+      interpolation: { escapeValue: false },
+    })
+
+    const ready = (locale: string) =>
+      namespaces.every((namespace) => instance.hasResourceBundle(locale, namespace))
+    if (!ready('en')) throw new Error('English messages unavailable')
+    if (!ready(language)) await instance.changeLanguage('en')
+    return instance
+  }
+}
+
+export function createAppI18n(languages: readonly string[], catalogs?: Catalogs) {
+  return createLanguageLoader(catalogs)(languages, 'workspace')
 }

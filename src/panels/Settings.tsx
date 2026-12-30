@@ -6,6 +6,7 @@ import { MoreBelow } from '../components/MoreBelow'
 import { navRow } from '../components/navRow'
 import { Icon } from '../components/qivo'
 import { WorkspacePageHeader, WorkspaceShell } from '../components/WorkspaceShell'
+import { useText } from '../i18n/text'
 import type { ApiAccessEntry } from '../lib/apiAccess'
 import { settingsPageKey } from '../lib/closingMoves'
 import { restoreFocus } from '../lib/focusVisibility'
@@ -83,6 +84,10 @@ function SettingsScreen({
   onProjectGone?: (id: string, parent: string | null) => void
 }) {
   const narrow = useMobile()
+  const t = useText('settings')
+  const common = useText('common')
+  const preferences = common('settings.preferences')
+  const settings = common('settings.title')
   const draftScope = useUnsentScope()
   const [mcpDialog, setMcpDialog] = useStateS(false)
   const page = settingsPageKey(requestedPage, narrow, {
@@ -206,36 +211,36 @@ function SettingsScreen({
   // Personal settings come first in both the desktop rail and the phone menu.
   const groups = [
     {
-      label: 'My settings',
+      label: common('settings.mine'),
       items: [
-        { id: 'preferences', label: personalSettings.preferences.label, icon: 'sliders' },
+        { id: 'preferences', label: preferences, icon: 'sliders' },
         { id: 'account', label: personalSettings.account.label, icon: 'user' },
-        ...(desktopSettings ? [{ id: 'desktop', label: 'Desktop app', icon: 'monitor' }] : []),
+        ...(desktopSettings ? [{ id: 'desktop', label: t('desktopApp'), icon: 'monitor' }] : []),
       ],
     },
   ]
   const orgItems = []
   if (admin)
     orgItems.push(
-      { id: 'org-general', label: 'General', icon: 'cog' },
-      { id: 'org-billing', label: 'Billing', icon: 'chart' },
-      { id: 'org-users', label: 'Users', icon: 'people' },
-      { id: 'org-api', label: 'API access', icon: 'key' },
+      { id: 'org-general', label: t('general'), icon: 'cog' },
+      { id: 'org-billing', label: t('billing'), icon: 'chart' },
+      { id: 'org-users', label: t('users'), icon: 'people' },
+      { id: 'org-api', label: t('apiAccess'), icon: 'key' },
     )
   // a team leader manages their own team without being an org admin
-  if (admin || myTeams.length) orgItems.push({ id: 'org-teams', label: 'Teams', icon: 'layers' })
-  if (admin) orgItems.push({ id: 'org-labels', label: 'Labels', icon: 'tag' })
-  if (orgItems.length) groups.push({ label: 'Organization', items: orgItems })
+  if (admin || myTeams.length) orgItems.push({ id: 'org-teams', label: t('teams'), icon: 'layers' })
+  if (admin) orgItems.push({ id: 'org-labels', label: t('labels'), icon: 'tag' })
+  if (orgItems.length) groups.push({ label: t('organization'), items: orgItems })
   groups.push({
-    label: 'Projects',
+    label: t('projects'),
     items: [
-      { id: 'projects', label: 'All projects', icon: 'layers' },
+      { id: 'projects', label: t('allProjects'), icon: 'layers' },
       // Keep the archive discoverable even when empty.
-      { id: 'projects-archived', label: 'Archived projects', icon: 'archive' },
+      { id: 'projects-archived', label: t('archivedProjects'), icon: 'archive' },
       // the menus' "Archived tasks" entries open it on their project
-      { id: 'projects-archived-tasks', label: 'Archived tasks', icon: 'inbox' },
+      { id: 'projects-archived-tasks', label: t('archivedTasks'), icon: 'inbox' },
       // every role has one, listing what each person may see and restore
-      { id: 'projects-deleted', label: 'Deleted items', icon: 'trash' },
+      { id: 'projects-deleted', label: t('deletedItems'), icon: 'trash' },
     ],
   })
   let content = null
@@ -314,7 +319,7 @@ function SettingsScreen({
     )
 
   const navigation = (
-    <aside className="settings-navigation" aria-label="Settings navigation">
+    <aside className="settings-navigation" aria-label={common('settings.navigation')}>
       {!narrow && (
         <div className="[flex-shrink:0] [padding:8px_12px]">
           <Button
@@ -322,17 +327,17 @@ function SettingsScreen({
             variant="ghost"
             onClick={onExit}
             data-settings-back
-            title="Back to the planner (esc)"
+            title={t('backShortcut')}
             className="menu-control w-full justify-start text-text-2"
           >
             <Icon name="chevronRight" size={16} className="[transform:rotate(180deg)]" />
-            Back
+            {t('back')}
           </Button>
         </div>
       )}
       <div className="settings-nav-scroll">
         {groups.map((g) => (
-          <div key={g.label} className="[margin-bottom:24px]">
+          <div key={g.items[0].id} className="[margin-bottom:24px]">
             <div className="[font-size:var(--fs-xs)] [font-weight:600] [color:var(--text-2)] [padding:0_8px_8px]">
               {g.label}
             </div>
@@ -385,7 +390,7 @@ function SettingsScreen({
           <a href={websitePageHref(DOCS_PAGE.path)} target="_blank" rel="noopener noreferrer">
             <Icon name="book" size={16} />
             <span className="[overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
-              {DOCS_PAGE.title}
+              {t('documentation')}
             </span>
             <Icon name="arrowUpRight" size={14} className="ml-auto" />
           </a>
@@ -396,21 +401,25 @@ function SettingsScreen({
   const isMenu = narrow && page === 'menu'
   // This parent control lives outside the reading pane. A long roster or
   // Manage people jump must never scroll away the way back to its parent.
+  const backTo = (destination: string) => t('backTo', { destination })
   const mobileParent = (() => {
-    if (page === 'menu') return { page: null, label: 'planner' }
+    if (page === 'menu') return { page: null, label: t('backToPlanner') }
     if (personal && page !== personal)
-      return { page: personal, label: personalSettings[personal].label }
-    if (page.startsWith('user:')) return { page: 'org-users', label: 'Users' }
-    if (page.startsWith('team:')) return { page: 'org-teams', label: 'Teams' }
+      return {
+        page: personal,
+        label: backTo(personal === 'preferences' ? preferences : personalSettings.account.label),
+      }
+    if (page.startsWith('user:')) return { page: 'org-users', label: backTo(t('users')) }
+    if (page.startsWith('team:')) return { page: 'org-teams', label: backTo(t('teams')) }
     if (page.startsWith('project:')) {
       // a sub-project's parent from the server's answer, which a top-level
       // project and a page still loading do not have
       const parent = projectRead.answer?.parent ?? projectRead.archived?.parent ?? null
       return parent
-        ? { page: `project:${parent.id}`, label: parent.name }
-        : { page: 'projects', label: 'Projects' }
+        ? { page: `project:${parent.id}`, label: backTo(parent.name) }
+        : { page: 'projects', label: backTo(t('projects')) }
     }
-    return { page: 'menu', label: 'settings' }
+    return { page: 'menu', label: t('backToSettings') }
   })()
   return (
     <WorkspaceShell
@@ -423,22 +432,22 @@ function SettingsScreen({
               variant="ghost"
               data-settings-back
               className="settings-mobile-header-back"
-              aria-label={`Back to ${mobileParent.label}`}
-              title={`Back to ${mobileParent.label}`}
+              aria-label={mobileParent.label}
+              title={mobileParent.label}
               onClick={() => (mobileParent.page ? onBackPage(mobileParent.page) : onExit())}
             >
               <Icon name="chevronLeft" size={16} />
-              Back
+              {t('back')}
             </Button>
-            <h1>Settings</h1>
+            <h1>{settings}</h1>
           </header>
         ) : (
-          <WorkspacePageHeader label="Settings" icon="cog" />
+          <WorkspacePageHeader label={settings} icon="cog" />
         )
       }
     >
       {!narrow && navigation}
-      <main data-screen-label="Settings" className="settings-main">
+      <main data-screen-label={settings} className="settings-main">
         <div className="settings-content-frame">
           <div
             key={key}

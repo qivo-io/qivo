@@ -5,6 +5,7 @@
    and 99th percentile and maximum across organizations, and the month
    downloads as CSV. An organization opens to its months side by side and,
    on request, who did what in one month. */
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -18,6 +19,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { currentLocale, useText } from '@/i18n/text'
 import { cn } from '@/lib/utils'
 import { spread, type UsageField } from '../../../convex/lib/usage'
 import {
@@ -49,7 +51,7 @@ import {
 } from '../usage'
 
 const fmtValue = (column: Column, value: number | null): string =>
-  value === null ? '—' : column.bytes ? fmtBytes(value) : value.toLocaleString()
+  value === null ? '—' : column.bytes ? fmtBytes(value) : value.toLocaleString(currentLocale())
 
 /* Saves `text` as a file. The link is in the page while it is clicked and
    its URL lives a minute, as some browsers read it after click returns. */
@@ -64,13 +66,12 @@ function download(name: string, text: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
-const plural = (n: number, one: string, many: string) =>
-  `${n.toLocaleString()} ${n === 1 ? one : many}`
+type Translate = ReturnType<typeof useText<'adminOps'>>
 
 /* The status line's account of the month: when and for how many
    organizations it was stored, whether its counters began during it, and
    the organizations whose current figures failed to load. */
-function monthNote(table: UsageMonth): string {
+function monthNote(table: UsageMonth, t: Translate): string {
   const { run, partial } = table.status
   const newest = table.rows.reduce<string | null>(
     (at, row) =>
@@ -79,27 +80,29 @@ function monthNote(table: UsageMonth): string {
   )
   const parts = [
     table.current
-      ? 'This month so far, computed now.'
+      ? t('thisMonth')
       : run?.finished_at
-        ? `Stored ${fmtWhen(run.finished_at)} for ${plural(run.saved, 'organization', 'organizations')}${run.failed > 0 ? `, ${run.failed.toLocaleString()} failed` : ''}.`
+        ? t(run.failed > 0 ? 'storedWithFailures' : 'stored', {
+            time: fmtWhen(run.finished_at),
+            count: run.saved,
+            failed: run.failed.toLocaleString(currentLocale()),
+          })
         : run
-          ? `The monthly job has not finished this month: ${plural(run.saved, 'organization', 'organizations')} stored so far. It continues within a day.`
+          ? t('unfinished', { count: run.saved })
           : newest
-            ? `Stored ${fmtWhen(newest)}.`
-            : 'No usage was stored for this month.',
+            ? t('storedAt', { time: fmtWhen(newest) })
+            : t('noUsageStored'),
   ]
-  if (partial)
-    parts.push(
-      'Counting began during this month, so its mail, webhook deliveries and active people may be too low.',
-    )
+  if (partial) parts.push(t('countingBegan'))
   if (table.failed.length > 0)
-    parts.push(`Not computed: ${table.failed.map((org) => org.name).join(', ')}.`)
+    parts.push(t('notComputed', { names: table.failed.map((org) => org.name).join(', ') }))
   return parts.join(' ')
 }
 
 type Sort = { key: UsageField | 'name'; desc: boolean }
 
 export function Usage() {
+  const t = useText('adminOps')
   // Rebuilt by Refresh, so a page left open into a new month offers it.
   const [months, setMonths] = useState(() => pickerMonths(Date.now()))
   const [month, setMonth] = useState(months[1])
@@ -157,8 +160,8 @@ export function Usage() {
   return (
     <div className="min-w-0 space-y-6">
       <AdminPageHeader
-        title="Usage"
-        description="What each organization used in a month. Set limits and add-on prices from the median, the 90th and 99th percentile and the maximum."
+        title={t('usage')}
+        description={t('usageDescription')}
         actions={
           <>
             <Button
@@ -167,7 +170,7 @@ export function Usage() {
               disabled={!table}
               onClick={() => table && download(`qivo-usage-${table.month}.csv`, usageCsv(table))}
             >
-              Download CSV
+              {t('downloadCsv')}
             </Button>
             <AdminRefresh
               loading={loading}
@@ -181,22 +184,33 @@ export function Usage() {
       />
       <AdminToolbar>
         <NativeSelect
-          aria-label="Month"
+          aria-label={t('month')}
           value={month}
           onChange={(event) => setMonth(event.target.value)}
         >
           {months.map((m, i) => (
             <option key={m} value={m}>
-              {fmtMonth(m)}
-              {i === 0 ? ' (so far)' : ''}
+              {i === 0 ? t('monthSoFar', { month: fmtMonth(m) }) : fmtMonth(m)}
             </option>
           ))}
         </NativeSelect>
         {table && (
           <p role="status" className="text-sm text-text-2">
-            {monthNote(table)}{' '}
+            {monthNote(table, t)}{' '}
             {outside &&
-              `Account mail, not assigned to an organization: ${outside.mail_verification} verification, ${outside.mail_password_reset} password reset, ${outside.mail_account_notes} account notes. Account backgrounds, which belong to a login: ${outside.background_bytes === null ? 'not stored for this month' : fmtBytes(outside.background_bytes)}. Deleted files held for a restore, in no organization's bytes: ${outside.held_file_bytes === null ? 'not stored for this month' : fmtBytes(outside.held_file_bytes)}.`}
+              t('outside', {
+                verification: outside.mail_verification.toLocaleString(currentLocale()),
+                password: outside.mail_password_reset.toLocaleString(currentLocale()),
+                notes: outside.mail_account_notes.toLocaleString(currentLocale()),
+                backgrounds:
+                  outside.background_bytes === null
+                    ? t('notStored')
+                    : fmtBytes(outside.background_bytes),
+                files:
+                  outside.held_file_bytes === null
+                    ? t('notStored')
+                    : fmtBytes(outside.held_file_bytes),
+              })}
           </p>
         )}
       </AdminToolbar>
@@ -206,17 +220,14 @@ export function Usage() {
       ) : (
         table &&
         (rows.length === 0 ? (
-          <AdminEmptyState
-            title="No usage for this month"
-            description="The monthly job stores a month early on the 1st of the next month."
-          />
+          <AdminEmptyState title={t('noUsage')} description={t('monthlyJob')} />
         ) : (
           <Card className="min-w-0 gap-0 overflow-x-auto py-0 shadow-card">
             <Table className="min-w-[1800px]">
               <TableHeader>
                 <TableRow>
                   <SortHead
-                    label="Organization"
+                    label={t('organization')}
                     sort={ariaSort('name')}
                     onSort={() => toggle('name')}
                   />
@@ -236,14 +247,7 @@ export function Usage() {
                 {(['median', 'p90', 'p99', 'max'] as const).map((stat) => (
                   <TableRow key={stat} className="bg-surface-2/60 text-text-2">
                     <TableCell className="font-medium">
-                      {
-                        {
-                          median: 'Median',
-                          p90: '90th percentile',
-                          p99: '99th percentile',
-                          max: 'Maximum',
-                        }[stat]
-                      }
+                      {t(stat === 'max' ? 'maximum' : stat)}
                     </TableCell>
                     {USAGE_COLUMNS.map((c, i) => (
                       <TableCell key={c.key} className="text-right tabular-nums">
@@ -277,9 +281,7 @@ export function Usage() {
         ))
       )}
       {rows.some((row) => row.api_estimated) && (
-        <p className="text-sm text-text-2">
-          ≈ marks API calls split by time from a paid billing period that crosses the month.
-        </p>
+        <p className="text-sm text-text-2">{t('estimatedCalls')}</p>
       )}
     </div>
   )
@@ -320,9 +322,10 @@ function SortHead({
 
 /* What a month's heading adds to its name: that it is under way, and
    that its counting began during it. */
-function monthTags(m: OrgUsageMonth): string {
-  const tags = [m.computed_at === null && 'so far', m.partial && 'partial'].filter(Boolean)
-  return tags.length > 0 ? ` (${tags.join(', ')})` : ''
+function monthHeading(m: OrgUsageMonth, t: Translate): string {
+  const month = fmtMonth(m.month)
+  if (m.computed_at === null) return t(m.partial ? 'monthSoFarPartial' : 'monthSoFar', { month })
+  return m.partial ? t('monthPartial', { month }) : month
 }
 
 /* One organization's months side by side, newest first, and on request who
@@ -337,6 +340,7 @@ function OrgUsage({
   months: readonly string[]
   onBack: () => void
 }) {
+  const t = useText('adminOps')
   const [months, setMonths] = useState<OrgUsageMonth[] | null>(null)
   const [currentFailed, setCurrentFailed] = useState(false)
   const [error, setError] = useState('')
@@ -400,10 +404,10 @@ function OrgUsage({
       <AdminPageHeader
         title={org.name}
         headingRef={heading}
-        description="Usage by month. The current month is computed now."
+        description={t('usageByMonth')}
         actions={
           <Button type="button" variant="ghost" onClick={onBack}>
-            ← All organizations
+            {t('backOrganizations')}
           </Button>
         }
       />
@@ -414,18 +418,17 @@ function OrgUsage({
         <>
           {currentFailed && (
             <p role="status" className="text-sm text-text-2">
-              This month could not be computed now. The stored months are shown.
+              {t('currentFailed')}
             </p>
           )}
           <Card className="min-w-0 gap-0 overflow-x-auto py-0 shadow-card">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Figure</TableHead>
+                  <TableHead>{t('figure')}</TableHead>
                   {months.map((m) => (
                     <TableHead key={m.month} className="text-right">
-                      {fmtMonth(m.month)}
-                      {monthTags(m)}
+                      {monthHeading(m, t)}
                     </TableHead>
                   ))}
                 </TableRow>
@@ -450,20 +453,14 @@ function OrgUsage({
             </Table>
           </Card>
           {months.some((m) => m.partial) && (
-            <p className="text-sm text-text-2">
-              Partial marks a month whose counting began during it, so its mail, webhook deliveries
-              and active people may be too low.
-            </p>
+            <p className="text-sm text-text-2">{t('partialHint')}</p>
           )}
           <Card className="min-w-0 gap-3 p-5 shadow-card">
-            <div className="text-md font-semibold">People</div>
-            <p className="text-sm text-text-2">
-              Changes, comments and API calls per person in one month, computed from the records
-              Qivo keeps.
-            </p>
+            <div className="text-md font-semibold">{t('people')}</div>
+            <p className="text-sm text-text-2">{t('peopleDescription')}</p>
             <div className="flex flex-wrap items-center gap-2">
               <NativeSelect
-                aria-label="Month for the people breakdown"
+                aria-label={t('peopleMonth')}
                 value={peopleMonth}
                 onChange={(event) => {
                   peopleRequest.current += 1
@@ -479,22 +476,22 @@ function OrgUsage({
                 ))}
               </NativeSelect>
               <Button type="button" variant="outline" disabled={peopleBusy} onClick={loadPeople}>
-                {peopleBusy ? 'Loading…' : 'Show people'}
+                {peopleBusy ? t('loading') : t('showPeople')}
               </Button>
             </div>
             {people &&
               (people.people.length === 0 ? (
-                <p className="text-sm text-text-2">Nobody was active in this month.</p>
+                <p className="text-sm text-text-2">{t('nobodyActive')}</p>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Person</TableHead>
-                      <TableHead>Signed in</TableHead>
-                      <TableHead className="text-right">Changes</TableHead>
-                      <TableHead className="text-right">Comments</TableHead>
-                      <TableHead className="text-right">API calls</TableHead>
-                      <TableHead>Credentials</TableHead>
+                      <TableHead>{t('person')}</TableHead>
+                      <TableHead>{t('signedIn')}</TableHead>
+                      <TableHead className="text-right">{t('changes')}</TableHead>
+                      <TableHead className="text-right">{t('comments')}</TableHead>
+                      <TableHead className="text-right">{t('apiCalls')}</TableHead>
+                      <TableHead>{t('credentials')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -509,22 +506,27 @@ function OrgUsage({
                       .map((p) => (
                         <TableRow key={p.profile_id}>
                           <TableCell className="font-semibold">
-                            {p.name ?? <span className="text-text-2">Removed person</span>}
+                            {p.name ?? <span className="text-text-2">{t('removedPerson')}</span>}
                           </TableCell>
-                          <TableCell>{p.signed_in ? 'Yes' : 'No'}</TableCell>
+                          <TableCell>{p.signed_in ? t('yes') : t('no')}</TableCell>
                           <TableCell className="text-right tabular-nums">
-                            {p.changes.toLocaleString()}
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            {p.comments.toLocaleString()}
+                            {p.changes.toLocaleString(currentLocale())}
                           </TableCell>
                           <TableCell className="text-right tabular-nums">
-                            {p.api_calls.toLocaleString()}
+                            {p.comments.toLocaleString(currentLocale())}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {p.api_calls.toLocaleString(currentLocale())}
                             {people.api_estimated && p.api_calls > 0 ? ' ≈' : ''}
                           </TableCell>
                           <TableCell className="whitespace-normal text-sm text-text-2">
                             {p.credentials
-                              .map((k) => `${k.name}: ${k.calls.toLocaleString()}`)
+                              .map((k) =>
+                                t('credentialCalls', {
+                                  name: k.name,
+                                  calls: k.calls.toLocaleString(currentLocale()),
+                                }),
+                              )
                               .join(', ') || '—'}
                           </TableCell>
                         </TableRow>

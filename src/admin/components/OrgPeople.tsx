@@ -15,10 +15,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useText } from '@/i18n/text'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { UserActions } from '../actions'
+import { AdminError } from '../adminError'
 import {
   cancelInvite,
   fmtWhen,
@@ -35,10 +37,6 @@ import { Badge, ConfirmAction, StableLabel } from '../ui'
 import { useLinkCopy } from '../useLinkCopy'
 import { EditInviteDialog, InvitePeopleDialog } from './InviteDialogs'
 import { LockedRole, RoleSelect } from './RoleControls'
-
-/* Why the only active org admin keeps the role and the invitation. Promoting
-   someone or inviting a new org admin both lift it. */
-const ANOTHER_ADMIN = 'Add another org admin first'
 
 export function OrgPeople({
   orgId,
@@ -57,9 +55,10 @@ export function OrgPeople({
   beginLink: BeginRecoveryLink
   /* The section's refusal, which the page also clears when the operator
      starts break-glass access. */
-  error: string
-  setError: (message: string) => void
+  error: Error | null
+  setError: (error: Error | null) => void
 }) {
+  const t = useText('adminOrgs')
   const [inviting, setInviting] = useState(false)
   const [editing, setEditing] = useState<OrgMember | null>(null)
   const admins = members.filter((m) => m.org_role === 'admin' && m.active)
@@ -69,37 +68,37 @@ export function OrgPeople({
   /* An earlier refusal no longer applies once the operator starts on
      something else. */
   const openInvite = () => {
-    setError('')
+    setError(null)
     setInviting(true)
   }
   const openEdit = (member: OrgMember) => {
-    setError('')
+    setError(null)
     setEditing(member)
   }
 
   return (
     <Card data-org-people="" className="min-w-0 gap-0 overflow-hidden py-0 shadow-card">
-      <div className="flex items-center justify-between gap-4 border-b border-border py-2.5 pr-2.5 pl-3">
-        <h2 className="text-md font-semibold">People</h2>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border py-2.5 pr-2.5 pl-3">
+        <h2 className="text-md font-semibold">{t('people')}</h2>
         <Button type="button" size="sm" onClick={openInvite}>
           <UserPlus />
-          Invite people
+          {t('invitePeople')}
         </Button>
       </div>
       {error && (
         <p role="alert" className="border-b border-border px-3 py-2.5 text-sm text-danger">
-          {error}
+          {error.message}
         </p>
       )}
       <Table className="min-w-[900px]">
         <TableHeader>
           <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Email</TableHead>
-            <TableHead>Role</TableHead>
-            <TableHead>Status</TableHead>
+            <TableHead>{t('name')}</TableHead>
+            <TableHead>{t('email')}</TableHead>
+            <TableHead>{t('role')}</TableHead>
+            <TableHead>{t('status')}</TableHead>
             <TableHead>
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{t('actions')}</span>
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -107,7 +106,7 @@ export function OrgPeople({
           {members.length === 0 && (
             <TableRow>
               <TableCell colSpan={5} className="py-8 text-center text-sm text-text-2">
-                No one in this organization yet.
+                {t('noPeople')}
               </TableCell>
             </TableRow>
           )}
@@ -163,21 +162,22 @@ const focusLost = () => document.activeElement === null || document.activeElemen
 
 /* What the person's seat is doing now. */
 function PersonStatus({ member: m }: { member: OrgMember }) {
-  let text = 'Invited'
+  const t = useText('adminOrgs')
+  let text = t('invited')
   let danger = false
-  if (m.kind === 'agent') text = m.active === false ? 'Agent · Inactive' : 'Agent'
-  else if (!m.active) text = 'Inactive'
+  if (m.kind === 'agent') text = m.active === false ? t('agentInactive') : t('agent')
+  else if (!m.active) text = t('inactive')
   else if (m.has_login)
-    text = m.last_sign_in_at ? `Signed in ${fmtWhen(m.last_sign_in_at)}` : 'Signed in'
-  else if (m.invite?.sent) text = `Invited, sent ${fmtWhen(m.invite.at)}`
+    text = m.last_sign_in_at ? t('signedInAt', { when: fmtWhen(m.last_sign_in_at) }) : t('signedIn')
+  else if (m.invite?.sent) text = t('invitedSent', { when: fmtWhen(m.invite.at) })
   else if (m.invite) {
-    text = 'Invited, email not sent'
+    text = t('invitedNotSent')
     danger = true
   }
   return (
     <span className="inline-flex items-center gap-2 text-sm">
       <span className={danger ? 'text-danger' : 'text-text-1'}>{text}</span>
-      {isBanned(m.banned_until) && <Badge kind="danger">banned</Badge>}
+      {isBanned(m.banned_until) && <Badge kind="danger">{t('bannedBadge')}</Badge>}
     </span>
   )
 }
@@ -199,14 +199,15 @@ function PersonRow({
   onChanged: () => Promise<void>
   onEdit: () => void
   beginLink: BeginRecoveryLink
-  onError: (message: string) => void
+  onError: (error: Error | null) => void
 }) {
+  const t = useText('adminOrgs')
   const [busy, setBusy] = useState('')
   const [pendingRole, setPendingRole] = useState<InviteRole | null>(null)
   const { profile_id, email } = m
   const at = m.invite?.at
   const getLink = useCallback(async () => {
-    if (!email || !at) throw new Error('Invitation not found.')
+    if (!email || !at) throw new AdminError('inviteMissing')
     return inviteLink({ profile_id, email, at })
   }, [profile_id, email, at])
   const { copy, copied } = useLinkCopy(getLink)
@@ -254,10 +255,10 @@ function PersonRow({
       firstControl(rowRef.current) ?? firstControl(neighbor) ?? firstControl(card)
     const release = beginUpdateBlock()
     setBusy(label)
-    onError('')
+    onError(null)
     work()
       .then(() => (label === 'copy' ? undefined : onChanged()))
-      .catch((cause: Error) => onError(cause.message))
+      .catch(onError)
       .finally(() => {
         setBusy('')
         setPendingRole(null)
@@ -266,7 +267,7 @@ function PersonRow({
   }
 
   const copyLink = () => {
-    run('copy', () => copy(() => onError('Could not copy. Allow clipboard access and try again.')))
+    run('copy', () => copy(() => onError(new AdminError('copyError'))))
   }
 
   const pending = m.kind === 'person' && !m.has_login && m.active && m.org_role !== 'guest'
@@ -279,10 +280,10 @@ function PersonRow({
         {m.org_role === 'guest' ? (
           <Badge kind="muted">{ORG_ROLE_LABELS.guest}</Badge>
         ) : soleAdmin ? (
-          <LockedRole title={ANOTHER_ADMIN} className="w-[148px]" />
+          <LockedRole title={t('anotherAdmin')} className="w-[148px]" />
         ) : (
           <RoleSelect
-            aria-label={`Role for ${m.name}`}
+            aria-label={t('roleFor', { name: m.name })}
             value={pendingRole ?? m.org_role}
             agent={m.kind === 'agent'}
             disabled={busy !== ''}
@@ -321,8 +322,8 @@ function PersonRow({
                   onClick={copyLink}
                 >
                   <StableLabel
-                    labels={['Copy sign-up link', 'Copying…', 'Copied']}
-                    current={busy === 'copy' ? 'Copying…' : copied ? 'Copied' : 'Copy sign-up link'}
+                    labels={[t('copyLink'), t('copying'), t('copied')]}
+                    current={busy === 'copy' ? t('copying') : copied ? t('copied') : t('copyLink')}
                   />
                 </Button>
               )}
@@ -333,7 +334,7 @@ function PersonRow({
                 disabled={busy !== ''}
                 onClick={onEdit}
               >
-                Edit
+                {t('edit')}
               </Button>
               {email && (
                 <Button
@@ -344,19 +345,19 @@ function PersonRow({
                   onClick={() => run('resend', () => resendInvite(profile_id, email))}
                 >
                   <StableLabel
-                    labels={['Resend invite', 'Sending…']}
-                    current={busy === 'resend' ? 'Sending…' : 'Resend invite'}
+                    labels={[t('resend'), t('sending')]}
+                    current={busy === 'resend' ? t('sending') : t('resend')}
                   />
                 </Button>
               )}
               <ConfirmAction
                 confirmKey={targetKey}
-                label="Cancel invite"
-                confirmLabel="Click again to cancel"
-                busyLabel="Cancelling…"
+                label={t('cancelInvite')}
+                confirmLabel={t('confirmCancel')}
+                busyLabel={t('cancelling')}
                 busy={busy === 'cancel'}
                 disabled={busy !== ''}
-                blockedReason={cancelBlocked ? ANOTHER_ADMIN : undefined}
+                blockedReason={cancelBlocked ? t('anotherAdmin') : undefined}
                 onConfirm={() => run('cancel', () => cancelInvite(m))}
               />
             </span>

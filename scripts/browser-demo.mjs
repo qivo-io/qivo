@@ -209,7 +209,7 @@ export async function openSyncParticipant(page, id) {
   await portrait.or(more).first().waitFor()
   if (await portrait.isVisible()) return portrait.click()
   await more.click()
-  const menu = page.getByRole('dialog', { name: 'More participants' })
+  const menu = page.getByRole('dialog').filter({ has: page.locator('[data-sync-jump]') })
   const entry = menu.locator(jump)
   await entry.or(portrait).first().waitFor()
   if (await portrait.isVisible()) {
@@ -223,9 +223,9 @@ export async function openSyncParticipant(page, id) {
 
 function inboxChoices(expected) {
   const bar = document.querySelector('[data-workspace-bar="inbox"]')
-  const order = bar?.querySelector('[aria-label="Message order"]:enabled')?.textContent?.trim()
-  if (order !== 'Newest first' && order !== 'Oldest first') return false
-  const choices = { oldest: order === 'Oldest first' }
+  const order = bar?.querySelector('[data-inbox-order]:enabled')?.getAttribute('data-inbox-order')
+  if (order !== 'newest' && order !== 'oldest') return false
+  const choices = { oldest: order === 'oldest' }
   for (const key of ['unread', 'mention', 'comment', 'change']) {
     const pressed = bar
       .querySelector(`[data-inbox-toggle="${key}"]:enabled`)
@@ -324,10 +324,10 @@ export async function swimlanesByProject(page) {
     await page.locator('[data-filter-focus][aria-pressed="false"]').waitFor()
   }
   const layout = page.locator('[data-group-menu]')
-  if (!(await layout.innerText()).includes('By project')) {
+  if ((await layout.getAttribute('data-group-menu')) !== 'swimlanes') {
     await layout.click()
-    await page.getByRole('button', { name: 'Swimlanes by project', exact: true }).click()
-    await page.locator('[data-group-menu]', { hasText: 'By project' }).waitFor()
+    await page.locator('button[data-group-choice="swimlanes"]').click()
+    await page.locator('[data-group-menu="swimlanes"]').waitFor()
   }
 }
 

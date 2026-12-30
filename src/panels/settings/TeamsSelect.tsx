@@ -10,12 +10,14 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownChevron } from '@/components/ui/select'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { LIMITS } from '../../../convex/lib/limits'
 import { ChoiceEnd, PickerList, PickerSearch } from '../../components/pickerParts'
 import { escapeClearsFirst, TEAM_WORDS } from '../../components/pickerWords'
 import { Popover } from '../../components/qivo'
 import { TEAM_CAPS } from '../../lib/accessCaps'
 import { restoreFocus } from '../../lib/focusVisibility'
+import { nameList } from '../../lib/nameList'
 import { listEnd, usePagedList, useSettledSearch } from '../../lib/pagedList'
 import { P, type ScopeTeamChoice, type ScopeTeamChoices } from '../../store/planner'
 
@@ -25,20 +27,6 @@ export type ChosenTeam = { id: string; name: string }
 type SetChosen = (update: (was: readonly ChosenTeam[]) => readonly ChosenTeam[]) => void
 
 const SEARCH = 'data-add-teams-search'
-const EMPTY_LABEL = 'Select teams'
-
-function teamsLabel(chosen: readonly ChosenTeam[]) {
-  if (chosen.length === 0) return EMPTY_LABEL
-  return chosen.length === 1 ? chosen[0].name : `${chosen.length} teams`
-}
-
-/** The trigger's accessible name, which holds its words, so voice control
-    finds the button by what it shows. */
-function teamsName(chosen: readonly ChosenTeam[]) {
-  if (chosen.length === 0) return `${EMPTY_LABEL}: none chosen`
-  const names = chosen.map((t) => t.name).join(', ')
-  return chosen.length === 1 ? `Teams: ${names}` : `${chosen.length} teams: ${names}`
-}
 
 export function TeamsSelect({
   chosen,
@@ -47,23 +35,40 @@ export function TeamsSelect({
   chosen: readonly ChosenTeam[]
   setChosen: SetChosen
 }) {
+  const t = useText('people')
+  const locale = useCurrentLocale()
+  const count = chosen.length
+  const label =
+    count === 0 ? t('selectTeams') : count === 1 ? chosen[0].name : t('teamCount', { count })
+  const accessibleName =
+    count === 0
+      ? t('selectTeamsNone')
+      : count === 1
+        ? t('chosenTeams', { names: label })
+        : t('chosenTeamCount', {
+            count,
+            names: nameList(
+              chosen.map((team) => team.name),
+              locale,
+            ),
+          })
   return (
     <Popover
       picker
       width={280}
-      label="Choose teams"
+      label={t('chooseTeams')}
       backLayer
       onEscapeKeyDown={escapeClearsFirst(SEARCH)}
       button={() => (
         <Button
           type="button"
-          data-add-teams={chosen.map((t) => t.id).join(' ')}
+          data-add-teams={chosen.map((team) => team.id).join(' ')}
           data-field-trigger
-          aria-label={teamsName(chosen)}
+          aria-label={accessibleName}
           className="h-control w-full justify-between gap-1 bg-surface-1 pr-2 pl-2.5 text-sm font-normal text-text-1 has-[>svg]:pr-2"
         >
           <span className={chosen.length > 0 ? 'min-w-0 truncate' : 'min-w-0 truncate text-text-2'}>
-            {teamsLabel(chosen)}
+            {label}
           </span>
           <DropdownChevron />
         </Button>
@@ -84,6 +89,7 @@ function TeamChoiceList({
   chosen: readonly ChosenTeam[]
   setChosen: SetChosen
 }) {
+  const t = useText('people')
   const boxId = useId()
   const [text, setText] = useState('')
   const { typed, tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
@@ -141,10 +147,10 @@ function TeamChoiceList({
   const check = (team: ChosenTeam, on: boolean) =>
     setChosen((was) =>
       on
-        ? was.some((t) => t.id === team.id)
+        ? was.some((candidate) => candidate.id === team.id)
           ? was
           : [...was, team]
-        : was.filter((t) => t.id !== team.id),
+        : was.filter((candidate) => candidate.id !== team.id),
     )
   const row = (team: ChosenTeam, hook: string, id: string) => (
     <label
@@ -173,7 +179,7 @@ function TeamChoiceList({
           setText(next)
           setMembers(chosen)
         }}
-        label="Search teams"
+        label={t('searchTeams')}
         probe={SEARCH}
       />
       <PickerList className="max-h-[300px] overflow-y-auto overscroll-contain">
@@ -182,7 +188,7 @@ function TeamChoiceList({
             data-add-teams-selected=""
             className="mb-1 min-w-0 border-0 border-b border-solid border-b-border p-0 pb-1"
           >
-            {legend('Selected')}
+            {legend(t('selected'))}
             {members.map((team) =>
               row(
                 { id: team.id, name: loadedNames.get(team.id) ?? team.name },
@@ -194,7 +200,7 @@ function TeamChoiceList({
         )}
         {list.rows.length > 0 && (
           <fieldset className="min-w-0 border-0 p-0">
-            {selected && legend('Teams')}
+            {selected && legend(t('teams'))}
             {list.rows.map((team) => row(team, 'data-add-team-option', `${boxId}-${team.id}`))}
           </fieldset>
         )}

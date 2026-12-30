@@ -4,6 +4,8 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { getAppI18n } from '@/i18n/active'
+import { currentLocale, useText } from '@/i18n/text'
 import { formatMoney } from '@/lib/billingDisplay'
 import {
   DEFAULT_DEMO_COST_SETTINGS,
@@ -17,35 +19,39 @@ import {
   demoStorageSeries,
   demoSummary,
   estimateDemoMonthlyCost,
-  fmtDemoBytes,
   parseDemoPrice,
   readDemoCostSettings,
 } from '@/lib/demoMetrics'
 import type { DemoMetricsReport, DemoMetricsResult } from '../../../convex/lib/demoMetricsReport'
-import { demoMetrics } from '../api'
+import { demoMetrics, fmtBytes } from '../api'
+import { adminTimestamp } from '../timestamp'
 import { AdminPageHeader, AdminRefresh, AdminStat, ErrorNote, Loading } from '../ui'
 
 const COST_KEY = 'qivo:admin:demo-cost-estimate:v1'
-const number = (value: number) => value.toLocaleString()
+const number = (value: number) => value.toLocaleString(currentLocale())
 const dateLabel = (date: string, monthOnly = false) =>
-  new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, {
+  new Date(`${date}T00:00:00Z`).toLocaleDateString(currentLocale(), {
     timeZone: 'UTC',
     year: 'numeric',
     month: 'short',
     ...(monthOnly ? {} : { day: 'numeric' }),
   })
 const timestampLabel = (timestamp: number) =>
-  `${new Date(timestamp).toLocaleString(undefined, { timeZone: 'UTC' })} UTC`
+  `${adminTimestamp(timestamp, currentLocale(), 'UTC')} UTC`
 const periodLabel = (period: DemoCountPeriod) =>
   `${dateLabel(period.start)} – ${dateLabel(period.end)}`
-const countLabel = (period: DemoCountPeriod) =>
-  period.value === null
-    ? 'Unavailable'
-    : `${number(period.value)}${period.complete ? '' : ' recorded'}`
 
 export function Demos() {
+  const t = useText('adminOps')
+  function reportingNote(message: string) {
+    const language = getAppI18n()
+    for (const key of ['connectDemoReporting', 'waitingForDemoReport'] as const) {
+      if (message === language?.getResource('en', 'adminOps', key)) return t(key)
+    }
+    return message
+  }
   const [result, setResult] = useState<DemoMetricsResult | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | null>('')
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   useEffect(() => {
@@ -57,7 +63,7 @@ export function Demos() {
         if (active) setResult(data)
       })
       .catch((error: unknown) => {
-        if (active) setError(error instanceof Error ? error.message : 'Could not load demo usage.')
+        if (active) setError(error instanceof Error ? error.message : null)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -69,15 +75,15 @@ export function Demos() {
   return (
     <div className="space-y-6" data-demo-metrics>
       <AdminPageHeader
-        title="Demos"
-        description="24-hour demo workspaces, usage and monthly cost estimate."
+        title={t('demos')}
+        description={t('demosDescription')}
         actions={
           <AdminRefresh loading={loading} onClick={() => setAttempt((value) => value + 1)} />
         }
       />
-      {error && (
+      {error !== '' && (
         <div role="alert">
-          <ErrorNote message={error} />
+          <ErrorNote message={error ?? t('demoLoadFailed')} />
         </div>
       )}
       {!result && loading && (
@@ -86,9 +92,9 @@ export function Demos() {
         </div>
       )}
       {result?.status === 'not_configured' && (
-        <Card className="gap-2 p-5 shadow-card sm:p-6">
-          <h2 className="text-md font-semibold">Demo reporting is not connected yet</h2>
-          <p className="text-sm text-text-2">{result.message}</p>
+        <Card data-demo-disconnected className="gap-2 p-5 shadow-card sm:p-6">
+          <h2 className="text-md font-semibold">{t('demoDisconnected')}</h2>
+          <p className="text-sm text-text-2">{reportingNote(result.message)}</p>
         </Card>
       )}
       {result?.status === 'ready' && <DemoReport report={result.report} />}
@@ -97,73 +103,81 @@ export function Demos() {
 }
 
 function DemoReport({ report }: { report: DemoMetricsReport }) {
+  const t = useText('adminOps')
   const [period, setPeriod] = useState<DemoChartPeriod>('30d')
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000)
     return () => window.clearInterval(timer)
   }, [])
+  const countLabel = (period: DemoCountPeriod) =>
+    period.value === null
+      ? t('unavailable')
+      : period.complete
+        ? number(period.value)
+        : t('recorded', { total: number(period.value) })
   const summary = demoSummary(report)
   const year = new Date(report.generatedAt).getUTCFullYear()
   const tiles = [
     {
-      label: 'Total recorded',
+      id: 'totalRecorded',
+      label: t('totalRecorded'),
       value: number(report.totalCreated),
-      note: 'Includes expired and deleted demos since recording began.',
+      note: t('includesDeleted'),
     },
     {
-      label: 'Last 7 days',
+      id: 'lastWeek',
+      label: t('lastWeek'),
       value: countLabel(summary.last7Days),
       note: periodLabel(summary.last7Days),
       partial: !summary.last7Days.complete,
     },
     {
-      label: 'Last 12 months',
+      id: 'lastYear',
+      label: t('lastYear'),
       value: countLabel(summary.last12Months),
       note: periodLabel(summary.last12Months),
       partial: !summary.last12Months.complete,
     },
     {
-      label: `${year - 1} total`,
+      id: 'yearTotal',
+      label: t('yearTotal', { year: year - 1 }),
       value: countLabel(summary.lastYear),
-      note: 'Previous calendar year',
+      note: t('previousYear'),
       partial: !summary.lastYear.complete,
     },
     {
-      label: 'Active demos',
+      id: 'activeDemos',
+      label: t('activeDemos'),
       value: number(report.active),
-      note: `${number(report.deleting)} awaiting cleanup`,
+      note: t('awaitingCleanup', { total: number(report.deleting) }),
     },
   ]
   const reportStale = now - report.generatedAt > 30 * 60 * 1000
   return (
     <>
       <div className="space-y-2 text-sm text-text-2">
-        <p>
-          Report updated {timestampLabel(report.generatedAt)}. All reporting periods use UTC; today
-          is still in progress.
-        </p>
+        <p>{t('updated', { time: timestampLabel(report.generatedAt) })}</p>
         {reportStale && (
           <p role="status" className="text-danger">
-            This report is over 30 minutes old. New demos and usage may not be reflected yet.
+            {t('reportStale')}
           </p>
         )}
         <p>
           {report.trackingStartedAt === null
-            ? 'Demo history has not started recording yet.'
-            : `Recording began ${timestampLabel(report.trackingStartedAt)}.`}{' '}
-          Earlier demos that had already been deleted cannot be recovered. Incomplete periods show
-          only recorded demos.
+            ? t('notRecording')
+            : t('recordingBegan', { time: timestampLabel(report.trackingStartedAt) })}{' '}
+          {t('incomplete')}
         </p>
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {tiles.map((tile) => (
           <AdminStat
-            key={tile.label}
+            key={tile.id}
             label={tile.label}
             value={tile.value}
             note={tile.note}
-            detail={tile.partial ? 'Full-period history unavailable' : undefined}
+            detail={tile.partial ? t('partialHistory') : undefined}
           />
         ))}
       </div>
@@ -186,6 +200,7 @@ export function DemoCreationChart({
   onPeriodChange?: (period: DemoChartPeriod) => void
   showFreshness?: boolean
 }) {
+  const t = useText('adminOps')
   const [uncontrolledPeriod, setUncontrolledPeriod] = useState<DemoChartPeriod>('30d')
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -207,55 +222,56 @@ export function DemoCreationChart({
     comparisonLabel: periodLabel(previous),
   }))
   const comparisonLabels = {
-    current: `Current period: ${dateLabel(series[0].current.start)} – ${dateLabel(series.at(-1).current.end)}`,
-    previous: `Previous period: ${dateLabel(series[0].previous.start)} – ${dateLabel(series.at(-1).previous.end)}`,
+    current: t('currentRange', {
+      start: dateLabel(series[0].current.start),
+      end: dateLabel(series.at(-1).current.end),
+    }),
+    previous: t('previousRange', {
+      start: dateLabel(series[0].previous.start),
+      end: dateLabel(series.at(-1).previous.end),
+    }),
   }
   const stale = showFreshness && now - report.generatedAt > 30 * 60 * 1000
   return (
-    <Card className="gap-5 p-5 shadow-card sm:p-6">
-      <div className="flex items-center gap-2 rounded-md border border-border bg-surface-2 p-2">
+    <Card data-demo-creation-chart className="gap-5 p-5 shadow-card sm:p-6">
+      <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2 p-2">
         <div>
-          <h2 className="text-md font-semibold">Demo workspaces created</h2>
-          <p className="mt-1 text-sm text-text-2">
-            Compare the selected period with the preceding period.
-          </p>
+          <h2 className="text-md font-semibold">{t('workspacesCreated')}</h2>
+          <p className="mt-1 text-sm text-text-2">{t('comparePeriods')}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Label htmlFor="demo-chart-period">Period</Label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Label htmlFor="demo-chart-period">{t('period')}</Label>
           <NativeSelect
             id="demo-chart-period"
             value={period}
             onChange={(event) => setPeriod(event.target.value as DemoChartPeriod)}
           >
-            <NativeSelectOption value="7d">Last 7 days</NativeSelectOption>
-            <NativeSelectOption value="30d">Last 30 days</NativeSelectOption>
-            <NativeSelectOption value="12m">Last 12 months</NativeSelectOption>
+            <NativeSelectOption value="7d">{t('lastWeek')}</NativeSelectOption>
+            <NativeSelectOption value="30d">{t('lastMonth')}</NativeSelectOption>
+            <NativeSelectOption value="12m">{t('lastYear')}</NativeSelectOption>
           </NativeSelect>
         </div>
       </div>
       {showFreshness && (
         <div className="space-y-1 text-xs text-text-2">
-          <p>
-            Report updated {timestampLabel(report.generatedAt)}. All reporting periods use UTC;
-            today is still in progress.
-          </p>
+          <p>{t('updated', { time: timestampLabel(report.generatedAt) })}</p>
           {stale && (
             <p role="status" className="text-danger">
-              This report is over 30 minutes old. New demos may not be reflected yet.
+              {t('chartStale')}
             </p>
           )}
         </div>
       )}
       <p className="text-xs text-text-2">
         {period === '12m'
-          ? 'Monthly totals compared with the preceding 12 calendar months. The current month is still in progress; its comparison is a full month.'
-          : `Daily totals compared with the preceding ${period === '7d' ? 7 : 30} days. Today is still in progress; its comparison is a full day.`}{' '}
-        Dashed outlines mark incomplete history. Missing history stays blank.
+          ? t('monthlyComparison')
+          : t('dailyComparison', { days: period === '7d' ? 7 : 30 })}{' '}
+        {t('dashed')}
       </p>
       <MetricsChart
         key={period}
         rows={rows}
-        label="Demo workspaces created"
+        label={t('workspacesCreated')}
         format={number}
         comparisonLabels={comparisonLabels}
       />
@@ -276,25 +292,27 @@ type ChartRow = {
 }
 
 function Audience({ report, period }: { report: DemoMetricsReport; period: DemoChartPeriod }) {
+  const t = useText('adminOps')
+  const percentage = new Intl.NumberFormat(currentLocale(), {
+    style: 'percent',
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })
   const audience =
     report.audience[
       period === '7d' ? 'last7Days' : period === '30d' ? 'last30Days' : 'last12Months'
     ]
-  const label =
-    period === '7d' ? 'Last 7 days' : period === '30d' ? 'Last 30 days' : 'Last 12 months'
+  const label = period === '7d' ? t('lastWeek') : period === '30d' ? t('lastMonth') : t('lastYear')
   return (
     <Card className="gap-5 p-5 shadow-card sm:p-6">
       <div>
-        <h2 className="text-md font-semibold">Demo visitors</h2>
-        <p className="mt-2 text-sm text-text-2">
-          {label}, using the period selected above. One entry per created workspace; this does not
-          count unique people or all website visits.
-        </p>
+        <h2 className="text-md font-semibold">{t('demoVisitors')}</h2>
+        <p className="mt-2 text-sm text-text-2">{t('audience', { period: label })}</p>
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
         {[
-          { title: 'Browser', rows: audience.browsers },
-          { title: 'Operating system', rows: audience.operatingSystems },
+          { id: 'browser', title: t('browser'), rows: audience.browsers },
+          { id: 'operatingSystem', title: t('operatingSystem'), rows: audience.operatingSystems },
         ].map((group) => {
           const total = group.rows.reduce((sum, row) => sum + row.count, 0)
           const rows = [...group.rows].sort(
@@ -302,36 +320,52 @@ function Audience({ report, period }: { report: DemoMetricsReport; period: DemoC
           )
           return (
             <section
-              key={group.title}
+              key={group.id}
               className="min-w-0 rounded-md border border-border bg-surface-2 p-4"
             >
               <h3 className="text-sm font-semibold">{group.title}</h3>
-              <p className="mt-1 mb-3 text-xs text-text-2">{number(total)} recorded demos</p>
+              <p className="mt-1 mb-3 text-xs text-text-2">
+                {t('recordedDemos', { count: total })}
+              </p>
               {total === 0 ? (
-                <p className="text-sm text-text-2">No visitor details recorded for this period.</p>
+                <p className="text-sm text-text-2">{t('noVisitors')}</p>
               ) : (
                 <div className="max-h-72 overflow-auto pr-1">
                   <table className="w-full text-sm">
                     <caption className="sr-only">
-                      {group.title} of demos created, {label.toLowerCase()}
+                      {t('audienceCaption', {
+                        platform: group.title,
+                        period: currentLocale() === 'en' ? label.toLowerCase() : label,
+                      })}
                     </caption>
                     <thead className="sr-only">
                       <tr>
                         <th scope="col">{group.title}</th>
-                        <th scope="col">Demos</th>
-                        <th scope="col">Share of recorded demos</th>
+                        <th scope="col">{t('demos')}</th>
+                        <th scope="col">{t('shareOfDemos')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {rows.map((row) => (
                         <tr key={row.name}>
                           <th scope="row" className="w-full py-2 pr-3 text-left font-normal">
-                            <span>{row.name}</span>
+                            <span>
+                              {row.name === 'Unknown'
+                                ? t('unknown')
+                                : row.name === 'Other'
+                                  ? t('other')
+                                  : row.name}
+                            </span>
                             <svg
                               viewBox="0 0 100 4"
                               className="mt-1 block h-1 w-full"
                               role="img"
-                              aria-label={`${((row.count / total) * 100).toFixed(1)} percent`}
+                              aria-label={t('percent', {
+                                value: ((row.count / total) * 100).toLocaleString(currentLocale(), {
+                                  minimumFractionDigits: 1,
+                                  maximumFractionDigits: 1,
+                                }),
+                              })}
                             >
                               <rect width={100} height={4} rx={2} fill="var(--surface-3)" />
                               <rect
@@ -346,7 +380,7 @@ function Audience({ report, period }: { report: DemoMetricsReport; period: DemoC
                             {number(row.count)}
                           </td>
                           <td className="py-2 pl-2 text-right align-top text-text-2 tabular-nums">
-                            {((row.count / total) * 100).toFixed(1)}%
+                            {percentage.format(row.count / total)}
                           </td>
                         </tr>
                       ))}
@@ -358,10 +392,7 @@ function Audience({ report, period }: { report: DemoMetricsReport; period: DemoC
           )
         })}
       </div>
-      <p className="text-xs text-text-2">
-        Percentages use recorded demos, including Unknown. Earlier demos may lack these details.
-        Browsers and privacy settings can affect these reports.
-      </p>
+      <p className="text-xs text-text-2">{t('percentagesHint')}</p>
     </Card>
   )
 }
@@ -381,6 +412,7 @@ export function MetricsChart({
   comparisonLabels?: { current: string; previous: string }
   valueColumnLabel?: string
 }) {
+  const t = useText('adminOps')
   const id = useId()
   const [focus, setFocus] = useState(0)
   const [hover, setHover] = useState<number | null>(null)
@@ -397,16 +429,24 @@ export function MetricsChart({
   const y = (value: number) => bottom - (value / maximum) * (bottom - top)
   const x = (index: number) => left + (index + 0.5) * slot
   const barWidth = Math.min(24, slot * (compared ? 0.32 : 0.65))
-  const valueLabel = (row: ChartRow) =>
-    row.value === null
-      ? 'Unavailable'
-      : `${format(row.value)}${row.partial ? ' (partial history)' : ''}`
-  const comparisonValueLabel = (row: ChartRow) =>
-    row.comparison == null
-      ? 'Unavailable'
-      : `${format(row.comparison)}${row.comparisonPartial ? ' (partial history)' : ''}`
-  const description = (row: ChartRow) =>
-    `${compared ? 'Current period, ' : ''}${row.label}: ${valueLabel(row)}${row.detail ? `; ${row.detail}` : ''}${compared ? `; Previous period, ${row.comparisonLabel}: ${comparisonValueLabel(row)}` : ''}`
+  const display = (value: number | null | undefined, partial?: boolean) => {
+    if (value == null) return t('unavailable')
+    const formatted = format(value)
+    return partial ? t('partialValue', { value: formatted }) : formatted
+  }
+  const valueLabel = (row: ChartRow) => display(row.value, row.partial)
+  const comparisonValueLabel = (row: ChartRow) => display(row.comparison, row.comparisonPartial)
+  const description = (row: ChartRow) => {
+    const value = t('chartPoint', { label: row.label, value: valueLabel(row) })
+    const point = row.detail ? t('chartPointDetails', { point: value, detail: row.detail }) : value
+    return compared
+      ? t('chartComparison', {
+          point,
+          previous: row.comparisonLabel ?? '',
+          value: comparisonValueLabel(row),
+        })
+      : point
+  }
   // A new move command after every missing sample deliberately breaks the line.
   const path = rows
     .map((row, index) =>
@@ -424,11 +464,11 @@ export function MetricsChart({
         >
           <span className="flex items-start gap-2">
             <span aria-hidden="true" className="mt-0.5 size-3 shrink-0 rounded-sm bg-primary" />
-            {comparisonLabels?.current ?? 'Current period'} (left bars)
+            {t('leftBars', { period: comparisonLabels?.current ?? t('currentPeriod') })}
           </span>
           <span className="flex items-start gap-2">
             <span aria-hidden="true" className="mt-0.5 size-3 shrink-0 bg-warning" />
-            {comparisonLabels?.previous ?? 'Previous period'} (right bars)
+            {t('rightBars', { period: comparisonLabels?.previous ?? t('previousPeriod') })}
           </span>
         </div>
       )}
@@ -560,29 +600,25 @@ export function MetricsChart({
       <p id={id} role="status" className="min-h-10 text-sm text-text-2">
         {selected && description(selected)}
       </p>
-      <p className="mb-2 text-xs text-text-2">
-        Hover or focus the graph for values. Use left and right arrow keys to move between dates.
-      </p>
-      <p className="mb-2 text-xs text-text-2 sm:hidden">
-        Swipe across the graph to see more dates, or open the data table below.
-      </p>
+      <p className="mb-2 text-xs text-text-2">{t('chartKeys')}</p>
+      <p className="mb-2 text-xs text-text-2 sm:hidden">{t('chartSwipe')}</p>
       <details className="text-sm">
-        <summary className="cursor-pointer py-2 font-medium">View data table</summary>
+        <summary className="cursor-pointer py-2 font-medium">{t('viewTable')}</summary>
         <div className="max-h-80 overflow-auto">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">{label}</caption>
             <thead>
               <tr className="border-b border-border">
                 <th scope="col" className="p-2">
-                  Period (UTC)
+                  {t('periodUtc')}
                 </th>
                 <th scope="col" className="p-2">
                   {valueColumnLabel ??
-                    (line ? 'Average stored' : compared ? 'Current period' : 'Created')}
+                    (line ? t('averageStored') : compared ? t('currentPeriod') : t('created'))}
                 </th>
                 {compared && (
                   <th scope="col" className="p-2">
-                    Previous period
+                    {t('previousPeriod')}
                   </th>
                 )}
               </tr>
@@ -614,51 +650,51 @@ export function MetricsChart({
 }
 
 function Storage({ report }: { report: DemoMetricsReport }) {
+  const t = useText('adminOps')
   const storage = report.storage
   // oxlint-disable-next-line react/purity -- an old storage sample shows as stale at the next render
   const stale = storage && Date.now() - storage.sampledAt > DEMO_STORAGE_STALE_MS
   const rows = demoStorageSeries(report).map((row) => ({
     key: row.date,
-    label: `${dateLabel(row.date)} (${number(row.samples)} samples)`,
+    label: t('sampleDate', { date: dateLabel(row.date), count: row.samples }),
     shortLabel: dateLabel(row.date),
     value: row.databaseBytes === null ? null : row.databaseBytes + row.fileBytes,
   }))
   return (
     <Card className="gap-4 p-5 shadow-card sm:p-6">
-      <h2 className="text-md font-semibold">Demo storage</h2>
+      <h2 className="text-md font-semibold">{t('demoStorage')}</h2>
       <div className="grid gap-3 sm:grid-cols-3">
         {[
-          { label: 'App database, approximate', value: storage?.databaseBytes },
-          { label: 'Uploaded files', value: storage?.fileBytes },
+          { id: 'databaseApprox', label: t('databaseApprox'), value: storage?.databaseBytes },
+          { id: 'uploadedFiles', label: t('uploadedFiles'), value: storage?.fileBytes },
           {
-            label: 'Total measured',
+            id: 'totalMeasured',
+            label: t('totalMeasured'),
             value: storage ? storage.databaseBytes + storage.fileBytes : undefined,
           },
         ].map((tile) => (
-          <div key={tile.label} className="rounded-md border border-border bg-surface-2 p-4">
+          <div key={tile.id} className="rounded-md border border-border bg-surface-2 p-4">
             <p className="text-sm text-text-2">{tile.label}</p>
             <p className="mt-1 text-2xl font-semibold tabular-nums">
-              {tile.value === undefined ? 'Unavailable' : fmtDemoBytes(tile.value)}
+              {tile.value === undefined ? t('unavailable') : fmtBytes(tile.value)}
             </p>
           </div>
         ))}
       </div>
       <p className="text-sm text-text-2">
         {storage
-          ? `Sampled ${timestampLabel(storage.sampledAt)}. Samples are collected hourly.`
-          : 'Waiting for the first hourly storage sample.'}{' '}
-        {stale && <span className="text-danger">This sample is over 2 hours old.</span>}
+          ? t('sampled', { time: timestampLabel(storage.sampledAt) })
+          : t('waitingForSample')}{' '}
+        {stale && <span className="text-danger">{t('sampleStale')}</span>}
       </p>
-      <p className="text-xs text-text-2">
-        Daily average database and file storage for the last 30 days. Gaps mean no sample, not zero
-        usage. Storage units follow Convex’s dashboard (1 GB = 1,073,741,824 bytes).
-      </p>
-      <MetricsChart rows={rows} label="Daily average demo storage" format={fmtDemoBytes} line />
+      <p className="text-xs text-text-2">{t('storageDescription')}</p>
+      <MetricsChart rows={rows} label={t('averageStorage')} format={fmtBytes} line />
     </Card>
   )
 }
 
 function CostEstimate({ report }: { report: DemoMetricsReport }) {
+  const t = useText('adminOps')
   const [settings, setSettings] = useState<DemoCostSettings>(() => {
     try {
       return readDemoCostSettings(localStorage.getItem(COST_KEY))
@@ -681,33 +717,36 @@ function CostEstimate({ report }: { report: DemoMetricsReport }) {
     save({ ...settings, [field]: value })
   const money = (value: number, currency = settings.currency) =>
     formatMoney(value, currency, { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+  const [beforePricing, afterPricing] = t('checked', {
+    link: '\uFFFC',
+    date: dateLabel(DEMO_CONVEX_PRICING_CHECKED_AT),
+  }).split('\uFFFC')
   const rates = DEFAULT_DEMO_COST_SETTINGS
   const databaseRate = money(Number(rates.databasePrice), rates.currency)
   const fileRate = money(Number(rates.filePrice), rates.currency)
   return (
     <Card className="gap-5 p-5 shadow-card sm:p-6">
       <div>
-        <h2 className="text-md font-semibold">Estimated monthly cost</h2>
+        <h2 className="text-md font-semibold">{t('estimatedMonthlyCost')}</h2>
         <p className="mt-2 text-sm text-text-2">
-          A full month of storage at the average usage measured so far this month. Default prices
-          use Convex Professional rates for Europe: {databaseRate} / GB for database storage and{' '}
-          {fileRate} / GB for files per month. You can adjust them below.
+          {t('estimateDescription', { databaseRate, fileRate })}
         </p>
         <p className="mt-2 text-xs text-text-2">
+          {beforePricing}
           <a
             className="underline underline-offset-2"
             href={DEMO_CONVEX_PRICING_SOURCE}
             target="_blank"
             rel="noreferrer"
           >
-            Convex pricing
-          </a>{' '}
-          checked {dateLabel(DEMO_CONVEX_PRICING_CHECKED_AT)}.
+            {t('convexPricing')}
+          </a>
+          {afterPricing}
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-2">
-          <Label htmlFor="demo-currency">Currency code</Label>
+          <Label htmlFor="demo-currency">{t('currencyCode')}</Label>
           <Input
             id="demo-currency"
             value={settings.currency}
@@ -716,13 +755,13 @@ function CostEstimate({ report }: { report: DemoMetricsReport }) {
             onChange={(event) => change('currency', event.target.value.toUpperCase())}
             aria-invalid={!/^[A-Z]{3}$/.test(settings.currency)}
           />
-          <p className="text-xs text-text-2">For example: USD, EUR or NOK</p>
+          <p className="text-xs text-text-2">{t('currencyExample')}</p>
         </div>
         {(
           [
-            ['databasePrice', 'Database / GB / month'],
-            ['filePrice', 'Files / GB / month'],
-            ['otherMonthly', 'Other monthly costs (optional)'],
+            ['databasePrice', t('databasePrice')],
+            ['filePrice', t('filePrice')],
+            ['otherMonthly', t('otherCosts')],
           ] as const
         ).map(([field, label]) => (
           <div key={field} className="space-y-2">
@@ -734,7 +773,7 @@ function CostEstimate({ report }: { report: DemoMetricsReport }) {
               step="any"
               inputMode="decimal"
               value={settings[field]}
-              placeholder={field === 'otherMonthly' ? 'Not included' : 'Enter price'}
+              placeholder={field === 'otherMonthly' ? t('notIncluded') : t('enterPrice')}
               onChange={(event) => change(field, event.target.value)}
               aria-invalid={!!settings[field].trim() && parseDemoPrice(settings[field]) === null}
             />
@@ -745,6 +784,7 @@ function CostEstimate({ report }: { report: DemoMetricsReport }) {
         <Button
           type="button"
           variant="outline"
+          className="h-auto min-h-control max-w-full whitespace-normal"
           onClick={() =>
             save({
               ...DEFAULT_DEMO_COST_SETTINGS,
@@ -752,45 +792,45 @@ function CostEstimate({ report }: { report: DemoMetricsReport }) {
             })
           }
         >
-          Use Convex Professional EU rates
+          {t('useRates')}
         </Button>
       </div>
       <p className="text-xs text-text-2">
-        {saved
-          ? 'Your price changes are saved only in this browser.'
-          : 'Browser storage is unavailable. Prices will last only while this page stays open.'}{' '}
-        Enter nonnegative prices in the same currency; enter 0 for a price with no charge. Changing
-        the currency code does not convert the prices. Restoring Convex rates selects USD and clears
-        other monthly costs entered in another currency.
+        {saved ? t('browserSaved') : t('browserUnavailable')} {t('priceInstructions')}
       </p>
       <div className="rounded-md border border-border bg-surface-2 p-4">
-        <p className="text-sm text-text-2">Monthly run rate</p>
+        <p className="text-sm text-text-2">{t('monthlyRate')}</p>
         <p className="mt-1 text-2xl font-semibold tabular-nums" data-demo-cost-total>
-          {cost ? money(cost.total) : 'Unavailable'}
+          {cost ? money(cost.total) : t('unavailable')}
         </p>
         <p className="mt-2 text-sm text-text-2">
           {cost
-            ? `Database ${money(cost.database)} + files ${money(cost.files)} + other ${money(cost.other)}.`
+            ? t('costBreakdown', {
+                database: money(cost.database),
+                files: money(cost.files),
+                other: money(cost.other),
+              })
             : basis.samples
-              ? 'Enter valid database and file prices to calculate an estimate.'
-              : 'Waiting for storage samples from this month.'}
+              ? t('invalidPrices')
+              : t('waitingForMonth')}
         </p>
       </div>
-      <p className="text-sm text-text-2">
-        Basis: {number(basis.samples)} samples across {basis.sampledDays} of {basis.elapsedDays}{' '}
-        elapsed UTC days, {dateLabel(basis.start)} – {dateLabel(basis.end)}.{' '}
+      <p data-demo-samples={basis.samples} className="text-sm text-text-2">
+        {t('basis', {
+          count: basis.samples,
+          sampledDays: basis.sampledDays,
+          elapsedDays: basis.elapsedDays,
+          start: dateLabel(basis.start),
+          end: dateLabel(basis.end),
+        })}{' '}
         {basis.samples > 0 &&
-          `Average storage: ${fmtDemoBytes(basis.databaseBytes)} database and ${fmtDemoBytes(basis.fileBytes)} files, weighted by sample count.`}{' '}
-        Unsampled time is unknown; this is a projection, not an actual bill.
+          t('averageBasis', {
+            database: fmtBytes(basis.databaseBytes),
+            files: fmtBytes(basis.fileBytes),
+          })}{' '}
+        {t('unsampled')}
       </p>
-      <p className="text-xs text-text-2">
-        Approximate storage cost before included allowances, which are shared across your Convex
-        team. Database size excludes authentication records and index overhead; backup storage is
-        not measured. Bandwidth, compute, the base plan and other charges are excluded unless you
-        add them under other monthly costs. Prices apply to the full measured volume using the GB
-        units displayed by Convex’s dashboard; this does not calculate the remaining free allowance
-        or tiered rates.
-      </p>
+      <p className="text-xs text-text-2">{t('estimateLimits')}</p>
     </Card>
   )
 }

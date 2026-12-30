@@ -57,6 +57,7 @@ const EXCLUDED_TABLES = [
   // Expiring undo receipts belong to a login and can span organizations.
   // They are internal capabilities, never organization export content.
   'roadmap_history',
+  'account_preferences',
   'account_appearance',
   'custom_backgrounds',
   'background_uploads',

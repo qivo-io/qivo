@@ -7,6 +7,7 @@ import { Separator } from '@/components/ui/separator'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
+import { useText } from '../i18n/text'
 import { limitSentence } from '../lib/fieldLimits'
 import { useKeptLiveView } from '../lib/liveView'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
@@ -24,15 +25,6 @@ import { type ChoiceWords, heldLine } from './pickerWords'
 import { Avatar, Icon, MenuItem } from './qivo'
 import { RowAvatar } from './RowAvatar'
 import { usePeople } from './usePeople'
-
-/** The words of the follower popover's Add list. */
-const FOLLOWER_WORDS: ChoiceWords = {
-  held: (held) => heldLine(held, true),
-  failed: "Couldn't load people.",
-  stopped: 'Showing the people found so far.',
-  empty: 'No other users to add.',
-  none: 'No users found.',
-}
 
 /** The eye remains personal; opening its roster never changes a subscription.
     The roster, Me and a lead's add and remove take the task's organization
@@ -65,6 +57,7 @@ export function IssueSubscribers({
   disabled?: string
   rosterWaits?: string
 }) {
+  const t = useText('projects')
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [search, setSearch] = useState('')
@@ -150,10 +143,10 @@ export function IssueSubscribers({
         variant="ghost"
         size="icon"
         data-task-subscribe={issue.subscribed ? 'on' : 'off'}
-        aria-label="Follow this task"
+        aria-label={t('followTask')}
         aria-pressed={!!issue.subscribed}
         className="w-control-sm h-control-sm"
-        title={`${issue.subscribed ? 'Following' : 'Not following'} · Followers: ${rosterWaits}`}
+        title={t(issue.subscribed ? 'followingWait' : 'notFollowingWait', { reason: rosterWaits })}
         onClick={() => P.setIssueSubscribed(issue.id, !issue.subscribed)}
       >
         <Icon name={issue.subscribed ? 'eye' : 'eyeOff'} size={16} />
@@ -167,7 +160,7 @@ export function IssueSubscribers({
         variant="ghost"
         size="icon"
         data-task-subscribe={issue.subscribed ? 'on' : 'off'}
-        aria-label={`Followers: ${issue.subscribed ? 'following' : 'not following'}`}
+        aria-label={t(issue.subscribed ? 'followingLabel' : 'notFollowingLabel')}
         className="w-control-sm h-control-sm"
         title={disabled}
         disabled
@@ -184,9 +177,9 @@ export function IssueSubscribers({
           variant="ghost"
           size="icon"
           data-task-subscribe={issue.subscribed ? 'on' : 'off'}
-          aria-label={`Followers: ${issue.subscribed ? 'following' : 'not following'}`}
+          aria-label={t(issue.subscribed ? 'followingLabel' : 'notFollowingLabel')}
           className="w-control-sm h-control-sm"
-          title={`Followers · ${issue.subscribed ? 'Following' : 'Not following'}`}
+          title={t(issue.subscribed ? 'followingTitle' : 'notFollowingTitle')}
         >
           <Icon name={issue.subscribed ? 'eye' : 'eyeOff'} size={16} />
         </Button>
@@ -210,7 +203,7 @@ export function IssueSubscribers({
       <PopoverContent
         ref={contentRef}
         data-task-subscribers
-        aria-label="Followers"
+        aria-label={t('followers')}
         align="end"
         sideOffset={6}
         collisionPadding={12}
@@ -228,14 +221,14 @@ export function IssueSubscribers({
       >
         <MenuItem
           data-task-subscribe-me={issue.subscribed ? 'on' : 'off'}
-          aria-label="Me, follow this task"
+          aria-label={t('followMe')}
           aria-pressed={!!issue.subscribed}
           disabled={!issue.subscribed && full}
           title={!issue.subscribed && full ? fullTip : undefined}
           onClick={() => P.setIssueSubscribed(issue.id, !issue.subscribed)}
         >
           <Avatar id={me} size={28} />
-          <span className="flex-1">Me</span>
+          <span className="flex-1">{t('me')}</span>
           <Icon name={issue.subscribed ? 'eye' : 'eyeOff'} size={16} />
         </MenuItem>
         {full && (
@@ -251,11 +244,11 @@ export function IssueSubscribers({
         >
           {failed ? (
             <p role="alert" className="px-2 py-2 text-sm text-text-2">
-              Couldn’t load followers. Close and reopen to try again.
+              {t('followersFailed')}
             </p>
           ) : !roster ? (
             <p role="status" className="px-2 py-2 text-sm text-text-2">
-              Loading followers…
+              {t('followersLoading')}
             </p>
           ) : others.length ? (
             <>
@@ -270,7 +263,7 @@ export function IssueSubscribers({
                   <HoverTooltip content={row.name}>
                     <span className="min-w-0 flex-1 truncate text-base">
                       {row.name}
-                      {!row.active && <span className="text-sm text-text-2"> (off)</span>}
+                      {!row.active && <span className="text-sm text-text-2"> {t('inactive')}</span>}
                     </span>
                   </HoverTooltip>
                   {roster.canManage && (
@@ -280,8 +273,8 @@ export function IssueSubscribers({
                       size="icon"
                       className="h-control-sm w-control-sm shrink-0"
                       data-task-subscriber-remove={row.id}
-                      aria-label={`Remove ${row.name} from followers`}
-                      title={`Remove ${row.name} from followers`}
+                      aria-label={t('removeFollower', { name: row.name })}
+                      title={t('removeFollower', { name: row.name })}
                       disabled={pending.includes(row.id)}
                       onClick={() => changeSubscriber(row.id, false)}
                     >
@@ -292,13 +285,14 @@ export function IssueSubscribers({
               ))}
               {roster.more && (
                 <p data-task-subscribers-more className="px-2 py-1 text-sm text-text-2">
-                  Showing followers from the earliest {LIMITS.followers.max}. Later ones show here
-                  as earlier ones unfollow.
+                  {t('followersLimit', { count: LIMITS.followers.max })}
                 </p>
               )}
             </>
           ) : (
-            <p className="px-2 py-2 text-sm text-text-2">No other followers.</p>
+            <p data-task-subscribers-empty className="px-2 py-2 text-sm text-text-2">
+              {t('noOtherFollowers')}
+            </p>
           )}
         </div>
         {roster?.canManage && (
@@ -310,8 +304,8 @@ export function IssueSubscribers({
                   <Input
                     ref={searchRef}
                     data-task-subscriber-search
-                    aria-label="Search users to add"
-                    placeholder="Search users…"
+                    aria-label={t('searchUsersToAdd')}
+                    placeholder={t('searchUsersPlaceholder')}
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     className="h-control w-full bg-surface-1 text-base"
@@ -320,7 +314,7 @@ export function IssueSubscribers({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    aria-label="Cancel adding follower"
+                    aria-label={t('cancelAddFollower')}
                     onClick={() => closeAdding(false)}
                   >
                     <Icon name="close" size={16} />
@@ -343,7 +337,7 @@ export function IssueSubscribers({
                 onClick={() => setAdding(true)}
               >
                 <Icon name="plus" size={16} />
-                Add
+                {t('add')}
               </MenuItem>
             )}
           </div>
@@ -376,6 +370,14 @@ function FollowerAddList({
   pending: readonly string[]
   onAdd: (id: string) => void
 }) {
+  const t = useText('projects')
+  const followerWords: ChoiceWords = {
+    held: (held) => heldLine(held, true),
+    failed: t('peopleFailed'),
+    stopped: t('peopleStopped'),
+    empty: t('followersEmpty'),
+    none: t('noMatchingUsers'),
+  }
   const search = useSettledSearch(text, LIMITS.search)
   const { visible } = useViewVisibility()
   const list = usePagedList<FollowerChoices, FollowerChoice>({
@@ -399,6 +401,7 @@ function FollowerAddList({
   return (
     <div
       data-task-subscriber-candidates
+      data-task-subscriber-end={end}
       data-picker-state={answered ? list.phase : 'loading'}
       className="max-h-40 overflow-y-auto overscroll-contain"
     >
@@ -406,20 +409,20 @@ function FollowerAddList({
         <MenuItem
           key={row.id}
           data-task-subscriber-add={row.id}
-          aria-label={`Add ${row.name}`}
+          aria-label={t('addNamed', { name: row.name })}
           disabled={pending.includes(row.id) || !answered}
           onClick={() => onAdd(row.id)}
         >
           <RowAvatar row={row} org={issue.org} size={28} />
           <HoverTooltip content={row.name}>
-            <span tabIndex={-1} className="min-w-0 flex-1 truncate">
+            <span data-task-subscriber-name tabIndex={-1} className="min-w-0 flex-1 truncate">
               {row.name}
             </span>
           </HoverTooltip>
           <Icon name="plus" size={14} />
         </MenuItem>
       ))}
-      <ChoiceEnd end={end} tooLong={search.tooLong} list={list} words={FOLLOWER_WORDS} />
+      <ChoiceEnd end={end} tooLong={search.tooLong} list={list} words={followerWords} />
     </div>
   )
 }

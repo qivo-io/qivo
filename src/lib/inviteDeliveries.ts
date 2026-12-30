@@ -6,9 +6,12 @@ import type { FunctionReturnType } from 'convex/server'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { api } from '../../convex/_generated/api'
 import { BY_IDS_MAX, LIMITS } from '../../convex/lib/limits'
+import { messages } from '../i18n/text'
 import { fmtTime } from './dates'
 import { DEMO_MODE } from './demoMode'
 import { useLiveViews } from './liveView'
+
+const t = messages('helpers')
 
 export type InviteDeliveryRow = FunctionReturnType<typeof api.invites.deliveries>[number]
 export type InviteDelivery = InviteDeliveryRow['state']
@@ -105,8 +108,6 @@ export const InviteRows = createContext<InviteReads | null>(null)
 /** The invitation reads the page above provides (InviteRows). */
 export const useInviteRows = () => useContext(InviteRows)
 
-const JOIN_ANYWAY = 'They can still join by creating an account with this address.'
-
 /** What a pending seat says about its invitation email: a short label, the
     sentence behind it, and whether the email failed. A send held back by
     the hourly cap says when it can go again, at `freeAt` (null or past:
@@ -122,43 +123,36 @@ export function inviteLabel(
 } {
   switch (state) {
     case 'sending':
-      return { text: 'sending invitation', failed: false }
+      return { text: t('inviting'), failed: false }
     case 'unsent':
+      return { text: t('unsent'), detail: t('failedInvite'), failed: true }
+    case 'held': {
+      const max = LIMITS.invitesPerHour.max
       return {
-        text: 'invitation not sent',
+        text: t('unsent'),
         detail:
-          'The invitation email could not be sent. Check the address. They can join later by creating an account with it, once Qivo can email them.',
-        failed: true,
-      }
-    case 'held':
-      return {
-        text: 'invitation not sent',
-        // the hour is still full only while freeAt lies ahead
-        detail: `Invitation not sent. ${
           freeAt && Date.parse(freeAt) > Date.now()
-            ? `This organization sent ${LIMITS.invitesPerHour.max} invitation emails in the last hour. Send it again after ${fmtTime(new Date(freeAt))}. `
-            : `It was held back by the limit of ${LIMITS.invitesPerHour.max} invitation emails an hour. ${
-                freeAt === undefined ? '' : 'Send it again now. '
-              }`
-        }${JOIN_ANYWAY}`,
+            ? t('heldUntil', { max, time: fmtTime(new Date(freeAt)) })
+            : t(freeAt === undefined ? 'held' : 'heldRetry', { max }),
         failed: true,
       }
+    }
     case 'uncertain':
-      return {
-        text: 'invitation may not have arrived',
-        detail: `The mail service did not confirm the invitation email. If it does not arrive, ${JOIN_ANYWAY.charAt(0).toLowerCase()}${JOIN_ANYWAY.slice(1)}`,
-        failed: true,
-      }
+      return { text: t('uncertain'), detail: t('uncertainInvite'), failed: true }
     default:
-      return { text: 'Invited', failed: false }
+      return { text: t('invited'), failed: false }
   }
 }
 
 /** What a pending seat says while the read of its invitation failed
     (InviteLabel), never "Invited", beside the page's Try again. */
 export const INVITE_UNCHECKED = {
-  text: "couldn't check invitation",
-  detail: "Qivo couldn't check whether the invitation email went out. Use Try again on this page.",
+  get text() {
+    return t('unchecked')
+  },
+  get detail() {
+    return t('uncheckedInvite')
+  },
   failed: true,
 }
 

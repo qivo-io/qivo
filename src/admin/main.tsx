@@ -1,14 +1,17 @@
 import { createRoot } from 'react-dom/client'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import '../styles/app.css'
+import { api } from '../../convex/_generated/api'
 import { AppUpdates } from '../components/AppUpdates'
 import { SavePauseNotice } from '../components/SavePauseNotice'
 import { AppLanguage } from '../i18n/AppLanguage'
+import { LanguageAccount } from '../i18n/LanguageAccount'
 import { convex } from '../lib/convex'
 import { installFocusVisibility } from '../lib/focusVisibility'
 import { installLeaveGuard } from '../lib/leaveGuard'
 import { syncStatus, watchConnection } from '../lib/syncStatus'
 import { AdminGate } from './AdminGate'
+import { sendMutation } from './convex'
 
 const disposeFocusVisibility = installFocusVisibility()
 import.meta.hot?.dispose(disposeFocusVisibility)
@@ -27,9 +30,15 @@ import.meta.hot?.dispose(removeLeaveGuard)
 createRoot(document.getElementById('root')!).render(
   <AppLanguage>
     <TooltipProvider>
-      <AdminGate />
-      <AppUpdates />
-      <SavePauseNotice />
+      <LanguageAccount
+        client={convex}
+        saveLanguage={(choice) => sendMutation(api.preferences.setLanguage, choice)}
+        admin
+      >
+        <AdminGate />
+        <AppUpdates />
+        <SavePauseNotice />
+      </LanguageAccount>
     </TooltipProvider>
   </AppLanguage>,
 )

@@ -1,4 +1,7 @@
+import { messages } from '../i18n/text'
 import { P } from '../store/planner'
+
+const t = messages('workspace')
 
 /* Whether the person sees no project at all is the server's answer
    (components/useHolds.ts, projectNav.holds), since the store holds no
@@ -11,9 +14,7 @@ import { P } from '../store/planner'
     listed. Anyone else may lack access to projects that exist, which these
     words neither confirm nor deny. */
 export function noProjectsHint(): string {
-  return P.isAdmin()
-    ? 'You take part in no active projects. Settings › Projects › All projects lists every project of your organization.'
-    : 'No active projects are shared with you. Ask an organization admin or a project lead for access.'
+  return P.isAdmin() ? t('noProjectsAdmin') : t('noProjects')
 }
 
 /** noProjectsHint for Team sync, which covers the home organization only
@@ -23,6 +24,6 @@ export function syncNoProjectsHint(): string {
   const home = P.orgs.length > 1 ? P.orgs.find((o) => o.id === P.homeOrg) : undefined
   if (!home) return noProjectsHint()
   return P.isAdmin()
-    ? `Team sync covers ${home.name}, where you take part in no active projects. Settings › Projects › All projects lists every project of your organization.`
-    : `Team sync covers ${home.name}, where no active projects are shared with you. Ask an organization admin or a project lead for access.`
+    ? t('noSyncProjectsAdmin', { organization: home.name })
+    : t('noSyncProjects', { organization: home.name })
 }

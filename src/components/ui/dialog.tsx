@@ -2,6 +2,7 @@ import { XIcon } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
+import { useText } from '@/i18n/text'
 import { CLOSING_INERT, closingGuard } from '@/lib/closingGuard'
 import { cn } from '@/lib/utils'
 import { useViewHidden } from '@/lib/viewHidden'
@@ -55,6 +56,7 @@ const DialogContent = React.forwardRef<
   { className, children, showCloseButton = true, overlayClassName, ...props },
   ref,
 ) {
+  const t = useText('ui')
   // in a hidden kept view (lib/viewHidden.ts)
   if (useViewHidden()) return null
   return (
@@ -76,7 +78,7 @@ const DialogContent = React.forwardRef<
           <DialogPrimitive.Close asChild>
             <Button noTooltip variant="ghost" size="icon" className="absolute top-3 right-3">
               <XIcon />
-              <span className="sr-only">Close</span>
+              <span className="sr-only">{t('close')}</span>
             </Button>
           </DialogPrimitive.Close>
         )}
@@ -103,6 +105,7 @@ function DialogFooter({
 }: React.ComponentProps<'div'> & {
   showCloseButton?: boolean
 }) {
+  const t = useText('ui')
   return (
     <div
       data-slot="dialog-footer"
@@ -112,7 +115,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close asChild>
-          <Button variant="outline">Close</Button>
+          <Button variant="outline">{t('close')}</Button>
         </DialogPrimitive.Close>
       )}
     </div>

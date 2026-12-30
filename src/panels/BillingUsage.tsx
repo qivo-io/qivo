@@ -10,29 +10,37 @@ import {
   storageSampleLine,
   usageHints,
 } from '@/lib/billingDisplay'
+import { fmtDateTime } from '@/lib/dates'
 import type { BillingDetails, BillingUsageFigures } from '../../convex/lib/billingTypes'
+import { useCurrentLocale, useText } from '../i18n/text'
 import { BillingApiAccounts } from './BillingApiAccounts'
 import { BillingStorage } from './BillingStorage'
 
 /** The period line: a paid period's dates, a UTC calendar month, or the start
  * of an interval whose end is not known yet. */
-function periodLabel(usage: BillingUsageFigures): string {
+function periodLabel(usage: BillingUsageFigures, t: ReturnType<typeof useText<'billing'>>): string {
   if (usage.period_kind === 'month')
     return `${billingDate(usage.period_start, 'UTC')} – ${billingDate(usage.period_end, 'UTC')}`
   return usage.period_end
     ? `${billingDate(usage.period_start)} – ${billingDate(usage.period_end)}`
-    : `From ${billingDate(usage.period_start)}`
+    : t('from', { date: billingDate(usage.period_start) })
 }
 
 /* The section's line under its title: when the figures were measured, once
    they answered, that usage can change while browsing, and that allowances
    are shared once a plan sets them. */
-function sectionLine(usage: BillingUsageFigures | null, measuredAt: number, free: boolean): string {
-  const browse = 'Usage can change while you browse. Refresh shows the current figures and lists.'
+function sectionLine(
+  usage: BillingUsageFigures | null,
+  measuredAt: number,
+  free: boolean,
+  t: ReturnType<typeof useText<'billing'>>,
+): string {
+  const browse = t('usageChanges')
   if (usage === null) return browse
-  const shared =
-    free || usage.included_calls === null ? '' : ' Allowances are shared across your organization.'
-  return `Measured ${new Date(measuredAt).toLocaleString()}. ${browse}${shared}`
+  const time = fmtDateTime(new Date(measuredAt), 'seconds')
+  const lines = [t('measured', { time }), browse]
+  if (!free && usage.included_calls !== null) lines.push(t('allowancesShared'))
+  return lines.join(' ')
 }
 
 /** Billing's Usage section, rendered once the details answered. Its figures
@@ -73,20 +81,21 @@ export function BillingUsage({
   refresh: number
   onViewCredentials: (entry: ApiAccessEntry) => void
 }) {
+  const t = useText('billing')
   return (
     <SettingsSection
-      title="Usage"
-      description={sectionLine(usage, measuredAt, status === 'free')}
+      title={t('usage')}
+      description={sectionLine(usage, measuredAt, status === 'free', t)}
       data-billing-usage=""
     >
       {error && (
         <p role="alert" data-billing-usage-error="" className="mb-4 text-sm text-danger">
-          Usage could not be refreshed: {error}
+          {t('usageFailed', { error })}
         </p>
       )}
       {usage === null && !error && (
         <p role="status" data-billing-usage-loading="" className="mb-6 text-sm text-text-2">
-          Loading usage…
+          {t('loadingUsage')}
         </p>
       )}
       {usage !== null && <Figures usage={usage} currency={currency} status={status} />}
@@ -114,6 +123,8 @@ function Figures({
   currency: string | undefined
   status: BillingDetails['status'] | undefined
 }) {
+  const t = useText('billing')
+  const locale = useCurrentLocale()
   const month = usage.period_kind === 'month'
   const free = status === 'free'
   const hints = free ? null : usageHints(usage, currency)
@@ -122,55 +133,42 @@ function Figures({
   return (
     <>
       {usage.delivery_unconfirmed && (
-        <SettingsField label="Usage reconciliation" width={550}>
-          <FieldHint>
-            Some usage delivery is unconfirmed. Recorded charges are estimates; check your invoice
-            for the final amount.
-          </FieldHint>
+        <SettingsField label={t('reconciliation')} width={550}>
+          <FieldHint>{t('unconfirmed')}</FieldHint>
         </SettingsField>
       )}
-      <SettingsField label="Current period" width={550}>
+      <SettingsField label={t('currentPeriod')} width={550}>
         <p className="text-base" data-billing-period={usage.period_key}>
-          {periodLabel(usage)}
+          {periodLabel(usage, t)}
         </p>
-        {month && (
-          <FieldHint>
-            {free
-              ? 'Calendar month in UTC.'
-              : 'Calendar month in UTC, used while there is no paid period.'}
-          </FieldHint>
-        )}
-        {usage.period_kind === 'pending' && (
-          <FieldHint>Waiting for the renewal to be confirmed.</FieldHint>
-        )}
+        {month && <FieldHint>{free ? t('calendarMonth') : t('unpaidMonth')}</FieldHint>}
+        {usage.period_kind === 'pending' && <FieldHint>{t('renewalPending')}</FieldHint>}
       </SettingsField>
-      <SettingsField label="API calls" width={550}>
+      <SettingsField label={t('apiCalls')} width={550}>
         <p className="text-base" data-billing-calls="">
           {usage.calls === null
-            ? CALLS_COUNTING
-            : `${usage.calls.toLocaleString()}${
-                free || usage.included_calls === null
-                  ? ' calls'
-                  : ` of ${usage.included_calls.toLocaleString()} included calls`
-              }`}
+            ? CALLS_COUNTING()
+            : free || usage.included_calls === null
+              ? t('calls', { count: usage.calls })
+              : t('includedCalls', {
+                  used: usage.calls.toLocaleString(locale),
+                  count: usage.included_calls,
+                })}
         </p>
         {hints && <FieldHint>{hints.api}</FieldHint>}
       </SettingsField>
-      <SettingsField label="Current storage" width={550}>
+      <SettingsField label={t('currentStorage')} width={550}>
         <p className="text-base" data-billing-storage-bytes="">
           {usage.storage_bytes === null
-            ? STORAGE_COUNTING
-            : `${billingBytes(usage.storage_bytes)}${
-                free || usage.included_storage_bytes === null
-                  ? ' stored'
-                  : ` of ${billingBytes(usage.included_storage_bytes)} included`
-              }`}
+            ? STORAGE_COUNTING()
+            : free || usage.included_storage_bytes === null
+              ? t('stored', { size: billingBytes(usage.storage_bytes) })
+              : t('includedStorage', {
+                  size: billingBytes(usage.storage_bytes),
+                  included: billingBytes(usage.included_storage_bytes),
+                })}
         </p>
-        <FieldHint>
-          {free
-            ? 'Task attachments and description images count until deleted for good, including files in Deleted items. This total excludes profile pictures and backgrounds.'
-            : STORAGE_COUNTS}
-        </FieldHint>
+        <FieldHint>{free ? t('freeStorage') : STORAGE_COUNTS()}</FieldHint>
         {sample !== null && (
           <p className="mt-2 text-sm text-text-1" data-billing-storage-sample="">
             {sample}

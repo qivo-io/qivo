@@ -639,6 +639,11 @@ export default defineSchema({
     changes: v.string(),
   }).index('by_owner_session', ['auth_user_id', 'session_key']),
 
+  account_preferences: defineTable({
+    auth_user_id: v.string(),
+    locale: v.optional(v.string()),
+  }).index('by_auth_user', ['auth_user_id']),
+
   // Personal appearance follows a login across its organization seats. These
   // rows and files never enter an org snapshot or the public image library.
   account_appearance: defineTable({

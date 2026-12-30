@@ -41,6 +41,7 @@ import { Button } from '@/components/ui/button'
 import { Command, CommandInput, CommandItem } from '@/components/ui/command'
 import { DropdownChevron } from '@/components/ui/select'
 import { useProjects } from '@/components/useProjects'
+import { useText } from '@/i18n/text'
 import { TEAM_CAPS } from '@/lib/accessCaps'
 import { listEnd, usePagedList, useSettledSearch } from '@/lib/pagedList'
 import { type SyncPlaceScope, syncScopeKey } from '@/lib/teamSync'
@@ -71,13 +72,15 @@ import {
 const SCOPE_SEARCH = 'data-sync-scope-search'
 
 /** The words of the scope menu's projects. */
-const SCOPE_PROJECT_WORDS: ChoiceWords = {
-  held: (held) =>
-    held?.state === 'refused' && held.message ? held.message : "Projects can't be listed yet.",
-  failed: "Couldn't load projects.",
-  stopped: 'Showing the projects found so far.',
-  empty: 'No projects yet.',
-  none: 'No matching projects.',
+function scopeProjectWords(t: ReturnType<typeof useText<'sync'>>): ChoiceWords {
+  return {
+    held: (held) =>
+      held?.state === 'refused' && held.message ? held.message : t('cannotListProjects'),
+    failed: t('loadProjectsFailed'),
+    stopped: t('projectsSoFar'),
+    empty: t('noProjects'),
+    none: t('noMatchingProjects'),
+  }
 }
 
 /** The most projects the menu's Load more gathers, past which it asks for
@@ -92,27 +95,20 @@ type ProjectsAnswer = NavPage | NavSearch
     search row its top-level project, a sub-project's parent. */
 type MenuProject = NavProject
 
-/** What the trigger says while it cannot name the scope (scopeName). */
-const SCOPE_WORDS = {
-  choose: 'Choose a scope',
-  loading: 'Loading…',
-  unavailable: 'Team not available',
-  failed: "Couldn't load this team",
-}
-
 /** The words for scope `scope` on the closed trigger, with whether the
     team read behind them failed, also one that keeps an earlier answer's
     name, from the store's own teams and projects and `team`, teams.get's
     read of a team the person is not in. */
 function scopeName(
+  t: ReturnType<typeof useText<'sync'>>,
   scope: SyncPlaceScope,
   named: boolean,
   team: ReturnType<typeof useTeamSettings>,
-): { label: string; icon: ReactNode; failed: boolean } {
-  const none = { label: SCOPE_WORDS.choose, icon: null, failed: false }
+): { label: string; icon: ReactNode; failed: boolean; placeholder?: boolean } {
+  const none = { label: t('chooseScope'), icon: null, failed: false, placeholder: true }
   if (!named) return none
   if (scope.kind === 'all')
-    return { label: 'All projects', icon: <Icon name="layers" size={14} />, failed: false }
+    return { label: t('allProjects'), icon: <Icon name="layers" size={14} />, failed: false }
   if (scope.kind === 'project') {
     const project = P.project(scope.id)
     return project ? { label: P.projectLabel(project), icon: null, failed: false } : none
@@ -121,10 +117,10 @@ function scopeName(
   const icon = <Icon name="people" size={14} />
   const own = P.teamById(scope.id)
   if (own && own.org === P.homeOrg) return { label: own.name, icon, failed: false }
-  if (team.state === 'unavailable') return { label: SCOPE_WORDS.unavailable, icon, failed: false }
+  if (team.state === 'unavailable') return { label: t('teamUnavailable'), icon, failed: false }
   if (team.answer) return { label: team.answer.team.name, icon, failed: team.state === 'failed' }
-  if (team.state === 'failed') return { label: SCOPE_WORDS.failed, icon, failed: true }
-  return { label: SCOPE_WORDS.loading, icon, failed: false }
+  if (team.state === 'failed') return { label: t('loadTeamFailed'), icon, failed: true }
+  return { label: t('loading'), icon, failed: false }
 }
 
 /**
@@ -144,6 +140,7 @@ export function SyncScopeMenu({
   onPick: (key: string) => void
   inBar?: boolean
 }) {
+  const t = useText('sync')
   usePlannerVersion()
   // a project scope is named through the project cache while it shows
   useProjects([named && scope.kind === 'project' ? scope.id : null])
@@ -151,7 +148,7 @@ export function SyncScopeMenu({
   const own = scope.kind === 'team' ? P.teamById(scope.id) : undefined
   const foreign = named && scope.kind === 'team' && !(own && own.org === P.homeOrg)
   const team = useTeamSettings(foreign && scope.kind === 'team' ? scope.id : null)
-  const shown = scopeName(scope, named, team)
+  const shown = scopeName(t, scope, named, team)
   return (
     <span
       data-sync-scope
@@ -173,7 +170,7 @@ export function SyncScopeMenu({
             data-fieldselect
             data-field-trigger={inBar ? undefined : ''}
             data-sync-scope-trigger={shown.label}
-            aria-label="Sync scope"
+            aria-label={t('syncScope')}
             aria-description={shown.label}
             aria-haspopup="dialog"
             aria-expanded={open}
@@ -182,7 +179,7 @@ export function SyncScopeMenu({
               inBar
                 ? 'menu-control max-w-full border-transparent bg-transparent text-base font-[550] text-text-2 hover:bg-hover aria-expanded:bg-hover'
                 : 'max-w-[260px] border-input bg-surface-1 text-sm shadow-xs',
-              shown.label === SCOPE_WORDS.choose && 'text-muted-foreground',
+              shown.placeholder && 'text-muted-foreground',
             )}
           >
             <span className="flex min-w-0 items-center gap-2">
@@ -214,7 +211,7 @@ export function SyncScopeMenu({
           data-sync-scope-retry=""
           onClick={team.retry}
         >
-          Try again
+          {t('tryAgain')}
         </Button>
       )}
     </span>
@@ -232,6 +229,7 @@ const ALL = 'all'
  * the page is hidden.
  */
 function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: string) => void }) {
+  const t = useText('sync')
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const typed = search.typed
@@ -294,7 +292,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
   const projectEnd = answered ? listEnd(projectList, query !== '') : 'loading'
 
   const matches = allWordsMatcher(nameKey(typed))
-  const showAll = typed === '' || matches(nameKey('All projects'))
+  const showAll = typed === '' || matches(nameKey(t('allProjects')))
   // a sub-project scope (a /sync/p/<n> link) is offered as itself, named
   // through the project cache
   const ownProject = scope.kind === 'project' ? P.project(scope.id) : undefined
@@ -341,7 +339,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
     key === current ? <Icon name="check" size={16} color="var(--muted-foreground)" /> : null
   return (
     <Command
-      aria-label="Choose a scope"
+      aria-label={t('chooseScope')}
       shouldFilter={false}
       value={value}
       onValueChange={setValue}
@@ -364,8 +362,8 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
         value={text}
         onValueChange={searchFor}
         endAdornment={text && <ClearSearch field={input} onValue={searchFor} />}
-        placeholder="Find a team or project…"
-        aria-label="Find a team or project"
+        placeholder={t('findScopePlaceholder')}
+        aria-label={t('findScope')}
         {...{ [SCOPE_SEARCH]: '', [ESCAPE_CLEARS]: '' }}
         onKeyDown={(event) => {
           // Enter acts only on the answer for the typed text
@@ -382,12 +380,12 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
             className={rowClass(ALL)}
           >
             <Icon name="layers" size={14} />
-            <span className="min-w-0 flex-1 truncate">All projects</span>
+            <span className="min-w-0 flex-1 truncate">{t('allProjects')}</span>
             {check(ALL)}
           </CommandItem>
         )}
         <div data-sync-scope-group="teams" className="px-2 pt-2 pb-1 text-xs text-text-3">
-          Teams
+          {t('teams')}
         </div>
         {list.rows.map((row) => {
           const key = `team:${row.id}`
@@ -408,7 +406,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
         })}
         <CommandChoiceEnd end={end} tooLong={search.tooLong} list={list} words={TEAM_WORDS} />
         <div data-sync-scope-group="projects" className="px-2 pt-2 pb-1 text-xs text-text-3">
-          Projects
+          {t('projects')}
         </div>
         {shownProjects.map((p) => {
           const key = `project:${p.id}`
@@ -433,7 +431,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
           end={projectEnd}
           tooLong={search.tooLong}
           list={projectList}
-          words={SCOPE_PROJECT_WORDS}
+          words={scopeProjectWords(t)}
         />
       </PickerCommandList>
     </Command>

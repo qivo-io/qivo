@@ -6,12 +6,18 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useText } from '@/i18n/text'
 import type { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
 import { nameSuffixes } from '../../convex/lib/nameKey'
 import { authClient } from '../lib/auth'
 import { cleanName, limitSentence, overLimit } from '../lib/fieldLimits'
-import { connectionScopeLabel, connectionScopes, consentFailure } from '../lib/oauthConnection'
+import {
+  connectionDetail,
+  connectionScopeLabel,
+  connectionScopes,
+  consentFailure,
+} from '../lib/oauthConnection'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { P } from '../store/planner'
 import { LegalLinks } from './LegalLink'
@@ -23,6 +29,7 @@ type Context = FunctionReturnType<typeof api.oauthConnections.getContext>
 type Identity = 'me' | 'create' | NonNullable<Context['personalAgents']>[number]
 
 function ConnectionPage({ clientName, children }: { clientName?: string; children: ReactNode }) {
+  const t = useText('access')
   return (
     <div className="flex h-[calc(100dvh/var(--app-scale,1))] items-start justify-center overflow-y-auto p-3 max-[450px]:bg-surface-1 max-[450px]:p-0">
       <main
@@ -36,7 +43,7 @@ function ConnectionPage({ clientName, children }: { clientName?: string; childre
             id="oauth-title"
             className="min-w-0 text-2xl leading-[30px] font-[650] tracking-[-0.025em] text-balance max-[450px]:text-xl max-[450px]:leading-[26px]"
           >
-            {clientName === undefined ? 'Connect an app' : `Connect ${clientName} to Qivo`}
+            {clientName === undefined ? t('connectApp') : t('connectTitle', { app: clientName })}
           </h1>
           <div className="flex shrink-0" aria-hidden="true">
             <Wordmark />
@@ -69,6 +76,7 @@ export function OAuthConnect({
   /** Signs out to use another account, then reloads the page. */
   onUseAnotherAccount: () => void
 }) {
+  const t = useText('access')
   const [context, setContext] = useState<Context | null>(null)
   const [identity, setIdentity] = useState<Identity>('me')
   const [draft, setDraft] = useState('')
@@ -76,7 +84,16 @@ export function OAuthConnect({
   const nameTooLong = overLimit(LIMITS.personName, name)
   const invalidName = identity === 'create' && (!name || nameTooLong)
   const [allowChanges, setAllowChanges] = useState(true)
-  const [error, setError] = useState('')
+  const [failure, setError] = useState<
+    'networkError' | 'checkFailed' | '' | { text: string } | { consent: object | null | undefined }
+  >('')
+  const error = !failure
+    ? ''
+    : typeof failure === 'string'
+      ? t(failure)
+      : 'text' in failure
+        ? failure.text
+        : consentFailure(failure.consent)
   const [pending, setPending] = useState<'connect' | 'cancel' | null>(null)
   const [signingOut, setSigningOut] = useState(false)
   // a decision or a sign-out under way holds every control
@@ -103,8 +120,8 @@ export function OAuthConnect({
         const data = failure instanceof ConvexError ? failure.data : null
         setError(
           data && typeof data === 'object' && typeof data.message === 'string'
-            ? data.message
-            : 'Could not check this connection. Return to your app and try again.',
+            ? { text: data.message }
+            : 'checkFailed',
         )
       },
     )
@@ -127,7 +144,7 @@ export function OAuthConnect({
           : undefined,
       })
       if (result.error || !result.data?.url || !result.data.redirect) {
-        setError(consentFailure(result.error))
+        setError({ consent: result.error })
         setPending(null)
         return
       }
@@ -149,7 +166,7 @@ export function OAuthConnect({
         setFinished(callback.searchParams.has('code') && !errorAdded ? 'approved' : 'failed')
       }
     } catch {
-      setError('Check your connection, then try again.')
+      setError('networkError')
       setPending(null)
     }
   }
@@ -170,12 +187,12 @@ export function OAuthConnect({
               {error}
             </p>
             <a className="mt-5 inline-block text-sm text-primary underline" href="/app">
-              Open Qivo
+              {t('openQivo')}
             </a>
           </>
         ) : (
           <p role="status" className="mt-3 text-sm text-text-2">
-            Checking this connection…
+            {t('checking')}
           </p>
         )}
       </ConnectionPage>
@@ -185,7 +202,7 @@ export function OAuthConnect({
   const wantsChanges = context.scopes.includes('qivo:write')
   const scopes = connectionScopes(context.scopes, allowChanges)
   const hasAccess = scopes.includes('qivo:read') || scopes.includes('qivo:write')
-  const connectLabel = identity === 'create' ? 'Create and connect' : 'Connect'
+  const connectLabel = identity === 'create' ? t('createConnect') : t('connect')
   const agents = context.personalAgents ?? []
   const suffixes = nameSuffixes(agents)
   const agentName = (agent: (typeof agents)[number]) => agent.name + (suffixes.get(agent.id) ?? '')
@@ -193,25 +210,18 @@ export function OAuthConnect({
     identity === 'me' ? context.profileName : identity === 'create' ? name : identity.name
   const identityHint =
     identity === 'me'
-      ? 'Your name will appear in task history. Messages go to your Inbox.'
+      ? t('ownHistory')
       : !selectedName
-        ? 'Enter a name for your personal agent.'
+        ? t('enterName')
         : invalidName
           ? limitSentence(LIMITS.personName)
-          : `${selectedName} will appear in task history and use its own Inbox.`
+          : t('agentHistory', { name: selectedName })
   const full = agents.length >= LIMITS.personalAgents.max
   const identities: Identity[] = ['me', ...agents]
   if (context.canCreatePersonalAgent && !full) identities.push('create')
   const deleteHint = (
     <p className="text-base leading-5 text-pretty text-text-2">
-      To delete this connection later, open Settings →{' '}
-      <span className="whitespace-nowrap">Account</span> →{' '}
-      <span className="whitespace-nowrap">MCP access</span>
-      {identity === 'me' ? (
-        <span className="whitespace-nowrap"> → Connected apps.</span>
-      ) : (
-        '. Under Personal agents, select the agent’s name, then choose Delete next to the app in Connected apps.'
-      )}
+      {t(identity === 'me' ? 'disconnectMe' : 'disconnectAgent')}
     </p>
   )
 
@@ -221,31 +231,36 @@ export function OAuthConnect({
         <div ref={finishedRef} tabIndex={-1} data-oauth-finished className="mt-2 outline-none">
           <p className="break-words text-base font-medium text-text-1">
             {finished === 'approved'
-              ? `Approved. Go back to ${context.clientName} to finish connecting.`
+              ? t('approved', { app: context.clientName })
               : finished === 'declined'
-                ? 'Connection request declined.'
+                ? t('declined')
                 : consentFailure(null)}
           </p>
           <p className="mt-1 break-words text-sm text-text-2">
             {finished === 'approved'
-              ? `You can close this tab. If ${context.clientName} did not open, start the connection again from it.`
-              : 'You can close this tab.'}
+              ? t('closeApproved', { app: context.clientName })
+              : t('closeTab')}
           </p>
         </div>
         {finished === 'approved' && (
           <>
             <p className="mt-2 mb-4 text-sm text-text-2">
-              Organization{' '}
+              {t('organization')}{' '}
               <strong data-oauth-organization className="text-base font-semibold text-text-1">
                 {context.orgName}
               </strong>
             </p>
             <p className="mb-3 text-sm">
-              {identity === 'create' ? 'Created and approved as ' : 'Approved as '}
-              <strong>
-                {typeof identity === 'string' ? selectedName : agentName(identity)}
-                {identity !== 'me' && ' (personal agent)'}
-              </strong>
+              {connectionDetail(
+                (name) => t(identity === 'create' ? 'createdAs' : 'approvedAs', { name }),
+                <strong>
+                  {identity === 'me'
+                    ? selectedName
+                    : t('agentIdentity', {
+                        name: identity === 'create' ? selectedName : agentName(identity),
+                      })}
+                </strong>,
+              )}
             </p>
             <ul className="mb-5 list-disc space-y-2 pl-5 text-sm text-text-2">
               {scopes.map((scope) => (
@@ -261,7 +276,10 @@ export function OAuthConnect({
   return (
     <ConnectionPage clientName={context.clientName}>
       <p className="mt-1 text-base leading-[22px] text-text-2">
-        Returns to <span className="text-text-1 tabular-nums">{context.redirectOrigin}</span>
+        {connectionDetail(
+          (origin) => t('returnsTo', { origin }),
+          <span className="text-text-1 tabular-nums">{context.redirectOrigin}</span>,
+        )}
       </p>
       <div className="mt-3 flex gap-3 text-base leading-5 text-pretty text-text-2 max-[365px]:gap-2">
         <TriangleAlert
@@ -271,17 +289,14 @@ export function OAuthConnect({
           className="mt-0.5 shrink-0 text-warning"
         />
         <p>
-          <strong className="block font-semibold text-text-1">
-            Only connect an app you intended to use.
-          </strong>{' '}
-          App names are provided by their developers.
+          <strong className="block font-semibold text-text-1">{t('trust')}</strong> {t('appNames')}
         </p>
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 border-y border-border py-3 max-[450px]:gap-x-2 max-[450px]:text-base max-[365px]:flex-col max-[365px]:items-start">
         <dl className="grid min-w-0 max-w-full grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 max-[400px]:gap-x-2 max-[400px]:gap-y-0.5">
-          <dt className="text-text-2">Signed in as</dt>
+          <dt className="text-text-2">{t('signedIn')}</dt>
           <dd className="font-semibold">{context.profileName}</dd>
-          <dt className="text-text-2">Organization</dt>
+          <dt className="text-text-2">{t('organization')}</dt>
           <dd data-oauth-organization className="font-semibold">
             {context.orgName}
           </dd>
@@ -293,11 +308,11 @@ export function OAuthConnect({
           disabled={locked}
           onClick={switchAccount}
         >
-          {signingOut ? 'Signing out…' : 'Use another account'}
+          {signingOut ? t('signingOut') : t('switchAccount')}
         </Button>
       </div>
       <fieldset className="mt-4 min-w-0">
-        <legend className="mb-2">Connect as</legend>
+        <legend className="mb-2">{t('connectAs')}</legend>
         <div className="divide-y divide-border overflow-clip rounded-md border border-border">
           {identities.map((option) => (
             <div key={typeof option === 'string' ? option : option.id} className="oauth-option">
@@ -314,14 +329,14 @@ export function OAuthConnect({
                   }}
                 />
                 {option === 'create' ? (
-                  <strong className="font-semibold">Create personal agent</strong>
+                  <strong className="font-semibold">{t('createAgent')}</strong>
                 ) : (
                   <span>
                     <strong className="font-semibold">
-                      {option === 'me' ? 'Me' : agentName(option)}
+                      {option === 'me' ? t('me') : agentName(option)}
                     </strong>{' '}
                     <span className="ml-1 text-text-2">
-                      ({option === 'me' ? context.profileName : 'personal agent'})
+                      ({option === 'me' ? context.profileName : t('personalAgent')})
                     </span>
                   </span>
                 )}
@@ -331,7 +346,7 @@ export function OAuthConnect({
                   {option === 'create' && (
                     <div className="mb-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 max-[340px]:grid-cols-1 max-[340px]:gap-2">
                       <Label htmlFor="oauth-agent-name" className="text-md">
-                        Agent name
+                        {t('agentName')}
                       </Label>
                       <LimitedInput
                         id="oauth-agent-name"
@@ -364,21 +379,18 @@ export function OAuthConnect({
         </div>
         {full && (
           <p className="mt-1 text-sm text-text-2">
-            You’ve reached the limit of {LIMITS.personalAgents.max} personal agents. Choose an
-            existing agent or Me.
+            {t('agentLimit', { limit: LIMITS.personalAgents.max })}
           </p>
         )}
         {context.organizationReadOnly && (
-          <p className="mt-1 text-sm text-text-2">
-            This organization is read-only, so you can’t create a personal agent right now.
-          </p>
+          <p className="mt-1 text-sm text-text-2">{t('readOnlyOrg')}</p>
         )}
       </fieldset>
       <section className="mt-5" aria-labelledby="oauth-permissions">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-          <h2 id="oauth-permissions">Permissions</h2>
+          <h2 id="oauth-permissions">{t('permissions')}</h2>
           <p className="text-base leading-5 text-text-2">
-            {context.clientName} uses your project access.
+            {t('projectAccess', { app: context.clientName })}
           </p>
         </div>
         <ul className="mt-2 grid gap-2">
@@ -406,6 +418,7 @@ export function OAuthConnect({
           >
             <Checkbox
               id="oauth-allow-changes"
+              data-oauth-allow-changes
               className="mt-[3px]"
               checked={allowChanges}
               disabled={locked}
@@ -415,16 +428,14 @@ export function OAuthConnect({
             />
             <span>
               <strong id="oauth-changes-label" className="font-semibold">
-                Allow changes
+                {t('allowChanges')}
               </strong>{' '}
-              <span className="ml-1 text-base text-text-2">(optional)</span>
+              <span className="ml-1 text-base text-text-2">{t('optional')}</span>
               <span
                 id="oauth-changes-detail"
                 className="mt-0.5 block text-base leading-5 text-pretty text-text-2"
               >
-                {allowChanges
-                  ? connectionScopeLabel('qivo:write')
-                  : 'This connection will be read-only.'}
+                {allowChanges ? connectionScopeLabel('qivo:write') : t('readOnlyConnection')}
               </span>
             </span>
           </Label>
@@ -437,33 +448,35 @@ export function OAuthConnect({
       )}
       {returning && (
         <p role="status" className="mt-4 text-base text-text-2">
-          Returning to {context.clientName}…
+          {t('returning', { app: context.clientName })}
         </p>
       )}
       <footer className="mt-5 grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border pt-4 max-[450px]:grid-cols-1 max-[450px]:pt-2">
         <details className="group self-center open:col-span-full">
           <summary className="flex min-h-[38px] w-fit cursor-pointer list-none items-center gap-2 text-base font-medium text-text-2 hover:text-text-1 [&::-webkit-details-marker]:hidden">
-            How to disconnect
+            {t('disconnect')}
             <ChevronDown size={14} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
           </summary>
           {deleteHint}
         </details>
-        <div className="oauth-actions">
+        <div className="oauth-actions [&_button]:whitespace-normal [&_button]:break-words max-[400px]:[&:not(:lang(en))]:grid-cols-1!">
           <Button
             type="button"
             variant="ghost"
+            data-oauth-decision="cancel"
             disabled={locked}
             onClick={() => void decide(false)}
           >
-            {pending === 'cancel' ? 'Cancelling…' : 'Cancel'}
+            {pending === 'cancel' ? t('cancelling') : t('cancel')}
           </Button>
           <Button
             type="button"
             variant="primary"
+            data-oauth-decision={identity === 'create' ? 'create' : 'connect'}
             disabled={locked || !hasAccess || invalidName}
             onClick={() => void decide(true)}
           >
-            {pending === 'connect' ? 'Connecting…' : connectLabel}
+            {pending === 'connect' ? t('connecting') : connectLabel}
           </Button>
         </div>
       </footer>

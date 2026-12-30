@@ -70,7 +70,9 @@ import { countText, limitSentence, nearLimit } from '@/lib/fieldLimits'
 import { type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { cn } from '@/lib/utils'
 import { LIMITS, trimMarkdown } from '../../convex/lib/limits'
+import { messages, useText } from '../i18n/text'
 import { compressImage } from '../lib/images'
+import { isSubmitEnter } from '../lib/isSubmitEnter'
 import { useUnsaved, useUnsentScope } from '../lib/leaveGuard'
 import { autoLinkAt, MAX_PARSE, parseInline, parseMd, sanitizeHref } from '../lib/md'
 import { astToMd } from '../lib/mdSerialize'
@@ -82,6 +84,7 @@ import { descBlocks, outdent } from './descBlocks'
 import type { PMNode } from './descDoc'
 import { astToDoc, docToAst } from './descDoc'
 import { descImage, filterPastedImages } from './descImage'
+import { refreshEditorLanguage } from './descLanguage'
 import { pasteBlocks } from './descListPaste'
 import {
   clipboardHTML,
@@ -99,6 +102,7 @@ import { mentionSuggestion } from './mentionSuggestion'
 import { Icon, MenuItem } from './qivo'
 import './descEditor.css'
 
+const message = messages('editor')
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform)
 const MOD = IS_MAC ? '⌘' : 'Ctrl+'
 
@@ -168,6 +172,7 @@ function settleImages(state: EditorState, changes: ImageChanges) {
 /* ---- image node view ------------------------------------------------------ */
 
 function ImageView({ node, selected }: NodeViewProps) {
+  const t = useText('editor')
   const src = String(node.attrs.src || '')
   const alt = String(node.attrs.alt || '')
   const attId = src.startsWith('att:') ? src.slice(4) : null
@@ -177,7 +182,7 @@ function ImageView({ node, selected }: NodeViewProps) {
       <NodeViewWrapper as="span" className={cls} contentEditable={false}>
         <span className="mdimgph">
           <Icon name="paperclip" size={16} />
-          Uploading file
+          {t('uploadingFile')}
         </span>
       </NodeViewWrapper>
     )
@@ -361,6 +366,9 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // mode never flips on a live instance (the composer/edit editors always
   // mount with it) — safe to capture for the editorProps closures below
   const isComment = !!comment
+  const t = useText('editor')
+  const label = ariaLabel || t('taskDescription')
+  const labels = useRef({ label, placeholder, t })
   const commentRef = useRef(comment)
   commentRef.current = comment
   const wrapRef = useRef<HTMLDivElement | null>(null)
@@ -489,7 +497,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       Gapcursor,
       Dropcursor.configure({ color: 'var(--primary)', width: 2 }),
       Placeholder.configure({
-        placeholder: placeholder || '',
+        placeholder: () => labels.current.placeholder || '',
       }),
       Heading.configure({ levels: [1, 2, 3] }),
       Blockquote.extend({
@@ -623,7 +631,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         },
       }),
     ],
-    [placeholder],
+    [isComment],
   )
 
   const initialDoc = useMemo(() => astToDoc(parseMd(rawRef.current)), []) // eslint-disable-line
@@ -655,15 +663,15 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       },
       autofocus: initialCaret === 'end' ? 'end' : false,
       editorProps: {
-        attributes: {
+        attributes: () => ({
           class: 'md',
           role: 'textbox',
           'aria-multiline': 'true',
           // read back by the mention suggestion, which has no React context
           'data-qivo-org': org || P.homeOrg || '',
           'data-qivo-task': task || '',
-          'aria-label': ariaLabel || 'Task description',
-        },
+          'aria-label': labels.current.label,
+        }),
         handleDOMEvents: {
           beforeinput: (_view, event) => {
             if (event.inputType === 'formatUnderline') event.preventDefault()
@@ -748,12 +756,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           )
           if (filtered.stripped)
             setTimeout(
-              () =>
-                toast(
-                  isComment
-                    ? 'Attach images to the task instead of the comment.'
-                    : 'Upload the image to this task before adding it here.',
-                ),
+              () => toast(isComment ? message('attachToTask') : message('uploadToTask')),
               0,
             )
           return filtered.slice
@@ -764,6 +767,15 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     [taskUuid],
   )
   editorRef.current = editor
+
+  useLayoutEffect(() => {
+    const previous = labels.current
+    if (previous.label === label && previous.placeholder === placeholder && previous.t === t) return
+    labels.current = { label, placeholder, t }
+    if (!editor || editor.isDestroyed) return
+    editor.view.updateState(editor.state)
+    if (previous.t !== t) refreshEditorLanguage(editor)
+  }, [editor, label, placeholder, t])
 
   useLayoutEffect(() => {
     if (editor && initialCaret && initialCaret !== 'end')
@@ -914,7 +926,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           // toast in case the save went through. A comment on a new task
           // whose create the server refused went with the task, which the
           // create's refusal said already (P.refusedCreate).
-          if (!saved && !(task && P.refusedCreate(task))) toast('Unsaved comment discarded')
+          if (!saved && !(task && P.refusedCreate(task))) toast(message('commentDiscarded'))
           return saved
         }
         ed.setEditable(true, false)
@@ -1084,8 +1096,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       getText: () => (editorRef.current ? serialize(editorRef.current) : rawRef.current),
       saving: () => sendingRef.current,
       switchComment: (open) => {
-        if (sendingRef.current)
-          toast('Wait for the comment to save before editing another comment.', 'info')
+        if (sendingRef.current) toast(message('waitForComment'), 'info')
         else closeOrAsk([draft], open)
       },
       focus: () => {
@@ -1261,7 +1272,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     if (!editor || !taskUuid) return
     return () => {
       cancelUpload()
-      if (dirtyRef.current && !draft.chosen()) toast('Unsaved description changes discarded')
+      if (dirtyRef.current && !draft.chosen()) toast(message('descriptionDiscarded'))
       reapRef.current()
     }
   }, [taskUuid, editor])
@@ -1276,7 +1287,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     return () => {
       closedRef.current = true
       if (isComment && dirtyRef.current && !sendingRef.current && !draft.chosen())
-        toast('Unsaved comment discarded')
+        toast(message('commentDiscarded'))
     }
   }, [isComment])
 
@@ -1286,7 +1297,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     const ed = editorRef.current
     if (!ed?.isEditable || pendingUpload.current) return
     if (isComment) {
-      toast('Attach images to the task instead of the comment.')
+      toast(message('attachToTask'))
       return
     }
     // the task's uuid, which an upload follows if the task's handle moves:
@@ -1296,7 +1307,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     const uuid = shown?.uuid
     const org = shown?.org
     if (!uuid) {
-      toast('Create the task before adding images.')
+      toast(message('createTaskFirst'))
       return
     }
     if (issueKey !== null && P.refuseStaleEdit(issueKey)) return
@@ -1318,7 +1329,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         selection,
         Array.from(remaining, (src) => ({
           type: 'image',
-          attrs: { src, alt: 'Uploading image…' },
+          attrs: { src, alt: message('uploadingImage') },
         })),
       )
       ed.view.dispatch(closeHistory(ed.state.tr))
@@ -1387,7 +1398,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           if (attId) image = { attId, alt }
         } catch {
           if (signal.aborted) return
-          toast("Couldn't upload the image. Please try again.")
+          toast(message('uploadFailed'))
         }
         finishUpload(sources[index], image)
       }
@@ -1608,6 +1619,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     <div
       ref={wrapRef}
       className="mdwrap"
+      style={{ '--section-title': JSON.stringify(t('sectionTitle')) } as React.CSSProperties}
       onMouseDownCapture={ignoreOpeningRepeat}
       onClickCapture={ignoreOpeningRepeat}
       onDoubleClickCapture={ignoreOpeningRepeat}
@@ -1632,7 +1644,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           className="mdtoolbar"
           data-mdtoolbar
           role="toolbar"
-          aria-label="Formatting"
+          aria-label={t('formatting')}
           onMouseDown={swallow}
         >
           <span className="mdgroup">
@@ -1650,8 +1662,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   size="icon-sm"
                   className={cn(menuControl('well'), 'w-auto gap-1 px-1.5')}
                   data-on={styled ? '' : undefined}
-                  title="Text style"
-                  aria-label="Text style"
+                  title={t('textStyle')}
+                  aria-label={t('textStyle')}
                   aria-pressed={styled}
                   disabled={formattingLocked || inlineOnly}
                 >
@@ -1661,7 +1673,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               </PopoverTrigger>
               <PopoverContent
                 data-mdpop
-                aria-label="Text style"
+                aria-label={t('textStyle')}
                 align="start"
                 collisionPadding={8}
                 className="z-[120] flex max-h-[var(--popover-available-height)] w-max flex-col overflow-y-auto p-1"
@@ -1670,13 +1682,13 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   applyingStyle.current = false
                 }}
               >
-                {styleOption('Text', '¶', plainBlock, (ed) => ed.commands.setParagraph())}
+                {styleOption(t('text'), '¶', plainBlock, (ed) => ed.commands.setParagraph())}
                 {([1, 2, 3] as const).map((level) =>
-                  styleOption(`Heading ${level}`, `H${level}`, active?.[`h${level}`], (ed) =>
+                  styleOption(t('heading', { level }), `H${level}`, active?.[`h${level}`], (ed) =>
                     ed.commands.setHeading({ level }),
                   ),
                 )}
-                {styleOption('Code block', '```', active?.codeBlock, (ed) =>
+                {styleOption(t('codeBlock'), '```', active?.codeBlock, (ed) =>
                   ed.commands.setCodeBlock(),
                 )}
               </PopoverContent>
@@ -1691,10 +1703,20 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             />
           </span>
           <span className="mdgroup mdgroup-divided">
-            {btn(`Bold (${MOD}B)`, active?.bold, () => chain().toggleBold().run(), <b>B</b>)}
-            {btn(`Italic (${MOD}I)`, active?.italic, () => chain().toggleItalic().run(), <i>I</i>)}
             {btn(
-              `Strikethrough (${MOD}Shift+X)`,
+              t('bold', { shortcut: `${MOD}B` }),
+              active?.bold,
+              () => chain().toggleBold().run(),
+              <b>B</b>,
+            )}
+            {btn(
+              t('italic', { shortcut: `${MOD}I` }),
+              active?.italic,
+              () => chain().toggleItalic().run(),
+              <i>I</i>,
+            )}
+            {btn(
+              t('strikethrough', { shortcut: `${MOD}Shift+X` }),
               active?.strike,
               () => chain().toggleStrike().run(),
               <s>S</s>,
@@ -1702,13 +1724,13 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           </span>
           <span className="mdgroup">
             {btn(
-              `Link (${MOD}K)`,
+              t('linkShortcut', { shortcut: `${MOD}K` }),
               active?.link,
               openLinkFromToolbar,
               <Icon name="link" size={16} />,
             )}
             {btn(
-              'Quote',
+              t('quote'),
               active?.quote,
               () => chain().toggleBlockquote().run(),
               <span className="[font-size:var(--fs-md)] [font-weight:700] [line-height:10px] [height:10px]">
@@ -1717,7 +1739,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               inlineOnly,
             )}
             {btn(
-              `Inline code (${MOD}E)`,
+              t('inlineCode', { shortcut: `${MOD}E` }),
               active?.code,
               () => chain().toggleCode().run(),
               <span className="!font-mono [font-size:var(--fs-xs)]">{'</>'}</span>,
@@ -1725,21 +1747,21 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           </span>
           <span className="mdgroup mdgroup-divided">
             {btn(
-              'Bulleted list',
+              t('bulletedList'),
               active?.list === 'bulletList',
               () => chain().toggleBulletList().run(),
               <Icon name="list" size={16} />,
               inlineOnly,
             )}
             {btn(
-              'Numbered list',
+              t('numberedList'),
               active?.list === 'orderedList',
               () => chain().toggleOrderedList().run(),
               <span className="!font-mono [font-size:var(--fs-xs)]">1.</span>,
               inlineOnly,
             )}
             {btn(
-              'Checklist',
+              t('checklist'),
               active?.list === 'taskList',
               () => chain().toggleTaskList().run(),
               <ListChecks />,
@@ -1749,13 +1771,13 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           {active?.item && (
             <span className="mdgroup">
               {btn(
-                'Outdent',
+                t('outdent'),
                 undefined,
                 () => chain().command(outdent).run(),
                 <ListIndentDecrease />,
               )}
               {btn(
-                'Indent',
+                t('indent'),
                 undefined,
                 () => chain().sinkListItem(active.item).run(),
                 <ListIndentIncrease />,
@@ -1778,7 +1800,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             tabIndex={-1}
             className="absolute inset-0 -mx-(--mdpad-x) grid cursor-default select-none place-items-center bg-background/80 text-base font-semibold text-text-1"
           >
-            Uploading file
+            {t('uploadingFile')}
           </div>
         )}
       </div>
@@ -1790,14 +1812,14 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             size="sm"
             onClick={() => onCloseDescription(descriptionHistory)}
           >
-            Done
+            {t('done')}
           </Button>
         </div>
       )}
       {(comment && !comment.reset
         ? true
         : (isComment || issueKey !== null) && (dirty || sending)) && (
-        <div className="mdactions animate-in fade-in zoom-in-95" data-mdactions>
+        <div className="mdactions flex-wrap animate-in fade-in zoom-in-95" data-mdactions>
           {nearLimit(limit, count) && (
             <span
               data-limit-count={count > limit.max ? 'over' : 'near'}
@@ -1814,19 +1836,20 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             type="button"
             variant="ghost"
             className="h-control-sm [font-size:var(--fs-sm)]"
-            title="Discard changes (Esc)"
+            data-editor-discard
+            title={t('discardShortcut')}
             disabled={sending && !uploading}
             onClick={() => {
               revert()
               onCloseDescription?.()
             }}
           >
-            Discard changes
+            {t('discard')}
           </Button>
           <Button
             type="button"
             className="h-control-sm [font-size:var(--fs-sm)] [font-weight:600] [background:var(--primary)] [border-color:var(--primary)] [color:#fff]"
-            title={comment ? undefined : 'Save description'}
+            title={comment ? undefined : t('saveDescription')}
             // off while the counted text is over the cap; commit refuses a
             // save of a text counted before the last keystrokes
             disabled={sending || uploading || count > limit.max}
@@ -1835,7 +1858,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               void saveAndClose()
             }}
           >
-            {sending && !isComment ? 'Saving…' : 'Save'}
+            {sending && !isComment ? t('saving') : t('save')}
           </Button>
         </div>
       )}
@@ -1852,7 +1875,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             className="mdmenu animate-in fade-in zoom-in-95 max-w-[246px] [min-width:230px] [padding:8px]"
             data-mdpop
             role="dialog"
-            aria-label="Link"
+            aria-label={t('link')}
             style={{ top: linkPop.y, left: linkPop.x }}
           >
             {linkPop.mode === 'view' ? (
@@ -1866,8 +1889,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  title="Open link"
-                  aria-label="Open link"
+                  title={t('openLink')}
+                  aria-label={t('openLink')}
                   onMouseDown={swallow}
                   onClick={() => {
                     const href = sanitizeHref(linkPop.href)
@@ -1883,14 +1906,14 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   onMouseDown={swallow}
                   onClick={() => setLinkPop({ ...linkPop, mode: 'create', withText: false })}
                 >
-                  Edit
+                  {t('edit')}
                 </Button>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  title="Remove link"
-                  aria-label="Remove link"
+                  title={t('removeLink')}
+                  aria-label={t('removeLink')}
                   onMouseDown={swallow}
                   onClick={() => {
                     setLinkPop(null)
@@ -1908,7 +1931,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   placeholder="https://…"
                   defaultValue={linkPop.href ?? ''}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
+                    if (isSubmitEnter(e)) {
                       e.preventDefault()
                       applyLink()
                     }
@@ -1918,9 +1941,9 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                 {linkPop.withText && (
                   <Input
                     ref={linkTextRef}
-                    placeholder="Text"
+                    placeholder={t('linkText')}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (isSubmitEnter(e)) {
                         e.preventDefault()
                         applyLink()
                       }
@@ -1943,13 +1966,14 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     of its Markdown. New writes cannot pass TEXT_MAX. Longer text saved
     before the cap can be shortened over REST or MCP. */
 const DescEditor = forwardRef<DescEditorHandle, DescEditorProps>(function DescEditor(props, ref) {
+  const t = useText('editor')
   if (props.value.length > MAX_PARSE) {
     const onClose = props.comment?.onClose
     return (
       <div>
         <Markdown text={props.value} orgId={props.org} onOpenTask={props.onOpenTask} />
         <div className="[font-size:var(--fs-sm)] [color:var(--text-3)] [margin-top:6px] [font-style:italic]">
-          This {props.comment ? 'comment' : 'description'} is too long to edit.
+          {props.comment ? t('commentTooLong') : t('descriptionTooLong')}
         </div>
         {/* edit-in-place must stay exitable: without this the row is stuck in
             edit mode (its own Edit/Delete buttons hide while editing) */}
@@ -1961,7 +1985,7 @@ const DescEditor = forwardRef<DescEditorHandle, DescEditorProps>(function DescEd
               className="h-control-sm [font-size:var(--fs-sm)]"
               onClick={onClose}
             >
-              Close
+              {t('close')}
             </Button>
           </div>
         )}

@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { createAppI18n } from '@/i18n'
+import { setAppI18n } from '@/i18n/active'
 import type { OrgDetail, OrgRow } from '../api'
 
 /* An organization's page: a member's recovery refusal is announced in the
@@ -16,6 +19,7 @@ const ORG: OrgRow = {
   name: 'Pine Studio',
   created_at: '2026-01-01T00:00:00.000Z',
   plan: null,
+  is_free: false,
   seats: null,
   renewal_date: null,
   member_count: 3,
@@ -95,7 +99,13 @@ vi.mock('../convex', () => ({
   runAction: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref)
     server.action(name, args)
-    if (name === 'adminStats:listOrgs') return [ORG]
+    if (name === 'adminStats:listOrgs')
+      return [
+        ORG,
+        { ...ORG, id: 'o-oak', name: 'Oak', plan: 'Free', is_free: true },
+        { ...ORG, id: 'o-elm', name: 'Elm', plan: 'Kostenlos' },
+        { ...ORG, id: 'o-ash', name: 'Ash', plan: 'Kostenlos (kostenpflichtiger Tarif)' },
+      ]
     if (server.held.has(name))
       return new Promise((resolve, reject) => server.held.set(name, { resolve, reject }))
     if (name === 'adminPeople:orgDetail') return DETAIL
@@ -163,7 +173,80 @@ async function submitBreakGlass(email: string) {
   await act(async () => button(breakGlass(), 'Create').click())
 }
 
+it('keeps Free selected and distinguishes a paid plan with its translated name', async () => {
+  const url = location.href
+  try {
+    history.replaceState(null, '', '/admin')
+    const i18n = await createAppI18n(['es'])
+    setAppI18n(i18n)
+    await act(async () => button(host, '← All organizations').click())
+    const select = host.querySelector<HTMLSelectElement>(
+      '[aria-label="Filtrar organizaciones por plan"]',
+    )!
+    const labels = () =>
+      [...host.querySelectorAll('tbody tr')].map((row) => row.children[1].textContent)
+    expect(labels()).toEqual([
+      'Kostenlos (kostenpflichtiger Tarif)',
+      'Kostenlos',
+      'Gratis',
+      'Sin plan',
+    ])
+    await act(async () => {
+      select.value = [...select.options].find((option) => option.text === 'Gratis')!.value
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(labels()).toEqual(['Gratis'])
+    await act(async () => {
+      await i18n.changeLanguage('de')
+    })
+    expect(labels()).toEqual(['Kostenlos'])
+    expect(host.querySelector('tbody')?.textContent).toContain('Oak')
+    const paid = [...select.options].find(
+      (option) => option.text === 'Kostenlos (kostenpflichtiger Tarif)',
+    )
+    if (!paid) throw new Error('missing paid plan option')
+    expect(new Set([...select.options].map((option) => option.text)).size).toBe(select.length)
+    expect(select.selectedOptions[0].text).toBe('Kostenlos')
+    await act(async () => {
+      select.value = paid.value
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(labels()).toEqual(['Kostenlos (kostenpflichtiger Tarif)'])
+    expect(host.querySelector('tbody')?.textContent).toContain('Elm')
+  } finally {
+    setAppI18n(undefined)
+    history.replaceState(null, '', url)
+  }
+})
+
 describe("an organization's page", () => {
+  it('updates a refused break-glass request in place without losing the email', async () => {
+    const url = location.href
+    try {
+      history.replaceState(null, '', '/admin')
+      const i18n = await createAppI18n(['en'])
+      setAppI18n(i18n)
+      const form = breakGlass()
+      hold('adminAuth:createBreakGlass')
+      await submitBreakGlass('ada@pine.test')
+      await answer('adminAuth:createBreakGlass', (held) =>
+        held.reject(
+          new ConvexError({ code: 'conflict', reason: 'member_exists', message: 'duplicate' }),
+        ),
+      )
+      const refusal = () => form.querySelector('[role="alert"]')?.textContent
+      expect(refusal()).toBe('a member with that email already exists')
+      await act(async () => {
+        await i18n.changeLanguage('de')
+      })
+      expect(refusal()).toBe('Es gibt bereits ein Mitglied mit dieser E-Mail-Adresse.')
+      expect(form.querySelector('input')?.value).toBe('ada@pine.test')
+    } finally {
+      setAppI18n(undefined)
+      history.replaceState(null, '', url)
+    }
+  })
+
   it('sends the displayed invitation when cancelling and shows a refusal', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     try {

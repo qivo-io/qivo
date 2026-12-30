@@ -21,6 +21,7 @@ import {
 } from 'react'
 import { AssigneeAvatar } from '@/components/AssigneeAvatar'
 import { Button } from '@/components/ui/button'
+import { currentLocale, type TextKey, useText } from '@/i18n/text'
 import { afterPress, pressing } from '@/lib/afterPress'
 import { TODAY_WEEK, weekNumLabel } from '@/lib/dates'
 import { focusAround } from '@/lib/focusWhenGone'
@@ -30,7 +31,7 @@ import { shownEmptyState } from '@/lib/taskFocus'
 import { useLatest } from '@/lib/useLatest'
 import { useMobile } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
-import { fmtHours, hasPlannableWeek, loadTone } from '@/lib/workload'
+import { fmtHours, fmtLoadPercent, hasPlannableWeek, loadTone } from '@/lib/workload'
 import { type NeedsView, OVERVIEW_BATCH } from '@/store/overviewLists'
 import { api } from '../../../convex/_generated/api'
 import { LIST_BATCH } from '../../../convex/lib/limits'
@@ -51,9 +52,9 @@ import { OvSection } from './OvSection'
 import {
   factOf,
   KIND_LABEL,
-  LATE_UNKNOWN,
   lateLine,
-  plural,
+  overviewList,
+  overviewNumber,
   reasonsOf,
   useRowFocus,
 } from './overviewFacts'
@@ -63,6 +64,7 @@ import {
   type OverviewState,
   onePersonAtATime,
   shownOf,
+  unavailableText,
   useOverviewRead,
 } from './overviewParts'
 import {
@@ -80,21 +82,21 @@ import '../../styles/mobile-views.css'
 
 const NEEDS_SLOT = 'overview:needs'
 
-const KIND_EMPTY: Record<NeedsKind, string> = {
-  overdue: 'No task is overdue.',
-  projected: 'No task is projected to miss its due date.',
-  behind: 'No task is behind plan.',
-  blocked: 'No task is blocked.',
-  no_reviewer: 'No task waits for a reviewer.',
-  paused: 'No task is paused.',
+const KIND_EMPTY: Record<NeedsKind, TextKey<'overview'>> = {
+  overdue: 'emptyOverdue',
+  projected: 'emptyProjected',
+  behind: 'emptyBehind',
+  blocked: 'emptyBlocked',
+  no_reviewer: 'emptyNoReviewer',
+  paused: 'emptyPaused',
 }
 
 /** What an empty tab says where its count is not a confirmed zero, as
     where some verdict could not be read. */
-const KIND_NONE_FOUND: Record<'all' | 'projected' | 'behind', string> = {
-  all: 'Qivo found nothing that needs attention among the tasks it could check.',
-  projected: 'Qivo found no task projected to miss its due date among the tasks it could check.',
-  behind: 'Qivo found no task behind plan among the tasks it could check.',
+const KIND_NONE_FOUND: Record<'all' | 'projected' | 'behind', TextKey<'overview'>> = {
+  all: 'noneFound',
+  projected: 'noProjectedFound',
+  behind: 'noBehindFound',
 }
 
 type Filter = 'all' | NeedsKind
@@ -114,12 +116,13 @@ function Tabs({
   panel: string
   idOf: (id: Filter) => string
 }) {
+  const t = useText('overview')
   const root = useRef<HTMLDivElement>(null)
   const move = (e: KeyboardEvent<HTMLDivElement>) => {
     const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End']
     if (!keys.includes(e.key)) return
     e.preventDefault()
-    const at = tabs.findIndex((t) => t.id === active)
+    const at = tabs.findIndex((tab) => tab.id === active)
     const next =
       e.key === 'Home'
         ? 0
@@ -135,28 +138,32 @@ function Tabs({
     <div
       ref={root}
       role="tablist"
-      aria-label="Show"
+      aria-label={t('show')}
       className="pov-tabs"
       onKeyDown={move}
       data-ov-tabs
     >
-      {tabs.map((t) => (
+      {tabs.map((tab) => (
         <Button
-          key={t.id}
-          id={idOf(t.id)}
+          key={tab.id}
+          id={idOf(tab.id)}
           type="button"
           variant="unstyled"
           role="tab"
-          aria-selected={t.id === active}
+          aria-selected={tab.id === active}
           aria-controls={panel}
-          aria-label={`${t.label}, ${t.count === null ? 'count unknown' : plural(t.count, 'task')}`}
-          tabIndex={t.id === active ? 0 : -1}
-          data-ov-tab={t.id}
+          aria-label={
+            tab.count === null
+              ? t('tabUnknown', { label: tab.label })
+              : t('tabTasks', { label: tab.label, count: tab.count })
+          }
+          tabIndex={tab.id === active ? 0 : -1}
+          data-ov-tab={tab.id}
           className="pov-tab"
-          onClick={() => onChange(t.id)}
+          onClick={() => onChange(tab.id)}
         >
-          {t.label}
-          <span aria-hidden="true">{t.count === null ? '–' : t.count}</span>
+          {tab.label}
+          <span aria-hidden="true">{tab.count === null ? '–' : overviewNumber(tab.count)}</span>
         </Button>
       ))}
     </div>
@@ -167,6 +174,7 @@ const modelOf = (row: NeedsRow): IssueVM | undefined =>
   P.viewTask(NEEDS_SLOT, row.id) ?? P.anyTask(P.handleNow(row.id, row.org_id, row.num))
 
 function MoveDue({ it }: { it: IssueVM }) {
+  const t = useText('overview')
   if (!P.canWrite(it.project) || P.createOnItsWay(it.uuid)) return null
   return (
     <DateInput
@@ -175,11 +183,15 @@ function MoveDue({ it }: { it: IssueVM }) {
         void P.updateIssue(it.id, { due })
       }}
       className="pov-action"
-      label={`Move due date of ${it.title}${it.due ? `, due ${P.fmtISO(it.due)}` : ', no due date'}`}
+      label={
+        it.due
+          ? t('moveTaskDue', { title: it.title, date: P.fmtISO(it.due) })
+          : t('moveTaskNoDue', { title: it.title })
+      }
       face={
         <>
           <Icon name="calendar" size={14} color="var(--text-2)" />
-          <span data-action-label>Move due date</span>
+          <span data-action-label>{t('moveDue')}</span>
         </>
       }
     />
@@ -206,6 +218,7 @@ function NeedRow({
   /** focus left an element of the row, for another one or for none */
   onFocusOut: (e: FocusEvent) => void
 }) {
+  const t = useText('overview')
   const it = modelOf(row)
   // the handle the row names its task by, as the task window and its focus
   // return name it (lib/taskFocus.ts)
@@ -220,16 +233,14 @@ function NeedRow({
   const [keepActions, setKeepActions] = useState(false)
   const place = inProject ? P.projectPlace(row.project_id, false) : null
   const placeName = place ? P.placeLabel(place) : null
-  const name = [
-    `${KIND_LABEL[kind]}: ${row.title}`,
+  const name = overviewList([
+    t('kindAndTitle', { kind: KIND_LABEL[kind], title: row.title }),
     placeName,
-    ...reasons,
+    ...reasons.map((r) => r.text),
     fact,
     date,
-    owner ? personLabel(ownerName, 'Unassigned') : 'Unassigned',
-  ]
-    .filter(Boolean)
-    .join(', ')
+    owner ? personLabel(ownerName, t('unassigned')) : t('unassigned'),
+  ])
   return (
     <li
       ref={root}
@@ -268,11 +279,11 @@ function NeedRow({
               </span>
             )}
             {reasons.map((r) => (
-              <span key={r} className="pov-need-reason">
-                {r.startsWith('blocks') || r.startsWith('blocked') ? (
+              <span key={r.kind} className="pov-need-reason">
+                {r.kind === 'blocks' || r.kind === 'blocked' ? (
                   <Icon name="link" size={12} color="var(--text-2)" />
                 ) : null}
-                {r}
+                {r.text}
               </span>
             ))}
           </span>
@@ -310,6 +321,7 @@ function NeedsPanel({
   day: string
   onOpen: (id: string) => void
 }) {
+  const t = useText('overview')
   const ids = useId()
   const panel = `${ids}-panel`
   const idOf = (id: Filter) => `${ids}-tab-${id}`
@@ -319,7 +331,7 @@ function NeedsPanel({
     f?.state === 'ok' ? (f.count ?? null) : null
   const tracks = answer?.tracks_delay ?? true
   const tabs: Tab[] = [
-    { id: 'all', label: 'All', count: figure(c?.all) },
+    { id: 'all', label: t('all'), count: figure(c?.all) },
     { id: 'overdue', label: KIND_LABEL.overdue, count: c?.overdue ?? null },
     ...(tracks
       ? ([
@@ -346,13 +358,13 @@ function NeedsPanel({
   if (needs === null || (needs.value === undefined && needs.error === undefined))
     body = (
       <div role="status" className="pov-placeholder" data-ov-needs-state="loading">
-        Loading…
+        {t('loading')}
       </div>
     )
   else if (needs.value === undefined)
     body = (
       <div role="alert" className="pov-note" data-ov-needs-state="error">
-        This list could not be loaded.
+        {t('listFailed')}
         <Button
           type="button"
           variant="ghost"
@@ -362,21 +374,21 @@ function NeedsPanel({
             listRoot.current?.focus()
           }}
         >
-          Try again
+          {t('tryAgain')}
         </Button>
       </div>
     )
   else if (needs.value.state === 'over_budget')
     body = (
       <div className="pov-note" data-ov-needs-state="over_budget">
-        Qivo could not check every task here in one request.
-        {info.isMeta ? ' Open a sub-project to see what needs attention there.' : ''}
+        {t('attentionPartial')}
+        {info.isMeta ? ` ${t('openSubAttention')}` : ''}
       </div>
     )
   else if (needs.value.state === 'unavailable')
     body = (
       <div className="pov-note" data-ov-needs-state="unavailable">
-        {needs.value.message ?? 'Qivo cannot show this list here.'}
+        {unavailableText(needs.value, t('listUnavailable'))}
       </div>
     )
   else
@@ -403,10 +415,10 @@ function NeedsPanel({
           <p className="pov-empty" data-ov-needs-state="empty">
             {(shownKind === 'all' || shownKind === 'projected' || shownKind === 'behind') &&
             c?.[shownKind].state !== 'ok'
-              ? KIND_NONE_FOUND[shownKind]
+              ? t(KIND_NONE_FOUND[shownKind])
               : shownKind === 'all'
-                ? 'Nothing needs attention.'
-                : KIND_EMPTY[shownKind]}
+                ? t('nothingNeedsAttention')
+                : t(KIND_EMPTY[shownKind])}
           </p>
         )}
         <LoadMore
@@ -420,7 +432,7 @@ function NeedsPanel({
         />
         {answer && answer.rows.length >= answer.most && answer.total > answer.most && (
           <p className="pov-note">
-            Qivo shows the first {answer.most.toLocaleString('en-US')} tasks of this list.
+            {t('listCap', { limit: answer.most.toLocaleString(currentLocale()) })}
           </p>
         )}
       </>
@@ -429,9 +441,9 @@ function NeedsPanel({
     <OvSection
       title={
         <>
-          Needs attention
+          {t('needsAttention')}
           <span className="pov-count" data-ov-figure="needs">
-            {c ? (figure(c.all) ?? '') : ''}
+            {c?.all.state === 'ok' ? overviewNumber(c.all.count) : ''}
           </span>
         </>
       }
@@ -441,10 +453,10 @@ function NeedsPanel({
       {unknown && (
         <p className="pov-note" data-ov-unknown data-ov-reason={unknown.reason}>
           {unknown.reason === 'loads' && onePersonAtATime(info)
-            ? 'Your access shows other people’s work one person at a time, so Qivo could not work out every projected delay. Projected to miss and Behind plan may leave tasks out.'
+            ? t('limitedAccess')
             : unknown.reason === 'loads'
-              ? 'Someone here has more open work than Qivo reads at once, so Qivo could not work out every projected delay. Projected to miss and Behind plan may leave tasks out.'
-              : 'Qivo could not work out every projected delay here in one request. Projected to miss and Behind plan may leave tasks out.'}
+              ? t('limitedLoads')
+              : t('limitedDelays')}
         </p>
       )}
       <div
@@ -478,6 +490,7 @@ function LoadPanel({
   org: string
   live: boolean
 }) {
+  const t = useText('overview')
   const [all, setAll] = useState(false)
   // the people's loads read while the panel and the tab show, as Team
   // utilization's do, a guest's or Viewer's capped calls going first to
@@ -531,52 +544,61 @@ function LoadPanel({
         : 'ok'
   return (
     <OvSection
-      title="Load this week"
-      action={<span className="pov-head-note">{`${weekNumLabel(week)}, all projects`}</span>}
+      title={t('loadThisWeek')}
+      action={
+        <span className="pov-head-note">{t('weekAllProjects', { week: weekNumLabel(week) })}</span>
+      }
     >
       <div data-ov-people-state={state} aria-busy={state === 'loading' || undefined}>
         {people === null && failed ? (
-          <p className="pov-note">Qivo could not list the people with work here.</p>
+          <p className="pov-note">{t('peopleFailed')}</p>
         ) : people === null ? (
           <div role="status" className="pov-placeholder pov-placeholder-short">
-            Loading…
+            {t('loading')}
           </div>
         ) : rows.length === 0 ? (
-          <p className="pov-empty">No one has open work here.</p>
+          <p className="pov-empty">{t('noOpenWork')}</p>
         ) : (
           <>
             <ul className="pov-list" data-ov-people>
               {shown.map(({ p, person, hours, pct }) => {
                 const tone = pct === null ? 'normal' : loadTone(pct)
-                const name = personLabel(person, 'Unknown user')
+                const name = personLabel(person, t('unknownUser'))
                 const value =
                   hours === 'waiting'
                     ? '…'
                     : hours === 'unknown'
-                      ? 'unknown'
+                      ? t('unknown')
                       : pct === null
-                        ? `${fmtHours(hours)}h`
-                        : `${pct}%`
+                        ? t('shortHours', { hours: fmtHours(hours) })
+                        : fmtLoadPercent(pct)
                 const said =
                   hours === 'waiting'
-                    ? 'loading'
+                    ? t('loadingLoad')
                     : hours === 'unknown'
-                      ? 'load unknown'
+                      ? t('loadUnknown')
                       : pct === null
-                        ? `${fmtHours(hours)} hours this week`
-                        : `${pct}% of their week, ${fmtHours(hours)} hours`
+                        ? t('weekHours', { count: Math.round(hours * 10) / 10 })
+                        : t('weekShare', {
+                            percent: fmtLoadPercent(pct),
+                            count: Math.round(hours * 10) / 10,
+                          })
                 return (
                   <li
                     key={p.id}
                     className="pov-person"
                     data-tone={tone}
                     data-ov-person={p.id}
-                    aria-label={`${name}, ${said}${p.listed ? `, ${plural(p.listed, 'listed task')}` : ''}`}
+                    aria-label={overviewList([
+                      name,
+                      said,
+                      p.listed ? t('listedTasks', { count: p.listed }) : null,
+                    ])}
                   >
                     <Avatar id={p.id} size={28} />
                     <span className="pov-person-name">
                       <span>{name}</span>
-                      {p.listed > 0 && <small>{p.listed} of the listed tasks</small>}
+                      {p.listed > 0 && <small>{t('ofListedTasks', { count: p.listed })}</small>}
                     </span>
                     {pct !== null ? (
                       <span className="pov-meter" aria-hidden="true">
@@ -599,7 +621,7 @@ function LoadPanel({
                 className="pov-more"
                 onClick={() => setAll(!all)}
               >
-                {all ? 'Show fewer' : `Show all ${rows.length}`}
+                {all ? t('showFewer') : t('showAll', { total: overviewNumber(rows.length) })}
               </Button>
             )}
           </>
@@ -643,6 +665,7 @@ function sentenceFacts(needs: NeedsView): SentenceFacts {
 }
 
 export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: OverviewActions }) {
+  const t = useText('overview')
   const mobile = useMobile()
   const { paneRef } = useOverviewPanelClipping(!mobile)
   const openIssue = useLatest((open: string) => actions.openIssue(open))
@@ -690,7 +713,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
   // project's with one holds, which the empty Overview's New task creates in
   const onlySub = subs.length === 1 ? subs[0] : null
   // where the phone and the desktop list every project
-  const rest = mobile ? 'The Projects tab lists the rest.' : 'The sidebar lists the rest.'
+  const rest = mobile ? t('restTab') : t('restSidebar')
   const day = read.request.base.clock.day
   const needsAnswer = read.needs?.value?.state === 'ok' ? read.needs.value : null
   // a project that tracks no delay has no Projected to miss or Behind plan
@@ -718,11 +741,11 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
         hooks="ov"
         phone={mobile}
         icon="eyeOff"
-        title="This Overview is not available"
+        title={t('overviewUnavailable')}
         hint={
-          summaryAnswer?.state === 'unavailable' && summaryAnswer.message
-            ? summaryAnswer.message
-            : 'Qivo cannot show this project here. Choose another project.'
+          summaryAnswer?.state === 'unavailable'
+            ? unavailableText(summaryAnswer, t('chooseAnother'))
+            : t('chooseAnother')
         }
       />
     )
@@ -732,19 +755,19 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
         hooks="ov"
         phone={mobile}
         icon="filter"
-        title="This view could not be loaded within the Overview's limits."
+        title={t('overviewLimit')}
         hint={
           info.isMeta
             ? overBudgetChoices.next || overBudgetChoices.stopped
-              ? `Choose a sub-project to see its figures. ${rest}`
-              : 'Choose a sub-project to see its figures.'
-            : 'Open its Board, or find its tasks with Search.'
+              ? `${t('chooseSub')} ${rest}`
+              : t('chooseSub')
+            : t('boardOrSearch')
         }
         projects={info.isMeta ? overBudgetChoices.rows : undefined}
         onProject={(id) => actions.setScope(id)}
         action={
           !info.isMeta && actions.openPalette
-            ? { label: 'Search this sub-project', onClick: () => actions.openPalette?.(info.id) }
+            ? { label: t('searchSub'), onClick: () => actions.openPalette?.(info.id) }
             : undefined
         }
       />
@@ -755,9 +778,9 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
         hooks="ov"
         phone={mobile}
         icon="alert"
-        title="The Overview could not be loaded"
-        hint="Try again asks the server for this Overview once more."
-        action={{ label: 'Try again', onClick: read.retry }}
+        title={t('overviewFailed')}
+        hint={t('retryOverviewHint')}
+        action={{ label: t('tryAgain'), onClick: read.retry }}
       />
     )
   let emptyNote: ReactNode = null
@@ -766,9 +789,9 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
       emptyNote = (
         <EmptyState
           icon="chart"
-          title="Nothing to summarize yet"
-          hint="Tasks live in sub-projects."
-          actionLabel={P.canManageOwnProjectAccess(info.id) ? 'New sub-project' : undefined}
+          title={t('nothingToSummarize')}
+          hint={t('tasksInSubs')}
+          actionLabel={P.canManageOwnProjectAccess(info.id) ? t('newSub') : undefined}
           onAction={() => actions.newProject({ parent: info.id })}
         />
       )
@@ -776,8 +799,8 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
       emptyNote = (
         <EmptyState
           icon="chart"
-          title="No tasks yet"
-          actionLabel={P.canWrite(onlySub) ? 'New task' : undefined}
+          title={t('noTasks')}
+          actionLabel={P.canWrite(onlySub) ? t('newTask') : undefined}
           onAction={() => actions.newIssue({ project: onlySub })}
         />
       )
@@ -796,10 +819,10 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
         return known === 'failed' || known === 'unchecked'
       })
       const hint = [
-        listed.some((id) => P.canWrite(id)) && 'Open a sub-project to add tasks.',
+        listed.some((id) => P.canWrite(id)) && t('openSubTasks'),
         subs.length > listed.length && rest,
-        unread && 'Some sub-projects could not be loaded.',
-        loading && 'Loading sub-projects…',
+        unread && t('someSubsFailed'),
+        loading && t('loadingSubs'),
       ]
         .filter(Boolean)
         .join(' ')
@@ -808,9 +831,9 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           hooks="ov"
           phone={mobile}
           icon="chart"
-          title="No tasks yet"
+          title={t('noTasks')}
           hint={hint || undefined}
-          action={unread ? { label: 'Try again', onClick: retryListed } : undefined}
+          action={unread ? { label: t('tryAgain'), onClick: retryListed } : undefined}
           projects={named}
           onProject={actions.showBoardOf}
         />
@@ -835,7 +858,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           ? null
           : lateDays === null
             ? needsAnswer
-              ? LATE_UNKNOWN
+              ? t('lateUnknown')
               : null
             : lateLine(
                 lateDays,
@@ -852,7 +875,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
     <div
       ref={paneRef}
       data-scroll
-      data-screen-label="Overview"
+      data-screen-label={t('overview')}
       data-overview-root
       data-overview-page="status"
       data-overview-state={state}
@@ -884,7 +907,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
             <div className="pov-col">
               {replaced === null && info.isMeta && (
                 <ProjectsPanel
-                  title="Sub-projects"
+                  title={t('subProjects')}
                   noun="sub-projects"
                   health={subProjectsOf(read.needs, subsShown)}
                   orgOf={() => info.proj?.org ?? ''}

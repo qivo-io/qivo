@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useOrgPeople } from '@/components/usePeople'
+import { useText } from '@/i18n/text'
 import { LIMITS } from '../../../convex/lib/limits'
 import { nameSuffixes } from '../../../convex/lib/nameKey'
 import { CopyValue } from '../../components/CopyValue'
 import { LimitedInput } from '../../components/LimitedField'
 import { Icon } from '../../components/qivo'
 import { SettingsGroup } from '../../components/settingsPage'
-import { SUBSCRIPTION_WARNING } from '../../lib/apiAccess'
 import { cleanName, limitSentence, overLimit } from '../../lib/fieldLimits'
 import { restoreFocus } from '../../lib/focusVisibility'
 import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
@@ -29,6 +29,7 @@ type Action =
   | ({ kind: 'picture' } & PictureEdit)
 
 export function PersonalAgents() {
+  const t = useText('access')
   const [list, setList] = useState<List | null>()
   const [refreshing, setRefreshing] = useState(false)
   const billing = useAgentAccess(P.homeOrg)
@@ -83,34 +84,29 @@ export function PersonalAgents() {
   const suffixes = nameSuffixes(list?.agents ?? [])
 
   const personalAgents = (
-    <SettingsGroup legend="Personal agents" data-personal-agents="">
+    <SettingsGroup legend={t('personalAgents')} data-personal-agents="">
       <div ref={group} tabIndex={-1} className="space-y-3 text-sm text-text-2">
         {list === undefined ? (
-          <p role="status">Loading personal agents…</p>
+          <p role="status">{t('agentsLoading')}</p>
         ) : list === null ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-danger">
-            Couldn't load personal agents.
+            {t('agentsFailed')}
             <Button type="button" size="sm" onClick={reload}>
-              Retry
+              {t('retry')}
             </Button>
           </div>
         ) : !list.eligible ? (
-          <p>Only Standard users and organization admins can have personal agents.</p>
+          <p>{t('eligible')}</p>
         ) : (
           <>
-            <p>
-              Your plan includes {LIMITS.personalAgents.max} personal agents with no extra seats.
-              They use your project access and appear under their own names in task history.
-            </p>
+            <p>{t('includedAgents', { limit: LIMITS.personalAgents.max })}</p>
             {list.agents.length > 0 && (
               <p>
-                Select a name to manage apps and keys.
-                {!readOnly && ' Select a picture to change it.'}
+                {t('manageAgent')}
+                {!readOnly && ` ${t('pickPicture')}`}
               </p>
             )}
-            {access.state === 'readOnly' && (
-              <p>This organization is read-only. You can still revoke keys and retire agents.</p>
-            )}
+            {access.state === 'readOnly' && <p>{t('stillRevoke')}</p>}
             <AccessNotice access={access} />
             {list.agents.map((agent) => (
               <AgentRow
@@ -131,9 +127,9 @@ export function PersonalAgents() {
                 onClick={() => !readOnly && setAction({ kind: 'add' })}
               >
                 <Icon name="plus" size={16} />
-                Add agent
+                {t('addAgent')}
               </Button>
-              {full && <span>Retire an agent to add another.</span>}
+              {full && <span>{t('retireFirst')}</span>}
             </div>
           </>
         )}
@@ -155,13 +151,14 @@ export function PersonalAgents() {
 }
 
 function AccessNotice({ access }: { access: AgentAccess }) {
-  if (access.state === 'loading') return <p role="status">Checking access…</p>
+  const t = useText('access')
+  if (access.state === 'loading') return <p role="status">{t('checkingAccess')}</p>
   if (access.state !== 'failed') return null
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-danger">
-      Couldn't check whether you can make changes.
+      {t('accessFailed')}
       <Button type="button" size="sm" onClick={access.retry}>
-        Retry
+        {t('retry')}
       </Button>
     </div>
   )
@@ -180,6 +177,7 @@ function AgentRow({
   pictureOpen: boolean
   fallback: () => HTMLElement | null
 }) {
+  const t = useText('access')
   const [expanded, setExpanded] = useState(false)
   const full = agent.keys.filter((key) => !key.signInChanged).length >= LIMITS.personalAgentKeys.max
   return (
@@ -226,7 +224,7 @@ function AgentRow({
               className="aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
               onClick={() => !readOnly && open({ kind: 'rename', agent })}
             >
-              Rename
+              {t('rename')}
             </Button>
             <Button
               type="button"
@@ -235,14 +233,14 @@ function AgentRow({
               className="text-danger"
               onClick={() => open({ kind: 'retire', agent })}
             >
-              Retire
+              {t('retire')}
             </Button>
           </div>
           <ConnectedApps agent={agent} />
           <SettingsGroup
             legend={
               <span className="flex flex-wrap items-center justify-between gap-2">
-                Manual keys
+                {t('manualKeys')}
                 <Button
                   type="button"
                   size="sm"
@@ -251,16 +249,13 @@ function AgentRow({
                   className="aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
                   onClick={() => !readOnly && open({ kind: 'key', agent })}
                 >
-                  New key
+                  {t('newKey')}
                 </Button>
               </span>
             }
             className="mt-4"
           >
-            <p className="text-text-2">
-              Use a key for REST or manual MCP setup. Apps you connected in the browser don’t need a
-              key. Adding or revoking a key won’t affect them.
-            </p>
+            <p className="text-text-2">{t('keyUsage')}</p>
             {full && <p className="mt-2 text-text-2">{limitSentence(LIMITS.personalAgentKeys)}</p>}
             {agent.keys.length > 0 && (
               <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
@@ -269,9 +264,7 @@ function AgentRow({
                     <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <div>{key.name}</div>
                       {key.signInChanged && (
-                        <div className="text-xs text-danger">
-                          Sign-in requirements changed. Create a new key.
-                        </div>
+                        <div className="text-xs text-danger">{t('keySignIn')}</div>
                       )}
                       <div className="font-mono text-xs text-text-2">{key.prefix}</div>
                     </div>
@@ -280,10 +273,10 @@ function AgentRow({
                         type="button"
                         variant="ghost"
                         className="shrink-0"
-                        aria-label={`Revoke ${key.name}`}
+                        aria-label={t('revokeNamed', { name: key.name })}
                         onClick={() => open({ kind: 'revoke', agent, key })}
                       >
-                        Revoke
+                        {t('revoke')}
                       </Button>
                     )}
                   </li>
@@ -295,13 +288,6 @@ function AgentRow({
       )}
     </fieldset>
   )
-}
-
-const dialogs = {
-  add: { title: 'Add agent', submit: 'Add agent' },
-  rename: { title: 'Rename agent', submit: 'Save' },
-  key: { title: 'New key', submit: 'Create key' },
-  retire: { title: 'Retire agent?', submit: 'Retire agent' },
 }
 
 function AgentDialog({
@@ -317,13 +303,21 @@ function AgentDialog({
   onClose: () => void
   fallback: () => HTMLElement | null
 }) {
+  const t = useText('access')
+  const dialogs = {
+    add: { title: t('addAgent'), submit: t('addAgent') },
+    rename: { title: t('renameAgent'), submit: t('save') },
+    key: { title: t('newKey'), submit: t('createKey') },
+    retire: { title: t('retireTitle'), submit: t('retireAgent') },
+  }
+
   const { kind } = action
   const readOnly = access.state !== 'writable'
   const original = kind === 'rename' ? action.agent.name : ''
   const [draft, setDraft] = useState(original)
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ reason: unknown } | null>(null)
   const [opener] = useState(() => document.activeElement)
   const focusAfterClose = () =>
     opener instanceof HTMLButtonElement && opener.isConnected && !opener.disabled
@@ -344,7 +338,7 @@ function AgentDialog({
         name={action.key.name}
         kind="agent_keys"
         prefix={action.key.prefix}
-        message={`Any client using this key for ${action.agent.label} will lose access immediately. You can’t undo this.`}
+        message={t('keyWarning', { agent: action.agent.label })}
         revoke={async () => {
           await P.revokePersonalAgentKey(action.agent.id, action.key.id)
           await reload()
@@ -357,7 +351,7 @@ function AgentDialog({
   }
   const danger = kind === 'retire'
   const key = kind === 'key'
-  const label = key ? 'Key name' : 'Agent name'
+  const label = key ? t('keyName') : t('agentName')
   const limit = key ? LIMITS.keyName : LIMITS.personName
   const name = key ? draft.trim() : cleanName(draft)
   const canSubmit =
@@ -365,7 +359,7 @@ function AgentDialog({
   const submit = async () => {
     if (!canSubmit) return
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       switch (kind) {
         case 'add':
@@ -385,7 +379,7 @@ function AgentDialog({
       await reload()
       onClose()
     } catch (e) {
-      setError(P.refusalSentence(e))
+      setError({ reason: e })
     } finally {
       setBusy(false)
     }
@@ -394,19 +388,19 @@ function AgentDialog({
     return (
       <ModalShell
         icon="zap"
-        title="Key created"
+        title={t('keyCreated')}
         keepOnOutsideClick
         onClose={onClose}
         focusAfterClose={focusAfterClose}
         footer={
           <Button type="button" variant="primary" className="ml-auto" onClick={onClose}>
-            Done
+            {t('done')}
           </Button>
         }
       >
         <div ref={fresh} className="rounded-md border border-primary bg-primary-soft p-5">
-          <p className="mb-1 text-sm">Copy this key now. It cannot be shown again.</p>
-          <CopyValue label="Copy key" value={secret} data-fresh-key="" />
+          <p className="mb-1 text-sm">{t('copyKeyNow')}</p>
+          <CopyValue label={t('copyKey')} value={secret} data-fresh-key="" />
         </div>
       </ModalShell>
     )
@@ -419,22 +413,20 @@ function AgentDialog({
       onClose={onClose}
       focusAfterClose={focusAfterClose}
       busy={busy}
-      unsent={[!danger && name !== original && label.toLowerCase()]}
+      unsent={[!danger && name !== original && t(key ? 'draftKey' : 'draftAgent')]}
       onSubmit={submit}
       canSubmit={canSubmit}
-      submitLabel={busy ? 'Saving…' : dialogs[kind].submit}
+      submitLabel={busy ? t('saving') : dialogs[kind].submit}
     >
       <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
         {kind === 'retire' ? (
           <p>
-            Retiring {action.agent.label} revokes all its keys and stops all its app connections
-            immediately. {SUBSCRIPTION_WARNING} Its task history stays visible. You can’t undo this.
+            {t('retireEffect', { agent: action.agent.label })} {t('subscriptionsEnd')}{' '}
+            {t('retireHistory')}
           </p>
         ) : (
           <>
-            {kind === 'key' && (
-              <p>Anyone with this key can act as {action.agent.label} using your project access.</p>
-            )}
+            {kind === 'key' && <p>{t('actAs', { agent: action.agent.label })}</p>}
             {kind === 'rename' && action.agent.label !== original && <p>{action.agent.label}</p>}
             <MField label={label}>
               <LimitedInput
@@ -444,10 +436,10 @@ function AgentDialog({
                 limit={limit}
                 clean={key ? undefined : cleanName}
                 readOnly={busy}
-                placeholder={key ? 'e.g. Laptop' : 'e.g. Atlas'}
+                placeholder={key ? t('exampleKey') : t('exampleAgent')}
                 onChange={(e) => {
                   setDraft(e.target.value)
-                  setError('')
+                  setError(null)
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229)
@@ -456,16 +448,14 @@ function AgentDialog({
                 className="h-control w-full bg-surface-1 font-sans text-base"
               />
             </MField>
-            {access.state === 'readOnly' && <p>Editing is paused in this organization.</p>}
-            {access.state === 'unavailable' && (
-              <p role="alert">You can no longer make this change.</p>
-            )}
+            {access.state === 'readOnly' && <p>{t('paused')}</p>}
+            {access.state === 'unavailable' && <p role="alert">{t('cannotChange')}</p>}
             {!busy && <AccessNotice access={access} />}
           </>
         )}
         {error && (
           <p role="alert" className="text-danger">
-            {error}
+            {P.refusalSentence(error.reason)}
           </p>
         )}
       </div>

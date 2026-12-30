@@ -7,6 +7,7 @@
    hand, which matters most for a secret that cannot be shown again. */
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { useText } from '@/i18n/text'
 import { announce } from '@/lib/announce'
 import { copyText } from '@/lib/clipboard'
 import { Icon } from './qivo'
@@ -47,6 +48,7 @@ const selectAll = (node: Node) => window.getSelection()?.selectAllChildren(node)
 /** `label` starts the button's accessible name ("Copy address"), followed by
     the value itself, so the visible text stays part of the name. */
 export function CopyValue({ value, label, ...probe }: { value: string; label: string } & Probe) {
+  const t = useText('ui')
   // An outcome belongs to the value it was for, so a new token or key that
   // replaces this one on screen starts without the old check or fallback.
   const [result, setResult] = useState<{ value: string; outcome: 'copied' | 'failed' }>()
@@ -84,11 +86,11 @@ export function CopyValue({ value, label, ...probe }: { value: string; label: st
     clearTimeout(timer.current)
     if (!copiedNow) {
       setResult({ value, outcome: 'failed' })
-      window.showToast?.("Couldn't copy. Copy the selected text instead.", 'error')
+      window.showToast?.(t('copyFailed'), 'error')
       return
     }
     setResult({ value, outcome: 'copied' })
-    announce('Copied')
+    announce(t('copied'))
     timer.current = setTimeout(() => setResult(undefined), COPIED_MS)
   }
 

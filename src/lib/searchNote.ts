@@ -4,6 +4,10 @@
    left to show while more follow. It never calls an unfinished search no
    results (the specification's main Search loading). */
 
+import { messages } from '../i18n/text'
+
+const t = messages('inbox')
+
 /** How far a search covered what it was asked to, as search:page answers
     it (convex/lib/mainSearch.ts Coverage). */
 export type SearchCoverage =
@@ -19,18 +23,10 @@ export type SearchCoverage =
     button that moves to its Search in choice, when the lines offer one. */
 type SearchNote = { lines: string[]; offer: string | null }
 
-/** The note for a search that may have missed matches in what it
-    searched. */
-export const MIGHT_BE_MISSING = 'Some results might be missing. Choose a project to search in.'
-
-/** The note for a search of a chosen project that may have missed
-    matches: a narrower scope has nothing left to offer but more words. */
-export const MIGHT_BE_MISSING_IN_PROJECT =
-  'Some results might be missing. Add more words to narrow the search.'
-
-/* A page that holds no rows while more follow: its matches no longer show,
-   or its reads ran out before its first row. */
-const EMPTY_PAGE = 'Nothing on this page can still be shown. Next goes on with the search.'
+export {
+  missing as MIGHT_BE_MISSING,
+  missingProject as MIGHT_BE_MISSING_IN_PROJECT,
+} from '../i18n/locales/en/inbox.json'
 
 /**
  * What the palette says about the page of `text` it shows: its `rows`, its
@@ -53,23 +49,17 @@ export function searchNote(
 ): SearchNote {
   if (!('stopped' in coverage)) {
     if (rows > 0) return { lines: [], offer: null }
-    if (next === null) return { lines: [`No results for “${text}”`], offer: null }
-    return { lines: [EMPTY_PAGE], offer: null }
+    if (next === null) return { lines: [t('noResults', { text })], offer: null }
+    return { lines: [t('emptyPage')], offer: null }
   }
   const missing = coverage.stopped !== 'organizations'
   const left = coverage.searched < coverage.of
   if (missing && inProject) {
-    const lines = [MIGHT_BE_MISSING_IN_PROJECT]
-    if (rows === 0 && next !== null) lines.push(EMPTY_PAGE)
+    const lines = [t('missingProject')]
+    if (rows === 0 && next !== null) lines.push(t('emptyPage'))
     return { lines, offer: null }
   }
-  const lines = [
-    missing && left
-      ? 'Some results might be missing, and some organizations were not searched. Choose a project or an organization to search in.'
-      : missing
-        ? MIGHT_BE_MISSING
-        : 'Some organizations were not searched. Choose an organization to search in.',
-  ]
-  if (rows === 0 && next !== null) lines.push(EMPTY_PAGE)
-  return { lines, offer: missing ? 'Choose a project' : 'Choose an organization' }
+  const lines = [missing && left ? t('missingOrgs') : missing ? t('missing') : t('omittedOrgs')]
+  if (rows === 0 && next !== null) lines.push(t('emptyPage'))
+  return { lines, offer: missing ? t('chooseProject') : t('chooseOrg') }
 }

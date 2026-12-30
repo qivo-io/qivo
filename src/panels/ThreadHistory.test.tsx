@@ -218,6 +218,33 @@ const tailNote = (scope: ParentNode = document) =>
   scope.querySelector('[data-unread-divider="tail"]')?.textContent
 
 describe('the task window under Comments and All', { timeout: 20_000 }, () => {
+  it('keeps stored activity in English while localizing edit times in the organization format', async () => {
+    await load()
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    const i18n = await createAppI18n(['fr'])
+    await i18n.changeLanguage('en')
+    setAppI18n(i18n)
+    P.setDateFormat('MMM D, YYYY')
+    await openTask()
+    const edit = new Date(2026, 9, 8, 18, 5, 7).toISOString()
+    await comments({
+      comments: [{ ...comment(1), edited_at: edit, edited_by: me }],
+      earlier: false,
+    })
+    await pick('All')
+    await history([{ ...change(2), verb: 'removed the reviewer from', detail: '(was QA & Ops)' }])
+    await act(async () => {
+      await i18n.changeLanguage('fr')
+    })
+    expect
+      .soft(document.querySelector('[data-event]')?.textContent)
+      .toContain('removed the reviewer from this task (was QA & Ops)')
+    expect(document.querySelector('[data-edited]')?.getAttribute('aria-label')).toBe(
+      'Modifié le oct. 8, 2026 18:05:07',
+    )
+  })
+
   it('asks for no history under Comments, and for it under All until Comments again', async () => {
     await load()
     await openTask()

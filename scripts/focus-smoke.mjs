@@ -141,8 +141,8 @@ try {
 
   const project = page.locator('aside').getByRole('button', { name: 'Pilot & Launch', exact: true })
   const row = page.locator('aside [data-project-row]').filter({ hasText: 'Pilot & Launch' })
-  const actions = row.getByRole('button', { name: 'Project actions', exact: true })
-  const plus = page.locator('aside').getByRole('button', { name: 'New project', exact: true })
+  const actions = row.locator('button[data-row-menu]')
+  const plus = page.locator('aside [data-sidebar-new-project]')
   await plus.hover()
   const reference = await paint(plus)
   const resting = await paint(row)
@@ -182,7 +182,7 @@ try {
   log('Selected toggles preserve their normal shadow without a screenshot-induced ring')
 
   await page.locator('aside').getByRole('button', { name: 'Luma Cloud', exact: true }).click()
-  await page.locator('[data-view-switch]').getByRole('radio', { name: 'Roadmap' }).click()
+  await page.locator('[data-view-switch] [role="radio"][data-seg-value="roadmap"]').click()
   const task = page.locator('[data-roadmap-task-open]').filter({ visible: true }).first()
   await task.waitFor()
   const taskRest = await paint(task)
@@ -195,33 +195,39 @@ try {
   await task.click()
   await page.locator('[data-task-scrim]').waitFor()
   await pickerFocus(
-    page.locator('[data-task-scrim] [role="combobox"][aria-label="Status"]'),
+    page.locator('[data-task-scrim] [data-task-field="status"][role="combobox"]'),
     page.locator('[data-fieldselect-menu]'),
     'Task status select',
   )
-  const priority = page.locator('[data-task-scrim] [role="combobox"][aria-label="Priority"]')
+  const priority = page.locator('[data-task-scrim] [data-task-field="priority"][role="combobox"]')
   const priorityRest = await paint(priority)
   const priorityLabel = (await priority.innerText()).trim()
   await priority.click()
-  await page.locator('[data-fieldselect-menu]').waitFor()
+  const priorityMenu = page.locator('[data-fieldselect-menu]')
+  await priorityMenu.waitFor()
+  const others = await priorityMenu
+    .locator('[data-field-option][data-state="unchecked"]')
+    .allTextContents()
   await page.keyboard.press('Escape')
-  await page.locator('[data-fieldselect-menu]').waitFor({ state: 'detached' })
+  await priorityMenu.waitFor({ state: 'detached' })
   await quiet(priority, priorityRest, 'Pointer-dismissed priority retains quiet focus', true)
-  // Priority initials are unique. Typing the current label exercises Radix's
-  // closed-trigger typeahead without changing the task's priority.
-  await page.keyboard.press(priorityLabel[0].toLowerCase())
+  // A shared initial can select another priority. Use a nonmatching key
+  // for it and for initials outside Playwright's keyboard layout.
+  const initial = priorityLabel[0].toLowerCase()
+  const unique = !others.some((label) => label.trim().toLowerCase().startsWith(initial))
+  await page.keyboard.press(unique && /^[a-z!]$/.test(initial) ? initial : '0')
   await activeField(priority, 'Select typeahead restores keyboard focus visibility')
   assert.equal((await priority.innerText()).trim(), priorityLabel, 'Typeahead changed priority')
 
   const calendarTrigger = page.locator(
-    '[data-task-scrim] fieldset[aria-label="Plan start"] .datectl',
+    '[data-task-scrim] fieldset[data-task-plan="start"] .datectl',
   )
   const calendar = page.locator('[data-calendar]')
   const calendarRest = await paint(calendarTrigger)
   await pickerFocus(calendarTrigger, calendar, 'Task calendar')
   await calendarTrigger.click()
   await calendar.waitFor()
-  await calendar.getByRole('button', { name: 'Next month', exact: true }).click()
+  await calendar.locator('[data-cal-next]').click()
   await page.keyboard.press('Escape')
   await calendar.waitFor({ state: 'detached' })
   await quiet(calendarTrigger, calendarRest, 'Calendar restores focus from its own controls', true)
@@ -230,7 +236,7 @@ try {
   await page.keyboard.press('Enter')
   await calendar.waitFor()
   await page.keyboard.press('Tab')
-  const endDate = page.locator('[data-task-scrim] fieldset[aria-label="Plan end"] .datectl')
+  const endDate = page.locator('[data-task-scrim] fieldset[data-task-plan="end"] .datectl')
   assert.equal((await paint(endDate)).focused, true, 'Tab did not reach the next date field')
   await page.locator('[data-task-scrim] .task-details-scroll').evaluate((element) => {
     element.scrollTop += 40
@@ -238,20 +244,20 @@ try {
   await calendar.waitFor({ state: 'detached' })
   assert.equal((await paint(endDate)).focused, true, 'Closing on scroll pulled focus backward')
   await activeField(endDate, 'Calendar close preserves keyboard focus already moved outside')
-  await page.locator('[data-task-chrome]').getByRole('button', { name: 'Close (esc)' }).click()
+  await page.locator('[data-task-chrome] [data-task-close]').click()
   await page.locator('[data-task-scrim]').waitFor({ state: 'detached' })
   await quiet(task, taskRest, 'Roadmap task after pointer close')
   log('Task pickers preserve focus, support typeahead and keep Tab navigation outside a calendar')
 
-  const newProject = page.getByRole('button', { name: 'New project', exact: true })
+  const newProject = page.locator('aside [data-sidebar-new-project]')
   const triggerRest = await paint(newProject)
   await newProject.click()
   // A modal access popover temporarily aria-hides its parent dialog. Keep the
   // shell locator addressable while checking the open trigger's border.
   const dialog = page.locator('[data-modal-shell]')
-  const name = dialog.getByRole('textbox', { name: 'Name', exact: true })
+  const name = dialog.locator('input[data-project-name]')
   await name.waitFor()
-  await dialog.getByRole('textbox', { name: 'Description', exact: true }).click()
+  await dialog.locator('[data-project-description]').click()
   await name.click()
   await activeField(name, 'Pointer-focused name field')
   const access = dialog.locator('[data-new-project-access]')
@@ -276,7 +282,7 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('[data-new-project-access-popup]').waitFor({ state: 'detached' })
   await quiet(access, accessRest, 'Access selector restores pointer focus without blur', true)
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await dialog.locator('button[data-modal-cancel]').click()
   await dialog.waitFor({ state: 'detached' })
   await quiet(newProject, triggerRest, 'Dialog restores pointer focus silently', true)
   await newProject.click()
@@ -296,7 +302,7 @@ try {
   await keyboardFocus(newProject, 'Keyboard-opened dialog restores visible focus')
   log('Keyboard-opened dialogs restore visible focus to their trigger')
 
-  await page.locator('[data-view-switch]').getByRole('radio', { name: 'Board' }).click()
+  await page.locator('[data-view-switch] [role="radio"][data-seg-value="kanban"]').click()
   await page.setViewportSize({ width: 390, height: 844 })
   const mobileRow = page.locator('.mobile-task-row').first()
   await mobileRow.waitFor()

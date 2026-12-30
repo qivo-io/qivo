@@ -8,17 +8,13 @@ import { Button } from '../components/ui/button'
 import { DropdownChevron } from '../components/ui/select'
 import { Toggle } from '../components/ui/toggle'
 import { WorkspaceBar } from '../components/WorkspaceShell'
+import { useText } from '../i18n/text'
 import { KIND_LABELS } from '../lib/inboxPage'
 import type { BulkAction } from '../store/inboxBulk'
 import type { AppearancePreferences } from '../store/planner'
 
 export type InboxChoices = NonNullable<AppearancePreferences['inbox_filters']>
-const toggles = [
-  ['unread', 'Unread'],
-  ['mention', KIND_LABELS.mention],
-  ['change', KIND_LABELS.change],
-  ['comment', KIND_LABELS.comment],
-] as const
+const toggles = ['unread', 'mention', 'change', 'comment'] as const
 
 export function InboxToolbar({
   choices,
@@ -41,6 +37,7 @@ export function InboxToolbar({
   counts: Record<BulkAction, number> | null
   enable: (() => void) | undefined
 }) {
+  const t = useText('inbox')
   const SortIcon = choices.oldest ? ArrowUpNarrowWide : ArrowDownWideNarrow
   return (
     <WorkspaceBar kind="inbox">
@@ -48,9 +45,9 @@ export function InboxToolbar({
         limited
         ref={searchRef}
         data-inbox-search
-        aria-label="Search messages"
+        aria-label={t('searchMessages')}
         value={search}
-        placeholder="Search"
+        placeholder={t('search')}
         onValue={setSearch}
         ground="well"
         className="inbox-search-row"
@@ -62,13 +59,14 @@ export function InboxToolbar({
             type="button"
             variant="quiet"
             className="menu-control"
-            aria-label="Message order"
+            data-inbox-order={choices.oldest ? 'oldest' : 'newest'}
+            aria-label={t('messageOrder')}
             disabled={!save}
             onClick={toggle}
           >
             <SortIcon size={16} aria-hidden />
-            <MenuLabel reserve="Newest first">
-              {choices.oldest ? 'Oldest first' : 'Newest first'}
+            <MenuLabel reserve={t('newest')}>
+              {choices.oldest ? t('oldest') : t('newest')}
             </MenuLabel>
             <DropdownChevron />
           </Button>
@@ -79,6 +77,7 @@ export function InboxToolbar({
             {[false, true].map((oldest) => (
               <MenuItem
                 key={String(oldest)}
+                data-inbox-sort={oldest ? 'oldest' : 'newest'}
                 active={choices.oldest === oldest}
                 aria-pressed={choices.oldest === oldest}
                 onClick={() => {
@@ -86,13 +85,13 @@ export function InboxToolbar({
                   close()
                 }}
               >
-                {oldest ? 'Oldest first' : 'Newest first'}
+                <span className="whitespace-normal">{oldest ? t('oldest') : t('newest')}</span>
               </MenuItem>
             ))}
           </>
         )}
       </Popover>
-      {toggles.map(([key, label]) => (
+      {toggles.map((key) => (
         <Toggle
           key={key}
           type="button"
@@ -103,7 +102,7 @@ export function InboxToolbar({
           pressed={choices[key]}
           onPressedChange={(pressed) => save?.({ ...choices, [key]: pressed })}
         >
-          <MenuLabel>{label}</MenuLabel>
+          <MenuLabel>{key === 'unread' ? t('unread') : KIND_LABELS[key]}</MenuLabel>
         </Toggle>
       ))}
       <span aria-hidden="true" className="workspace-bar-divider" />
@@ -119,16 +118,14 @@ export function InboxToolbar({
             className="menu-control"
             onClick={toggle}
           >
-            <MenuLabel>Actions</MenuLabel>
+            <MenuLabel>{t('actions')}</MenuLabel>
             <DropdownChevron />
           </Button>
         )}
       >
         {(close) => (
           <>
-            <div className="px-2 pt-1.5 pb-1 text-sm font-medium text-text-2">
-              Displayed notifications
-            </div>
+            <div className="px-2 pt-1.5 pb-1 text-sm font-medium text-text-2">{t('displayed')}</div>
             {(['read', 'remove'] as const).map((action) => (
               <MenuItem
                 key={action}
@@ -140,7 +137,9 @@ export function InboxToolbar({
                 }}
               >
                 {action === 'read' ? <CheckCheck size={16} /> : <ListX size={16} />}
-                {action === 'read' ? 'Mark as read' : 'Remove'}
+                <span className="whitespace-normal">
+                  {action === 'read' ? t('markRead') : t('remove')}
+                </span>
                 <span className="ml-auto text-sm text-text-2 tabular-nums">
                   {counts?.[action] ?? '…'}
                 </span>
@@ -157,7 +156,7 @@ export function InboxToolbar({
                   }}
                 >
                   <Icon name="bell" size={16} />
-                  Enable notifications
+                  <span className="whitespace-normal">{t('enable')}</span>
                 </MenuItem>
               </>
             )}

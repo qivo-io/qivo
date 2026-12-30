@@ -16,8 +16,10 @@
  * The Users page reads its rows a page at a time too, fewer than twice
  * PEOPLE_PAGE.users rows an action: the seats of every organization
  * (userPage), and the logins that hold no seat (orphanLoginPage). The
- * console asks for each list's pages one after another. An organization's
- * page still returns all its members and teams in one action result.
+ * console asks for each list's pages one after another. Only these lists
+ * read account preferences, once per distinct login in each action.
+ * An organization's page still returns all its members and teams in one
+ * action result.
  *
  * Two auth.users columns the SQL joined have no Better Auth twin:
  * - last_sign_in_at is when the login last signed in: the createdAt of its
@@ -46,9 +48,11 @@ import { subscriptionFor } from './lib/billingAccess'
 import { byId } from './lib/db'
 import type { OrgRole, ProfileKind } from './lib/enums'
 import { badRequest, notFound, platformAction, require } from './lib/functions'
+import type { Locale } from './lib/locales'
 import { allWordsMatcher } from './lib/search'
 import { type SignInMethod, signInDomain, signInRequirement } from './lib/signInPolicy'
 import { organizationSeats, type PendingSignIn, pendingSignIn } from './model/people'
+import { savedLocale } from './model/preferences'
 import { keptSignInAt } from './model/usage'
 
 /** Rows per internal page, and the bytes one page's range may read. Tests
@@ -96,14 +100,23 @@ const BAN_NEVER_EXPIRES = '9999-12-31T00:00:00.000Z'
 
 /* ------------------------------------------------------------- auth columns */
 
-type AuthColumns = { last_sign_in_at: string | null; banned_until: string | null }
+type AuthColumns = {
+  last_sign_in_at: string | null
+  banned_until: string | null
+  locale: Locale | null
+}
 
-const NO_AUTH_COLUMNS: AuthColumns = { last_sign_in_at: null, banned_until: null }
+const NO_AUTH_COLUMNS: AuthColumns = { last_sign_in_at: null, banned_until: null, locale: null }
 
 /* The two approximated auth.users columns for one Better Auth login. The
  * catch is the LEFT JOIN's null arm. A vanished or unreadable user row means
  * no auth columns, never a failed console view. */
-async function authColumnsFor(ctx: QueryCtx, authUserId: string): Promise<AuthColumns> {
+async function authColumnsFor(
+  ctx: QueryCtx,
+  authUserId: string,
+  includeLocale: boolean,
+): Promise<AuthColumns> {
+  const locale = includeLocale ? ((await savedLocale(ctx, authUserId)) ?? 'en') : null
   try {
     const user = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
       model: 'user',
@@ -124,6 +137,7 @@ async function authColumnsFor(ctx: QueryCtx, authUserId: string): Promise<AuthCo
       (await keptSignInAt(ctx, authUserId)) ?? 0,
     )
     return {
+      locale,
       last_sign_in_at: signedIn > 0 ? new Date(signedIn).toISOString() : null,
       banned_until:
         user.banned !== true
@@ -141,12 +155,12 @@ type LoginColumns = AuthColumns & { auth_user_id: string }
 
 /** The auth columns of up to PEOPLE_PAGE.logins logins. */
 export const loginPage = internalQuery({
-  args: { auth_user_ids: v.array(v.string()) },
-  handler: async (ctx, { auth_user_ids }): Promise<LoginColumns[]> => {
+  args: { auth_user_ids: v.array(v.string()), include_locale: v.boolean() },
+  handler: async (ctx, { auth_user_ids, include_locale }): Promise<LoginColumns[]> => {
     require(auth_user_ids.length <= PEOPLE_PAGE.logins, badRequest('too many logins for one page'))
     const rows: LoginColumns[] = []
     for (const auth_user_id of auth_user_ids)
-      rows.push({ auth_user_id, ...(await authColumnsFor(ctx, auth_user_id)) })
+      rows.push({ auth_user_id, ...(await authColumnsFor(ctx, auth_user_id, include_locale)) })
     return rows
   },
 })
@@ -165,9 +179,13 @@ function loginBatches(ids: ReadonlyArray<string | undefined>): string[][] {
 async function authColumns(
   ctx: Runner,
   ids: ReadonlyArray<string | undefined>,
+  view: 'users' | 'orgDetail',
 ): Promise<Map<string, AuthColumns>> {
   const pages = await inParallel(loginBatches(ids), (auth_user_ids) =>
-    ctx.runQuery(internal.adminPeople.loginPage, { auth_user_ids }),
+    ctx.runQuery(internal.adminPeople.loginPage, {
+      auth_user_ids,
+      include_locale: view === 'users',
+    }),
   )
   return new Map(pages.flat().map(({ auth_user_id, ...cols }) => [auth_user_id, cols]))
 }
@@ -208,20 +226,19 @@ export const methodsPage = internalQuery({
  * it. */
 type OwnLogin = { own_login: boolean }
 
-type AdminUserRow = OwnLogin & {
-  profile_id: string
-  name: string
-  email: string | null
-  org_id: string
-  org_name: string
-  org_role: OrgRole
-  sign_in_method?: SignInMethod
-  active: boolean
-  has_login: boolean
-  last_sign_in_at: string | null
-  banned_until: string | null
-  created_at: string
-}
+type AdminUserRow = OwnLogin &
+  AuthColumns & {
+    profile_id: string
+    name: string
+    email: string | null
+    org_id: string
+    org_name: string
+    org_role: OrgRole
+    sign_in_method?: SignInMethod
+    active: boolean
+    has_login: boolean
+    created_at: string
+  }
 
 /* The profile fields the Users page and an organization's page show. */
 type PersonFields = Pick<
@@ -313,8 +330,7 @@ const userRow = (
     sign_in_method: p.sign_in_method,
     active: p.active,
     has_login: p.auth_user_id !== undefined,
-    last_sign_in_at: cols?.last_sign_in_at ?? null,
-    banned_until: cols?.banned_until ?? null,
+    ...(cols ?? NO_AUTH_COLUMNS),
     created_at: p.created_at,
     own_login: p.auth_user_id === operatorId,
   }
@@ -354,6 +370,7 @@ export const userPage = platformAction({
     const auth = await authColumns(
       ctx,
       matched.map((p) => p.auth_user_id),
+      'users',
     )
     return { rows: matched.map((p) => userRow(p, auth, ctx.operator.auth_user_id)), next }
   },
@@ -432,7 +449,7 @@ export const orphanLoginPage = platformAction({
       next = page.next
     } while (next !== null && matched.length < PEOPLE_PAGE.users)
     const ids = matched.map((l) => l.auth_user_id)
-    const auth = await authColumns(ctx, ids)
+    const auth = await authColumns(ctx, ids, 'users')
     const methods = new Map(
       (
         await inParallel(loginBatches(ids), (auth_user_ids) =>
@@ -737,6 +754,7 @@ export const orgDetail = platformAction({
     const auth = await authColumns(
       ctx,
       profiles.map((p) => p.auth_user_id),
+      'orgDetail',
     )
     const members = profiles.map((p): AdminMemberRow => {
       const cols = p.auth_user_id !== undefined ? auth.get(p.auth_user_id) : undefined

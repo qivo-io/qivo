@@ -12,12 +12,14 @@
    each person's "since" differs. The milestones come from the server's
    bounded reads over the scope's top-level projects the agenda names
    (useSyncMilestoneReads); the rest comes from the agenda. */
+
 import { memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AssigneeAvatar } from '@/components/AssigneeAvatar'
 import { DeferredList } from '@/components/DeferredList'
 import { Avatar, Icon, IssueKey, ProjectNameOf } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { appScale } from '@/lib/appScale'
 import { SYNC_LIMIT } from '@/lib/boardGroups'
 import { relativeWeek, weekToISO } from '@/lib/dates'
@@ -34,13 +36,14 @@ import {
   type SyncPerson,
   type SyncVerdict,
   syncMilestones,
+  syncNumber,
   syncSentence,
   waitingLabel,
 } from '@/lib/teamSync'
 import { cn } from '@/lib/utils'
 import { useViewVisibility } from '@/lib/viewVisibility'
 import type { MilestoneAsk } from '@/store/milestoneRows'
-import { type IssueVM, type MilestoneVM, P } from '@/store/planner'
+import { type IssueVM, type MilestoneRead, type MilestoneVM, P } from '@/store/planner'
 import type { StoreVersion } from '@/store/updates'
 import { LIMITS } from '../../../convex/lib/limits'
 import { useViewsNews } from '../useViewsNews'
@@ -58,17 +61,18 @@ function Fact({
   value: number | null | 'waiting'
   tone?: 'danger' | 'warning'
 }) {
+  const t = useText('sync')
   return (
     <div className="min-w-0">
       <div className="text-sm text-text-2">{label}</div>
       {value === 'waiting' ? (
         <div data-sync-fact="waiting" className="text-2xl leading-tight text-text-3">
           <span aria-hidden="true">…</span>
-          <span className="sr-only">Still counting</span>
+          <span className="sr-only">{t('counting')}</span>
         </div>
       ) : value === null ? (
         <div data-sync-fact="unknown" className="text-2xl leading-tight text-text-3">
-          unknown
+          {t('unknown')}
         </div>
       ) : (
         <div
@@ -78,7 +82,7 @@ function Fact({
             value > 0 && tone === 'warning' && 'text-warning',
           )}
         >
-          {value}
+          {syncNumber(value)}
         </div>
       )}
     </div>
@@ -88,7 +92,8 @@ function Fact({
 function ListHeading({ title, count }: { title: string; count?: number }) {
   return (
     <h3 className="m-0 mb-2 text-sm font-semibold text-text-1">
-      {title} {count != null && <span className="font-normal text-text-3">{count}</span>}
+      {title}{' '}
+      {count != null && <span className="font-normal text-text-3">{syncNumber(count)}</span>}
     </h3>
   )
 }
@@ -147,6 +152,7 @@ const OwnerAsk = memo(function OwnerAsk({
   offTitle?: string
   context: StoreVersion
 }) {
+  const t = useText('sync')
   const urgent = it.priority === 'urgent'
   return (
     <AskRow
@@ -163,7 +169,7 @@ const OwnerAsk = memo(function OwnerAsk({
               {P.PRIORITIES[it.priority].name}
             </span>
           )}
-          {it.due && <span className="!font-mono">due {P.fmtISO(it.due)}</span>}
+          {it.due && <span className="!font-mono">{t('due', { date: P.fmtISO(it.due) })}</span>}
         </>
       }
       control={
@@ -213,7 +219,6 @@ const ASK_ESTIMATE_PX = 61
 const ASK_MIN_PX = 48
 const askKey = (it: IssueVM) => it.uuid
 const askEstimate = () => ASK_ESTIMATE_PX
-const pendingAsks = (n: number) => `Loading ${n} more ${n === 1 ? 'task' : 'tasks'}`
 /* A long list mounts in blocks (DeferredList.css); the rows keep their
    rule where a block follows a block or a row. */
 const ASK_LIST =
@@ -222,11 +227,6 @@ const ASK_LIST =
 /* How many openings mounted, each one's milestone read owner
    (P.watchMilestones). */
 let syncReaders = 0
-
-/* What Team sync offers for a scope of more top-level projects than one
-   milestone read names, after the limit's own sentence: its Scope menu
-   picks a team or a project. */
-const TOO_MANY_HINT = 'Pick a team or a project with fewer top-level projects.'
 
 /** The opening's two milestone reads, which it registers with the store
     while it and the tab show: its next milestone, the first row of the
@@ -241,6 +241,15 @@ const TOO_MANY_HINT = 'Pick a team or a project with fewer top-level projects.'
     the page is no longer kept. A new week asks anew. Renders again on the
     store's `views` news. */
 function useSyncMilestoneReads(metaIds: Set<string>, todayWeek: number, owner: number) {
+  const board = useText('board')
+  const locale = useCurrentLocale()
+  function localize(read: MilestoneRead): MilestoneRead {
+    if (read.state !== 'refused' || locale === 'en') return read
+    if (read.reason === 'access_unchecked') return { ...read, sentence: board('accessUnchecked') }
+    if (read.reason === 'milestone_read_too_large')
+      return { ...read, sentence: board('milestonesTooLarge') }
+    return read
+  }
   const { visible } = useViewVisibility()
   const [attempt, setAttempt] = useState(0)
   useViewsNews()
@@ -281,8 +290,8 @@ function useSyncMilestoneReads(metaIds: Set<string>, todayWeek: number, owner: n
       )
     : syncMilestones<MilestoneVM>(
         // an answer for arguments the effect has not asked yet is loading
-        P.milestoneRead(SYNC_MILESTONE_SLOTS.next, nextAsk),
-        P.milestoneRead(SYNC_MILESTONE_SLOTS.ahead, aheadAsk),
+        localize(P.milestoneRead(SYNC_MILESTONE_SLOTS.next, nextAsk)),
+        localize(P.milestoneRead(SYNC_MILESTONE_SLOTS.ahead, aheadAsk)),
       )
   return { ...shown, retry: () => setAttempt((n) => n + 1) }
 }
@@ -290,10 +299,11 @@ function useSyncMilestoneReads(metaIds: Set<string>, todayWeek: number, owner: n
 /** The muted "unknown" the strip shows for a fact Qivo could not read
     whole, with what it means on hover. */
 function Unknown({ why }: { why: string }) {
+  const t = useText('sync')
   return (
     <HoverTooltip content={why}>
       <div data-sync-fact="unknown" className="w-fit text-base text-text-3">
-        unknown
+        {t('unknown')}
       </div>
     </HoverTooltip>
   )
@@ -339,6 +349,8 @@ export function TeamOpening({
   /** Why assignment is off while the agenda refreshes or has stopped updating. */
   frozen?: string | null
 }) {
+  const t = useText('sync')
+  const pendingAsks = (count: number) => t('loadingTasks', { count })
   const facts = openingFacts(rows, {
     verdictOf: (it) => verdictOf(it.uuid),
     blockedOf: (it) => blockedOf(it.uuid),
@@ -394,7 +406,7 @@ export function TeamOpening({
     <div ref={opening} data-sync-opening className="@container">
       <p data-sync-sentence className="m-0 mb-5 max-w-[64ch] text-md text-text-1">
         {!counted
-          ? "Qivo shows this meeting's counts once every task it names has arrived."
+          ? t('pendingCounts')
           : syncSentence(facts).map((part, i) =>
               typeof part === 'string' ? (
                 part
@@ -407,7 +419,7 @@ export function TeamOpening({
                     part.tone === 'danger' ? 'text-danger' : 'text-warning',
                   )}
                 >
-                  {part.n}
+                  {syncNumber(part.n)}
                 </b>
               ),
             )}
@@ -417,32 +429,35 @@ export function TeamOpening({
         data-sync-facts
         className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-x-6 gap-y-3 rounded-lg border border-border p-4"
       >
-        <Fact label="Overdue" value={count(facts.overdue)} tone="danger" />
-        <Fact label="Projected to miss" value={count(facts.projected)} tone="danger" />
-        <Fact label="Behind plan" value={count(facts.behind)} tone="warning" />
-        <Fact label="Blocked" value={count(facts.blocked)} />
-        <Fact label="Paused" value={count(facts.paused)} />
+        <Fact label={t('overdue')} value={count(facts.overdue)} tone="danger" />
+        <Fact label={t('projected')} value={count(facts.projected)} tone="danger" />
+        <Fact label={t('behindPlan')} value={count(facts.behind)} tone="warning" />
+        <Fact label={t('blocked')} value={count(facts.blocked)} />
+        <Fact label={t('paused')} value={count(facts.paused)} />
         <div
           data-sync-next-milestone={milestones.next.kind}
           className="min-w-0 [grid-column:span_2] max-[520px]:[grid-column:auto]"
         >
-          <div className="text-sm text-text-2">Next milestone</div>
+          <div className="text-sm text-text-2">{t('nextMilestone')}</div>
           {next ? (
             <>
               <div className="truncate text-base font-semibold text-text-1">{next.name}</div>
               <div className="text-xs text-text-3">
-                {P.projectLabelOf(next.project)}, {P.weekLabel(next.week)}
+                {t('milestoneWeek', {
+                  project: P.projectLabelOf(next.project),
+                  week: P.weekLabel(next.week),
+                })}
               </div>
             </>
           ) : milestones.next.kind === 'none' ? (
-            <div className="text-base text-text-3">None scheduled</div>
+            <div className="text-base text-text-3">{t('noneScheduled')}</div>
           ) : milestones.next.kind === 'loading' ? (
             <div className="text-base text-text-3">
               <span aria-hidden="true">…</span>
-              <span className="sr-only">Loading the next milestone</span>
+              <span className="sr-only">{t('loadingNextMilestone')}</span>
             </div>
           ) : (
-            <Unknown why="Qivo could not read every milestone of these projects." />
+            <Unknown why={t('milestonesUnknown')} />
           )}
         </div>
       </div>
@@ -453,29 +468,27 @@ export function TeamOpening({
           {/* a count only when every week is known, so the list never
               reads as whole while some are left out */}
           <ListHeading
-            title="Near or over capacity"
+            title={t('nearCapacity')}
             count={capacity.unknown === 0 ? busy.length : undefined}
           />
           <div data-sync-capacity className="flex flex-col gap-1.5">
             {busy.map(({ user, figure }) => (
-              <div key={user.id} className="flex min-w-0 items-center gap-2">
+              <div key={user.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <Avatar id={user.id} size={20} />
-                <span className="min-w-0 flex-1 truncate text-sm text-text-1">{user.name}</span>
+                <span className="min-w-16 flex-1 truncate text-sm text-text-1">{user.name}</span>
                 <LoadChip load={{ state: 'ok', figure }} />
               </div>
             ))}
             {capacity.unknown > 0 && (
               <div data-sync-capacity-unknown className="text-sm text-text-3">
-                Load unknown for {capacity.unknown} {capacity.unknown === 1 ? 'person' : 'people'}
+                {t('loadUnknown', { count: capacity.unknown })}
               </div>
             )}
-            {!busy.length && capacity.unknown === 0 && (
-              <Empty>Everyone is under 90% this week</Empty>
-            )}
+            {!busy.length && capacity.unknown === 0 && <Empty>{t('underCapacity')}</Empty>}
           </div>
 
           <div className="mt-6">
-            <ListHeading title="Milestones" />
+            <ListHeading title={t('milestones')} />
           </div>
           <div
             data-sync-milestones
@@ -513,23 +526,23 @@ export function TeamOpening({
                 </div>
               )
             })}
-            {ahead.note === 'empty' && <Empty>No milestones this week or next</Empty>}
-            {ahead.note === 'loading' && <Empty>Loading milestones…</Empty>}
+            {ahead.note === 'empty' && <Empty>{t('noMilestones')}</Empty>}
+            {ahead.note === 'loading' && <Empty>{t('loadingMilestones')}</Empty>}
             {ahead.note && ahead.note !== 'empty' && ahead.note !== 'loading' && (
               <div
                 data-sync-milestones-note={ahead.note}
                 className="flex flex-wrap items-center gap-x-2 text-sm text-text-3"
               >
                 {ahead.note === 'partial'
-                  ? 'Some milestones of this week and next may be missing.'
+                  ? t('partialMilestones')
                   : ahead.note === 'failed'
-                    ? "Couldn't load milestones."
+                    ? t('milestonesFailed')
                     : ahead.note === 'too_many'
-                      ? `${limitSentence(LIMITS.milestoneProjects)} ${TOO_MANY_HINT}`
+                      ? t('fewerProjects', { limit: limitSentence(LIMITS.milestoneProjects) })
                       : ahead.sentence}
                 {ahead.note === 'failed' && (
                   <Button type="button" variant="ghost" size="sm" onClick={milestones.retry}>
-                    Retry
+                    {t('retry')}
                   </Button>
                 )}
               </div>
@@ -541,11 +554,11 @@ export function TeamOpening({
                 className="flex flex-wrap items-center gap-x-2 text-sm text-text-3"
               >
                 {milestones.nextNote.note === 'failed'
-                  ? "Couldn't load the next milestone."
+                  ? t('nextMilestoneFailed')
                   : milestones.nextNote.sentence}
                 {milestones.nextNote.note === 'failed' && (
                   <Button type="button" variant="ghost" size="sm" onClick={milestones.retry}>
-                    Retry
+                    {t('retry')}
                   </Button>
                 )}
               </div>
@@ -554,7 +567,7 @@ export function TeamOpening({
         </div>
 
         <div className="min-w-0">
-          <ListHeading title="Needs an owner" count={counted ? unowned.length : undefined} />
+          <ListHeading title={t('needsOwner')} count={counted ? unowned.length : undefined} />
           {unowned.length ? (
             <div className={cn('mb-6', ASK_LIST)}>
               <DeferredList
@@ -571,11 +584,11 @@ export function TeamOpening({
             </div>
           ) : (
             <div className="mb-6">
-              <Empty>Every task that needs one has an owner</Empty>
+              <Empty>{t('allOwned')}</Empty>
             </div>
           )}
 
-          <ListHeading title="Needs a reviewer" count={counted ? unreviewed.length : undefined} />
+          <ListHeading title={t('needsReviewer')} count={counted ? unreviewed.length : undefined} />
           {unreviewed.length ? (
             <div className={ASK_LIST}>
               <DeferredList
@@ -591,7 +604,7 @@ export function TeamOpening({
               />
             </div>
           ) : (
-            <Empty>Every review has a reviewer</Empty>
+            <Empty>{t('allReviewed')}</Empty>
           )}
         </div>
       </div>

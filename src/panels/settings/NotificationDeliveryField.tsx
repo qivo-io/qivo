@@ -23,28 +23,16 @@ import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { api } from '../../../convex/_generated/api'
 import { SettingsField } from '../../components/settingsPage'
+import { useText } from '../../i18n/text'
 import { useLiveView } from '../../lib/liveView'
 import type { Delivery } from '../../lib/notificationLeader'
 import { canNotify, watchCapability } from '../../lib/notify'
 import { useUpdateBlocker } from '../../lib/updateSafety'
 import { P } from '../../store/planner'
 
-/** The choices, in the order the select lists them. */
-const CHOICES: { value: Delivery; label: string }[] = [
-  { value: 'recent', label: 'Most recently active session' },
-  { value: 'all', label: 'All enabled sessions' },
-]
-
-/** What each choice does, in plain sentences. */
-const HINTS: Record<Delivery, string> = {
-  recent:
-    'Qivo shows desktop alerts only in the browser or desktop app you used last that can show them. When it closes or goes offline, the next one takes over.',
-  all: 'Qivo shows desktop alerts in every browser and desktop app that can show them, once in each.',
-}
-
 /* The sentence of a refused save, as the server words it in a
    ConvexError's data. */
-function refusalText(error: unknown): string {
+function refusalText(error: unknown): string | undefined {
   if (typeof error === 'object' && error !== null && 'data' in error) {
     const { data } = error
     if (typeof data === 'object' && data !== null && 'message' in data) {
@@ -52,29 +40,36 @@ function refusalText(error: unknown): string {
       if (typeof message === 'string' && message) return message
     }
   }
-  return "Notification delivery couldn't be saved. Try again."
 }
 
 /** The line that says whether this browser or desktop app can show alerts,
     which follows canNotify(). */
 function useCapabilityLine(hasSwitch: boolean): string {
+  const t = useText('settings')
   const [can, setCan] = useState(canNotify)
   useEffect(() => {
     setCan(canNotify())
     return watchCapability(setCan)
   }, [])
   if (typeof window !== 'undefined' && window.qivoDesktop) {
-    if (can) return 'This desktop app can show alerts.'
-    return hasSwitch
-      ? 'Show notifications is off in this desktop app.'
-      : "This desktop app can't show alerts."
+    if (can) return t('desktopAlerts')
+    return hasSwitch ? t('desktopAlertsOff') : t('desktopAlertsUnavailable')
   }
-  return can ? 'This browser can show alerts.' : "This browser can't show alerts."
+  return can ? t('browserAlerts') : t('browserAlertsUnavailable')
 }
 
 /** The Notification delivery field, on the server's setting. */
 export function NotificationDeliveryField() {
+  const t = useText('settings')
   const id = useId()
+  const choices: { value: Delivery; label: string }[] = [
+    { value: 'recent', label: t('recentSession') },
+    { value: 'all', label: t('allSessions') },
+  ]
+  const hints: Record<Delivery, string> = {
+    recent: t('recentHint'),
+    all: t('allHint'),
+  }
   const view = useLiveView<{ delivery: Delivery }>(api.notifications.settings, '{}')
   // the last answer, which shows marked as refreshing until the next one
   const [held, setHeld] = useState<Delivery | null>(null)
@@ -101,9 +96,9 @@ export function NotificationDeliveryField() {
     setSaving(delivery)
     try {
       await P.setNotificationDelivery(delivery)
-      window.showToast?.('Notification delivery saved.')
+      window.showToast?.(t('deliverySaved'))
     } catch (failure) {
-      window.showToast?.(refusalText(failure), 'error')
+      window.showToast?.(refusalText(failure) ?? t('deliverySaveFailed'), 'error')
     } finally {
       setSaving(null)
     }
@@ -116,16 +111,16 @@ export function NotificationDeliveryField() {
         data-notification-delivery-state="unavailable"
         className="space-y-2 text-sm"
       >
-        <p className="text-danger">Notification delivery couldn't be loaded.</p>
+        <p className="text-danger">{t('deliveryFailed')}</p>
         <Button type="button" onClick={view.retry}>
-          Try again
+          {t('tryAgain')}
         </Button>
       </div>
     )
   if (shown === null)
     return (
       <p role="status" data-notification-delivery-state="loading" className="text-sm text-text-2">
-        Loading notification delivery…
+        {t('loadingDelivery')}
       </p>
     )
   const hintId = `${id}-hint`
@@ -137,32 +132,29 @@ export function NotificationDeliveryField() {
       aria-busy={refreshing || saving !== null || undefined}
     >
       <SettingsField
-        label="Notification delivery"
+        label={t('notificationDelivery')}
         width={400}
         hint={
           <span id={hintId}>
-            {HINTS[shown]}
+            {hints[shown]}
             <br />
-            This does not turn alerts on.
-            {hasSwitch && ' Turn them on with Show notifications in Settings → Desktop app.'}
-            {!desktop &&
-              ' Turn them on with Enable notifications in Inbox, or with Show notifications in the desktop app.'}
+            {hasSwitch ? t('enableDesktop') : !desktop ? t('enableBrowser') : t('alertsUnchanged')}
           </span>
         }
       >
         <NativeSelect
           value={shown}
           data-notification-delivery={shown}
-          aria-label="Notification delivery"
+          aria-label={t('notificationDelivery')}
           aria-describedby={hintId}
           disabled={saving !== null || refreshing}
           onChange={(e) => {
-            const choice = CHOICES.find((c) => c.value === e.target.value)
+            const choice = choices.find((c) => c.value === e.target.value)
             if (choice) void choose(choice.value)
           }}
-          className="h-control min-w-60 bg-surface-1 font-sans text-base"
+          className="h-control min-w-60 max-w-full bg-surface-1 font-sans text-base"
         >
-          {CHOICES.map((choice) => (
+          {choices.map((choice) => (
             <option key={choice.value} value={choice.value}>
               {choice.label}
             </option>

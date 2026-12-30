@@ -75,9 +75,9 @@ await page.addInitScript(() => {
 })
 
 const back = page.locator('[data-mobile-task-back]')
-const comment = page.locator('[data-mobile-task] [role="textbox"][aria-label="Leave a comment"]')
-const taskActions = page.locator('[aria-label="Task actions"]').first()
-const copyLink = page.locator('[data-slot="popover-content"] button:has-text("Copy link")').first()
+const comment = page.locator('[data-mobile-task] [data-composer] [role="textbox"]')
+const taskActions = page.locator('[data-task-actions]').first()
+const copyLink = page.locator('[data-slot="popover-content"] [data-task-copy-link]').first()
 const newProject = page.locator('[data-modal-shell]')
 const firstRow = page.locator('.inbox-list-scroll [data-message]').first()
 
@@ -237,14 +237,14 @@ try {
     )
     await page.keyboard.type('Keyboard check')
     assert.equal(await comment.textContent(), 'Keyboard check')
-    await page.locator('[data-composer]').getByRole('button', { name: 'Discard changes' }).click()
+    await page.locator('[data-composer] [data-editor-discard]').click()
   })
 
   await check('The window switches to the parent from Details, and Back has focus', async () => {
     await openTask(PHONE, 'subtask')
     await page
       .locator('[data-mobile-task-sections]')
-      .getByRole('radio', { name: 'Details', exact: true })
+      .locator('[role="radio"][data-seg-value="details"]')
       .click()
     const parentRow = page.locator(`[data-related-task="${family.parent.handle}"] button`).first()
     await parentRow.focus()
@@ -302,8 +302,8 @@ try {
 
   await check('The Inbox pane narrows with Message order open, and Back takes focus', async () => {
     await inboxPane()
-    await page.getByRole('button', { name: 'Message order' }).click()
-    const oldest = page.locator('[data-slot="popover-content"] button:has-text("Oldest first")')
+    await page.locator('button[data-inbox-order]').click()
+    const oldest = page.locator('[data-slot="popover-content"] button[data-inbox-sort="oldest"]')
     await oldest.waitFor()
     await oldest.focus()
     await narrow()
@@ -316,7 +316,7 @@ try {
 
   await check('The Inbox pane narrows under New project with its Lead picker open', async () => {
     await inboxPane()
-    await page.locator('aside [aria-label="New project"]').click()
+    await page.locator('aside [data-sidebar-new-project]').click()
     await newProject.waitFor()
     await newProject.locator('[data-project-lead-picker]').click()
     const search = page.locator('[data-lead-picker-search]')
@@ -338,8 +338,8 @@ try {
 
   await check('The Inbox pane narrows under New project with a name typed', async () => {
     await inboxPane()
-    await page.locator('aside [aria-label="New project"]').click()
-    const name = newProject.getByRole('textbox', { name: 'Name', exact: true })
+    await page.locator('aside [data-sidebar-new-project]').click()
+    const name = newProject.locator('input[data-project-name]')
     await name.click()
     await page.keyboard.type('Phone focus')
     await narrow()

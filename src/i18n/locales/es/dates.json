@@ -1,0 +1,17 @@
+{
+  "weekNumber": "S{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} sem.",
+  "today": "Hoy",
+  "yesterday": "Ayer",
+  "todayInSentence": "hoy",
+  "yesterdayInSentence": "ayer",
+  "onDate": "el {{date}}",
+  "tomorrowAt": "Mañana {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "de {{start}} a {{end}}",
+  "noAutoMoves": "No hay tareas bloqueadas que se puedan mover automáticamente",
+  "autoMove_one": "Mover {{count}} tarea bloqueada después de las que la bloquean, incluidas las tareas dependientes",
+  "autoMove_other": "Mover {{count}} tareas bloqueadas después de las que las bloquean, incluidas las tareas dependientes",
+  "autoMove_many": "Mover {{count}} tareas bloqueadas después de las que las bloquean, incluidas las tareas dependientes"
+}

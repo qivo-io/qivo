@@ -31,19 +31,22 @@
    the loaded rows shows, and a search never drops typed text. The kept
    rows are read by id (labels.byIds) while they show, so a label deleted
    here or elsewhere, which no batch lists, leaves them. */
+
 import type { FunctionReturnType } from 'convex/server'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/button'
+import { useText } from '@/i18n/text'
 import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
-import { BY_IDS_MAX, grouped, LIMITS } from '../../../convex/lib/limits'
+import { BY_IDS_MAX, LIMITS } from '../../../convex/lib/limits'
 import { FilterSearch } from '../../components/FilterSearch'
 import { LimitedInput } from '../../components/LimitedField'
 import { Icon, Popover } from '../../components/qivo'
 import { FieldHint, PageTitle, SettingsGroup, SettingsSection } from '../../components/settingsPage'
 import { limitSentence, overLimit } from '../../lib/fieldLimits'
 import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
+import { isSubmitEnter } from '../../lib/isSubmitEnter'
 import { LABEL_COLORS } from '../../lib/labelColors'
 import { useUnsaved } from '../../lib/leaveGuard'
 import { useLiveView } from '../../lib/liveView'
@@ -79,25 +82,17 @@ const labelArgs = (org: string, search: string, at: BatchAt) => ({
   ...(at.through === null ? {} : { through: at.through }),
 })
 
-/** "12 active tasks", or "1 active task". */
-const activeTasks = (n: number) => `${grouped(n)} active task${n === 1 ? '' : 's'}`
-
 /** What the delete window says for a label used by `count` active tasks,
     or by a count the server did not give (null). */
-function labelDeleteSentence(count: number | null): string {
-  const used =
-    count === null
-      ? ''
-      : count === 0
-        ? 'Used by no active tasks. '
-        : `Used by ${activeTasks(count)}. `
-  return `${used}Deleting this label removes it from all tasks, including archived tasks. This cannot be undone.`
+function labelDeleteSentence(
+  count: number | null,
+  t: ReturnType<typeof useText<'projectSettings'>>,
+): string {
+  const warning = t('deleteLabelWarning')
+  if (count === null) return warning
+  const used = count === 0 ? t('labelUnused') : t('labelUsage', { count })
+  return `${used} ${warning}`
 }
-
-/** What New label says beside Add while it checks the typed name, and
-    once the server's answer names a label of that name. */
-const NAME_CHECKING = 'Checking the name…'
-const NAME_TAKEN = 'A label with that name already exists'
 
 /** Where New label's check of a typed name stands: on its way, free (the
     answer's `exact` is null), taken by a label, or failed, when Add stays
@@ -161,7 +156,7 @@ function LabelRow({
   count: number | null | undefined
   counting: boolean
   /** a kept row's note in place of the count */
-  kept: 'Added' | 'Not in this list' | null
+  kept: string | null
   canEdit: boolean
   onUnsaved: (id: string, unsaved: boolean) => void
   /** a rename the page sent, with the name, the name the row showed
@@ -172,6 +167,7 @@ function LabelRow({
   onRecolored: (id: string, color: string, before: string, accepted: Promise<boolean>) => void
   onDelete: (id: string, name: string, color: string) => void
 }) {
+  const t = useText('projectSettings')
   const ready = canEdit
   const draft = useSavedDraft(`${id}:name`, name, TRIMMED, 'label name', !ready)
   useEffect(() => onUnsaved(id, draft.unsaved), [id, draft.unsaved])
@@ -209,8 +205,8 @@ function LabelRow({
               disabled={!ready}
               onClick={toggle}
               data-field-trigger
-              aria-label={`Change color for ${name}`}
-              title={canEdit ? 'Change label color' : undefined}
+              aria-label={t('changeLabelColor', { name })}
+              title={canEdit ? t('changeColor') : undefined}
               className="size-8 disabled:cursor-default"
               variant="ghost"
               size="icon"
@@ -223,7 +219,7 @@ function LabelRow({
           )}
         >
           {(close) => (
-            <fieldset aria-label="Label colors" className="grid grid-cols-5 gap-1 p-2">
+            <fieldset aria-label={t('labelColors')} className="grid grid-cols-5 gap-1 p-2">
               {LABEL_COLORS.map(({ color: option, name: colorName }) => (
                 <Button
                   key={option}
@@ -260,12 +256,12 @@ function LabelRow({
             limit={LIMITS.labelName}
             value={draft.text}
             data-label-name=""
-            aria-label={`Name of label ${name}`}
+            aria-label={t('nameOfLabel', { name })}
             aria-describedby={draft.conflict ? draft.conflictId : undefined}
             onChange={(e) => draft.edit(e.target.value)}
             onBlur={commit}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur()
+              if (isSubmitEnter(e)) e.currentTarget.blur()
               if (e.key === 'Escape') {
                 // rendered before the blur, whose save then finds nothing typed
                 flushSync(draft.discard)
@@ -285,11 +281,11 @@ function LabelRow({
           {kept !== null ? (
             <span data-label-kept="">{kept}</span>
           ) : count !== null && count !== undefined ? (
-            activeTasks(count)
+            t('activeTasks', { count })
           ) : counting ? (
-            'Counting…'
+            t('counting')
           ) : (
-            'Not counted yet'
+            t('notCounted')
           )}
         </span>
         {canEdit && (
@@ -298,8 +294,8 @@ function LabelRow({
             data-delete-label={id}
             variant="ghost"
             size="icon-sm"
-            aria-label={`Delete ${name}`}
-            title="Delete label"
+            aria-label={t('deleteNamed', { name })}
+            title={t('deleteLabel')}
             onClick={() => onDelete(id, name, color)}
           >
             <Icon name="trash" size={16} />
@@ -332,20 +328,21 @@ function LabelDeleteWindow({
   onDelete: () => void
   focusAfterClose: () => HTMLElement | null
 }) {
+  const t = useText('projectSettings')
   return (
     <ModalShell
       icon="warning"
-      title={`Delete “${name}”?`}
+      title={t('confirmLabelDelete', { name })}
       danger
       width={440}
       onClose={onClose}
       onSubmit={onDelete}
       canSubmit
-      submitLabel="Delete"
+      submitLabel={t('delete')}
       focusAfterClose={focusAfterClose}
     >
       <p data-label-delete-sentence="" className="text-base leading-normal text-text-2">
-        {labelDeleteSentence(count)}
+        {labelDeleteSentence(count, t)}
       </p>
     </ModalShell>
   )
@@ -365,13 +362,14 @@ function BatchNote({
   retrying: boolean
   onRetry: () => void
 }) {
+  const t = useText('projectSettings')
   return (
     <div
       role="alert"
       data-labels-batch-note={note}
       className="flex flex-wrap items-center gap-2 px-0.5 py-1 text-sm text-text-2"
     >
-      {note === 'failed' ? "Couldn't load these labels." : 'Qivo could not check part of the list.'}
+      {note === 'failed' ? t('labelBatchFailed') : t('partialList')}
       <Button
         type="button"
         variant="ghost"
@@ -379,7 +377,7 @@ function BatchNote({
         aria-disabled={retrying || undefined}
         onClick={() => !retrying && onRetry()}
       >
-        {retrying ? 'Loading…' : 'Retry'}
+        {retrying ? t('loading') : t('retry')}
       </Button>
     </div>
   )
@@ -391,6 +389,7 @@ const noteClass = '[font-size:var(--fs-sm)] [color:var(--text-2)] [padding:4px_2
    page for organization admins only, the same people the server lets read
    the list with its counts and rename, recolor and delete labels. */
 export function OrgLabelsPage() {
+  const t = useText('projectSettings')
   const admin = P.isAdmin()
   const org = P.homeOrg
   const [text, setText] = useState('')
@@ -573,9 +572,9 @@ export function OrgLabelsPage() {
     name === '' || tooLong
       ? null
       : checked === 'checking'
-        ? NAME_CHECKING
+        ? t('nameChecking')
         : checked === 'taken'
-          ? NAME_TAKEN
+          ? t('nameTaken')
           : null
   const canAdd = name !== '' && !tooLong && !adding && (checked === 'free' || checked === 'failed')
   const addLabel = () => {
@@ -594,7 +593,7 @@ export function OrgLabelsPage() {
       // its chip names it at once on any task
       keepNamed(org, { id: created.id, name: v, color: created.color })
       setMade((s) => toggled(s, created.id, true))
-      window.showToast?.(`Label “${v}” created`)
+      window.showToast?.(t('labelCreated', { name: v }))
       setNewLabel((typed) => (typed.trim() === v ? '' : typed))
     })
   }
@@ -634,7 +633,7 @@ export function OrgLabelsPage() {
     setDeleting((s) => toggled(s, id, true))
     void P.removeLabel(id, { orgId: org, name, color }).then((saved) => {
       if (saved) {
-        window.showToast?.(`Label “${name}” deleted`)
+        window.showToast?.(t('labelDeleted', { name }))
         wrote()
       }
       // a refusal, toasted by the store, brings the row back
@@ -671,11 +670,7 @@ export function OrgLabelsPage() {
           ? 'refreshing'
           : 'ok'
 
-  const row = (
-    id: string,
-    answer: LabelRowAnswer | null,
-    note: 'Added' | 'Not in this list' | null,
-  ) => {
+  const row = (id: string, answer: LabelRowAnswer | null, note: string | null) => {
     const shown = shownLabel(id, answer)
     return (
       <LabelRow
@@ -696,7 +691,7 @@ export function OrgLabelsPage() {
     )
   }
   const items: ReactNode[] = kept.map((id) =>
-    row(id, null, made.has(id) ? 'Added' : 'Not in this list'),
+    row(id, null, made.has(id) ? t('added') : t('notListed')),
   )
   list.batches.forEach((batch, i) => {
     for (const answer of batch.rows)
@@ -716,27 +711,23 @@ export function OrgLabelsPage() {
 
   return (
     <>
-      <PageTitle>Labels</PageTitle>
-      <SettingsSection
-        title="Labels"
-        description="Showing active tasks, archived projects included."
-      >
+      <PageTitle>{t('labels')}</PageTitle>
+      <SettingsSection title={t('labels')} description={t('labelsDescription')}>
         {admin ? (
           <>
             <FilterSearch
               limited
               ref={searchBox}
-              aria-label="Search labels"
+              aria-label={t('searchLabels')}
               data-labels-search=""
-              placeholder="Search labels"
+              placeholder={t('searchLabels')}
               value={text}
               onValue={setText}
               className="mb-2"
             />
             {counting && (
               <p data-labels-counting="" className={cn(noteClass, 'mb-1')}>
-                Qivo is counting how many tasks use each label. The counts show when it has
-                finished.
+                {t('labelCounting')}
               </p>
             )}
             <div
@@ -760,25 +751,26 @@ export function OrgLabelsPage() {
             </div>
           </>
         ) : (
-          <FieldHint>Only organization admins can manage labels.</FieldHint>
+          <FieldHint>{t('labelsAdmin')}</FieldHint>
         )}
         {admin && (
-          <SettingsGroup legend="New label">
+          <SettingsGroup legend={t('newLabel')}>
             <div className="[display:flex] [gap:8px]">
               <LimitedInput
                 limit={LIMITS.labelName}
                 value={newLabel}
+                data-new-label-name
                 onChange={(e) => setNewLabel(e.target.value)}
-                placeholder="New label name"
+                placeholder={t('newLabelName')}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') addLabel()
+                  if (isSubmitEnter(e)) addLabel()
                 }}
                 wrapperClassName="[flex:1]"
                 className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
               />
               <Button type="button" data-label-add="" disabled={!canAdd} onClick={addLabel}>
                 <Icon name="plus" size={16} />
-                Add label
+                {t('addLabel')}
               </Button>
             </div>
             {/* said beside Add, not only in a disabled button's title,
@@ -834,6 +826,7 @@ function EndLine({
   onMore: () => void
   onRetry: () => void
 }) {
+  const t = useText('projectSettings')
   const line = (text: string, status = false) => (
     <p data-labels-end={end} role={status ? 'status' : undefined} className={noteClass}>
       {text}
@@ -843,9 +836,9 @@ function EndLine({
     case 'too_long':
       return line(limitSentence(LIMITS.search))
     case 'loading':
-      return line('Loading labels…', true)
+      return line(t('loadingLabels'), true)
     case 'held':
-      return line('The label list is not ready yet. Try again in a few minutes.')
+      return line(t('labelsNotReady'))
     case 'failed':
       return (
         <div
@@ -853,23 +846,19 @@ function EndLine({
           data-labels-end={end}
           className="flex flex-wrap items-center gap-2 px-0.5 py-1 text-sm text-danger"
         >
-          {none || first ? "Couldn't load labels." : "Couldn't load more labels."}
+          {none || first ? t('labelsFailed') : t('moreLabelsFailed')}
           <Button type="button" variant="ghost" className="h-control-sm text-sm" onClick={onRetry}>
-            Retry
+            {t('retry')}
           </Button>
         </div>
       )
     case 'full':
-      return line('Search to find more labels.')
+      return line(t('searchMoreLabels'))
     case 'more':
       return (
         <div data-labels-end={end} className="flex flex-col items-start gap-1">
           {stopped && (
-            <p className={noteClass}>
-              {none
-                ? 'Qivo checked part of the list and found no matches there. Load more continues.'
-                : 'Qivo checked part of the list. Load more continues.'}
-            </p>
+            <p className={noteClass}>{none ? t('partialNoMatches') : t('partialLoadMore')}</p>
           )}
           <Button
             type="button"
@@ -879,16 +868,16 @@ function EndLine({
             onClick={onMore}
             className="h-control-sm text-sm"
           >
-            {loading ? 'Loading…' : 'Load more'}
+            {loading ? t('loading') : t('loadMore')}
           </Button>
         </div>
       )
     case 'partial':
       return null
     case 'none':
-      return line('No labels match.')
+      return line(t('noLabelsMatch'))
     case 'end':
-      return shown || searching ? null : line('No labels yet.')
+      return shown || searching ? null : line(t('noLabels'))
   }
 }
 

@@ -1,6 +1,7 @@
 import React, { useId, useMemo } from 'react'
 import { Input } from '@/components/ui/input'
 import { ISSUE_PREFIX, parseIssueRef } from '../../convex/lib/taskRefs'
+import { useText } from '../i18n/text'
 import { useAppearance } from '../lib/appearanceContext'
 import type { MdBlock, MdInline, MdList } from '../lib/md'
 import { parseMdWithChecks, sanitizeHref } from '../lib/md'
@@ -121,12 +122,13 @@ function linkedText(text: string, links?: TaskLinks) {
 /* Preserve the source and alt text on the wrapper so a copied image pastes
    into an editor even while the viewer is showing a placeholder. */
 function MdImage({ alt, src }: { alt: string; src: string }) {
+  const t = useText('editor')
   const attId = src.startsWith('att:') ? src.slice(4) : null
   if (src.startsWith('uploading:')) {
     return (
       <span className="mdimgph">
         <Icon name="paperclip" size={13} />
-        Uploading file
+        {t('uploadingFile')}
       </span>
     )
   }
@@ -222,13 +224,14 @@ function Inlines({ nodes, links }: { nodes: MdInline[]; links?: TaskLinks }) {
 }
 
 function CodeBlock({ text, language }: Extract<MdBlock, { t: 'codeblock' }>) {
+  const t = useText('editor')
   const { preferences } = useAppearance()
   const lines = text.split('\n').length
   return (
     <details className="md-code" open={preferences?.collapse_code_blocks === false}>
       <summary>
-        Code{language && ` (${language})`}
-        <span className="ml-2 text-text-2">{lines === 1 ? '1 line' : `${lines} lines`}</span>
+        {language ? t('codeLanguage', { language }) : t('code')}
+        <span className="ml-2 text-text-2">{t('lines', { count: lines })}</span>
       </summary>
       <pre>
         <code className={language ? `language-${language}` : undefined}>{text}</code>
@@ -238,6 +241,7 @@ function CodeBlock({ text, language }: Extract<MdBlock, { t: 'codeblock' }>) {
 }
 
 function Table({ block, links }: { block: Extract<MdBlock, { t: 'table' }>; links: TaskLinks }) {
+  const t = useText('editor')
   const [header, ...body] = block.rows
   const cells = (row: MdInline[][], Cell: 'th' | 'td') =>
     row.map((nodes, col) => (
@@ -253,7 +257,7 @@ function Table({ block, links }: { block: Extract<MdBlock, { t: 'table' }>; link
   return (
     <section
       className="tableWrapper"
-      aria-label="Table"
+      aria-label={t('table')}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a wide table must scroll by keyboard
       tabIndex={0}
     >
@@ -273,6 +277,7 @@ function Table({ block, links }: { block: Extract<MdBlock, { t: 'table' }>; link
 }
 
 function Markdown({ text, onEdit, onChecklistChange, ...links }: MarkdownProps) {
+  const t = useText('editor')
   const id = useId()
   const { blocks, offsets } = useMemo(() => parseMdWithChecks(text), [text])
   const inline = (nodes: MdInline[]) => <Inlines nodes={nodes} links={links} />
@@ -304,7 +309,9 @@ function Markdown({ text, onEdit, onChecklistChange, ...links }: MarkdownProps) 
             type="checkbox"
             checked={item.checked}
             aria-labelledby={item.children.length ? label : undefined}
-            aria-label={item.children.length ? undefined : `Checklist item ${i + 1}`}
+            aria-label={
+              item.children.length ? undefined : t('numberedChecklistItem', { number: i + 1 })
+            }
             disabled={!onChecklistChange}
             onChange={(event) => toggle(offset, event.currentTarget.checked)}
           />
@@ -341,7 +348,7 @@ function Markdown({ text, onEdit, onChecklistChange, ...links }: MarkdownProps) 
       case 'details':
         return (
           <details>
-            <summary>{b.summary.length ? inline(b.summary) : 'Details'}</summary>
+            <summary>{b.summary.length ? inline(b.summary) : t('details')}</summary>
             <div data-type="detailsContent">{renderBlocks(b.blocks)}</div>
           </details>
         )

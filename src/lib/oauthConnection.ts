@@ -1,3 +1,7 @@
+import { createElement, Fragment, type ReactNode } from 'react'
+import { messages } from '../i18n/text'
+
+const t = messages('access')
 const OAUTH_CONNECT_PATH = '/app/~/connect'
 
 /** Preserve the provider-signed request through login without carrying the
@@ -24,9 +28,7 @@ export function oauthConnectRequest(url: URL): { oauthQuery: string; returnURL: 
  * organization), else a general one. */
 export function consentFailure(error: object | null | undefined): string {
   const description = error && 'error_description' in error ? error.error_description : undefined
-  return typeof description === 'string' && description.trim()
-    ? description
-    : 'Could not complete this connection. Return to your app and try again.'
+  return typeof description === 'string' && description.trim() ? description : t('connectionFailed')
 }
 
 export function connectionScopes(requested: readonly string[], allowChanges: boolean): string[] {
@@ -53,8 +55,13 @@ export function oauthNeedsLogin(
 }
 
 export function connectionScopeLabel(scope: string): string {
-  if (scope === 'qivo:read') return 'Read tasks, projects and planning you can access.'
-  if (scope === 'qivo:write') return 'Make changes allowed by your Qivo permissions.'
-  if (scope === 'offline_access') return 'Renew access automatically.'
+  if (scope === 'qivo:read') return t('readScope')
+  if (scope === 'qivo:write') return t('writeScope')
+  if (scope === 'offline_access') return t('renewScope')
   return scope
+}
+
+export function connectionDetail(message: (slot: string) => string, detail: ReactNode) {
+  const [before, after] = message('\uFFFC').split('\uFFFC')
+  return createElement(Fragment, null, before, detail, after)
 }

@@ -53,6 +53,7 @@ import { signInRequirement } from './lib/signInPolicy'
 import { audit } from './model/admin'
 import { newUuid } from './model/orgs'
 import { assertNameShape, cleanName, organizationSeat } from './model/people'
+import { clearPreferences } from './model/preferences'
 import { forgetSignIns } from './model/usage'
 
 /* Web Crypto exists in the Convex isolate; convex/tsconfig's lib is ESNext
@@ -565,7 +566,7 @@ export const insertBreakGlass = internalMutation({
  * none). That covers its accounts and the MCP OAuth provider's consents in
  * the same transaction, and its sessions, OAuth access and refresh tokens
  * and roadmap undo receipts in bounded steps (purgeLoginTokens). The app side
- * also loses the login's appearance settings and custom backgrounds, which
+ * also loses the login's preferences, appearance settings and custom backgrounds, which
  * only that login could use, and its notification setting, session rows and
  * delivery records (notifications.ts forgetLogin), whose session rows go
  * there because the session purge here runs no session delete trigger.
@@ -574,6 +575,7 @@ export const insertBreakGlass = internalMutation({
  * client registered while the login was signed in keeps its row, because
  * other logins may hold grants through the same client. */
 async function removeAuthUserRows(ctx: MutationCtx, userId: string): Promise<void> {
+  await clearPreferences(ctx, userId)
   await ctx.runMutation(internal.appearance.clearForDeletedLogin, { auth_user_id: userId })
   await ctx.runMutation(internal.notifications.forgetLogin, { auth_user_id: userId })
   await forgetSignIns(ctx, userId)

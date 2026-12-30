@@ -1,3 +1,7 @@
+import { messages } from '../i18n/text'
+
+const t = messages('helpers')
+
 /* Backlog visibility affects the server's row limit, so the server and
    the timeline apply it together. Only the app hides Done rows. */
 export { isRoadmapTaskVisible } from '../../convex/lib/roadmapVisibility'
@@ -5,8 +9,7 @@ export { isRoadmapTaskVisible } from '../../convex/lib/roadmapVisibility'
 export const hidesBacklog = (preferences: { roadmap_hide_backlog?: boolean } | null | undefined) =>
   preferences?.roadmap_hide_backlog !== false
 
-export const BACKLOG_HIDDEN =
-  'Backlog tasks are hidden. To show them, turn off Hide Backlog in Roadmap in Settings → Preferences → Appearance.'
+export const BACKLOG_HIDDEN = () => t('backlogHidden')
 
 /** Whether task `it`, one without subtasks, has nothing to plan on the
     Roadmap, as it is Done without both dates, which the Roadmap's status
@@ -19,7 +22,7 @@ export const doneWithoutDates = (it: {
 
 /** Why Plan on roadmap cannot plan such a task (doneWithoutDates), as its
     button's title and the Roadmap's note say. */
-export const DONE_WITHOUT_DATES = 'A Done task without dates has nothing to plan on the Roadmap.'
+export const DONE_WITHOUT_DATES = () => t('doneWithoutDates')
 
 /** Whether the Roadmap gives Done tasks no row for the account whose
     appearance is `preferences` (Hide Done in Roadmap): on unless the
@@ -55,5 +58,4 @@ export function withoutDone<T>(
   return { shown, hidden }
 }
 
-export const TURN_OFF_HIDE_DONE =
-  'turn off Hide Done in Roadmap in Settings → Preferences → Appearance'
+export const TURN_OFF_HIDE_DONE = () => t('turnOffHideDone')

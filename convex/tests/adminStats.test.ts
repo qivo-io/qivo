@@ -311,6 +311,7 @@ describe('listOrgs', () => {
         name: 'Testbed Labs',
         created_at: NOW,
         plan: 'team',
+        is_free: false,
         seats: 5,
         renewal_date: null,
         member_count: 4, // admin, user, viewer and the agent
@@ -327,6 +328,7 @@ describe('listOrgs', () => {
         name: 'Other',
         created_at: '2026-02-01T00:00:00.000Z',
         plan: null,
+        is_free: false,
         seats: null,
         renewal_date: null,
         member_count: 1,
@@ -338,6 +340,21 @@ describe('listOrgs', () => {
         last_activity: '2026-03-02T09:00:00.000Z',
         approx_bytes: other.bytes,
       },
+    ])
+  })
+
+  it('identifies Free by the assigned plan while preserving a custom plan name', async () => {
+    const t = newT()
+    const f = await consoleFixture(t)
+    const asOp = await operator(t)
+    await t.run(async (ctx) => {
+      await ctx.db.patch(f.org._id, { billing: { plan: 'Gratis', seats: 5, renewal_date: null } })
+    })
+    await asOp.mutation(api.adminBilling.assignPlan, { org_id: f.otherOrg.id, plan_id: 'free' })
+    const rows = await asOp.action(api.adminStats.listOrgs, {})
+    expect(rows.map(({ plan, is_free }) => ({ plan, is_free }))).toEqual([
+      { plan: 'Gratis', is_free: false },
+      { plan: 'Free', is_free: true },
     ])
   })
 

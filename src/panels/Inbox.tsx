@@ -53,6 +53,7 @@ import {
   Seg,
 } from '../components/qivo'
 import { useHolds } from '../components/useHolds'
+import { messages, useText } from '../i18n/text'
 import { useAppearance } from '../lib/appearanceContext'
 import { fmtDateTime } from '../lib/dates'
 import { closeOrAsk, typesText } from '../lib/discardQuestion'
@@ -70,7 +71,6 @@ import {
   KIND_LABELS,
   maySnooze,
   notReadyLine,
-  UNCHECKED_LINE,
 } from '../lib/inboxPage'
 import { UnsentScopeContext, useUnsentScope } from '../lib/leaveGuard'
 import { useLiveView } from '../lib/liveView'
@@ -103,14 +103,20 @@ import { type InboxChoices, InboxToolbar } from './InboxToolbar'
 import { IssueDetail } from './IssueDetail'
 import { useTaskKey } from './taskKey'
 
+const inboxText = messages('inbox')
+
 /* Spec'd age form: hours up to 24 h, then days (minutes only under an hour —
    "0h" would read as broken). */
+function shortDuration(minutes: number): string {
+  if (minutes < 1) return inboxText('now')
+  if (minutes < 60) return inboxText('minutesShort', { value: minutes })
+  if (minutes < 1440) return inboxText('hoursShort', { value: Math.floor(minutes / 60) })
+  return inboxText('daysShort', { value: Math.floor(minutes / 1440) })
+}
+
 function fmtMsgAge(ts: number): string {
   const m = Math.max(0, Math.round((Date.now() - ts) / 60000))
-  if (m < 60) return m < 1 ? 'now' : `${m}m`
-  const h = Math.floor(m / 60)
-  if (h < 24) return `${h}h`
-  return `${Math.floor(h / 24)}d`
+  return shortDuration(m)
 }
 
 /* One row of the menu's Snooze section: a unit, its stepper and its own
@@ -129,25 +135,32 @@ function SnoozeRow({
   onCount: (n: number) => void
   onSnooze: (until: string) => void
 }) {
+  const t = useText('inbox')
   // oxlint-disable-next-line react/purity -- the picker shows when a snooze from now would end
   const until = new Date(Date.now() + count * SNOOZE_UNIT_MS[unit])
   const max = snoozeStepMax(unit)
+  const controls = {
+    hours: { fewer: 'fewerHours', more: 'moreHours', snooze: 'snoozeHours' },
+    days: { fewer: 'fewerDays', more: 'moreDays', snooze: 'snoozeDays' },
+    weeks: { fewer: 'fewerWeeks', more: 'moreWeeks', snooze: 'snoozeWeeks' },
+  } as const
   const stepClass =
     'inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface-1 text-text-1 hover:border-border-strong hover:bg-hover disabled:cursor-default disabled:opacity-55 disabled:hover:border-border disabled:hover:bg-surface-1'
   return (
     <div
       data-msg-snooze-row={unit}
-      className="flex min-h-8 items-center gap-2 px-2 py-1 text-base text-text-1"
+      className="flex min-h-8 flex-wrap items-center gap-2 px-2 py-1 text-base text-text-1"
     >
       <Icon name="clockFading" size={13} />
-      {unit.charAt(0).toUpperCase() + unit.slice(1)}
+      {t(unit)}
       <div className="[flex:1]" />
       <Button
         type="button"
         variant="unstyled"
         className={stepClass}
         data-control-fill
-        aria-label={`Fewer ${unit}`}
+        data-msg-snooze-step="fewer"
+        aria-label={t(controls[unit].fewer)}
         disabled={count <= 1}
         onClick={() => onCount(Math.max(1, count - 1))}
       >
@@ -165,7 +178,8 @@ function SnoozeRow({
         variant="unstyled"
         className={stepClass}
         data-control-fill
-        aria-label={`More ${unit}`}
+        data-msg-snooze-step="more"
+        aria-label={t(controls[unit].more)}
         disabled={count >= max}
         onClick={() => onCount(Math.min(max, count + 1))}
       >
@@ -177,11 +191,11 @@ function SnoozeRow({
         data-msg-snooze-go
         data-control-fill
         className="ml-1 inline-flex h-6 shrink-0 items-center rounded-md border border-border bg-surface-1 px-2 text-sm text-text-1 hover:border-border-strong hover:bg-hover"
-        title={`Until ${fmtDateTime(until)}`}
-        aria-label={`Snooze ${count} ${count === 1 ? unit.slice(0, -1) : unit}`}
+        title={t('until', { time: fmtDateTime(until) })}
+        aria-label={t(controls[unit].snooze, { count })}
         onClick={() => onSnooze(until.toISOString())}
       >
-        Snooze
+        {t('snooze')}
       </Button>
     </div>
   )
@@ -198,10 +212,7 @@ const KIND_ICONS: Record<string, string> = {
 
 /** The line an inbox row shows when the server's item cap deleted `n` of
     its earlier unread updates. */
-const droppedLine = (n: number) =>
-  n === 1
-    ? '1 earlier update on this task is not listed'
-    : `${n.toLocaleString('en-US')} earlier updates on this task are not listed`
+const droppedLine = (count: number) => inboxText('dropped', { count })
 
 const INITIAL_CHOICES: InboxChoices = {
   unread: false,
@@ -220,10 +231,7 @@ const SLEEPING = {
 
 function remaining(until: number, now: number) {
   const minutes = Math.ceil((until - now) / 60000)
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${minutes}m`
-  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`
-  return `${Math.floor(minutes / 1440)}d`
+  return shortDuration(minutes)
 }
 
 function MessageRow({
@@ -243,6 +251,7 @@ function MessageRow({
   onSelect: (row: InboxRowVM) => void
   onMenu: (e: React.MouseEvent, row: InboxRowVM) => void
 }) {
+  const t = useText('inbox')
   const snoozed = row.snoozedUntil !== null
   const Kind = { comment: MessageSquare, mention: AtSign, change: History }[row.kind]
   const places = row.parent ? [row.parent, row.project] : [row.project]
@@ -291,7 +300,7 @@ function MessageRow({
               line below shows the newest of them; the rest are listed when you
               open it. One alone needs no number — the dot already says it. */}
             {reminderAt === undefined && row.unreadCount > 1 && (
-              <HoverTooltip content={`${row.unreadCount} new updates`}>
+              <HoverTooltip content={t('updates', { count: row.unreadCount })}>
                 <span
                   tabIndex={-1}
                   data-msg-count
@@ -303,7 +312,9 @@ function MessageRow({
             )}
             {/* a sleeping row says when it returns instead of how old it is */}
             {row.snoozedUntil !== null ? (
-              <HoverTooltip content={`Returns ${fmtDateTime(new Date(row.snoozedUntil))}`}>
+              <HoverTooltip
+                content={t('returns', { time: fmtDateTime(new Date(row.snoozedUntil)) })}
+              >
                 <span
                   tabIndex={-1}
                   data-msg-until
@@ -323,7 +334,7 @@ function MessageRow({
                 </span>
               </HoverTooltip>
             ) : (
-              <HoverTooltip content={new Date(row.ts).toLocaleString()}>
+              <HoverTooltip content={fmtDateTime(new Date(row.ts))}>
                 <span
                   tabIndex={-1}
                   data-msg-age
@@ -400,7 +411,7 @@ function MessageRow({
         variant="ghost"
         size="icon"
         className="inbox-message-actions"
-        aria-label={`Message actions: ${row.title}`}
+        aria-label={t('messageActions', { title: row.title })}
         onClick={(e) => onMenu(e, row)}
       >
         <Icon name="more" size={16} />
@@ -446,7 +457,7 @@ type RowMenu = {
 const rowTask = (row: InboxRowVM): string => P.openTask(row.uuid, row.org, row.num)
 
 /** The organization `org` as the notes name it. */
-const orgName = (org: string) => P.orgs.find((o) => o.id === org)?.name ?? 'an organization'
+const orgName = (org: string) => P.orgs.find((o) => o.id === org)?.name ?? inboxText('unknownOrg')
 
 function usePageScroll(starts: readonly (string | null)[]) {
   const list = useRef<HTMLDivElement>(null)
@@ -500,6 +511,7 @@ function useInboxRows({ rows, current }: InboxList, other: InboxList) {
 }
 
 export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadmap }) {
+  const t = useText('inbox')
   const mobile = useMobile()
   const searchRef = useRef<HTMLInputElement>(null)
   const actionsRef = useRef<HTMLButtonElement>(null)
@@ -608,7 +620,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
       )
   const sleeping = useInboxRows(reminders, page).filter((row) => row.snoozedUntil !== null)
   const reminderCount = reminders.hasPrevious
-    ? `Page ${reminders.starts.length}`
+    ? t('page', { page: reminders.starts.length })
     : !reminders.answer
       ? '…'
       : reminders.hasNext ||
@@ -668,7 +680,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     filtered,
     empty:
       !mobile && (reminders.hasPrevious || !reminders.answer || maySnooze(reminders.answer))
-        ? 'No messages to show. Check Snoozed below.'
+        ? t('checkSnoozed')
         : emptyLine({
             snoozed: asksSnoozed && snoozedMay,
             hint: noProject ? noProjectsHint() : null,
@@ -682,7 +694,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
       ? []
       : [
           { key: 'not-ready', text: notReadyLine(page.answer, orgName) },
-          { key: 'unchecked', text: page.answer?.unchecked ? UNCHECKED_LINE : null },
+          { key: 'unchecked', text: page.answer?.unchecked ? t('unchecked') : null },
         ].filter((note) => note.text !== null)
   // the empty sentences take focus when a phone's list lost its last row
   // (focusRowAfter)
@@ -711,19 +723,13 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
       className="inbox-page-fold [padding:4px_10px_10px] outline-none"
     >
       {filtersFailed && !hasChoices ? null : noKinds ? (
-        <p className="text-sm text-text-2">
-          Turn on Mentions, Changes or Comment to see notifications.
-        </p>
+        <p className="text-sm text-text-2">{t('noKinds')}</p>
       ) : (
         <PageFold
           page={page}
           end={foldEnd}
           hook="inbox-page"
-          words={
-            wakePending
-              ? { ...words, failed: "Couldn't refresh. Unsnoozed notifications may be missing." }
-              : words
-          }
+          words={wakePending ? { ...words, failed: t('refreshFailed') } : words}
           held={(answer) => heldLine(answer, orgName)}
           tooLong={tooLong}
           focus={move}
@@ -770,7 +776,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     <TooltipProvider>
       <fieldset
         className="inbox-bulk-actions m-0 ml-auto flex min-w-0 items-center gap-2 border-0 p-0"
-        aria-label="Inbox actions"
+        aria-label={t('inboxActions')}
       >
         <Tooltip>
           <TooltipTrigger asChild>
@@ -779,7 +785,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                 type="button"
                 size="icon"
                 data-inbox-mark-all-read
-                aria-label="Mark all as read"
+                aria-label={t('readAll')}
                 aria-busy={bulkRuns && bulk?.action === 'read'}
                 disabled={bulkRuns || !hasUnreadMessages}
                 onClick={() => runBulkAction('read')}
@@ -788,7 +794,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
               </Button>
             </span>
           </TooltipTrigger>
-          <TooltipContent>Mark all as read</TooltipContent>
+          <TooltipContent>{t('readAll')}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -797,7 +803,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                 type="button"
                 size="icon"
                 data-inbox-remove-read
-                aria-label="Remove all read notifications"
+                aria-label={t('removeAll')}
                 aria-busy={bulkRuns && bulk?.action === 'remove'}
                 disabled={bulkRuns || !hasReadMessages}
                 onClick={() => runBulkAction('remove')}
@@ -806,7 +812,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
               </Button>
             </span>
           </TooltipTrigger>
-          <TooltipContent>Remove all read notifications</TooltipContent>
+          <TooltipContent>{t('removeAll')}</TooltipContent>
         </Tooltip>
       </fieldset>
     </TooltipProvider>
@@ -1115,7 +1121,10 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
       <section data-inbox-list className="inbox-message-list">
         {mobile && (
           <div className="inbox-list-controls [padding:20px_20px_0] [flex-shrink:0]">
-            <fieldset className="inbox-mobile-filters m-0 border-0 p-0" aria-label="Inbox messages">
+            <fieldset
+              className="inbox-mobile-filters m-0 border-0 p-0"
+              aria-label={t('inboxMessages')}
+            >
               <Seg
                 menu
                 fit
@@ -1133,23 +1142,23 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                   setKinds(value === 'mentions' ? ['mention'] : [])
                 }}
                 options={[
-                  { value: 'unread', label: 'Unread' },
-                  { value: 'mentions', label: 'Mentions' },
-                  { value: 'all', label: 'All' },
+                  { value: 'unread', label: t('unread') },
+                  { value: 'mentions', label: t('mention') },
+                  { value: 'all', label: t('all') },
                 ]}
               />
             </fieldset>
             <div className="inbox-options-row flex flex-wrap items-center gap-2 mb-2">
               <Popover
                 width={240}
-                button={(t) => (
+                button={(toggle) => (
                   <Button
                     type="button"
                     data-inbox-filter
-                    aria-label="Inbox filters and order"
+                    aria-label={t('filtersOrder')}
                     variant="quiet"
                     data-on={filterCount ? '' : undefined}
-                    onClick={t}
+                    onClick={toggle}
                     className="menu-control h-control w-16"
                   >
                     <Icon name="filter" size={16} />
@@ -1159,16 +1168,24 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
               >
                 {(close) => (
                   <>
-                    <MenuItem active={sort === 'new'} onClick={() => setSort('new')}>
-                      Newest first
+                    <MenuItem
+                      data-inbox-sort="newest"
+                      active={sort === 'new'}
+                      onClick={() => setSort('new')}
+                    >
+                      {t('newest')}
                     </MenuItem>
-                    <MenuItem active={sort === 'old'} onClick={() => setSort('old')}>
-                      Oldest first
+                    <MenuItem
+                      data-inbox-sort="oldest"
+                      active={sort === 'old'}
+                      onClick={() => setSort('old')}
+                    >
+                      {t('oldest')}
                     </MenuItem>
                     <MenuDivider />
                     <MenuItem active={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>
                       <Icon name="dot" size={13} />
-                      Unread
+                      {t('unread')}
                     </MenuItem>
                     <MenuItem
                       data-inbox-show-snoozed
@@ -1176,11 +1193,16 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                       onClick={() => setShowSnoozed((v) => !v)}
                     >
                       <Icon name="clockFading" size={13} />
-                      Show snoozed
+                      <span className="whitespace-normal">{t('showSnoozed')}</span>
                     </MenuItem>
                     <MenuDivider />
                     {(Object.keys(KIND_LABELS) as InboxKind[]).map((k) => (
-                      <MenuItem key={k} active={kinds.includes(k)} onClick={() => toggleKind(k)}>
+                      <MenuItem
+                        key={k}
+                        data-inbox-kind={k}
+                        active={kinds.includes(k)}
+                        onClick={() => toggleKind(k)}
+                      >
                         <Icon name={KIND_ICONS[k]} size={13} />
                         {KIND_LABELS[k]}
                       </MenuItem>
@@ -1196,7 +1218,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                           }}
                         >
                           <Icon name="bell" size={16} />
-                          Enable notifications
+                          <span className="whitespace-normal">{t('enable')}</span>
                         </MenuItem>
                       </>
                     )}
@@ -1232,7 +1254,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
         {!mobile && bulkProgress}
         {filtersFailed && (
           <div className="flex items-center justify-between gap-2 px-4 pt-3 text-sm" role="status">
-            Couldn't load your Inbox filters.
+            {t('filterFailed')}
             <Button
               type="button"
               variant="quiet"
@@ -1241,14 +1263,16 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                 appearance.retryPreferences()
               }}
             >
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         )}
         {bulk?.state === 'undo' && (
-          <div ref={undoRef} className="inbox-undo flex items-center gap-2" role="status">
+          <div ref={undoRef} className="inbox-undo flex flex-wrap items-center gap-2" role="status">
             <span className="flex-1">
-              {bulk.action === 'read' ? 'Marking as read' : 'Removing'} · {bulk.displayed}
+              {t(bulk.action === 'read' ? 'undoRead' : 'undoRemove', {
+                total: bulk.displayed ?? '',
+              })}
             </span>
             <Button
               type="button"
@@ -1259,7 +1283,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                 actionsRef.current?.focus()
               }}
             >
-              Undo
+              {t('undo')}
             </Button>
             <Button
               type="button"
@@ -1270,7 +1294,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                 actionsRef.current?.focus()
               }}
             >
-              Save now
+              {t('saveNow')}
             </Button>
           </div>
         )}
@@ -1332,7 +1356,8 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                 setExpanded(!expanded)
               }}
             >
-              Snoozed<span className="ml-auto tabular-nums">{reminderCount}</span>
+              {t('snoozed')}
+              <span className="ml-auto tabular-nums">{reminderCount}</span>
               {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             </Button>
             {expanded && (
@@ -1342,7 +1367,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                     {reminders.answer.not_ready.length > 0 && (
                       <p>{notReadyLine(reminders.answer, orgName)}</p>
                     )}
-                    {reminders.answer.unchecked && <p>{UNCHECKED_LINE}</p>}
+                    {reminders.answer.unchecked && <p>{t('unchecked')}</p>}
                   </>
                 )}
                 {sleeping.map((row) => (
@@ -1365,7 +1390,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                     order: 'newest',
                     search: false,
                     filtered: false,
-                    empty: 'No snoozed notifications.',
+                    empty: t('noSnoozed'),
                     timeOf: (iso) => fmtDateTime(new Date(iso)),
                   })}
                   held={(answer) => heldLine(answer, orgName)}
@@ -1395,7 +1420,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
             key={paneKey}
             issueId={paneId}
             onClose={closeTask}
-            closeLabel="Back to inbox"
+            closeLabel={t('backInbox')}
             onOpen={showTask}
             onPlanOnRoadmap={onPlanOnRoadmap}
             onPopOut={popOut}
@@ -1405,7 +1430,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
         ) : (
           <PaneNote>
             <Icon name="mail" size={26} color="var(--text-3)" className="[margin:0_auto_8px]" />
-            <div>No message selected.</div>
+            <div>{t('noSelection')}</div>
           </PaneNote>
         )}
       </div>
@@ -1438,7 +1463,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                     }
                   >
                     <Icon name="board" size={13} />
-                    {OPEN_TASK_ON_BOARD}
+                    <span className="whitespace-normal">{OPEN_TASK_ON_BOARD()}</span>
                   </MenuItem>
                 )}
                 <MenuItem
@@ -1452,7 +1477,9 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                   }
                 >
                   <Icon name={menuRow.read ? 'dot' : 'check'} size={13} />
-                  {menuRow.read ? 'Mark as unread' : 'Mark as read'}
+                  <span className="whitespace-normal">
+                    {menuRow.read ? t('markUnread') : t('markRead')}
+                  </span>
                 </MenuItem>
                 <MenuItem
                   data-msg-menu-remove
@@ -1464,7 +1491,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                   }
                 >
                   <Icon name="trash" size={13} />
-                  Remove notification
+                  <span className="whitespace-normal">{t('removeNotification')}</span>
                 </MenuItem>
                 {mobile && <MenuDivider />}
               </>
@@ -1477,7 +1504,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                   onClick={() => runBulkAction('read')}
                 >
                   <CheckCheck size={16} strokeWidth={1.75} aria-hidden="true" />
-                  Mark all as read
+                  <span className="whitespace-normal">{t('readAll')}</span>
                 </MenuItem>
                 <MenuItem
                   data-msg-menu-remove-read
@@ -1485,7 +1512,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                   onClick={() => runBulkAction('remove')}
                 >
                   <ListX size={16} strokeWidth={1.75} aria-hidden="true" />
-                  Remove all read notifications
+                  <span className="whitespace-normal">{t('removeAll')}</span>
                 </MenuItem>
               </>
             )}
@@ -1498,7 +1525,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                   data-msg-menu-snooze
                   className="[font-size:var(--fs-xs)] [color:var(--text-2)] [padding:6px_8px_2px]"
                 >
-                  Snooze
+                  {t('snooze')}
                 </div>
                 {menuRow.snoozedUntil !== null ? (
                   <MenuItem
@@ -1510,10 +1537,10 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                     }
                   >
                     <Icon name="rotateCcw" size={13} />
-                    Unsnooze
+                    <span className="whitespace-normal">{t('unsnooze')}</span>
                     <div className="[flex:1]" />
                     <span className="[font-size:var(--fs-xs)] [color:var(--text-2)] !font-mono">
-                      until {fmtSnoozeUntil(menuRow.snoozedUntil)}
+                      {t('snoozedUntil', { time: fmtSnoozeUntil(menuRow.snoozedUntil) })}
                     </span>
                   </MenuItem>
                 ) : (
@@ -1572,19 +1599,20 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
             }}
           >
             <AlertDialogHeader>
-              <AlertDialogTitle>Keep Qivo open</AlertDialogTitle>
+              <AlertDialogTitle>{t('keepTitle')}</AlertDialogTitle>
               <AlertDialogDescription>{bulkNoticeText(bulk)}</AlertDialogDescription>
             </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel data-inbox-notice-cancel>Cancel</AlertDialogCancel>
+            <AlertDialogFooter className="flex-wrap">
+              <AlertDialogCancel data-inbox-notice-cancel>{t('cancel')}</AlertDialogCancel>
               <AlertDialogAction
                 data-inbox-notice-confirm
+                className="max-w-full h-auto! min-h-control whitespace-normal!"
                 onClick={() => P.answerInboxNotice(true)}
               >
                 {bulk.displayed !== undefined
                   ? bulk.action === 'read'
-                    ? 'Mark as read'
-                    : 'Remove'
+                    ? t('markRead')
+                    : t('remove')
                   : bulkName(bulk.action)}
               </AlertDialogAction>
             </AlertDialogFooter>

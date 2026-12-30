@@ -7,12 +7,22 @@
    views/overview/OvSection.tsx. */
 
 import { useEffect, useState } from 'react'
+import { currentLocale, messages } from '@/i18n/text'
 import { useViewVisibility } from '@/lib/viewVisibility'
 import type { FigureView, NeedsAsk, OverviewPage, OverviewView } from '@/store/overviewLists'
 import type { Figure, Missing } from '../../../convex/lib/overview'
 import { type NewTaskInit, P, type ScopeInfo } from '../../store/planner'
 import { useViewsNews } from '../useViewsNews'
 import { overviewRequest } from './overviewArgs'
+
+const t = messages('overview')
+const board = messages('board')
+
+export function unavailableText(answer: { message?: string; reason?: string }, fallback: string) {
+  return currentLocale() !== 'en' && answer.reason === 'access_unchecked'
+    ? board('accessUnchecked')
+    : (answer.message ?? fallback)
+}
 
 /* ═══ The figures as the page shows them ════════════════════════════════════
    Each figure is on its way, kept from before and refreshing, given,
@@ -51,16 +61,12 @@ export const given = <T>(figure: Shown<T>): T | null =>
     "Counting…" while the counts are not whole, and the dash the page uses
     for a missing value otherwise. */
 export const placeholder = (figure: Shown<unknown>) =>
-  figure.state === 'loading' ? '…' : figure.state === 'counting' ? 'Counting…' : '—'
+  figure.state === 'loading' ? '…' : figure.state === 'counting' ? t('counting') : '—'
 
 /** Where a figure that does not fit one request can still be read: a
     top-level project's sub-projects, My view's projects. */
 export const narrower = (info: ScopeInfo) =>
-  info.isMeta
-    ? ' Open a sub-project to see its figures.'
-    : info.mine
-      ? ' Open a project to see its figures.'
-      : ''
+  info.isMeta ? ` ${t('openSubFigures')}` : info.mine ? ` ${t('openProjectFigures')}` : ''
 
 /** Whether every seat of the login that `info` reads is a guest's or an
     organization Viewer's, whose reads see other people's work one person

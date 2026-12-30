@@ -7,7 +7,10 @@
    A dependency on a cycle cannot be satisfied by pushing. Exclude its edge
    from correction to prevent runaway future dates; keep its conflict visible. */
 
+import { messages } from '../i18n/text'
 import { type GroupIssue, isIssueGroup } from './issueGroups'
+
+const t = messages('dates')
 
 export type DepPair = { blocker: string; blocked: string }
 
@@ -116,9 +119,7 @@ export type AutoMove = { id: string; start: number; end: number }
     touch opens no tooltip, so on a phone the button shows only its count
     and the guide explains Auto-move. */
 export function autoMoveTitle(moves: number): string {
-  if (!moves) return 'No blocked tasks can be moved automatically'
-  const tasks = moves > 1 ? `${moves} blocked tasks` : '1 blocked task'
-  return `Move ${tasks} after their blockers, including dependent tasks`
+  return moves ? t('autoMove', { count: moves }) : t('noAutoMoves')
 }
 
 /** Statuses whose dates Auto-move leaves alone. */

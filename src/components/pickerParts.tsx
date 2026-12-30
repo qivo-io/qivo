@@ -10,10 +10,12 @@
    cmdk items (CommandChoiceEnd), a task's owner list
    (components/AssigneeAvatar.tsx OwnerPickList). Nothing here reads the
    store. */
+
 import type { ComponentProps, ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { CommandItem, CommandList } from '@/components/ui/command'
 import { LIMITS } from '../../convex/lib/limits'
+import { useText } from '../i18n/text'
 import { limitSentence } from '../lib/fieldLimits'
 import type { ListEnd, PagedList } from '../lib/pagedList'
 import { FilterSearch } from './FilterSearch'
@@ -75,6 +77,7 @@ export function ChoiceEnd<A extends HeldPick, Row>({
   action?: (act: EndAction) => ReactNode
   choosable?: number
 }) {
+  const t = useText('projects')
   const held = end === 'held' ? list.answers[0] : (list.failure ?? undefined)
   const more = onMore ?? list.more
   if (tooLong)
@@ -83,7 +86,7 @@ export function ChoiceEnd<A extends HeldPick, Row>({
     case 'loading':
       return (
         <p role="status" className="px-2 py-1 text-sm text-text-2">
-          Loading…
+          {t('loading')}
         </p>
       )
     case 'held':
@@ -98,12 +101,15 @@ export function ChoiceEnd<A extends HeldPick, Row>({
           {words.held(held)}
         </p>
       ) : (
-        <div role="alert" className="flex items-center gap-2 px-2 py-1 text-sm text-danger">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm text-danger"
+        >
           {words.failed}
           {action ? (
             action({
               hook: 'data-picker-retry',
-              label: 'Try again',
+              label: t('tryAgain'),
               busy: false,
               run: () => list.retry(),
             })
@@ -114,13 +120,13 @@ export function ChoiceEnd<A extends HeldPick, Row>({
               className="h-control-sm text-sm"
               onClick={() => list.retry()}
             >
-              Try again
+              {t('tryAgain')}
             </Button>
           )}
         </div>
       )
     case 'full':
-      return <p className="px-2 py-1 text-sm text-text-2">Search to narrow the list.</p>
+      return <p className="px-2 py-1 text-sm text-text-2">{t('narrowList')}</p>
     case 'more':
       return (
         <>
@@ -128,13 +134,13 @@ export function ChoiceEnd<A extends HeldPick, Row>({
           {action ? (
             action({
               hook: moreHook,
-              label: list.phase === 'more' ? 'Loading…' : 'Load more',
+              label: list.phase === 'more' ? t('loading') : t('loadMore'),
               busy: list.phase === 'more',
               run: () => list.phase !== 'more' && more(),
             })
           ) : menu ? (
             <MenuItem {...{ [moreHook]: '' }} disabled={list.phase === 'more'} onClick={more}>
-              {list.phase === 'more' ? 'Loading…' : 'Load more'}
+              {list.phase === 'more' ? t('loading') : t('loadMore')}
             </MenuItem>
           ) : (
             <Button
@@ -145,7 +151,7 @@ export function ChoiceEnd<A extends HeldPick, Row>({
               onClick={() => list.phase !== 'more' && more()}
               className="h-control-sm justify-start text-sm"
             >
-              {list.phase === 'more' ? 'Loading…' : 'Load more'}
+              {list.phase === 'more' ? t('loading') : t('loadMore')}
             </Button>
           )}
         </>

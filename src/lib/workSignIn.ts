@@ -1,9 +1,11 @@
 import { createContext, useContext } from 'react'
+import { messages } from '../i18n/text'
+
+const t = messages('helpers')
 
 export type WorkMethod = 'google' | 'microsoft'
 
-export const PENDING_INVITATION_WARNING =
-  'If you create a separate organization, you’ll join as a guest when you accept an earlier invitation, even if you were invited as an admin.'
+export const PENDING_INVITATION_WARNING = () => t('pendingInvitationWarning')
 
 export const WorkSignInContext = createContext<{
   required: boolean

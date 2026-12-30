@@ -1,25 +1,14 @@
 import { useId } from 'react'
 import { SwitchRow } from '@/components/SwitchRow'
 import { Button } from '@/components/ui/button'
+import { useText } from '@/i18n/text'
 import { Avatar, Icon } from '../../components/qivo'
 import { personLabel } from '../../components/usePeople'
 import type { captureWeekDates } from '../../lib/weekDrafts'
 import { hasPlannableWeek, type LoadItem, loadByProject } from '../../lib/workload'
 import { type IssueVM, P } from '../../store/planner'
 import { CAPACITY_UNKNOWN, capacityOf, hoursLoading } from '../capacity'
-
-/** What the planning panel says under auto-fit while its owner's details,
-    and so their weekly hours, are still loading. The first fit waits for
-    them. */
-const OWNER_HOURS_LOADING = 'Loading the owner’s hours…'
-
-/** What the planning panel says under auto-fit when its last fit found no
-    end (lib/workload.ts autoFitEndWeek) and left the end as it was. */
-const NO_FIT_END = 'Auto-fit found no end within its limits, so the end stays as it is'
-
-/** What the planning panel says under auto-fit for a Done task, whose
-    dates auto-fit leaves alone. */
-const DONE_NO_FIT = 'Done, so auto-fit is off'
+import { roadmapNumber } from './numbers'
 
 // Roadmap owns this session. Only a leaf is planned, since a group's dates
 // come from its subtasks. The session names its task by handle, uuid and key,
@@ -64,6 +53,7 @@ export function PlanCard({
   onConfirm: () => void
   onCancel: () => void
 }) {
+  const t = useText('roadmap')
   const scheduled = issue.start != null && issue.end != null
   const dur = scheduled ? issue.end - issue.start + 1 : 0
   const owner = issue.owner ? P.person(issue.owner, issue.org) : null
@@ -108,7 +98,7 @@ export function PlanCard({
       <div className="[display:flex] [align-items:center] [gap:8px] [padding:20px] [border-bottom:1px_solid_var(--border)]">
         <div className="[flex:1] [min-width:0]">
           <div className="[font-size:var(--fs-xs)] !font-mono [color:var(--text-3)]">
-            {issue.key}, Plan on roadmap
+            {t('planHeading', { task: issue.key })}
           </div>
           <div className="[font-size:var(--fs-md)] [font-weight:600] [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
             {issue.title}
@@ -119,8 +109,8 @@ export function PlanCard({
           variant="ghost"
           size="icon"
           className="w-control-sm h-control-sm"
-          aria-label="Cancel and restore the dates from before your changes"
-          title="Cancel and restore the dates from before your changes"
+          aria-label={t('cancelRestore')}
+          title={t('cancelRestore')}
           onClick={onCancel}
         >
           <Icon name="close" size={16} />
@@ -134,23 +124,22 @@ export function PlanCard({
               <>
                 <Avatar id={owner.id} size={28} />
                 <span className="min-w-0 break-words font-medium text-text-1">
-                  {personLabel(owner, 'Unknown person')}
+                  {personLabel(owner, t('unknownPerson'))}
                 </span>
               </>
             ) : (
-              <span className="[color:var(--text-3)] [font-style:italic]">Unassigned</span>
+              <span className="[color:var(--text-3)] [font-style:italic]">{t('unassigned')}</span>
             )}
           </div>
-          <span className="ml-auto whitespace-nowrap !font-mono text-xs text-text-3">
+          <span className="ml-auto whitespace-normal !font-mono text-xs text-text-3">
             {scheduled
-              ? P.fmtDate(P.weekToDate(issue.start)) +
-                ' → ' +
-                P.fmtDate(P.weekToDate(issue.end)) +
-                ', ' +
-                dur +
-                'w'
+              ? t('duration', {
+                  start: P.fmtDate(P.weekToDate(issue.start)),
+                  end: P.fmtDate(P.weekToDate(issue.end)),
+                  weeks: roadmapNumber(dur),
+                })
               : '—'}
-            {remaining > 0 ? `, ${remaining}h` : ''}
+            {remaining > 0 ? t('remainingSuffix', { hours: roadmapNumber(remaining) }) : ''}
           </span>
         </div>
 
@@ -160,49 +149,49 @@ export function PlanCard({
           onClick={onToggleAutoFit}
           aria-labelledby={autoFitLabel}
           aria-describedby={autoFitHint}
-          title={autoFit ? 'Auto-fit is on' : 'Auto-fit is off'}
+          title={autoFit ? t('autoFitOn') : t('autoFitOff')}
           className="-mx-2 h-auto! min-h-16 border-0 px-2 py-1 text-left whitespace-normal disabled:text-text-3 disabled:opacity-100 disabled:hover:bg-transparent"
         >
           <span className="min-w-0 flex-1 wrap-anywhere">
             <span id={autoFitLabel} className="block">
-              Auto-fit end to workload
+              {t('autoFitEnd')}
             </span>
             <span id={autoFitHint} className="block text-xs font-normal text-text-3">
               {done
-                ? DONE_NO_FIT
+                ? t('doneNoFit')
                 : !owner
-                  ? 'Assign someone to auto-fit'
+                  ? t('assignToFit')
                   : ownerLoading
-                    ? OWNER_HOURS_LOADING
+                    ? t('ownerHoursLoading')
                     : cap === null
-                      ? `${CAPACITY_UNKNOWN}, so auto-fit is off`
+                      ? t('capacityUnknown', { capacity: CAPACITY_UNKNOWN() })
                       : remaining <= 0
-                        ? 'Add remaining hours to auto-fit'
+                        ? t('addHoursToFit')
                         : !session.autoFit
-                          ? 'Drag the end freely'
+                          ? t('dragEnd')
                           : loading
-                            ? 'Checking available time…'
+                            ? t('checkingTime')
                             : !load
-                              ? 'Workload is unavailable, so auto-fit is paused'
+                              ? t('loadUnavailable')
                               : session.noFit
-                                ? NO_FIT_END
-                                : `On drop, ends in a week ${first} is projected to finish it`}
+                                ? t('noFitEnd')
+                                : t('endOnDrop', { name: first })}
             </span>
           </span>
         </SwitchRow>
 
         {canFit && (
           <div className="[border-top:1px_solid_var(--border)] [padding-top:24px] [display:flex] [flex-direction:column] [gap:8px]">
-            <div className="text-md font-semibold text-text-1">{first}’s load in this window</div>
+            <div className="wrap-anywhere text-md font-semibold text-text-1">
+              {t('ownerLoad', { name: first })}
+            </div>
             {loading ? (
-              <div className="[font-size:var(--fs-sm)] [color:var(--text-3)]">Loading…</div>
+              <div className="[font-size:var(--fs-sm)] [color:var(--text-3)]">{t('loading')}</div>
             ) : !load ? (
-              <div className="text-sm text-text-3">
-                Workload is unavailable. Auto-fit is paused.
-              </div>
+              <div className="text-sm text-text-3">{t('loadPaused')}</div>
             ) : buckets.length === 0 ? (
               <div className="[font-size:var(--fs-sm)] [color:var(--text-3)]">
-                No other planned work in this window.
+                {t('noOtherWork')}
               </div>
             ) : (
               buckets.map((b) => (
@@ -222,28 +211,28 @@ export function PlanCard({
                   >
                     {b.name}
                   </span>
-                  <span className="!font-mono text-text-1">{Math.round(b.hours)}h</span>
+                  <span className="!font-mono text-text-1">
+                    {t('hours', { hours: roadmapNumber(Math.round(b.hours)) })}
+                  </span>
                 </div>
               ))
             )}
             <div className="[font-size:var(--fs-xs)] [color:var(--text-3)] [margin-top:2px]">
               {loading
-                ? 'Checking available time…'
+                ? t('checkingTime')
                 : !load
-                  ? 'Qivo shows it again once it can read the workload.'
+                  ? t('loadReturns')
                   : bounded
-                    ? '~' +
-                      Math.round(freePerWk) +
-                      'h/wk free of ' +
-                      first +
-                      '’s ' +
-                      Math.round(cap) +
-                      'h plannable'
-                    : 'No weekly capacity limit for auto-fit'}
+                    ? t('freeCapacity', {
+                        free: roadmapNumber(Math.round(freePerWk)),
+                        name: first,
+                        capacity: roadmapNumber(Math.round(cap)),
+                      })
+                    : t('noCapacityLimit')}
             </div>
             {!loading && load && planLoad?.ownOnly && (
               <div data-plan-own-only className="[font-size:var(--fs-xs)] [color:var(--text-3)]">
-                Counts only projects you can see.
+                {t('visibleOnly')}
               </div>
             )}
           </div>
@@ -257,7 +246,7 @@ export function PlanCard({
           className="[flex:1] [justify-content:center]"
           onClick={onCancel}
         >
-          Cancel
+          {t('cancel')}
         </Button>
         <Button
           type="button"
@@ -265,7 +254,7 @@ export function PlanCard({
           onClick={onConfirm}
         >
           <Icon name="check" size={16} />
-          Confirm
+          {t('confirm')}
         </Button>
       </div>
     </div>

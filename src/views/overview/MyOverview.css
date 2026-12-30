@@ -15,6 +15,9 @@
   /* the dark theme's primary is too light under white text for 4.5 to 1 */
   --mov-approve-fill: color-mix(in oklab, var(--primary) 78%, black);
 }
+.mov:not(:lang(en)) {
+  --mov-hours: 120px;
+}
 :root[data-appearance="light"] .mov {
   --mov-approve-fill: var(--primary);
 }
@@ -89,6 +92,7 @@
 }
 .mov-fact {
   flex-shrink: 0;
+  max-width: 100%;
   font-weight: 600;
   color: var(--text-1);
 }
@@ -180,6 +184,18 @@
   justify-content: flex-end;
   gap: 8px;
   min-width: 0;
+}
+.mov-actions:not(:lang(en)) {
+  flex-wrap: wrap;
+}
+.mov-hours-left:not(:lang(en)) {
+  width: auto;
+}
+.mov-hours-box:is(:lang(zh), :lang(ja), :lang(ko)) {
+  width: 78px;
+}
+.mov-hours-box:is(:lang(zh), :lang(ja), :lang(ko)) input {
+  padding-right: 36px;
 }
 .mov-actions[data-state="saving"] > * {
   opacity: 0.6;

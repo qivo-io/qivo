@@ -11,11 +11,24 @@
  * plugin, because some node tests build convex-test backends too. */
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig } from 'vitest/config'
+import { catalogKeys, testEnglish } from './scripts/catalog-keys.mts'
 import { convexTestClock } from './scripts/convex-test-clock.mjs'
 
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-  plugins: [convexTestClock()],
+  plugins: [
+    convexTestClock(),
+    {
+      name: 'qivo-test-messages',
+      enforce: 'post',
+      transform(code, id) {
+        if (id.endsWith('/src/i18n/text.ts'))
+          return `const __QIVO_TEST_ENGLISH__ = ${testEnglish}\n${code}`
+        if (id.endsWith('/src/i18n/index.ts'))
+          return `const __QIVO_CATALOG_KEYS__ = ${catalogKeys}\n${code}`
+      },
+    },
+  ],
   test: {
     /* Runs inside the test environment before the test file is imported,
      * the only hook early enough to plant the deployment settings (SITE_URL

@@ -1,11 +1,14 @@
-/* Pure rules behind the operator's invitation dialogs (components/InviteDialogs.tsx).
+/* Rules behind the operator's invitation dialogs (components/InviteDialogs.tsx).
    The server repeats every check in convex/adminOrgs.ts. These let a dialog
    point at the row to fix before anything is sent. */
-import { cleanName, limitSentence, overLimit, sentence } from '@/lib/fieldLimits'
+import { messages } from '@/i18n/text'
+import { cleanName, limitSentence, overLimit } from '@/lib/fieldLimits'
 import { addCalendarMonths } from '../../convex/lib/billingAccess'
 import { asciiEmail, cleanEmail, emailRefusal } from '../../convex/lib/email'
 import { LIMITS } from '../../convex/lib/limits'
 import type { PeopleCheck, PersonInput } from './api'
+
+const t = messages('adminOrgs')
 
 /* The complimentary months offered while creating an organization. */
 export const FREE_MONTHS = 6
@@ -36,16 +39,16 @@ export { asciiEmail, cleanEmail, cleanName }
 /* Why a typed name cannot be sent, or '' when it can. */
 export function nameProblem(raw: string): string {
   const name = cleanName(raw)
-  if (name === '') return 'Add a name.'
+  if (name === '') return t('addName')
   return overLimit(LIMITS.personName, name) ? limitSentence(LIMITS.personName) : ''
 }
 
 /* Why a typed address cannot be sent, or '' when cleanEmail takes it. */
 export function emailProblem(raw: string): string {
-  if (raw.trim() === '') return 'Add an email address.'
-  const why = emailRefusal(raw)
-  if (why !== null) return sentence(why)
-  return cleanEmail(raw) === null ? 'Enter a full email address.' : ''
+  if (raw.trim() === '') return t('addEmail')
+  if (cleanEmail(raw) !== null) return ''
+  if (asciiEmail(raw).length > LIMITS.email.max) return limitSentence(LIMITS.email)
+  return emailRefusal(raw) === null ? t('fullEmail') : t('passwordRefusal')
 }
 
 export const isBlankRow = (row: PersonDraft) => row.name.trim() === '' && row.email.trim() === ''
@@ -65,9 +68,9 @@ export const addressIssue = (slug: string) =>
 
 /* checkAddress reason codes, as the sentence under the address field. */
 export function addressMessage(reason: string): string {
-  if (reason === 'slug_taken') return 'That address is taken. Choose another.'
-  if (reason === 'slug_reserved') return 'That address is reserved. Choose another.'
-  return 'Use lowercase letters, digits and single hyphens.'
+  if (reason === 'slug_taken') return t('taken')
+  if (reason === 'slug_reserved') return t('reserved')
+  return t('shape')
 }
 
 /* Checks every row the way the server will. `adminFirst` is the server's
@@ -85,9 +88,7 @@ export function reviewPeople(
     if (isBlankRow(row)) {
       const adminMissing =
         i === 0 && opts.adminFirst && firstFilled > 0 && rows[firstFilled].role !== 'admin'
-      return adminMissing
-        ? { message: 'Fill in the org admin first.', field: 'name', incomplete: false }
-        : null
+      return adminMissing ? { message: t('fillAdmin'), field: 'name', incomplete: false } : null
     }
     const name = cleanName(row.name)
     const email = asciiEmail(row.email)
@@ -110,8 +111,7 @@ export function reviewPeople(
         // a blank or half-typed address waits; one too long is said at once
         incomplete: email.length <= LIMITS.email.max,
       }
-    if (repeated)
-      return { message: 'This address is listed twice.', field: 'email', incomplete: false }
+    if (repeated) return { message: t('duplicateEmail'), field: 'email', incomplete: false }
     const conflict = conflictMessage(opts.checks.get(email))
     return conflict ? { message: conflict, field: 'email', incomplete: false } : null
   })
@@ -121,20 +121,17 @@ export function reviewPeople(
 /* Why a checked address cannot be invited here, or '' when it can. The
    server refuses both cases, and guests are invited from project settings. */
 export function conflictMessage(check: PeopleCheck | undefined): string {
-  if (check?.in_org) return 'Already has a seat in this organization.'
-  if (check?.home_org_name)
-    return `Already belongs to ${check.home_org_name}, so they can only join as a guest. An org admin can invite them from project settings.`
+  if (check?.in_org) return t('existingSeat')
+  if (check?.home_org_name) return t('guestOnly', { organization: check.home_org_name })
   return ''
 }
 
-const invites = (n: number) => `${n} invite${n === 1 ? '' : 's'}`
-
 /* The New organization dialog's submit label for `n` people. */
 export const createLabel = (n: number) =>
-  n === 0 ? 'Create organization' : `Create and send ${invites(n)}`
+  n === 0 ? t('createOrg') : t('createAndSend', { count: n })
 
 /* The Invite people dialog's submit label for `n` people. */
-export const sendLabel = (n: number) => (n === 0 ? 'Send invites' : `Send ${invites(n)}`)
+export const sendLabel = (n: number) => (n === 0 ? t('sendInvites') : t('send', { count: n }))
 
 /* When complimentary access chosen at `now` ends, as the server computes it
    (convex/model/billing.ts grantComplimentaryMonths for a new organization). */

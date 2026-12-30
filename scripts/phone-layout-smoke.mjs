@@ -29,7 +29,11 @@ const PAGES = [
   ['Inbox', '[data-inbox-nav]', '.inbox-layout, [data-inbox-list]'],
   ['My tasks', '[data-mine-nav]', '[data-workspace-view]'],
   // its toolbar row holds Undo and Auto-move
-  ['Roadmap', '[data-view-switch] [role="radio"]:has-text("Roadmap")', '.mobile-roadmap-agenda'],
+  [
+    'Roadmap',
+    '[data-view-switch] [role="radio"][data-seg-value="roadmap"]',
+    '.mobile-roadmap-agenda',
+  ],
   ['Projects', '[data-projects-nav]', '.mobile-project-directory'],
   ['Team sync', '[data-sync-nav]', '[data-sync-page]'],
   ['Settings', '[data-mobile-settings]', '[data-settings-page]'],

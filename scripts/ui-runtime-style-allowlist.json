@@ -4,8 +4,8 @@
     "reason": "the estimated height of a long list's items that have not mounted or rendered yet, and its gap"
   },
   "src/components/descEditor.tsx": {
-    "count": 1,
-    "reason": "selection-anchored link-popover coordinates clamped to the viewport"
+    "count": 2,
+    "reason": "selection-anchored link-popover coordinates clamped to the viewport and the localized placeholder inherited by empty section headings in the editor"
   },
   "src/components/FilterSearch.tsx": {
     "count": 1,

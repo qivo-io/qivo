@@ -12,9 +12,14 @@
    deletedItemsChoices.ts). It imports nothing from the store. */
 
 import type { FunctionReturnType } from 'convex/server'
+import { currentLocale, messages } from '@/i18n/text'
 import type { api } from '../../convex/_generated/api'
 import { roundsOf } from './batchRunner'
 import { dayInSentence, stretch, timeSpan } from './deletedTime'
+
+const t = messages('projectSettings')
+const planner = messages('planner')
+const number = (n: number) => n.toLocaleString(currentLocale())
 
 /** One page of Deleted items (deletedItems.page). */
 export type DeletedPage = FunctionReturnType<typeof api.deletedItems.page>
@@ -95,21 +100,26 @@ export function linesOf(
   })
 }
 
-/** "2 subtasks", "1 task", "2,000 items". */
-export function plural(n: number, noun: string, many = `${noun}s`): string {
-  return `${n.toLocaleString('en-US')} ${n === 1 ? noun : many}`
+const countKeys = {
+  task: 'taskCount',
+  item: 'itemCount',
+  project: 'projectCount',
+  'sub-project': 'subProjectCount',
+  subtask: 'subtaskCount',
+} as const
+
+export function plural(count: number, noun: keyof typeof countKeys): string {
+  return t(countKeys[noun], { count })
 }
 
 /** "A", "A and B", "A, B and C". */
 export function andList(parts: string[]): string {
   if (parts.length < 2) return parts[0] ?? ''
-  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+  const locale = currentLocale()
+  return new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale).format(parts)
 }
 
 /* ------------------------------------------------- what the page says */
-
-/** The storage sentence of an admin's subtitle (billing storage, row 421). */
-const STORAGE = 'Their files count toward its storage until they are deleted for good.'
 
 /**
  * The page's subtitle for the roles of the seats it reads, one seat's, or
@@ -120,17 +130,13 @@ export function subtitleOf(roles: readonly Pick<DeletedRole, 'role'>[]): string 
   const has = new Set(roles.map((r) => r.role))
   if (has.size === 0) return ''
   if (has.size === 1) {
-    if (has.has('admin')) return `Tasks and projects deleted in your organization. ${STORAGE}`
-    if (has.has('lead'))
-      return 'Tasks and projects you deleted, and those deleted in projects you lead.'
-    return 'Tasks and projects you deleted.'
+    if (has.has('admin')) return t('adminSubtitle')
+    if (has.has('lead')) return t('leadSubtitle')
+    return t('memberSubtitle')
   }
-  if (!has.has('admin'))
-    return 'Tasks and projects you deleted, and those deleted in projects you lead.'
-  const what = has.has('lead')
-    ? 'Tasks and projects deleted in the organizations you administer, those you deleted and those deleted in projects you lead.'
-    : 'Tasks and projects deleted in the organizations you administer, and those you deleted.'
-  return `${what} Files of items deleted in an organization you administer count toward its storage until they are deleted for good.`
+  if (!has.has('admin')) return t('leadSubtitle')
+  const what = has.has('lead') ? t('adminLeadSubtitle') : t('adminMemberSubtitle')
+  return `${what} ${t('adminStorage')}`
 }
 
 /** The notes above a page, from its answer: a page without a scope,
@@ -143,14 +149,13 @@ export function notesOf(
   if (page === null) return []
   const notes: { key: string; text: string }[] = []
   if (page.scope_needed && (page.entries.length > 0 || searching))
-    notes.push({ key: 'scope', text: 'Deleted tasks show once you choose projects.' })
+    notes.push({ key: 'scope', text: t('chooseForDeleted') })
   if (page.missing === 'reads' && page.entries.length > 0)
     notes.push({
       key: 'reads',
-      text: 'Qivo checked part of Deleted items, so some items on this page may be missing.',
+      text: t('partialDeletedPage'),
     })
-  if (page.missing === 'matches')
-    notes.push({ key: 'matches', text: 'Some matching tasks might not be listed.' })
+  if (page.missing === 'matches') notes.push({ key: 'matches', text: t('missingMatches') })
   return notes
 }
 
@@ -162,10 +167,10 @@ export function heldOf(page: Pick<DeletedPage, 'too_wide'> | null): {
 } {
   if (page?.too_wide)
     return {
-      line: "Qivo can't list the deleted items of these projects together. Choose fewer projects.",
+      line: t('tooWide'),
       retry: false,
     }
-  return { line: "Qivo couldn't check the deleted items here. Choose fewer projects.", retry: true }
+  return { line: t('heldDeleted'), retry: true }
 }
 
 /** Whether an answer has no rows to show (usePagedPages `batch` null): a
@@ -185,46 +190,37 @@ export function alongText(summary: PurgeSummary | null | undefined | 'failed'): 
   text: string
   ready: boolean
 } {
-  if (summary === undefined)
-    return { text: ' Counting the items deleted from the project earlier…', ready: false }
+  if (summary === undefined) return { text: t('countingEarlier'), ready: false }
   if (summary === null || summary === 'failed')
     return {
-      text: " Qivo couldn't count the items deleted from the project earlier. Deleting it for good deletes them too.",
+      text: t('earlierFailed'),
       ready: true,
     }
   if (summary.exact)
     return {
-      text:
-        summary.along === 0
-          ? ''
-          : ` It also deletes ${plural(summary.along, 'item')} deleted from the project earlier.`,
+      text: summary.along === 0 ? '' : t('deleteEarlierCount', { count: summary.along }),
       ready: true,
     }
   return {
-    text:
-      summary.along === 0
-        ? ' It also deletes any items deleted from the project earlier.'
-        : ` It also deletes at least ${plural(summary.along, 'item')} deleted from the project earlier.`,
+    text: summary.along === 0 ? t('deleteEarlier') : t('deleteAtLeast', { count: summary.along }),
     ready: true,
   }
 }
 
-const CREDENTIALS: Record<Exclude<Deleter['kind'], 'app'>, { noun: string; article: string }> = {
-  agent_keys: { noun: 'agent key', article: 'an' },
-  mcp_tokens: { noun: 'personal token', article: 'a' },
-  oauth_connections: { noun: 'connected app', article: 'a' },
-}
+const CREDENTIALS = {
+  agent_keys: { noun: 'agentKey', via: 'viaAgent' },
+  mcp_tokens: { noun: 'personalToken', via: 'viaToken' },
+  oauth_connections: { noun: 'connectedApp', via: 'viaConnection' },
+} as const
 
 /** "You", the deleter's name, or "Someone" once their profile is gone. */
 export function deleterName(deleter: Deleter): string {
-  if (deleter.you) return 'You'
-  return deleter.name ?? 'Someone'
+  if (deleter.you) return t('you')
+  return deleter.name ?? t('someone')
 }
 
-/** The name inside a sentence, where "you" and "someone" lose their capital. */
 function deleterInSentence(deleter: Deleter): string {
-  const name = deleterName(deleter)
-  return deleter.you || deleter.name === undefined ? name.toLowerCase() : name
+  return deleter.you ? t('youLower') : (deleter.name ?? t('someoneLower'))
 }
 
 /**
@@ -236,11 +232,12 @@ function deleterInSentence(deleter: Deleter): string {
  */
 export function viaText(deleter: Deleter, form: 'row' | 'sentence' | 'short'): string {
   if (deleter.kind === 'app') return ''
-  const { noun, article } = CREDENTIALS[deleter.kind]
+  const credential = CREDENTIALS[deleter.kind]
   const name = deleter.credential_name
-  if (name === undefined) return ` via ${article} ${noun}`
-  if (form === 'short') return ` via ${name}`
-  return form === 'row' ? ` via ${name}, ${noun}` : ` via ${name} (${noun})`
+  if (name === undefined) return t(credential.via)
+  if (form === 'short') return t('viaNamed', { name })
+  const noun = t(credential.noun)
+  return form === 'row' ? t('viaRow', { name, noun }) : t('viaSentence', { name, noun })
 }
 
 /** Whether a project item is a sub-project. Its path names the parent. */
@@ -252,26 +249,26 @@ const isSubProject = (row: DeletedRow): boolean => row.kind === 'project' && row
 function projectHolds(row: DeletedRow): string {
   const { tasks, sub_projects } = row.counts
   if (isSubProject(row))
-    return tasks === 0 ? '' : tasks === 1 ? 'and its task' : `and its ${plural(tasks, 'task')}`
+    return tasks === 0 ? '' : tasks === 1 ? t('andItsTask') : t('andItsTasks', { count: tasks })
   const parts = [
     sub_projects > 0 ? plural(sub_projects, 'sub-project') : '',
     tasks > 0 ? plural(tasks, 'task') : '',
   ].filter(Boolean)
-  return parts.length ? `with ${parts.join(' and ')}` : ''
+  return parts.length ? t('withContents', { contents: andList(parts) }) : ''
 }
 
 /** The text after a row's title: "and 2 subtasks" for a task with subtasks,
     what a project holds for a project. */
 export function itemSuffix(row: DeletedRow): string {
   if (row.kind === 'task')
-    return row.counts.subtasks > 0 ? `and ${plural(row.counts.subtasks, 'subtask')}` : ''
+    return row.counts.subtasks > 0 ? t('andSubtasks', { count: row.counts.subtasks }) : ''
   return projectHolds(row)
 }
 
 /** The second line's place: "Luma Sensor › Firmware" for a task, "Sub-project
     in Website" for a sub-project, nothing for a top-level project. */
 export function placeText(row: DeletedRow): string {
-  if (row.kind === 'project') return isSubProject(row) ? `Sub-project in ${row.path[0]}` : ''
+  if (row.kind === 'project') return isSubProject(row) ? t('childIn', { name: row.path[0] }) : ''
   return row.path.filter(Boolean).join(' › ')
 }
 
@@ -285,25 +282,23 @@ export const itemName = (row: DeletedRow): string => (row.kind === 'task' ? row.
  * no_access.
  */
 export function blockedText(blocked: BlockDetail, holder?: string): string | null {
-  const project = blocked.project ?? 'its project'
+  const project = blocked.project ?? t('itsProject')
   switch (blocked.reason) {
     case 'view_only':
       return blocked.lead
-        ? `You can only view ${project} now. Ask its lead, ${blocked.lead}, to restore it.`
-        : `You can only view ${project} now. Ask someone who can edit it to restore it.`
+        ? t('askLead', { project, lead: blocked.lead })
+        : t('askEditor', { project })
     case 'not_lead':
       // the server names no lead when none passes today's lead rule
       return blocked.lead
-        ? `${blocked.project ?? 'This project'} has its own lead, ${blocked.lead}. Ask them or an organization admin to restore it.`
-        : `${blocked.project ?? 'This project'} has no lead now. Ask an organization admin to restore it.`
+        ? t('ownLeadRestore', { project: blocked.project ?? t('thisProject'), lead: blocked.lead })
+        : t('noLeadRestore', { project: blocked.project ?? t('thisProject') })
     case 'project_archived':
     case 'parent_archived':
-      return `Restore ${project} from Archived projects first.`
+      return t('restoreArchivedFirst', { project })
     case 'project_deleted':
     case 'parent_deleted':
-      return holder
-        ? `Its project, ${holder}, is in Deleted items too.`
-        : 'Its project is in Deleted items too.'
+      return holder ? t('namedAlsoDeleted', { name: holder }) : t('alsoDeleted')
     case 'no_access':
       return null
     default:
@@ -317,42 +312,39 @@ export function blockedText(blocked: BlockDetail, holder?: string): string | nul
 export function refusalText(reason: RestoreRefusal | PurgeRefusal | 'not_found'): string {
   switch (reason) {
     case 'read_only':
-      return 'Restoring is paused while the organization is read-only.'
+      return t('readOnly')
     case 'view_only':
-      return 'You can only view its project now.'
+      return t('onlyView')
     case 'not_lead':
-      return "Only the project's lead or an organization admin can restore it."
+      return t('restorePermission')
     case 'project_archived':
-      return 'Restore its project from Archived projects first.'
+      return t('projectFirst')
     case 'parent_archived':
-      return 'Restore its parent project from Archived projects first.'
+      return t('parentFirst')
     case 'project_deleted':
     case 'parent_deleted':
-      return 'Its project is in Deleted items too.'
+      return t('alsoDeleted')
     case 'no_access':
-      return "It is in a project you can't open."
+      return t('noAccess')
     case 'conflict':
-      return 'Something now uses its key, so it cannot come back.'
+      return t('keyUsed')
     case 'moving':
-      return 'It is still moving to Deleted items.'
+      return t('stillMoving')
     case 'restoring':
-      return 'Someone is restoring it.'
+      return t('beingRestored')
     case 'stuck':
-      return STUCK_TEXT
+      return t('moveStuck')
     case 'purging':
     case 'not_found':
-      return 'It is no longer in Deleted items.'
+      return t('gone')
   }
 }
 
-/** The line of an item whose move stopped after its retries (design 3). */
-const STUCK_TEXT = "Couldn't finish moving this item. Delete it now, or contact support."
-
 /** The line of a row whose background steps still run, or null when ready. */
 export function stateText(state: DeletedRow['state']): string | null {
-  if (state === 'moving') return 'Moving to Deleted items…'
-  if (state === 'restoring') return 'Restoring…'
-  if (state === 'stuck') return STUCK_TEXT
+  if (state === 'moving') return t('moving')
+  if (state === 'restoring') return t('restoring')
+  if (state === 'stuck') return t('moveStuck')
   return null
 }
 
@@ -432,7 +424,12 @@ export function foldText(hidden: DeletedRow[], now: Date): string {
   if (!deleter) return ''
   const times = hidden.map((row) => new Date(row.deleted_at))
   const span = stretch(times[times.length - 1], times[0], now)
-  return `and ${plural(hidden.length, 'more task', 'more tasks')} ${deleterInSentence(deleter)} deleted${viaText(deleter, 'short')}, ${span}`
+  return t('folded', {
+    count: hidden.length,
+    who: deleterInSentence(deleter),
+    via: viaText(deleter, 'short'),
+    span,
+  })
 }
 
 /* ------------------------------------------------------- bulk restoring */
@@ -455,7 +452,12 @@ export function deleterSentence(rows: readonly DeletedRow[], now: Date): string 
     return null
   const earliest = new Date(Math.min(...times.map((t) => t.getTime())))
   const latest = new Date(Math.max(...times.map((t) => t.getTime())))
-  return `${deleterName(first.deleter)} deleted ${rows.length === 1 ? 'it' : 'them'}${viaText(first.deleter, 'sentence')} ${day}, ${timeSpan(earliest, latest)}.`
+  return t(rows.length === 1 ? 'deletedOne' : 'deletedSeveral', {
+    who: deleterName(first.deleter),
+    via: viaText(first.deleter, 'sentence'),
+    day,
+    span: timeSpan(earliest, latest),
+  })
 }
 
 /** One line of the bulk restore window's list, a place items go back to. */
@@ -473,13 +475,17 @@ export function destinations(rows: readonly DeletedRow[]): Destination[] {
     .map((row) => {
       const sub = isSubProject(row)
       const { tasks } = row.counts
-      const holds = sub ? (tasks > 0 ? `with ${plural(tasks, 'task')}` : '') : projectHolds(row)
-      const noun = sub ? 'sub-project' : 'project'
+      const holds = sub
+        ? tasks > 0
+          ? t('withContents', { contents: plural(tasks, 'task') })
+          : ''
+        : projectHolds(row)
+      const noun = sub ? t('childNoun') : t('projectNoun')
       return {
         key: row.id,
         kind: 'project',
         name: sub ? `${row.path[0]} › ${row.title}` : row.title,
-        count: holds ? `${noun} ${holds}` : noun,
+        count: holds ? t('destination', { noun, holds }) : noun,
       }
     })
   const groups = new Map<string, { name: string; tasks: number; subtasks: number }>()
@@ -499,7 +505,10 @@ export function destinations(rows: readonly DeletedRow[]): Destination[] {
       kind: 'task',
       name: group.name,
       count: group.subtasks
-        ? `${plural(group.tasks, 'task')} and ${plural(group.subtasks, 'subtask')}`
+        ? t('familyCount', {
+            tasks: plural(group.tasks, 'task'),
+            subtasks: plural(group.subtasks, 'subtask'),
+          })
         : plural(group.tasks, 'task'),
     }))
   return [...projects, ...tasks]
@@ -621,7 +630,7 @@ export type DeletedAction = Readonly<{
   kind: 'restore' | 'purge'
   state: 'running' | 'finished' | 'stopped'
   long: boolean
-  noun: string
+  noun: string | (() => string)
   total: number
   done: number
   refused: number
@@ -636,51 +645,65 @@ export const deletedBusy = (action: DeletedAction | null): boolean => action?.st
 
 /** What a group of items is called: tasks, projects, or items when the
     kinds mix or are not known. */
-export function itemsNoun(rows: readonly DeletedTarget[], n = rows.length): string {
-  if (rows.length > 0 && rows.every((row) => row.kind === 'task')) return plural(n, 'task')
-  if (rows.length > 0 && rows.every((row) => row.kind === 'project')) return plural(n, 'project')
-  return plural(n, 'item')
+export function itemsNounFor(rows: readonly DeletedTarget[], total = rows.length) {
+  const kind = rows[0]?.kind
+  const noun = kind && rows.every((row) => row.kind === kind) ? kind : 'item'
+  return (count = total) => plural(count, noun)
 }
 
-/** One item's name in a sentence: a task's key, a project's name in
-    quotes, or "an item" when the page did not know it. */
-export function targetName(row: DeletedTarget | undefined): string {
+export function itemsNoun(rows: readonly DeletedTarget[], n = rows.length): string {
+  return itemsNounFor(rows)(n)
+}
+
+function knownName(row: DeletedTarget | undefined) {
   if (row?.kind === 'task' && row.key) return row.key
   if (row?.title) return `“${row.title}”`
-  return row?.key || 'an item'
+  return row?.key || undefined
+}
+
+export function targetName(row: DeletedTarget | undefined): string {
+  return knownName(row) ?? t('unknownItem')
 }
 
 /** The names of `rows` in a sentence: "QN-12", "QN-12 and QN-13",
     "QN-12, QN-13 and 4 more". */
-function namesOf(rows: readonly (DeletedTarget | undefined)[], most = 3): string {
-  const names = rows.map(targetName)
-  if (names.length <= most) return andList(names)
-  return `${names.slice(0, most - 1).join(', ')} and ${(names.length - most + 1).toLocaleString('en-US')} more`
+function namesOf(rows: readonly (DeletedTarget | undefined)[], most = 3) {
+  const more = rows.length > most ? rows.length - most + 1 : 0
+  const labels = rows.slice(0, rows.length - more).map(knownName)
+  return () => {
+    const names = labels.map((name) => name ?? t('unknownItem'))
+    if (more) names.push(t('andMore', { count: more }))
+    return andList(names)
+  }
 }
 
 /** The progress line while `action` runs: "Restoring 180 tasks, 75 done",
     with ", 1 of 2 organizations finished" when it runs in several. */
 export function progressText(action: DeletedAction): string {
-  const doing = action.kind === 'restore' ? 'Restoring' : 'Deleting'
-  const line = `${doing} ${action.noun}${action.kind === 'purge' ? ' for good' : ''}, ${action.done.toLocaleString('en-US')} done`
+  const items = typeof action.noun === 'function' ? action.noun() : action.noun
+  const line = t(action.kind === 'restore' ? 'progressRestore' : 'progressPurge', {
+    items,
+    done: number(action.done),
+  })
   return action.lanes > 1
-    ? `${line}, ${action.lanesDone} of ${action.lanes} organizations finished`
+    ? t('progressOrgs', { line, done: number(action.lanesDone), total: number(action.lanes) })
     : line
 }
 
-/** "1 follows once its project is back", "3 follow once their project is
-    back", with `who` in place of the count. */
-const follows = (n: number, who = n.toLocaleString('en-US')) =>
-  n === 1 ? `${who} follows once its project is back.` : `${who} follow once their project is back.`
+const follows = (count: number, name?: string) =>
+  name === undefined
+    ? t('followCount', { count })
+    : t(count === 1 ? 'followOne' : 'followSeveral', { name })
 
-/** "1 of them finishes restoring in the background.", "3 of them finish
-    restoring in the background." */
-const background = (n: number) =>
-  n === 1
-    ? '1 of them finishes restoring in the background.'
-    : `${n.toLocaleString('en-US')} of them finish restoring in the background.`
+const background = (count: number) => t('background', { count })
 
-/** What a whole action did, for its end toast (endText). */
+function notSent(rows: readonly (DeletedTarget | undefined)[]) {
+  const key = rows.length === 1 ? 'unsentOne' : 'unsentSeveral'
+  const names = namesOf(rows)
+  return () => t(key, { name: names() })
+}
+
+/** What a whole action did, for its end toast (endNotice). */
 type DeletedTally = {
   kind: 'restore' | 'purge'
   /** what the person asked for */
@@ -689,7 +712,7 @@ type DeletedTally = {
   stepping: number
   refused: number
   /** deferred items the store watches */
-  following: readonly (DeletedTarget | undefined)[]
+  following: number
   /** items never sent, the deferred past DEFERRED_MOST among them */
   unsent: readonly (DeletedTarget | undefined)[]
 }
@@ -702,39 +725,36 @@ type DeletedTally = {
  * refused and unsent ones counted apart, which makes it an error that
  * stays.
  */
-export function endText(t: DeletedTally): { text: string; tone: 'success' | 'error' } {
-  const total = t.asked.length
-  const did = t.kind === 'restore' ? 'Restored' : 'Deleted'
-  const what =
-    t.done === total
-      ? `${did} ${itemsNoun(t.asked)}${t.kind === 'purge' ? ' for good' : ''}.`
-      : `${did} ${t.done.toLocaleString('en-US')} of ${itemsNoun(t.asked)}${t.kind === 'purge' ? ' for good' : ''}.`
-  const parts = [what]
-  if (t.stepping > 0) parts.push(background(t.stepping))
-  if (t.following.length > 0) parts.push(follows(t.following.length))
-  if (t.refused > 0)
-    parts.push(
-      `${t.refused.toLocaleString('en-US')} couldn't be ${t.kind === 'restore' ? 'restored' : 'deleted for good'}.`,
-    )
-  if (t.unsent.length > 0)
-    parts.push(
-      `${namesOf(t.unsent)} ${t.unsent.length === 1 ? 'was' : 'were'} not sent and stay in Deleted items.`,
-    )
-  return {
-    text: parts.join(' '),
-    tone: t.refused > 0 || t.unsent.length > 0 ? 'error' : 'success',
+export function endNotice(tally: DeletedTally) {
+  const { kind, asked, done, stepping, following, refused, unsent } = tally
+  const all = done === asked.length
+  const noun = itemsNounFor(asked)
+  const left = unsent.length > 0 ? notSent(unsent) : null
+  const getText = () => {
+    const items = noun()
+    const what = all
+      ? t(kind === 'restore' ? 'restored' : 'purged', { name: items })
+      : t(kind === 'restore' ? 'restoredSome' : 'purgedSome', { done: number(done), items })
+    const parts = [what]
+    if (stepping > 0) parts.push(background(stepping))
+    if (following > 0) parts.push(follows(following))
+    if (refused > 0)
+      parts.push(t(kind === 'restore' ? 'restoreFailures' : 'purgeFailures', { count: refused }))
+    if (left) parts.push(left())
+    return parts.join(' ')
   }
+  return { getText, tone: refused > 0 || left ? 'error' : 'success' } as const
 }
 
 /** "25 couldn't be restored and 55 were not sent." for a stop. */
 function leftText(kind: 'restore' | 'purge', refused: number, unsent: number): string {
   const parts = [
     refused > 0
-      ? `${refused.toLocaleString('en-US')} couldn't be ${kind === 'restore' ? 'restored' : 'deleted for good'}`
+      ? t(kind === 'restore' ? 'restoreRefusals' : 'purgeRefusals', { count: refused })
       : '',
-    unsent > 0 ? `${unsent.toLocaleString('en-US')} ${unsent === 1 ? 'was' : 'were'} not sent` : '',
+    unsent > 0 ? t('unsent', { count: unsent }) : '',
   ].filter(Boolean)
-  return parts.length === 0 ? '' : ` ${andList(parts)}. They stay in Deleted items.`
+  return parts.length === 0 ? '' : t('left', { summary: andList(parts) })
 }
 
 /**
@@ -750,12 +770,15 @@ export function stopText(
   stop: DeletedStop,
   noun: (n: number) => string,
 ): string {
-  const doing = kind === 'restore' ? 'Restoring' : 'Deleting for good'
-  const did = kind === 'restore' ? 'restored' : 'deleted'
+  const org = stop.org_name
   const what =
     stop.done === 0
-      ? `${doing} stopped in ${stop.org_name} before it ${did} any item.`
-      : `${doing} stopped after ${stop.done.toLocaleString('en-US')} of ${noun(stop.total)} in ${stop.org_name}.`
+      ? t(kind === 'restore' ? 'restoreStoppedOrg' : 'purgeStoppedOrg', { org })
+      : t(kind === 'restore' ? 'restoreStoppedAfterOrg' : 'purgeStoppedAfterOrg', {
+          done: number(stop.done),
+          items: noun(stop.total),
+          org,
+        })
   return `${what}${leftText(kind, stop.refused, stop.unsent)} ${stop.reason}`
 }
 
@@ -763,8 +786,8 @@ export function stopText(
     confirmed: the items done, those of them that go on in the background
     (`stepping`) and the deferred ones the store watches (`following`),
     those refused, one by one or with their call, and those never sent. */
-type LaneTally = Readonly<{
-  org_name: string
+export type DeletedLaneTally = Readonly<{
+  org_name: string | undefined
   done: number
   stepping: number
   following: number
@@ -786,23 +809,26 @@ type LaneTally = Readonly<{
  */
 export function pauseText(
   kind: 'restore' | 'purge',
-  lanes: readonly LaneTally[],
+  lanes: readonly DeletedLaneTally[],
   noun: (n: number) => string,
   reason: string,
 ): string {
-  const doing = kind === 'restore' ? 'Restoring' : 'Deleting for good'
-  const did = kind === 'restore' ? 'restored' : 'deleted'
   const worked = lanes.filter((lane) => lane.done > 0)
   const what =
     worked.length === 0
-      ? `${doing} stopped before it ${did} any item.`
-      : `${doing} stopped after ${andList(
-          worked.map(
-            (lane, i) =>
-              `${i === 0 ? noun(lane.done) : lane.done.toLocaleString('en-US')} in ${lane.org_name}`,
+      ? t(kind === 'restore' ? 'restoreStopped' : 'purgeStopped')
+      : t(kind === 'restore' ? 'restoreStoppedAfter' : 'purgeStoppedAfter', {
+          summary: andList(
+            worked.map((lane, i) =>
+              t('doneInOrg', {
+                done: i === 0 ? noun(lane.done) : number(lane.done),
+                org: lane.org_name ?? planner('organization'),
+              }),
+            ),
           ),
-        )}.`
-  const sum = (count: (lane: LaneTally) => number) => lanes.reduce((n, lane) => n + count(lane), 0)
+        })
+  const sum = (count: (lane: DeletedLaneTally) => number) =>
+    lanes.reduce((n, lane) => n + count(lane), 0)
   const parts = [what]
   const stepping = sum((lane) => lane.stepping)
   if (stepping > 0) parts.push(background(stepping))
@@ -818,7 +844,7 @@ export function pauseText(
 
 /** The toast of an action a fault in Qivo ended. */
 export const faultText = (kind: 'restore' | 'purge'): string =>
-  `${kind === 'restore' ? 'Restoring' : 'Deleting for good'} stopped after a fault in Qivo. What it already did stays done.`
+  t(kind === 'restore' ? 'restoreFault' : 'purgeFault')
 
 /**
  * The toast after a restore of one round, which the page shows, since such
@@ -839,10 +865,8 @@ export function restoreToast(
   const following = outcome.deferred.map((id) => known.get(id) ?? { id, org_id: '' })
   const unsent = outcome.unsent.map((id) => known.get(id) ?? { id, org_id: '' })
   const tail = [
-    following.length > 0 ? follows(following.length, namesOf(following)) : '',
-    unsent.length > 0
-      ? `${namesOf(unsent)} ${unsent.length === 1 ? 'was' : 'were'} not sent and stay in Deleted items.`
-      : '',
+    following.length > 0 ? follows(following.length, namesOf(following)()) : '',
+    unsent.length > 0 ? notSent(unsent)() : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -852,19 +876,19 @@ export function restoreToast(
   const missed = asked.filter((row) => !done.has(row.id) && !waiting.has(row.id))
   if (missed.length === 0) {
     if (back.length === 0) return { text: tail }
-    if (back.length !== 1) return { text: withTail(`Restored ${itemsNoun(back)}.`) }
+    if (back.length !== 1) return { text: withTail(t('restored', { name: itemsNoun(back) })) }
     const [row] = back
     // an item too large for one call goes on in steps, as the server says
     const stepping = outcome.stepping.includes(row.id)
     const label = name ?? targetName(row)
-    if (stepping) return { text: withTail(`Restoring ${label}…`) }
-    const archived =
-      row.archived === true
+    if (stepping) return { text: withTail(t('restoringNamed', { name: label })) }
+    const key =
+      name === undefined && row.archived === true
         ? row.kind === 'task'
-          ? ' to Archived tasks'
-          : ' to Archived projects'
-        : ''
-    return { text: withTail(`Restored ${label}${name === undefined ? archived : ''}.`) }
+          ? 'restoredArchivedTask'
+          : 'restoredArchivedProject'
+        : 'restored'
+    return { text: withTail(t(key, { name: label })) }
   }
   if (asked.length === 1) {
     const [row] = asked
@@ -872,16 +896,16 @@ export function restoreToast(
     const label = name ?? targetName(row)
     return {
       text: reason
-        ? `Couldn't restore ${label}. ${refusalText(reason)}`
-        : (outcome.error ?? `Couldn't restore ${label}.`),
+        ? t('restoreRefused', { name: label, reason: refusalText(reason) })
+        : (outcome.error ?? t('restoreFailed', { name: label })),
       tone: 'error',
     }
   }
   if (back.length === 0 && outcome.deferred.length === 0)
-    return { text: outcome.error ?? `Couldn't restore ${itemsNoun(asked)}.`, tone: 'error' }
+    return { text: outcome.error ?? t('restoreFailed', { name: itemsNoun(asked) }), tone: 'error' }
   return {
     text: withTail(
-      `Restored ${back.length.toLocaleString('en-US')} of ${itemsNoun(asked)}. ${missed.length.toLocaleString('en-US')} couldn't be restored.`,
+      `${t('restoredSome', { done: number(back.length), items: itemsNoun(asked) })} ${t('restoreFailures', { count: missed.length })}`,
     ),
     tone: 'error',
   }

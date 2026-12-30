@@ -209,7 +209,7 @@ describe('snapshot trouble', () => {
     await settle()
     expect(sentNames()).not.toContain('issues:update')
     expect(windowTask().status).toBe('todo')
-    expect(showToast).toHaveBeenCalledWith(store.PAUSED_TEXT, 'error')
+    expect(showToast).toHaveBeenCalledWith(store.PAUSED_TEXT(), 'error')
     readA()
     // a star writes only the seat's own row, which the server checks
     void P.setFavorite({ id: snapshot.projects[0].id, org_id: snapshot.orgs[0].id }, true)
@@ -273,7 +273,7 @@ describe('snapshot trouble', () => {
       )
     expect(projectErrors).toEqual([])
     // one action can reach several mutators, so the pause toasts once
-    expect(showToast.mock.calls.filter(([text]) => text === store.PAUSED_TEXT)).toHaveLength(1)
+    expect(showToast.mock.calls.filter(([text]) => text === store.PAUSED_TEXT())).toHaveLength(1)
   })
 
   it('pauses every write while signed out, before anything paints', async () => {
@@ -295,6 +295,7 @@ describe('snapshot trouble', () => {
     expect(windowTask().subscribed).toBe(false)
     P.createParent(task.id, 'Sensor work')
     P.setAppearance({ mode: 'dark', image_source: 'none' }).catch(() => {})
+    P.setLanguage({ accountId: 'test-account', locale: 'de' }).catch(() => {})
     await expect(
       P.setFavorite({ id: snapshot.projects[0].id, org_id: snapshot.orgs[0].id }, true),
     ).resolves.toBe(false)
@@ -306,8 +307,8 @@ describe('snapshot trouble', () => {
     expect(windowTask().subscribed).toBe(false)
     // nothing was rolled back over the saved edit
     expect(windowTask().status).toBe('progress')
-    expect(showToast).toHaveBeenCalledWith(store.SIGNED_OUT_TEXT, 'error')
-    expect(showToast).not.toHaveBeenCalledWith(store.PAUSED_TEXT, 'error')
+    expect(showToast).toHaveBeenCalledWith(store.SIGNED_OUT_TEXT(), 'error')
+    expect(showToast).not.toHaveBeenCalledWith(store.PAUSED_TEXT(), 'error')
   })
 
   it('keeps a saved task edit when opening a task tries to read its messages without a seat', async () => {
@@ -340,7 +341,7 @@ describe('snapshot trouble', () => {
     await boot()
     live().fail(new Error(QUERY_FAILURE))
     expect(store.P.addLabel({ name: 'firmware' })).toBeNull()
-    expect(showToast).toHaveBeenLastCalledWith(store.PAUSED_TEXT, 'error')
+    expect(showToast).toHaveBeenLastCalledWith(store.PAUSED_TEXT(), 'error')
   })
 
   it('deletes a discarded draft upload quietly once edits resume, unless a description took it', async () => {
@@ -381,7 +382,7 @@ describe('snapshot trouble', () => {
     // a delete that is not a draft upload still says the edit is paused
     live().fail(new Error(QUERY_FAILURE))
     P.removeAttachment('file-c')
-    expect(showToast).toHaveBeenLastCalledWith(store.PAUSED_TEXT, 'error')
+    expect(showToast).toHaveBeenLastCalledWith(store.PAUSED_TEXT(), 'error')
     expect(sentNames()).toEqual(['files:removeAttachment'])
   })
 
@@ -394,7 +395,7 @@ describe('snapshot trouble', () => {
     const purged = await P.purgeDeletedItems(items)
     expect(sentNames()).toEqual([])
     for (const outcome of [restored, purged])
-      expect(outcome).toMatchObject({ done: [], failed: ['item-a'], error: store.PAUSED_TEXT })
+      expect(outcome).toMatchObject({ done: [], failed: ['item-a'], error: store.PAUSED_TEXT() })
   })
 
   it('still takes access away while other edits pause', async () => {
@@ -451,7 +452,7 @@ describe('snapshot trouble', () => {
     expect(P.comments).toHaveLength(0)
     expect(sentNames()).not.toContain('comments:create')
     expect(P.refusePausedEdit()).toBe(true)
-    expect(showToast).toHaveBeenLastCalledWith(store.PAUSED_TEXT, 'error')
+    expect(showToast).toHaveBeenLastCalledWith(store.PAUSED_TEXT(), 'error')
   })
 
   it('resubscribes on Try again at most once per window', async () => {
@@ -672,17 +673,20 @@ describe('snapshot trouble', () => {
     void P.revokeMcpToken('token-a')
     void P.setFavorite({ id: snapshot.projects[0].id, org_id: org.id }, true)
     P.setAppearance({ mode: 'dark', image_source: 'none' })
+    void P.setLanguage({ accountId: 'test-account', locale: 'de' })
     void P.revokeOAuthConnection('connection-a')
     vi.advanceTimersByTime(600)
     await settle()
-    // without a seat the server refuses the rest, so only the login's
-    // appearance and connected apps go out
-    expect(sentNames()).toEqual(['appearance:save', 'oauthConnections:revoke'])
+    expect(sentNames()).toEqual([
+      'appearance:save',
+      'preferences:setLanguage',
+      'oauthConnections:revoke',
+    ])
     expect(readMark()).toBeFalsy()
     // the store holds the login's own seat alone, kept from the last view
     expect(P.users.map((user) => user.id)).toEqual(snapshot.myProfileIds)
-    expect(showToast).toHaveBeenCalledWith(store.NO_ACCESS_TEXT, 'error')
-    expect(showToast).not.toHaveBeenCalledWith(store.PAUSED_TEXT, 'error')
+    expect(showToast).toHaveBeenCalledWith(store.NO_ACCESS_TEXT(), 'error')
+    expect(showToast).not.toHaveBeenCalledWith(store.PAUSED_TEXT(), 'error')
     // a retry cannot bring a seat back
     P.retrySnapshot()
     expect(subscriptions).toHaveLength(1)
@@ -703,7 +707,7 @@ describe('snapshot trouble', () => {
     expect(store.__layerProbe?.layerCount()).toBe(0)
     expect(P.snapshotTrouble()?.kind).toBe('no_access')
     // it reads like the edits paused after the seat went
-    expect(showToast).toHaveBeenCalledWith(store.NO_ACCESS_TEXT, 'error')
+    expect(showToast).toHaveBeenCalledWith(store.NO_ACCESS_TEXT(), 'error')
     expect(showToast).not.toHaveBeenCalledWith(
       "You don't have permission for that. Change reverted.",
       'error',
@@ -741,7 +745,7 @@ describe('snapshot trouble', () => {
     await settle()
     expect(sent).toHaveLength(2)
     expect(showToast).toHaveBeenCalledWith(store.ORG_DELETING_TEXT, 'error')
-    expect(showToast).not.toHaveBeenCalledWith(store.NO_ACCESS_TEXT, 'error')
+    expect(showToast).not.toHaveBeenCalledWith(store.NO_ACCESS_TEXT(), 'error')
     expect(showToast.mock.calls.map(([text]) => text)).not.toContainEqual(
       expect.stringMatching(/permission/i),
     )
@@ -833,8 +837,8 @@ describe('snapshot trouble', () => {
       })
       for (const request of sent) request.reject(lost)
       expect(await restore).toBe(false)
-      expect(showToast).toHaveBeenCalledWith(store.NO_ACCESS_TEXT, 'error')
-      expect(await acted).toMatchObject({ failed: ['item-a'], error: store.NO_ACCESS_TEXT })
+      expect(showToast).toHaveBeenCalledWith(store.NO_ACCESS_TEXT(), 'error')
+      expect(await acted).toMatchObject({ failed: ['item-a'], error: store.NO_ACCESS_TEXT() })
       // with a seat, forbidden still reads as a permission refusal, once its
       // organization's parts loaded again
       live().deliver(structuredClone(snapshot))
@@ -861,8 +865,8 @@ describe('snapshot trouble', () => {
     const lost = new ConvexError({ code: 'forbidden', message: 'no profile in this organization' })
     for (const request of sent) request.reject(lost)
     expect(await restore).toBe(false)
-    expect(showToast).toHaveBeenCalledWith(store.NO_ACCESS_TEXT, 'error')
-    expect(await restored).toMatchObject({ failed: ['item-a'], error: store.NO_ACCESS_TEXT })
+    expect(showToast).toHaveBeenCalledWith(store.NO_ACCESS_TEXT(), 'error')
+    expect(await restored).toMatchObject({ failed: ['item-a'], error: store.NO_ACCESS_TEXT() })
     await settle()
     expect(sentNames()).toContain('projects:create')
     expect(showToast.mock.calls.map(([text]) => text)).not.toContainEqual(
@@ -897,7 +901,7 @@ describe('snapshot trouble', () => {
     )
     expect(await again).toBe(false)
     expect(showToast).toHaveBeenLastCalledWith("You don't have permission for that", 'error')
-    expect(showToast).not.toHaveBeenCalledWith(store.NO_ACCESS_TEXT, 'error')
+    expect(showToast).not.toHaveBeenCalledWith(store.NO_ACCESS_TEXT(), 'error')
   })
 
   it('deletes a connected app the server no longer has, with no error toast', async () => {

@@ -5,7 +5,10 @@
    the chosen day again by reading the date just before that instant. The
    client clock only decides what the page shows; the server decides whether
    a token still works. */
+import { messages } from '../i18n/text'
 import { fmtDateYear, isoFromDate } from './dates'
+
+const t = messages('access')
 
 /** The longest countdown the list shows ("In 7 days") before it names the date. */
 const EXPIRY_SOON_DAYS = 7
@@ -77,28 +80,31 @@ function daysBetween(from: Date, to: Date): number {
   return Math.round((start(to) - start(from)) / DAY_MS)
 }
 
-/** The token list's Expires cell. "Never", the last day in the org's date
-    format, or within EXPIRY_SOON_DAYS "Today", "Tomorrow" or "In N days",
-    which `soon` marks for the warning color. An expired token shows its last
-    day and an unreadable expiry shows nothing. */
-export function expiryLabel(expiresAt: string | null, now: Date): { text: string; soon: boolean } {
-  if (expiresAt === null) return { text: 'Never', soon: false }
-  const day = lastDay(expiresAt)
-  if (!day) return { text: '', soon: false }
-  if (!isExpired(expiresAt, now)) {
-    const days = daysBetween(now, day)
-    if (days === 0) return { text: 'Today', soon: true }
-    if (days === 1) return { text: 'Tomorrow', soon: true }
-    if (days <= EXPIRY_SOON_DAYS) return { text: `In ${days} days`, soon: true }
-  }
-  return { text: fmtDateYear(day, now), soon: false }
+function countdown(day: Date, now: Date, phrase: boolean): string | null {
+  const count = daysBetween(now, day)
+  if (count === 0) return t(phrase ? 'expiresToday' : 'today')
+  if (count === 1) return t(phrase ? 'expiresTomorrow' : 'tomorrow')
+  return count <= EXPIRY_SOON_DAYS ? t(phrase ? 'expiresIn' : 'inDays', { count }) : null
 }
 
-/** The same expiry inside a sentence: "never expires", "expires today",
-    "expires in 6 days", "expires 12 Jan 2027" or "expired 30 Sep". */
+export function expiryLabel(expiresAt: string | null, now: Date): { text: string; soon: boolean } {
+  if (expiresAt === null) return { text: t('neverExpires'), soon: false }
+  const day = lastDay(expiresAt)
+  if (!day) return { text: '', soon: false }
+  const soon = isExpired(expiresAt, now) ? null : countdown(day, now, false)
+  return { text: soon ?? fmtDateYear(day, now), soon: soon !== null }
+}
+
+export function upcomingExpiry(expiresAt: string, now: Date): string | null {
+  const day = lastDay(expiresAt)
+  if (!day) return null
+  const soon = isExpired(expiresAt, now) ? null : countdown(day, now, true)
+  return soon ?? t('expiresDate', { date: fmtDateYear(day, now) })
+}
+
 export function expiryPhrase(expiresAt: string | null, now: Date): string {
-  if (expiresAt === null) return 'never expires'
-  const { text, soon } = expiryLabel(expiresAt, now)
-  if (isExpired(expiresAt, now)) return text ? `expired ${text}` : 'expired'
-  return `expires ${soon ? text.toLowerCase() : text}`
+  if (expiresAt === null) return t('noExpiry')
+  if (!isExpired(expiresAt, now)) return upcomingExpiry(expiresAt, now) ?? ''
+  const day = lastDay(expiresAt)
+  return day ? t('expiredOn', { date: fmtDateYear(day, now) }) : t('expired')
 }

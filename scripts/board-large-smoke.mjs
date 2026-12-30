@@ -141,7 +141,7 @@ try {
     }, hold)
     await page
       .locator('[data-view-switch]')
-      .getByRole('radio', { name: 'Board', exact: true })
+      .locator('[role="radio"][data-seg-value="kanban"]')
       .click(slow)
     await page.locator('[data-card]').first().waitFor(slow)
   }

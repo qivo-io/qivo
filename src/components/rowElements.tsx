@@ -20,10 +20,13 @@ import { avatarHooks } from '@/components/ui/avatar-hooks'
 import { buttonElement } from '@/components/ui/button-element'
 import { LiveTooltip } from '@/components/ui/tooltip'
 import { staticTooltipTarget } from '@/components/ui/tooltip-target'
+import { messages } from '@/i18n/text'
 import type { StaticControls } from '@/lib/liveControls'
 import { cn } from '@/lib/utils'
 import { type IssueVM, NEEDS_EDIT_ACCESS, P } from '@/store/planner'
-import { personLabel } from './usePeople'
+import { personFailed, personLabel } from './usePeople'
+
+const t = messages('ui')
 
 /** The Lucide glyphs drawn by one element each (styles/glyphs.css). */
 type GlyphName = 'pause' | 'user'
@@ -77,10 +80,6 @@ type AvatarRootProps = HTMLAttributes<HTMLSpanElement> & {
   'data-avatar-state'?: string
 }
 
-/** The words of a portrait whose person is not named yet: loading, or
-    after a failed read. */
-const AVATAR_LOADING = 'Loading person…'
-
 /**
  * Avatar: the portrait of person `id` as P.person answers them. Named
  * (`ok`), their initials on their color with their picture over them, or
@@ -106,7 +105,7 @@ export function avatar(
     )
   const u = P.person(id)
   if (!u || u.state === 'gone') {
-    const label = u ? 'Unknown person' : 'Unassigned'
+    const label = u ? t('unknownPerson') : t('unassigned')
     return hoverTooltip(
       statics,
       label,
@@ -123,7 +122,7 @@ export function avatar(
     )
   }
   if (u.state !== 'ok') {
-    const label = u.state === 'failed' ? "Couldn't load this person" : AVATAR_LOADING
+    const label = u.state === 'failed' ? personFailed() : t('loadingPerson')
     return hoverTooltip(
       statics,
       label,
@@ -197,6 +196,7 @@ export function avatar(
 export function priorityIcon(statics: StaticControls | null, priority: string, size = 14) {
   const p = P.PRIORITIES[priority]
   if (!p) return null
+  const label = t('priority', { priority: p.name })
   if (priority === 'urgent') {
     return (
       /* The chip scales with `size`, so its radius and its glyph are derived
@@ -205,11 +205,11 @@ export function priorityIcon(statics: StaticControls | null, priority: string, s
          one thing the scale exists to stop; proportion survives the rounding. */
       hoverTooltip(
         statics,
-        'Urgent priority',
+        label,
         <span
           tabIndex={-1}
           role="img"
-          aria-label="Urgent priority"
+          aria-label={label}
           style={{
             width: size,
             height: size,
@@ -227,11 +227,11 @@ export function priorityIcon(statics: StaticControls | null, priority: string, s
   // one element: the bars are a mask over a fill (styles/glyphs.css)
   return hoverTooltip(
     statics,
-    `${p.name} priority`,
+    label,
     <span
       tabIndex={-1}
       role="img"
-      aria-label={`${p.name} priority`}
+      aria-label={label}
       data-prio={priority}
       style={{ height: size, width: size }}
       className="prio-bars"
@@ -313,7 +313,7 @@ export function projectName({
     subtask, Plan on roadmap, Move to sub-project… and Archive or delete…
     of its window, and the owner list of its card until the server took
     the create (P.createOnItsWay). */
-export const WAITS_FOR_SAVE = 'Available once this task is saved'
+export const waitsForSave = () => t('waitsForSave')
 
 /** The attributes a closed Radix popover gives its trigger, which a static
     trigger carries in their place. */
@@ -355,18 +355,23 @@ export function ownerTrigger(
   shown: 'assignee' | 'reviewer',
   canWrite: boolean,
   toggle: (event: MouseEvent<HTMLElement>) => void,
-  offTitle = P.writeNote(issue.project) ?? NEEDS_EDIT_ACCESS,
+  offTitle = P.writeNote(issue.project) ?? NEEDS_EDIT_ACCESS(),
 ) {
   const name = personLabel(
     P.person(issue[shown], issue.org),
-    shown === 'reviewer' ? 'No reviewer' : 'Unassigned',
+    shown === 'reviewer' ? t('noReviewer') : t('unassigned'),
   )
   return {
     'data-assignee-edit': issue.id,
     'data-owner-field': shown,
     'data-focus-key': 'owner',
-    'aria-label': `Change ${shown} for ${issue.title}: ${name}`,
-    title: canWrite ? `Change ${shown} · ${name}` : offTitle,
+    'aria-label': t(shown === 'reviewer' ? 'changeReviewerFor' : 'changeAssigneeFor', {
+      task: issue.title,
+      name,
+    }),
+    title: canWrite
+      ? t(shown === 'reviewer' ? 'changeReviewer' : 'changeAssignee', { name })
+      : offTitle,
     disabled: !canWrite,
     draggable: false,
     onDragStart: (event: DragEvent) => {
@@ -397,7 +402,7 @@ export function staticOwnerPortrait(statics: StaticControls, issue: IssueVM, com
     shown,
     !waits,
     (event) => statics.activate(event.currentTarget.parentElement),
-    WAITS_FOR_SAVE,
+    waitsForSave(),
   )
   return (
     <span {...OWNER_WRAP}>

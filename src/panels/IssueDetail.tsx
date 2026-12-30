@@ -50,10 +50,12 @@ import {
   UnreadDivider,
 } from '../components/qivo'
 import { ViewBoundary } from '../components/ViewBoundary'
+import { type TextKey, useCurrentLocale, useText } from '../i18n/text'
 import { useAppearance } from '../lib/appearanceContext'
 import { appRect, appScale } from '../lib/appScale'
 import { fmtSize, useWindowDropGuard } from '../lib/attachments'
 import { copyText } from '../lib/clipboard'
+import { fmtDateTime } from '../lib/dates'
 import { DELAY_MARK, DELAY_UNKNOWN } from '../lib/delay'
 import { dayInSentence, deletedAtFull } from '../lib/deletedTime'
 import { closeOrAsk, questionOpen } from '../lib/discardQuestion'
@@ -168,17 +170,6 @@ function EditorSlot({ fallback, children }: { fallback: ReactNode; children: Rea
    again, the Parent, Subtasks and Linked tasks changes included, and
    FAMILY_UNKNOWN why Move and Archive or delete are off while that read
    holds no whole subtask list. */
-/* Why the fields of an archived task the window shows read-only are off,
-   for someone who could restore it. */
-const RESTORE_TO_CHANGE = 'Restore this task to change it'
-/* Why a link control is off for someone without Edit on either task's
-   project, as Edit on one of them adds or removes a link
-   (convex/model/issues.ts linkAccess). */
-const NEEDS_EDIT_ON_EITHER = "Needs User or Lead access to either task's project"
-/* Why Link task is off while Qivo holds no answer on whether the person
-   edits another project (P.editsSomeProject null), which promises nothing,
-   as that answer may be that they edit none. */
-const EDITS_UNKNOWN = 'Not available while Qivo cannot tell which projects you can edit'
 
 /** Whether the store's level agrees that the caller writes in project
     `id`, for a control a task's answer gives Edit: the store's level where
@@ -211,7 +202,7 @@ function MiniIssueRow({
 }: {
   task: RelatedTaskVM
   onOpen: (id: string) => void
-  relation?: { label: string; glyph: string; completedLabel?: string }
+  relation?: { label: TextKey<'tasks'>; glyph: string; completedLabel?: TextKey<'tasks'> }
   // disabled when the server would refuse the removal, with `hint` saying
   // why, NEEDS_EDIT_ACCESS without one, and `busy` while its write is on
   // its way, so a second press sends nothing
@@ -223,6 +214,7 @@ function MiniIssueRow({
     busy?: boolean
   }
 }) {
+  const t = useText('tasks')
   const proj = P.project(task.project)
   const done = task.done
   return (
@@ -243,9 +235,9 @@ function MiniIssueRow({
               planned, not a problem to flag. A Done link keeps the glyph and
               the grey and only changes tense (#168) */}
           {relation && (
-            <span className="flex h-5 items-center gap-1.5 self-start text-xs font-semibold text-text-2">
+            <span className="flex min-h-5 items-center gap-1.5 self-start text-xs font-semibold text-text-2">
               <Icon name={relation.glyph} size={14} strokeWidth={2} />
-              {done && relation.completedLabel ? relation.completedLabel : relation.label}
+              {t(done && relation.completedLabel ? relation.completedLabel : relation.label)}
             </span>
           )}
           <span className="line-clamp-2 [font-size:var(--fs-base)] [line-height:1.4] [overflow-wrap:anywhere]">
@@ -272,7 +264,7 @@ function MiniIssueRow({
           size="icon"
           className="task-related-remove mr-1 h-control-sm w-control-sm shrink-0"
           aria-label={remove.label}
-          title={remove.disabled ? (remove.hint ?? NEEDS_EDIT_ACCESS) : remove.label}
+          title={remove.disabled ? (remove.hint ?? NEEDS_EDIT_ACCESS()) : remove.label}
           disabled={remove.disabled}
           aria-busy={remove.busy || undefined}
           {...(remove.busy ? { 'data-remove-busy': '' } : {})}
@@ -306,7 +298,7 @@ function DetailField({
     <div className={`task-field${person ? ' task-field-person' : ''}`}>
       {/* Align labels with the first control, including taller portraits;
           wrapping Plan content must not pull its label down the whole stack. */}
-      <div className="task-field-label">{label}</div>
+      <div className="task-field-label min-w-0 [overflow-wrap:anywhere]">{label}</div>
       <div className="task-field-value">{children}</div>
     </div>
   )
@@ -334,6 +326,7 @@ function SectionHead({
 }
 
 function TaskIdHint() {
+  const t = useText('tasks')
   const [visible, setVisible] = useStateID(false)
   const hidden = useViewHidden()
   useEffectID(() => {
@@ -346,7 +339,7 @@ function TaskIdHint() {
     <div className="planner-toast-host" aria-hidden="true">
       <div data-floating-surface data-toast-tone="info" className={TOAST_CLASS}>
         <Icon name={look.icon} size={16} color={look.color} />
-        <span>Click to copy</span>
+        <span>{t('clickToCopy')}</span>
       </div>
     </div>,
     floatSlot('toasts'),
@@ -354,6 +347,7 @@ function TaskIdHint() {
 }
 
 function TaskIdButton({ id, onCopy }: { id: string; onCopy: () => void }) {
+  const t = useText('tasks')
   const [hovering, setHovering] = useStateID(false)
   return (
     <>
@@ -363,7 +357,7 @@ function TaskIdButton({ id, onCopy }: { id: string; onCopy: () => void }) {
         size="sm"
         noTooltip
         data-issue-key
-        aria-label={`Copy task ID ${id}`}
+        aria-label={t('copyTaskIdWithKey', { id })}
         className="-mx-1 border-0 px-1 select-text"
         onPointerEnter={(event) => setHovering(event.pointerType !== 'touch' && !event.buttons)}
         onPointerLeave={() => setHovering(false)}
@@ -522,14 +516,16 @@ function FocusWindow({
   )
 }
 
+type TaskText = ReturnType<typeof useText<'tasks'>>
+
 /* One glyph per relation, read from the open task: `|→` (blocks) leaves it
    for the row's task, `→|` (blocked by) runs into it from the row's task, and
    `⇆` (relates to) has no direction. None of them spends a colour. */
-const relMapID = {
-  blocks: { label: 'Blocks', glyph: 'arrowRightFromLine', completedLabel: 'Previously blocked' },
-  blocked_by: { label: 'Blocked by', glyph: 'arrowRightToLine', completedLabel: 'Was blocked by' },
-  relates: { label: 'Relates to', glyph: 'arrowLeftRight' },
-}
+const relationLabels = {
+  blocks: { label: 'blocks', glyph: 'arrowRightFromLine', completedLabel: 'previouslyBlocked' },
+  blocked_by: { label: 'blockedBy', glyph: 'arrowRightToLine', completedLabel: 'wasBlockedBy' },
+  relates: { label: 'relates', glyph: 'arrowLeftRight' },
+} as const
 
 /* A section of a task whose lists are not known yet, before the section's
    answer (P.sectionsFor): it reads as loading, never as another task's
@@ -548,13 +544,6 @@ const UNKNOWN_TOTALS: ReturnType<typeof groupTotals> = {
   remaining: { state: 'unknown' },
 }
 
-/* What each section's lines call its rows, and the section. */
-const SECTION_WORDS: Record<SectionName, { what: string; name: string }> = {
-  subtasks: { what: 'subtasks', name: 'Subtasks' },
-  links: { what: 'linked tasks', name: 'Linked tasks' },
-  attachments: { what: 'attachments', name: 'Attachments' },
-}
-
 /* A section's state as its data-section-state says it, for drives and
    tests: loading, failed, retrying, unavailable, incomplete or complete. */
 const sectionMark = (section: SectionVM<unknown>) =>
@@ -571,14 +560,18 @@ const countOf = (section: SectionVM<unknown>) =>
    runs, when the server no longer lets this window list the task, under a
    list a read budget cut short, and `empty` for a whole list without rows.
    So a list that is not whole never reads as empty. */
-function sectionNote(name: SectionName, section: SectionVM<unknown>, empty: string | null) {
-  const { what, name: title } = SECTION_WORDS[name]
+function sectionNote(
+  t: TaskText,
+  name: SectionName,
+  section: SectionVM<unknown>,
+  empty: string | null,
+) {
   const shown = section.rows.length > 0
   if (section.state === 'failed' || section.state === 'retrying')
     return (
       <LoadFailure
         state={section.state}
-        what={what}
+        what={name}
         shown={shown}
         onRetry={() => P.retrySection(name)}
         marks={{ 'data-section-failure': section.state, 'data-section-side': name }}
@@ -586,11 +579,11 @@ function sectionNote(name: SectionName, section: SectionVM<unknown>, empty: stri
     )
   const text =
     section.state === 'loading'
-      ? `Loading ${what}…`
+      ? t(`${name}Loading`)
       : section.state === 'unavailable'
-        ? `${title} are not available.`
+        ? t(`${name}Unavailable`)
         : !section.complete
-          ? `Some ${what} could not be loaded.`
+          ? t(`${name}Incomplete`)
           : shown
             ? null
             : empty
@@ -610,6 +603,7 @@ function sectionNote(name: SectionName, section: SectionVM<unknown>, empty: stri
    press until the section's answer drops it, which is when the removal
    resolves, and a refusal leaves it. */
 function AttachmentRow({ att, canEdit }: { att: SectionAttachmentVM; canEdit: boolean }) {
+  const t = useText('tasks')
   const removal = useConfirmArm<'remove'>()
   const arm = removal.armed !== null
   const [removing, setRemoving] = useStateID(false)
@@ -644,7 +638,7 @@ function AttachmentRow({ att, canEdit }: { att: SectionAttachmentVM; canEdit: bo
         type="button"
         data-attachment-open={att.name}
         onClick={() => openIt(false)}
-        title={`Open ${att.name}${by ? `. Added by ${by}` : ''}`}
+        title={by ? t('openFileBy', { file: att.name, by }) : t('openFile', { file: att.name })}
         className="[display:flex] [flex-direction:column] [align-items:flex-start] [gap:2px] [flex:1] [min-width:0] [text-align:left] [background:none] [border:none] [padding:0] [cursor:pointer] [color:var(--text-1)] [font-size:var(--fs-base)]"
         variant="unstyled"
       >
@@ -658,8 +652,8 @@ function AttachmentRow({ att, canEdit }: { att: SectionAttachmentVM; canEdit: bo
         variant="ghost"
         size="icon"
         className="w-control-sm h-control-sm [flex-shrink:0]"
-        aria-label="Download"
-        title="Download"
+        aria-label={t('download')}
+        title={t('download')}
         onClick={() => openIt(true)}
       >
         <Icon name="download" size={16} />
@@ -671,10 +665,10 @@ function AttachmentRow({ att, canEdit }: { att: SectionAttachmentVM; canEdit: bo
           size="icon"
           style={{ color: arm ? 'var(--danger)' : undefined }}
           className="w-control-sm h-control-sm [flex-shrink:0]"
-          aria-label={arm ? 'Confirm removal' : 'Remove attachment'}
+          aria-label={arm ? t('confirmRemoval') : t('removeAttachment')}
           aria-busy={removing || undefined}
           data-attachment-removing={removing ? '' : undefined}
-          title={removing ? 'Removing…' : arm ? 'Confirm removal' : 'Remove attachment'}
+          title={removing ? t('removing') : arm ? t('confirmRemoval') : t('removeAttachment')}
           disabled={removing}
           onClick={() => removal.press('remove', remove)}
         >
@@ -702,6 +696,7 @@ function AttachmentsSection({
   canEdit: boolean
   section: TaskSectionsVM['attachments']
 }) {
+  const t = useText('tasks')
   const [drag, setDrag] = useStateID(false)
   const [uploading, setUploading] = useStateID([] as string[])
   const inputRef = useRefID<HTMLInputElement>(null)
@@ -710,7 +705,8 @@ function AttachmentsSection({
   const list = section.rows
   // the per-task cap, files and description images together
   const full = attachmentBlock(P.capInputs(it).attachments)
-  const note = sectionNote('attachments', section, canEdit ? null : 'No attachments.')
+  const [beforeBrowse, afterBrowse] = t('dropFiles', { browse: '\u0000' }).split('\u0000')
+  const note = sectionNote(t, 'attachments', section, canEdit ? null : t('noAttachments'))
   // attach by uuid: on a just-created issue the derived key in the closure's
   // `it` can renumber while the INSERT is in flight, which would strand (or
   // mis-target) every file after the first. The organization goes with it,
@@ -736,7 +732,7 @@ function AttachmentsSection({
       data-section="attachments"
       data-section-state={sectionMark(section)}
     >
-      <SectionHead icon="paperclip" label={`Attachments${countOf(section)}`} />
+      <SectionHead icon="paperclip" label={t('attachments') + countOf(section)} />
       {list.length > 0 || uploading.length > 0 ? (
         <div
           style={{ marginBottom: canEdit ? 8 : 0 }}
@@ -753,7 +749,7 @@ function AttachmentsSection({
             >
               <Icon name="paperclip" size={16} color="var(--text-3)" />
               <span className="[flex:1] [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
-                Uploading {n}…
+                {t('uploading', { file: n })}
               </span>
             </div>
           ))}
@@ -785,19 +781,21 @@ function AttachmentsSection({
           }}
           className="[border-radius:var(--r-md)] [padding:13px_12px] [text-align:center] [transition:background-color_var(--dur-fast)_var(--ease-out),_border-color_var(--dur-fast)_var(--ease-out)] [font-size:var(--fs-sm)] [color:var(--text-3)]"
         >
-          Drop files here, or{' '}
+          {beforeBrowse}
           <Button
             type="button"
+            data-attachment-browse
             onClick={() => inputRef.current?.click()}
             disabled={!!full}
             title={full}
             className="[background:none] [border:none] [padding:0] [cursor:pointer] [color:var(--text-1)] [font-size:var(--fs-sm)] [font-family:var(--sans)] underline underline-offset-2 disabled:[cursor:not-allowed] disabled:[opacity:0.5]"
             variant="unstyled"
           >
-            browse
+            {t('browse')}
           </Button>
+          {afterBrowse}
           <div className="[font-size:var(--fs-xs)] [margin-top:3px]">
-            {full ?? `Max ${limitMb} MiB per file`}
+            {full ?? t('maxFile', { size: limitMb })}
           </div>
           <Input
             ref={inputRef}
@@ -850,7 +848,7 @@ function evIcon(verb: string) {
    here without touching them. */
 const spineNodeRing: React.CSSProperties = { position: 'relative', zIndex: 1 }
 
-function taskAttributions(people: PersonView[]) {
+function taskAttributions(t: TaskText, people: PersonView[]) {
   const labels = new Map<string, string>()
   const names = []
   for (const person of people) {
@@ -860,8 +858,8 @@ function taskAttributions(people: PersonView[]) {
     const retired = !!personalOwnerId && !person.active
     if (personalOwnerId) {
       const owner = person.personalOwnerName ?? nameOf(P.person(personalOwnerId, person.org))
-      if (owner) label = ` · ${owner}’s agent`
-      if (retired) label += ' · Retired'
+      if (owner) label = ` · ${t('personalAgent', { owner })}`
+      if (retired) label += ` · ${t('retired')}`
     }
     labels.set(id, label)
     names.push({ id, name: person.name + label, retired })
@@ -871,12 +869,17 @@ function taskAttributions(people: PersonView[]) {
 }
 
 function ActorName({ person, attribution }: { person: PersonView | null; attribution: string }) {
+  const t = useText('tasks')
   return (
     <>
-      {personLabel(person, 'Someone')}
+      {personLabel(person, t('someone'))}
       {attribution && <span className="text-sm font-normal text-text-2">{attribution}</span>}
     </>
   )
+}
+
+function timestamp(time: number) {
+  return fmtDateTime(new Date(time), 'seconds')
 }
 
 function EventRow({ e, org, attribution }: { e: ActivityVM; org: string; attribution: string }) {
@@ -904,9 +907,9 @@ function EventRow({ e, org, attribution }: { e: ActivityVM; org: string; attribu
           <ActorName person={actor} attribution={attribution} />
         </b>{' '}
         {personal && <Icon name={evIcon(e.verb)} size={11} className="inline-block align-middle" />}{' '}
-        {e.verb} this task
+        <span lang="en">{e.verb} this task</span>
         {e.detail ? ` ${e.detail}` : ''}
-        <HoverTooltip content={new Date(e.ts).toLocaleString()}>
+        <HoverTooltip content={timestamp(e.ts)}>
           <span className="[font-size:var(--fs-xs)]">, {P.fmtAgo(e.ts)}</span>
         </HoverTooltip>
       </span>
@@ -920,10 +923,12 @@ function EventRow({ e, org, attribution }: { e: ActivityVM; org: string; attribu
    comments an organization admin edited before admins lost project access
    keep an editor who was no lead. */
 function EditedGlyph({ c, attribution }: { c: CommentVM; attribution: string }) {
+  const t = useText('tasks')
   const foreign = !!c.editedBy && c.editedBy !== c.author
   const person = P.person(c.editedBy)
-  const editor = personLabel(person, 'someone') + attribution
-  const tip = `Edited ${new Date(c.editedTs).toLocaleString()}${foreign ? ` by ${editor}` : ''}`
+  const editor = personLabel(person, t('someoneInline')) + attribution
+  const time = timestamp(c.editedTs)
+  const tip = foreign ? t('editedBy', { time, editor }) : t('edited', { time })
   return (
     <Button
       type="button"
@@ -954,13 +959,14 @@ function EarlierComments({
   what: 'comments' | 'activity'
   onLoad: (control: HTMLElement) => void
 }) {
+  const t = useText('tasks')
   if (state === 'loading') {
     return (
       <div
         data-earlier-comments="loading"
         className="flex min-h-control-sm items-center text-sm italic text-text-3"
       >
-        Loading earlier {what}…
+        {t(`${what}EarlierLoading`)}
       </div>
     )
   }
@@ -970,7 +976,7 @@ function EarlierComments({
         data-earlier-comments="failed"
         className="flex min-h-control-sm items-center gap-2 text-sm text-text-2"
       >
-        Couldn't load earlier {what}.
+        {t(`${what}EarlierFailed`)}
         <Button
           type="button"
           variant="ghost"
@@ -979,7 +985,7 @@ function EarlierComments({
           onClick={(e) => onLoad(e.currentTarget)}
         >
           <Icon name="rotateCcw" size={16} />
-          Retry
+          {t('retry')}
         </Button>
       </div>
     )
@@ -994,7 +1000,7 @@ function EarlierComments({
         onClick={(e) => onLoad(e.currentTarget)}
       >
         <Icon name="chevronsUp" size={16} />
-        Show earlier {what}
+        {t(`${what}Earlier`)}
       </Button>
     </div>
   )
@@ -1016,13 +1022,14 @@ function NewerComments({
   what: 'comments' | 'activity'
   onLoad: (control: HTMLElement) => void
 }) {
+  const t = useText('tasks')
   if (state === 'loading') {
     return (
       <div
         data-newer-comments="loading"
         className="flex min-h-control-sm items-center text-sm italic text-text-3"
       >
-        Loading newer {what}…
+        {t(`${what}NewerLoading`)}
       </div>
     )
   }
@@ -1032,7 +1039,7 @@ function NewerComments({
         data-newer-comments="failed"
         className="flex min-h-control-sm items-center gap-2 text-sm text-text-2"
       >
-        Couldn't load newer {what}.
+        {t(`${what}NewerFailed`)}
         <Button
           type="button"
           variant="ghost"
@@ -1041,7 +1048,7 @@ function NewerComments({
           onClick={(e) => onLoad(e.currentTarget)}
         >
           <Icon name="rotateCcw" size={16} />
-          Retry
+          {t('retry')}
         </Button>
       </div>
     )
@@ -1056,7 +1063,7 @@ function NewerComments({
         onClick={(e) => onLoad(e.currentTarget)}
       >
         <Icon name="chevronsDown" size={16} />
-        Show newer {what}
+        {t(`${what}Newer`)}
       </Button>
     </div>
   )
@@ -1101,24 +1108,25 @@ function LoadFailure({
   marks,
 }: {
   state: Exclude<CommentsFailure, 'none'>
-  what: string
+  what: SectionName | 'comments' | 'activity'
   shown: boolean
   onRetry: () => void
   marks: Record<`data-${string}`, string>
 }) {
+  const t = useText('tasks')
   if (state === 'retrying') {
     return (
       <div {...marks} className="flex min-h-control-sm items-center text-sm italic text-text-3">
-        {shown ? `Loading the latest ${what}…` : `Loading ${what}…`}
+        {t(shown ? `${what}Latest` : `${what}Loading`)}
       </div>
     )
   }
   return (
     <div {...marks} className="flex min-h-control-sm items-center gap-2 text-sm text-text-2">
-      {shown ? `Couldn't load the latest ${what}.` : `Couldn't load ${what}.`}
+      {t(shown ? `${what}LatestFailed` : `${what}Failed`)}
       <Button type="button" variant="ghost" size="sm" className="px-2" onClick={onRetry}>
         <Icon name="rotateCcw" size={16} />
-        Retry
+        {t('retry')}
       </Button>
     </div>
   )
@@ -1204,6 +1212,7 @@ function TaskGone({
   onClose: () => void
   mobile: boolean
 }) {
+  const t = useText('tasks')
   const [restoring, setRestoring] = useStateID(false)
   const noteRef = useRefID<HTMLSpanElement>(null)
   useEffectID(() => {
@@ -1217,11 +1226,11 @@ function TaskGone({
     void copyText(unusedReason).then((ok) => {
       if (ok) {
         onCopied(unusedReason)
-        window.showToast?.('Copied the reason')
+        window.showToast?.(t('reasonCopied'))
         return
       }
       if (reasonRef.current) window.getSelection()?.selectAllChildren(reasonRef.current)
-      window.showToast?.("Couldn't copy. Copy the selected text instead.", 'error')
+      window.showToast?.(t('copyTextFailed'), 'error')
     })
   }
   const row = found === 'failed' ? undefined : found
@@ -1232,7 +1241,7 @@ function TaskGone({
     // the ones the window last showed
     void P.unarchiveIssue(task.uuid, row.title, row.project, row.org).then((ok) => {
       // a restored task comes back into this window, which leaves this note
-      if (ok) window.showToast?.(`Restored ${task.key ?? `"${row.title}"`}`)
+      if (ok) window.showToast?.(t('restored', { task: task.key ?? `"${row.title}"` }))
       else setRestoring(false) // unarchiveIssue toasted why
     })
   }
@@ -1243,25 +1252,29 @@ function TaskGone({
   }
   const opened = !!task.opened
   // a task opened by its uuid alone has no key to name until its read does
-  const key = task.key ?? 'This task'
+  const key = task.key ?? t('thisTask')
   const text =
     found === undefined
       ? opened
-        ? `Loading ${task.key ?? 'this task'}…`
-        : `${key} is no longer on the board.`
+        ? task.key
+          ? t('loadingTask', { task: task.key })
+          : t('loadingUnnamed')
+        : t('offBoard', { task: key })
       : found === 'failed'
         ? opened
-          ? `Couldn't open ${task.key ?? 'this task'}.`
-          : `${key} is no longer on the board. Couldn't check the archive.`
+          ? task.key
+            ? t('openFailed', { task: task.key })
+            : t('openUnnamedFailed')
+          : t('archiveCheckFailed', { task: key })
         : found
           ? projectArchived
-            ? `${key} was archived, and its project is archived too. Restore the project first, then the task from Archived tasks.`
+            ? t('projectArchived', { task: key })
             : canRestore
-              ? `${key} was archived. Restore it to bring it back to the board.`
-              : `${key} was archived. Someone who can edit its project can restore it from Archived tasks.`
+              ? t('canRestore', { task: key })
+              : t('cannotRestore', { task: key })
           : opened
-            ? `${key} can't be opened. It may not exist, or you may not have access to it.`
-            : `${key} is no longer here. It was deleted, or you can no longer open it.`
+            ? t('cannotOpen', { task: key })
+            : t('gone', { task: key })
   // the note says the reason went unused, and points a screen reader at it
   const reasonId = useIdID()
   return (
@@ -1297,21 +1310,21 @@ function TaskGone({
         className={mobile ? 'basis-full' : 'flex-1'}
       >
         {text}
-        {unusedReason && ' The reason you typed for it was not used. Copy it to keep it.'}
+        {unusedReason && ` ${t('unusedReason')}`}
       </span>
       {(found === 'failed' || (found === null && opened && retryUnavailable)) && (
         <Button type="button" variant="ghost" onClick={retry}>
           <Icon name="rotateCcw" size={16} />
-          Retry
+          {t('retry')}
         </Button>
       )}
       {row && canRestore && (
         <Button type="button" variant="primary" disabled={restoring} onClick={restore}>
-          {restoring ? 'Restoring…' : 'Restore'}
+          {restoring ? t('restoring') : t('restore')}
         </Button>
       )}
       <Button type="button" variant="ghost" onClick={onClose}>
-        Close
+        {t('close')}
       </Button>
       {unusedReason && (
         <div data-task-gone-reason className="flex basis-full flex-col items-start gap-2">
@@ -1325,7 +1338,7 @@ function TaskGone({
           </p>
           <Button type="button" variant="ghost" onClick={copyReason}>
             <Icon name="copy" size={16} />
-            Copy reason
+            {t('copyReason')}
           </Button>
         </div>
       )}
@@ -1353,6 +1366,7 @@ function StaleTask({
   created: boolean
   mobile: boolean
 }) {
+  const t = useText('tasks')
   const noteRef = useRefID<HTMLSpanElement>(null)
   // Retry leaves with the failure, so focus stays on the note, as in TaskGone
   const retry = () => {
@@ -1371,13 +1385,13 @@ function StaleTask({
         className={cn(mobile ? 'basis-full' : 'flex-1', retrying && 'italic text-text-3')}
       >
         {retrying
-          ? `Checking ${taskKey} for changes…`
-          : `Couldn't check ${taskKey} for changes, so it shows as ${created ? 'you made it' : 'it was last loaded'}.`}
+          ? t('checking', { task: taskKey })
+          : t(created ? 'showingCreated' : 'showingLoaded', { task: taskKey })}
       </span>
       {!retrying && (
         <Button type="button" variant="ghost" onClick={retry}>
           <Icon name="rotateCcw" size={16} />
-          Retry
+          {t('retry')}
         </Button>
       )}
     </div>
@@ -1388,6 +1402,7 @@ function StaleTask({
    the note on a task Search opened and the archived window's details say
    them. */
 function ArchivedPlace({ project, archivedAt }: { project: string; archivedAt: number }) {
+  const t = useText('tasks')
   const place = P.projectPlace(project)
   return (
     <div className="flex flex-wrap gap-x-3 text-xs text-text-2">
@@ -1395,7 +1410,7 @@ function ArchivedPlace({ project, archivedAt }: { project: string; archivedAt: n
       <HoverTooltip content={deletedAtFull(new Date(archivedAt))}>
         <span data-task-gone-archived tabIndex={-1}>
           {/* oxlint-disable-next-line react/purity -- the archive day reads as today or yesterday from the clock at each render */}
-          Archived {dayInSentence(new Date(archivedAt), new Date())}
+          {t('archivedOn', { date: dayInSentence(new Date(archivedAt), new Date()) })}
         </span>
       </HoverTooltip>
     </div>
@@ -1594,6 +1609,7 @@ const CommentRow = memo(function CommentRow({
   /** the comment's age, P.fmtAgo of its time */
   age: string
 }) {
+  const t = useText('tasks')
   const [hover, setHover] = useStateID(false)
   const editButton = useRefID<HTMLButtonElement>(null)
   const deletion = useConfirmArm<'delete'>()
@@ -1625,7 +1641,7 @@ const CommentRow = memo(function CommentRow({
           <span className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
             <ActorName person={author} attribution={authorLabel} />
           </span>
-          <HoverTooltip content={new Date(c.ts).toLocaleString()}>
+          <HoverTooltip content={timestamp(c.ts)}>
             <span className="[font-size:var(--fs-xs)] [color:var(--text-3)] [flex-shrink:0]">
               {age}
             </span>
@@ -1642,8 +1658,8 @@ const CommentRow = memo(function CommentRow({
                 variant="ghost"
                 size="icon"
                 className="w-control-sm h-control-sm [border-radius:var(--r-sm)]"
-                aria-label={own ? 'Edit comment' : 'Edit comment (project lead)'}
-                title={own ? 'Edit comment' : 'Edit comment (project lead)'}
+                aria-label={own ? t('editComment') : t('editAsLead')}
+                title={own ? t('editComment') : t('editAsLead')}
                 onClick={() => onEdit(c.id)}
               >
                 <Icon name="pen" size={16} />
@@ -1654,8 +1670,8 @@ const CommentRow = memo(function CommentRow({
                 size="icon"
                 style={{ color: armDel ? 'var(--danger)' : undefined }}
                 className="w-control-sm h-control-sm [border-radius:var(--r-sm)]"
-                aria-label={armDel ? 'Confirm delete' : 'Delete comment'}
-                title={armDel ? 'Confirm delete' : 'Delete comment'}
+                aria-label={armDel ? t('confirmDelete') : t('deleteComment')}
+                title={armDel ? t('confirmDelete') : t('deleteComment')}
                 onClick={() => deletion.press('delete', () => P.deleteComment(c.id))}
               >
                 <Icon name={armDel ? 'trash' : 'close'} size={16} />
@@ -1672,8 +1688,8 @@ const CommentRow = memo(function CommentRow({
                 org={org}
                 task={task}
                 value={c.body}
-                placeholder="Comment…"
-                ariaLabel="Edit comment"
+                placeholder={t('comment')}
+                ariaLabel={t('editComment')}
                 onOpenTask={onOpenTask}
                 initialCaret={editing}
                 comment={{
@@ -1734,7 +1750,7 @@ function IssueDetail({
   onPopOut,
   onShowOnBoard,
   holdThread = false,
-  closeLabel = 'Back',
+  closeLabel,
   modalActive = true,
 }: {
   issueId: string | null
@@ -1754,12 +1770,14 @@ function IssueDetail({
   closeLabel?: string
   modalActive?: boolean
 }) {
+  const t = useText('tasks')
   usePlannerVersion('comments')
   // P.editsPaused(), read below: the end of snapshot trouble emits only the
   // store's health, and the start and end of a save pause a workspace emit,
   // which reaches health too
   usePlannerVersion('health')
   const windowRefreshing = P.windowRefreshing()
+  const locale = useCurrentLocale()
   const { preferences, preferencesState } = useAppearance()
   const mobile = useMobile()
   const [mobileTab, setMobileTab] = useStateID('activity')
@@ -1886,14 +1904,16 @@ function IssueDetail({
     if (focus !== 'desc') setDescOpen(true)
     setEditingDescription(caret)
   }
-  const waitForDescription = (action: string) => {
+  const waitForDescription = (
+    action: 'waitCollapse' | 'waitOpenDescription' | 'waitCloseDescription',
+  ) => {
     if (!descRef.current?.saving()) return false
-    window.showToast?.(`Wait for the description to save before ${action}.`, 'info')
+    window.showToast?.(t(action), 'info')
     return true
   }
   const toggleDescription = () => {
     if (!descOpen) return setDescOpen(true)
-    if (waitForDescription('collapsing it')) return
+    if (waitForDescription('waitCollapse')) return
     closeOrAsk([descColumn], () => {
       setEditingDescription(null)
       setDescOpen(false)
@@ -1908,10 +1928,9 @@ function IssueDetail({
   const moveSection = (next: typeof focus) => {
     const description = (next ?? focus) === 'desc'
     if (description) {
-      if (waitForDescription(next ? 'opening it in a window' : 'closing its window')) return
+      if (waitForDescription(next ? 'waitOpenDescription' : 'waitCloseDescription')) return
     } else if (commentEditor.current?.saving() || composerRef.current?.saving()) {
-      const action = next ? 'opening Activity in a window' : 'closing Activity'
-      window.showToast?.(`Wait for the comment to save before ${action}.`, 'info')
+      window.showToast?.(t(next ? 'waitOpenActivity' : 'waitCloseActivity'), 'info')
       return
     }
     const scope = !next ? focusWindow : description ? descColumn : activityColumn
@@ -2257,8 +2276,9 @@ function IssueDetail({
     storeWrites(goneAnswer.project)
   /** Says that text typed for the task went with it, as its editors do,
       unless the person chose Discard for it. */
-  const sayDiscarded = (what: string) => {
-    if (!windowScope?.chosen()) window.showToast?.(`Unsaved ${what} discarded`)
+  const sayDiscarded = (what: 'title' | 'remaining hours') => {
+    if (!windowScope?.chosen())
+      window.showToast?.(t(what === 'title' ? 'titleDiscarded' : 'hoursDiscarded'))
   }
   // someone the answer and the project cache both give Edit on the project
   // of an active task shown from its answer, in any state of its read: their
@@ -2514,7 +2534,7 @@ function IssueDetail({
   // Move and Archive open from the Task actions menu, which is gone when they
   // close, so they return focus to the button that opened that menu.
   const taskActionsButton = () =>
-    frameRef.current?.querySelector<HTMLElement>('[aria-label="Task actions"]') ?? null
+    frameRef.current?.querySelector<HTMLElement>('[data-task-actions]') ?? null
   // The Inbox remounts its pane for each task. A floating window keeps the
   // same frame through the loading note and owns its initial focus below.
   const lastReadyTask = useRefID(embedded ? null : taskKey)
@@ -2766,15 +2786,20 @@ function IssueDetail({
   // viewer is told WHY rather than left prodding a dead field. A task shown
   // from its answer says, to someone who could change it, that it waits
   // for its read to be current again, or for a restore
+  const needsEdit =
+    !answerEditorOn &&
+    !archived &&
+    !!it &&
+    ((answerLevel !== null && !answerEditor) || P.projectState(it.project) === 'ok')
   const roTip = canEdit
     ? undefined
     : answerEditorOn
-      ? WAITS_FOR_CHECK
+      ? WAITS_FOR_CHECK()
       : it && answerEditor && archived
-        ? RESTORE_TO_CHANGE
+        ? t('restoreToChange')
         : it && answerLevel !== null && !answerEditor
-          ? NEEDS_EDIT_ACCESS
-          : ((it && P.writeNote(it.project)) ?? NEEDS_EDIT_ACCESS)
+          ? NEEDS_EDIT_ACCESS()
+          : ((it && P.writeNote(it.project)) ?? NEEDS_EDIT_ACCESS())
   // The phone's Activity view keeps the two frequent edits within reach.
   // Details uses the same controls, with the same choices and access checks.
   // Pause / Resume is the last row of the status menu: a pause is a state of
@@ -2787,7 +2812,8 @@ function IssueDetail({
   const statusControl = () => (
     <div className="task-status-control">
       <FieldSelect
-        aria-label="Status"
+        data-task-field="status"
+        aria-label={t('status')}
         value={it.status}
         menuWidth={180}
         disabled={!canEdit}
@@ -2801,7 +2827,7 @@ function IssueDetail({
         action={
           pausable
             ? {
-                label: it.paused ? 'Resume' : 'Pause',
+                label: it.paused ? t('resume') : t('pause'),
                 icon: (
                   <Icon
                     name={it.paused ? 'play' : 'pause'}
@@ -2820,8 +2846,8 @@ function IssueDetail({
           variant="ghost"
           size="icon-sm"
           data-task-resume
-          aria-label="Resume task"
-          title={roTip || 'Resume task'}
+          aria-label={t('resumeTask')}
+          title={roTip || t('resumeTask')}
           disabled={!canEdit}
           onClick={(e) => {
             // The shortcut disappears on resume; leave keyboard users on
@@ -2850,7 +2876,7 @@ function IssueDetail({
       issue={it}
       field={field}
       disabled={!canEdit || saving}
-      title={saving ? WAITS_FOR_SAVE : roTip}
+      title={saving ? WAITS_FOR_SAVE() : roTip}
     />
   )
   // the task's editor gets Move, whose window lists the sub-projects of the
@@ -2866,31 +2892,26 @@ function IssueDetail({
   // current
   const family = it && answerEditorOn ? P.familyOf(it) : null
   const fateTip = saving
-    ? WAITS_FOR_SAVE
+    ? WAITS_FOR_SAVE()
     : !canEdit
-      ? WAITS_FOR_CHECK
+      ? WAITS_FOR_CHECK()
       : family
         ? undefined
-        : FAMILY_UNKNOWN
+        : FAMILY_UNKNOWN()
   const fateWaits = fateTip !== undefined
 
   const copyLink = () => {
     const url = location.origin + issueLink(it.id)
-    const message = numberPending ? 'Copied task link' : `Copied a link to ${it.key}`
+    const message = numberPending ? t('linkCopied') : t('linkCopiedTo', { task: it.key })
     void copyText(url).then((ok) =>
-      ok
-        ? window.showToast?.(message)
-        : window.showToast?.("Couldn't copy. Copy the address bar instead.", 'error'),
+      ok ? window.showToast?.(message) : window.showToast?.(t('copyLinkFailed'), 'error'),
     )
   }
   const copyId = () => {
     void copyText(it.key).then((ok) =>
       ok
-        ? window.showToast?.(`Copied ${it.key} to clipboard`)
-        : window.showToast?.(
-            "Couldn't copy the task ID. Select the ID and copy it manually.",
-            'error',
-          ),
+        ? window.showToast?.(t('copiedId', { task: it.key }))
+        : window.showToast?.(t('copyIdFailed'), 'error'),
     )
   }
 
@@ -2975,13 +2996,13 @@ function IssueDetail({
   // (`editsOther`), so the control then waits for a current read; null
   // while Qivo does not know whether they have it
   const linkOffTip = (editsOther: boolean | null) =>
-    roTip !== NEEDS_EDIT_ACCESS
+    !needsEdit
       ? roTip
       : editsOther === null
-        ? EDITS_UNKNOWN
+        ? t('editsUnknown')
         : editsOther
-          ? WAITS_FOR_CHECK
-          : NEEDS_EDIT_ON_EITHER
+          ? WAITS_FOR_CHECK()
+          : t('editEither')
   const canDetach = (row: RelatedTaskVM) => current && !waits(subtasks) && rowEditor(row)
   // the links the picker lists, those the person could take off in any
   // state of the window's read, so a picker opened while that read fails
@@ -3010,12 +3031,12 @@ function IssueDetail({
   // rather than show as taken off. A subtask carries its row from the
   // window's answer, so the picker can make it a subtask again once it took
   // it off.
-  const notWhole = (section: SectionVM<unknown>, what: string) =>
+  const notWhole = (section: SectionVM<unknown>, what: 'currentSubtasks' | 'currentLinks') =>
     section.state === 'loading'
-      ? `Loading the current ${what}…`
+      ? t(`${what}Loading`)
       : section.state === 'ready' && section.complete
         ? null
-        : `Some current ${what} could not be loaded.`
+        : t(`${what}Incomplete`)
   const currentParent: CurrentRelations = { rows: parentRow ? [parentRow] : [], note: null }
   const currentSubtasks: CurrentRelations = {
     rows: subtasks.rows.map(
@@ -3025,14 +3046,14 @@ function IssueDetail({
         ...(rowEditor(row) ? {} : { locked: true }),
       }),
     ),
-    note: notWhole(subtasks, 'subtasks'),
+    note: notWhole(subtasks, 'currentSubtasks'),
     locked: !current || waits(subtasks),
   }
   const currentLinks: CurrentRelations = {
     rows: linked.rows.map(
       (row): CurrentRelation => ({ ...row, ...(linkLister(row) ? {} : { locked: true }) }),
     ),
-    note: notWhole(linked, 'linked tasks'),
+    note: notWhole(linked, 'currentLinks'),
     locked: !current || waits(linked),
   }
 
@@ -3088,7 +3109,7 @@ function IssueDetail({
         ]
       : [],
   )
-  const attribution = taskAttributions(people)
+  const attribution = taskAttributions(t, people)
   const all = actFilter === 'all'
   // whether everything the filter shows has arrived, and whether the thread
   // says it is loading: under All also while the history is on its way,
@@ -3333,8 +3354,8 @@ function IssueDetail({
   // person may see that change's row is the server's to decide.
   const tailNote =
     it && actFilter === 'comments' && frozen.current.unread?.change
-      ? 'New activity on this task. Changes show only under All.'
-      : 'New activity on this task.'
+      ? t('newActivityFiltered')
+      : t('newActivity')
   /* Resolves whether the server saved the comment; the composer keeps the
      draft until it did. */
   const postComment = (text: string): Promise<boolean> => {
@@ -3442,13 +3463,14 @@ function IssueDetail({
         size="sm"
         className="-ml-2 self-start text-text-3"
         onClick={() => startDescriptionEdit()}
-        aria-label="Edit description"
+        data-task-edit-description
+        aria-label={t('editDescription')}
       >
-        Add a description…
+        {t('addDescription')}
       </Button>
     ) : (
       <div className="[font-size:var(--fs-sm)] [color:var(--text-3)] [font-style:italic]">
-        No description.
+        {t('noDescription')}
       </div>
     )
   }
@@ -3476,7 +3498,7 @@ function IssueDetail({
               data-thread-loading
               className="[font-size:var(--fs-sm)] [color:var(--text-3)] [font-style:italic]"
             >
-              {all ? 'Loading activity…' : 'Loading comments…'}
+              {all ? t('activityLoading') : t('commentsLoading')}
             </div>
           )}
           {/* under All, nothing earlier can load before the history is in */}
@@ -3537,7 +3559,7 @@ function IssueDetail({
             earlier === 'none' &&
             newer === 'none' && (
               <div className="[font-size:var(--fs-sm)] [color:var(--text-3)] [font-style:italic]">
-                {actFilter === 'comments' ? 'No comments yet.' : 'No activity yet.'}
+                {actFilter === 'comments' ? t('noComments') : t('noActivity')}
               </div>
             )}
           {mark.place === 'tail' && <UnreadDivider key="unread" place="tail" note={tailNote} />}
@@ -3593,8 +3615,8 @@ function IssueDetail({
                   org={it.org}
                   task={it.uuid}
                   value=""
-                  placeholder="Leave a comment…"
-                  ariaLabel="Leave a comment"
+                  placeholder={t('leaveCommentPlaceholder')}
+                  ariaLabel={t('leaveComment')}
                   comment={{
                     reset: true,
                     onCommit: postComment,
@@ -3612,15 +3634,15 @@ function IssueDetail({
   /* Both headings carry one: the section, on its own, in a window big enough
      to read a long one in. Same glyph as the whole-task pop-out beside the
      title, because it is the same promise at a smaller scale. */
-  const focusBtn = (which: 'desc' | 'activity', what: string, hook: string) => (
+  const focusBtn = (which: 'desc' | 'activity', hook: string) => (
     <Button
       variant="ghost"
       size="icon"
       {...{ [hook]: '' }}
       className="w-control-sm h-control-sm [flex-shrink:0]"
       onClick={() => moveSection(which)}
-      aria-label={`Open ${what} in a window`}
-      title={`Open ${what} in a window`}
+      aria-label={t(which === 'desc' ? 'openDescription' : 'openActivity')}
+      title={t(which === 'desc' ? 'openDescription' : 'openActivity')}
     >
       <Icon name="externalLink" size={16} />
     </Button>
@@ -3637,8 +3659,9 @@ function IssueDetail({
         size="icon"
         className="w-control-sm h-control-sm shrink-0"
         onClick={() => startDescriptionEdit()}
-        aria-label="Edit description"
-        title="Edit description"
+        data-task-edit-description
+        aria-label={t('editDescription')}
+        title={t('editDescription')}
       >
         <Icon name="pen" size={16} />
       </Button>
@@ -3651,8 +3674,8 @@ function IssueDetail({
       value={actFilter}
       onChange={setActFilter}
       options={[
-        { value: 'all', label: 'All' },
-        { value: 'comments', label: 'Comments' },
+        { value: 'all', label: t('all') },
+        { value: 'comments', label: t('comments') },
       ]}
     />
   )
@@ -3686,7 +3709,7 @@ function IssueDetail({
       {showResume && (
         <div data-task-paused className="task-paused-tab" role="status">
           <Icon name="pause" size={12} strokeWidth={3} />
-          Paused
+          {t('paused')}
         </div>
       )}
       <div
@@ -3702,13 +3725,13 @@ function IssueDetail({
             onClick={onClose}
           >
             <Icon name="chevronLeft" size={20} />
-            {closeLabel}
+            {closeLabel ?? t('back')}
           </Button>
         )}
         {meta || proj || parentRow ? (
           <nav
             data-task-crumb
-            aria-label="Task location"
+            aria-label={t('location')}
             className="[display:flex] [align-items:center] [gap:2px] [flex-wrap:wrap] [flex:1] [min-width:0]"
           >
             {[meta, meta && proj && meta.id !== proj.id ? proj : null]
@@ -3716,7 +3739,7 @@ function IssueDetail({
               .map((p, i) => (
                 <React.Fragment key={p.id}>
                   {i > 0 && <Icon name="chevronRight" size={12} color="var(--text-3)" />}
-                  <HoverTooltip content={`Show ${p.name} on the board`}>
+                  <HoverTooltip content={t('showOnBoard', { project: p.name })}>
                     <a
                       href={buildPath({ scope: p.id, view: 'kanban' })}
                       data-task-crumb-project={p.id}
@@ -3740,8 +3763,11 @@ function IssueDetail({
                 <HoverTooltip
                   content={
                     refParts(parentRef)?.num === undefined
-                      ? `Open parent task: ${parentRow.title}`
-                      : `Open parent task ${P.keyOfOpen(parentRef)}: ${parentRow.title}`
+                      ? t('openParent', { title: parentRow.title })
+                      : t('openParentWithKey', {
+                          id: P.keyOfOpen(parentRef),
+                          title: parentRow.title,
+                        })
                   }
                 >
                   <a
@@ -3791,7 +3817,8 @@ function IssueDetail({
               limit={LIMITS.title}
               counterBelow={mobile}
               autoFocus
-              aria-label="Task title"
+              data-task-title-edit
+              aria-label={t('taskTitle')}
               rows={1}
               value={titleDraft}
               onChange={(e) => setTitleDraft(e.target.value)}
@@ -3845,6 +3872,10 @@ function IssueDetail({
                 setEditTitle(false)
               }}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                  e.stopPropagation()
+                  return
+                }
                 if (e.key === 'Enter') {
                   e.preventDefault()
                   e.currentTarget.blur()
@@ -3858,7 +3889,7 @@ function IssueDetail({
               className="min-h-0 [margin:0] [font-size:var(--fs-xl)] [font-weight:600] [line-height:1.3] [letter-spacing:-0.01em] [font-family:var(--sans)] [color:var(--text-1)] [background:var(--surface-1)] [border:1px_solid_var(--border-strong)] [border-radius:var(--r-sm)] [padding:3px_8px] [outline:none] [resize:none]"
             />
           ) : (
-            <HoverTooltip content={live && answerEditorOn ? 'Edit title' : undefined}>
+            <HoverTooltip content={live && answerEditorOn ? t('editTitle') : undefined}>
               <h1
                 data-task-title
                 onClick={
@@ -3889,8 +3920,8 @@ function IssueDetail({
               data-task-popout
               className="w-control-sm h-control-sm [flex-shrink:0]"
               onClick={onPopOut}
-              aria-label="Open task in a window"
-              title="Open task in a window"
+              aria-label={t('openWindow')}
+              title={t('openWindow')}
             >
               <Icon name="externalLink" size={16} />
             </Button>
@@ -3925,8 +3956,8 @@ function IssueDetail({
         data-focus-close
         className="w-control-sm h-control-sm"
         onClick={closeFocus}
-        aria-label="Close (esc)"
-        title="Close (esc)"
+        aria-label={t('closeEsc')}
+        title={t('closeEsc')}
       >
         <Icon name="close" size={16} />
       </Button>
@@ -4016,7 +4047,7 @@ function IssueDetail({
           // marked for assistive technology only, with no visible mark
           data-task-window-reads={windowRefreshing ? 'refreshing' : 'current'}
           aria-busy={windowRefreshing ? true : undefined}
-          aria-label="Task"
+          aria-label={t('task')}
           data-issue-design="alignment"
           data-issue-layout={mobile ? 'mobile' : embedded ? 'embedded' : 'columns'}
           data-mobile-task={mobile ? '' : undefined}
@@ -4087,23 +4118,24 @@ function IssueDetail({
                       <IssueSubscribers
                         key={it.uuid}
                         issue={it}
-                        disabled={P.editsFromAnswer(it.id) ? undefined : WAITS_FOR_CHECK}
-                        rosterWaits={saving ? WAITS_FOR_SAVE : undefined}
+                        disabled={P.editsFromAnswer(it.id) ? undefined : WAITS_FOR_CHECK()}
+                        rosterWaits={saving ? WAITS_FOR_SAVE() : undefined}
                       />
                     )}
                     {headerId}
                     <Popover
                       align="right"
                       width={210}
-                      button={(t) => (
+                      button={(toggle) => (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           className="w-control-sm h-control-sm"
-                          onClick={() => t()}
-                          aria-label="Task actions"
-                          title="Task actions"
+                          onClick={() => toggle()}
+                          data-task-actions
+                          aria-label={t('taskActions')}
+                          title={t('taskActions')}
                         >
                           <Icon name="more" size={16} />
                         </Button>
@@ -4128,31 +4160,33 @@ function IssueDetail({
                               }}
                             >
                               <Icon name="board" size={14} />
-                              {OPEN_TASK_ON_BOARD}
+                              {OPEN_TASK_ON_BOARD()}
                             </MenuItem>
                           )}
                           <MenuItem
                             disabled={numberPending}
-                            title={numberPending ? WAITS_FOR_SAVE : undefined}
+                            title={numberPending ? WAITS_FOR_SAVE() : undefined}
                             onClick={() => {
                               copyId()
                               close()
                             }}
                           >
                             <Icon name="copy" size={14} />
-                            Copy task ID
+                            {t('copyTaskId')}
                           </MenuItem>
                           <MenuItem
+                            data-task-copy-link
                             onClick={() => {
                               copyLink()
                               close()
                             }}
                           >
                             <Icon name="link" size={14} />
-                            Copy link
+                            {t('copyLink')}
                           </MenuItem>
                           {canMove && (
                             <MenuItem
+                              data-task-move
                               disabled={fateWaits}
                               title={fateTip}
                               onClick={() => {
@@ -4161,7 +4195,7 @@ function IssueDetail({
                               }}
                             >
                               <Icon name="arrowRight" size={14} />
-                              Move to sub-project…
+                              {t('move')}
                             </MenuItem>
                           )}
                           {/* one window for both ways a task leaves the board, for
@@ -4179,7 +4213,7 @@ function IssueDetail({
                               }}
                             >
                               <Icon name="inbox" size={14} />
-                              Archive or delete…
+                              {t('archiveDelete')}
                             </MenuItem>
                           )}
                         </>
@@ -4192,8 +4226,8 @@ function IssueDetail({
                       data-task-close
                       className="w-control-sm h-control-sm"
                       onClick={onClose}
-                      aria-label="Close (esc)"
-                      title="Close (esc)"
+                      aria-label={t('closeEsc')}
+                      title={t('closeEsc')}
                     >
                       <Icon name="close" size={16} />
                     </Button>
@@ -4238,18 +4272,18 @@ function IssueDetail({
                   <div className="task-mobile-quick">
                     {!P.isGroup(it) && (
                       <div>
-                        <span className="task-mobile-field-label">Status</span>
+                        <span className="task-mobile-field-label">{t('status')}</span>
                         {statusControl()}
                       </div>
                     )}
                     <div>
-                      <span className="task-mobile-field-label">Assignee</span>
+                      <span className="task-mobile-field-label">{t('assignee')}</span>
                       {personControl('assignee')}
                     </div>
                   </div>
                   <fieldset
                     className="m-0 border-0 p-0"
-                    aria-label="Task sections"
+                    aria-label={t('taskSections')}
                     data-mobile-task-sections
                   >
                     <Seg
@@ -4258,8 +4292,8 @@ function IssueDetail({
                       value={mobileTab}
                       onChange={setMobileTab}
                       options={[
-                        { value: 'activity', label: 'Activity' },
-                        { value: 'details', label: 'Details' },
+                        { value: 'activity', label: t('activity') },
+                        { value: 'details', label: t('details') },
                       ]}
                     />
                   </fieldset>
@@ -4297,7 +4331,7 @@ function IssueDetail({
                         {it.owner && <Avatar id={delegate || it.owner} size={40} />}
                         <div className="min-w-0">
                           <div className="mb-1 text-sm text-text-2">
-                            {it.ownerField === 'reviewer' ? 'Reviewer' : 'Assignee'}
+                            {it.ownerField === 'reviewer' ? t('reviewer') : t('assignee')}
                           </div>
                           <div
                             data-task-assignee-name
@@ -4305,14 +4339,16 @@ function IssueDetail({
                           >
                             {delegateName ? (
                               <>
-                                {personLabel(delegateName, 'Unassigned')}
+                                {personLabel(delegateName, t('unassigned'))}
                                 <span className="font-normal text-text-2">
                                   {' '}
-                                  for {personLabel(ownerName, 'you')}
+                                  {ownerName && ownerName.state !== 'gone'
+                                    ? t('forOwner', { owner: personLabel(ownerName, '') })
+                                    : t('forYou')}
                                 </span>
                               </>
                             ) : (
-                              personLabel(ownerName, 'Unassigned')
+                              personLabel(ownerName, t('unassigned'))
                             )}
                           </div>
                         </div>
@@ -4353,7 +4389,7 @@ function IssueDetail({
                           variant="unstyled"
                         >
                           <Icon name="page" size={16} color="var(--text-3)" />
-                          <span className={labelClass}>Description</span>
+                          <span className={labelClass}>{t('description')}</span>
                           {/* its own hook: the glyph above it is an svg too, and
                         "the first path in the toggle" stopped meaning the
                         arrow the moment the heading grew one */}
@@ -4366,12 +4402,12 @@ function IssueDetail({
                           </span>
                         </Button>
                         {descOpen && focus !== 'desc' && editDescription}
-                        {focusBtn('desc', 'description', 'data-desc-popout')}
+                        {focusBtn('desc', 'data-desc-popout')}
                       </div>
                     ) : (
-                      <SectionHead icon="page" label="Description" inlineAction>
+                      <SectionHead icon="page" label={t('description')} inlineAction>
                         {focus !== 'desc' && editDescription}
-                        {focusBtn('desc', 'description', 'data-desc-popout')}
+                        {focusBtn('desc', 'data-desc-popout')}
                       </SectionHead>
                     )}
                     {/* not while it is in a window of its own — one field, one
@@ -4385,8 +4421,8 @@ function IssueDetail({
 
                   <div className="task-activity-head flex items-center gap-2 px-5 pt-6 pb-2 shrink-0">
                     <Icon name="comment" size={16} color="var(--text-3)" />
-                    <span className={labelClass}>Activity</span>
-                    {focusBtn('activity', 'activity', 'data-act-popout')}
+                    <span className={labelClass}>{t('activity')}</span>
+                    {focusBtn('activity', 'data-act-popout')}
                     {/* no "· newest first" any more: that label existed because
                   newest-first was surprising. Chat order is the expectation,
                   and the reply box sitting at the bottom already says it. */}
@@ -4416,7 +4452,7 @@ function IssueDetail({
                 and the pop-out button reaches everything else. */}
                 {(!embedded || mobile) && (
                   <aside
-                    aria-label="Task details"
+                    aria-label={t('taskDetails')}
                     data-details-card
                     className="min-w-0 min-h-0 flex flex-col overflow-hidden basis-[470px] shrink-0"
                   >
@@ -4430,22 +4466,24 @@ function IssueDetail({
                       {/* Keep the original field order and shared value edge. */}
                       <div className="task-properties">
                         {!P.isGroup(it) && (
-                          <DetailField label="Status">
+                          <DetailField label={t('status')}>
                             {statusControl()}
                             {delegateName?.state === 'ok' &&
                               ownerName?.state === 'ok' &&
                               it.status !== 'done' && (
                                 <span className="basis-full text-sm text-text-2 [overflow-wrap:anywhere]">
-                                  {delegateName.name}{' '}
-                                  {it.ownerField === 'reviewer' ? 'reviews' : 'works'} for{' '}
-                                  {ownerName.name}
+                                  {t(it.ownerField === 'reviewer' ? 'reviewsFor' : 'worksFor', {
+                                    agent: delegateName.name,
+                                    owner: ownerName.name,
+                                  })}
                                 </span>
                               )}
                           </DetailField>
                         )}
-                        <DetailField label="Priority">
+                        <DetailField label={t('priority')}>
                           <FieldSelect
-                            aria-label="Priority"
+                            data-task-field="priority"
+                            aria-label={t('priority')}
                             value={it.priority}
                             menuWidth={180}
                             disabled={!canEdit}
@@ -4458,22 +4496,22 @@ function IssueDetail({
                             onChange={(v) => upd({ priority: v })}
                           />
                         </DetailField>
-                        <DetailField label="Reporter" person>
+                        <DetailField label={t('reporter')} person>
                           {/* Set at creation; retained when access or activity changes. */}
                           <span data-task-reporter className="task-reporter">
                             {it.reporter && P.person(it.reporter, it.org)?.state !== 'gone' ? (
                               <>
                                 <Avatar id={it.reporter} size={28} />
                                 <span className="min-w-0 break-words">
-                                  {personLabel(P.person(it.reporter, it.org), 'No reporter')}
+                                  {personLabel(P.person(it.reporter, it.org), t('noReporter'))}
                                 </span>
                               </>
                             ) : (
-                              <span className="text-text-3">No reporter</span>
+                              <span className="text-text-3">{t('noReporter')}</span>
                             )}
                           </span>
                         </DetailField>
-                        <DetailField label="Assignee" person>
+                        <DetailField label={t('assignee')} person>
                           {/* The server lists who can take the task. A holder
                       who no longer can stays named and checked in the
                       open list, but is not a new choice. */}
@@ -4482,13 +4520,13 @@ function IssueDetail({
                         {/* Owns the task while it waits In Review; hidden on a
                     group, whose status is dormant (like Status above). */}
                         {!P.isGroup(it) && (
-                          <DetailField label="Reviewer" person>
+                          <DetailField label={t('reviewer')} person>
                             {personControl('reviewer')}
                           </DetailField>
                         )}
                         {/* the project / sub-project location leads this column, in
                     the same two-column rows; moving lives in the ... menu */}
-                        <DetailField label="Remaining">
+                        <DetailField label={t('remaining')}>
                           {totals ? (
                             (() => {
                               // an issue with sub-issues has no hours of its own (0066):
@@ -4497,18 +4535,22 @@ function IssueDetail({
                               const rem = totals.remaining
                               const hours = rem.state === 'complete' ? rem.hours : undefined
                               return (
-                                <HoverTooltip content="Sum of open subtask hours; parent tasks have no hours of their own">
+                                <HoverTooltip content={t('sumHint')}>
                                   <span
                                     data-remaining-rollup={rem.state}
                                     style={{ color: hours != null ? undefined : 'var(--text-3)' }}
                                     className="!font-mono [font-size:var(--fs-sm)]"
                                   >
                                     {rem.state === 'loading'
-                                      ? 'Loading…'
+                                      ? t('loading')
                                       : rem.state === 'unknown'
-                                        ? 'Unknown'
+                                        ? t('unknown')
                                         : hours != null
-                                          ? `Σ ${hours}h`
+                                          ? t('hoursSum', {
+                                              hours: hours.toLocaleString(locale, {
+                                                useGrouping: false,
+                                              }),
+                                            })
                                           : '—'}
                                   </span>
                                 </HoverTooltip>
@@ -4526,7 +4568,7 @@ function IssueDetail({
                           unset, and a stored 0 is a value, not a clear). */}
                               <Input
                                 data-remaining-input
-                                aria-label="Remaining hours"
+                                aria-label={t('remainingHours')}
                                 type="number"
                                 min={LIMITS.remainingHours.min}
                                 max={LIMITS.remainingHours.max}
@@ -4554,7 +4596,7 @@ function IssueDetail({
                                 className="w-15 bg-surface-1 px-2 font-mono text-base"
                               />
                               <span className="[font-size:var(--fs-sm)] [color:var(--text-3)]">
-                                h
+                                {t('hourUnit')}
                               </span>
                             </>
                           )}
@@ -4574,16 +4616,17 @@ function IssueDetail({
                           const delay = unknown ? null : verdict
                           const late = delay ? delay.status === 'late' : overdue
                           const tip = delay
-                            ? P.DELAY_LABELS[delay.status] +
-                              (overdue
-                                ? ', the due date has passed'
-                                : delay.fin != null
-                                  ? ', projected to finish in the week of ' +
-                                    P.fmtDate(P.weekToDate(delay.fin))
-                                  : '')
+                            ? overdue
+                              ? t('duePassed', { verdict: P.DELAY_LABELS[delay.status] })
+                              : delay.fin != null
+                                ? t('finishWeek', {
+                                    verdict: P.DELAY_LABELS[delay.status],
+                                    date: P.fmtDate(P.weekToDate(delay.fin)),
+                                  })
+                                : P.DELAY_LABELS[delay.status]
                             : undefined
                           return (
-                            <DetailField label="Due">
+                            <DetailField label={t('due')}>
                               <DateInput
                                 value={it.due || null}
                                 onChange={(v) => upd({ due: v })}
@@ -4603,18 +4646,16 @@ function IssueDetail({
                                   content={
                                     // a group's verdict reads its subtasks' dates,
                                     // a task's its owner's other work
-                                    P.isGroup(it)
-                                      ? "Its subtasks' dates decide it, and they have not all loaded yet."
-                                      : "Qivo could not read the owner's other work."
+                                    P.isGroup(it) ? t('datesLoading') : t('ownerReadFailed')
                                   }
                                 >
                                   <span
                                     data-delay-chip="unknown"
                                     tabIndex={-1}
-                                    className="flex h-5 items-center gap-1.5 text-xs font-medium text-text-3"
+                                    className="flex min-h-5 items-center gap-1.5 text-xs font-medium text-text-3"
                                   >
                                     <Icon name="clock8" size={14} strokeWidth={2} />
-                                    Delay unknown
+                                    {t('delayUnknown')}
                                   </span>
                                 </HoverTooltip>
                               ) : delay ? (
@@ -4622,7 +4663,7 @@ function IssueDetail({
                                   <HoverTooltip content={tip}>
                                     <span
                                       data-delay-chip={delay.status}
-                                      className="flex h-5 items-center gap-1.5 text-xs font-medium text-text-2"
+                                      className="flex min-h-5 items-center gap-1.5 text-xs font-medium text-text-2"
                                     >
                                       <Icon
                                         name={DELAY_MARK[delay.status].glyph}
@@ -4636,14 +4677,14 @@ function IssueDetail({
                                 )
                               ) : (
                                 overdue && (
-                                  <span className="flex h-5 items-center gap-1.5 text-xs font-medium text-text-2">
+                                  <span className="flex min-h-5 items-center gap-1.5 text-xs font-medium text-text-2">
                                     <Icon
                                       name="warning"
                                       size={14}
                                       strokeWidth={2}
                                       color="var(--danger)"
                                     />
-                                    Overdue
+                                    {t('overdue')}
                                   </span>
                                 )
                               )}
@@ -4663,13 +4704,13 @@ function IssueDetail({
                           const scheduled = it.start != null && it.end != null
                           const group = P.isGroup(it)
                           const planBlock = doneWithoutDates(it)
-                            ? DONE_WITHOUT_DATES
+                            ? DONE_WITHOUT_DATES()
                             : it.status === 'backlog' && preferencesState === 'loading'
-                              ? 'Loading Roadmap preferences…'
+                              ? t('roadmapLoading')
                               : undefined
-                          const planTip = group ? 'Dates come from subtasks' : roTip
+                          const planTip = group ? t('datesFromSubtasks') : roTip
                           const rejectPastDue = () => {
-                            window.showToast?.("The end date can't be after the due date", 'error')
+                            window.showToast?.(t('endAfterDue'), 'error')
                           }
                           // clearing either picker unschedules the issue (both weeks
                           // drop together — the pair invariant above)
@@ -4701,27 +4742,27 @@ function IssueDetail({
                           // archived one shows no subtasks at all
                           const datesUnknown = !!it && !!detail && !detail.datesKnown
                           return (
-                            <DetailField label="Plan">
+                            <DetailField label={t('plan')}>
                               {datesUnknown ? (
                                 <HoverTooltip
-                                  content={
-                                    archived
-                                      ? 'Dates come from subtasks, which an archived task does not show'
-                                      : 'Dates come from subtasks, which have not all loaded'
-                                  }
+                                  content={archived ? t('datesArchived') : t('datesIncomplete')}
                                 >
                                   <span
                                     data-plan-unknown
                                     tabIndex={-1}
                                     className="text-sm text-text-3"
                                   >
-                                    Unknown
+                                    {t('unknown')}
                                   </span>
                                 </HoverTooltip>
                               ) : (
                                 <div className="task-plan-dates">
-                                  <fieldset className="task-plan-date" aria-label="Plan start">
-                                    <span className="task-plan-caption">Start</span>
+                                  <fieldset
+                                    className="task-plan-date"
+                                    data-task-plan="start"
+                                    aria-label={t('planStart')}
+                                  >
+                                    <span className="task-plan-caption">{t('start')}</span>
                                     <DateSelect
                                       value={it.start}
                                       onChange={setStart}
@@ -4733,8 +4774,12 @@ function IssueDetail({
                                   <span className="task-plan-arrow">
                                     <Icon name="arrowRight" size={16} color="var(--text-3)" />
                                   </span>
-                                  <fieldset className="task-plan-date" aria-label="Plan end">
-                                    <span className="task-plan-caption">End</span>
+                                  <fieldset
+                                    className="task-plan-date"
+                                    data-task-plan="end"
+                                    aria-label={t('planEnd')}
+                                  >
+                                    <span className="task-plan-caption">{t('end')}</span>
                                     <DateSelect
                                       value={it.end}
                                       onChange={setEnd}
@@ -4760,24 +4805,24 @@ function IssueDetail({
                                         archived || stale
                                           ? archived
                                             ? roTip
-                                            : WAITS_FOR_CHECK
+                                            : WAITS_FOR_CHECK()
                                           : saving
-                                            ? WAITS_FOR_SAVE
+                                            ? WAITS_FOR_SAVE()
                                             : planBlock
                                       }
                                       onClick={() => {
                                         if (it.status === 'backlog' && hidesBacklog(preferences))
-                                          window.showToast?.(BACKLOG_HIDDEN, 'info')
+                                          window.showToast?.(BACKLOG_HIDDEN(), 'info')
                                         else onPlanOnRoadmap?.(it.id)
                                       }}
                                     >
                                       <Icon name="timeline" size={16} />
-                                      Plan on roadmap
+                                      {t('planOnRoadmap')}
                                     </Button>
                                   )}
                                   {scheduled && (
                                     <span className="text-xs text-text-2 font-mono">
-                                      {it.end - it.start + 1}w
+                                      {t('weeks', { weeks: it.end - it.start + 1 })}
                                     </span>
                                   )}
                                 </div>
@@ -4788,7 +4833,7 @@ function IssueDetail({
                       </div>
 
                       <section ref={labelSecRef} className="task-section">
-                        <SectionHead label="Labels" inlineAction>
+                        <SectionHead label={t('labels')} inlineAction>
                           {/* Keep the trigger mounted while its popup is open. */}
                           {canEdit && (
                             <Button
@@ -4796,8 +4841,9 @@ function IssueDetail({
                               variant="ghost"
                               size="icon"
                               className="task-heading-action"
-                              aria-label="Add label"
-                              title="Add label"
+                              data-task-add-label
+                              aria-label={t('addLabel')}
+                              title={t('addLabel')}
                               onClick={() => openPickerUnder(labelSecRef, setLabelAnchor, 300)}
                             >
                               <Icon name="plus" size={16} />
@@ -4811,10 +4857,10 @@ function IssueDetail({
                               // whose read failed can still come off by id
                               const remove =
                                 label.state === 'ok'
-                                  ? `Remove label “${label.name}”`
+                                  ? t('removeNamedLabel', { label: label.name })
                                   : label.state === 'failed'
-                                    ? 'Remove this label'
-                                    : 'Available once this label has loaded'
+                                    ? t('removeLabel')
+                                    : t('waitLabel')
                               return (
                                 <span
                                   key={label.id}
@@ -4834,8 +4880,8 @@ function IssueDetail({
                                     {label.state === 'ok'
                                       ? label.name
                                       : label.state === 'failed'
-                                        ? "Couldn't load this label"
-                                        : 'Loading label…'}
+                                        ? t('labelFailed')
+                                        : t('labelLoading')}
                                   </span>
                                   {canEdit && (
                                     <Button
@@ -4843,6 +4889,7 @@ function IssueDetail({
                                       variant="ghost"
                                       size="icon"
                                       className="task-label-remove text-text-2"
+                                      data-task-remove-label={label.id}
                                       aria-label={remove}
                                       title={remove}
                                       disabled={label.state === 'loading'}
@@ -4864,12 +4911,12 @@ function IssueDetail({
                             className="h-control-sm self-start text-sm"
                             onClick={taskLabels.retry}
                           >
-                            Try again
+                            {t('tryAgain')}
                           </Button>
                         )}
                         {!canEdit && shownLabels.length === 0 && (
                           <div className="[font-size:var(--fs-sm)] [color:var(--text-3)] [font-style:italic]">
-                            No labels.
+                            {t('noLabels')}
                           </div>
                         )}
                       </section>
@@ -4890,15 +4937,19 @@ function IssueDetail({
                       {prog && (
                         <div className="task-section" data-progress={prog.state}>
                           <div className="task-section-head flex-wrap text-text-1">
-                            <span className={labelClass}>Progress</span>
+                            <span className={labelClass}>{t('progress')}</span>
                             <span className="ml-auto text-xs">
                               {prog.state === 'loading'
                                 ? null
                                 : prog.state === 'unknown'
-                                  ? 'Completion unknown.'
+                                  ? t('completionUnknown')
                                   : prog.total > 0
-                                    ? `${prog.done} of ${prog.total} tasks done, ${prog.pct}%`
-                                    : 'no subtasks yet'}
+                                    ? t('completion', {
+                                        done: prog.done,
+                                        total: prog.total,
+                                        percent: prog.pct,
+                                      })
+                                    : t('noSubtasksYet')}
                             </span>
                           </div>
                           {prog.state === 'complete' ? (
@@ -4910,8 +4961,8 @@ function IssueDetail({
                           ) : prog.state === 'unknown' && !prog.partial ? null : (
                             <span className="text-xs text-text-3">
                               {prog.state === 'loading'
-                                ? 'Subtasks are still loading.'
-                                : 'Not every subtask could be loaded.'}
+                                ? t('stillLoading')
+                                : t('incompleteSubtasks')}
                             </span>
                           )}
                         </div>
@@ -4919,16 +4970,16 @@ function IssueDetail({
 
                       {showParent && (
                         <section ref={parentSecRef} className="task-section" {...rowFocus}>
-                          <SectionHead icon="parent" label="Parent" inlineAction>
+                          <SectionHead icon="parent" label={t('parent')} inlineAction>
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon"
                               className="task-heading-action"
-                              aria-label={hasParent ? 'Change parent' : 'Set parent'}
+                              aria-label={hasParent ? t('changeParent') : t('setParent')}
                               title={
-                                (saving ? WAITS_FOR_SAVE : roTip) ||
-                                (hasParent ? 'Change parent' : 'Set parent')
+                                (saving ? WAITS_FOR_SAVE() : roTip) ||
+                                (hasParent ? t('changeParent') : t('setParent'))
                               }
                               disabled={!canRelate || saving}
                               onClick={() => openPickerUnder(parentSecRef, setParentAnchor, 340)}
@@ -4941,16 +4992,16 @@ function IssueDetail({
                               task={parentRow}
                               onOpen={onOpen}
                               remove={{
-                                label: 'Remove parent',
+                                label: t('removeParent'),
                                 // the window's own task, also one shown from its
                                 // answer, which sends the parent it showed
                                 onClick: () => upd({ parent: null }),
                                 disabled: !canEdit || saving,
-                                hint: saving ? WAITS_FOR_SAVE : roTip,
+                                hint: saving ? WAITS_FOR_SAVE() : roTip,
                               }}
                             />
                           ) : (
-                            <div className="text-sm text-text-2 italic">No parent task.</div>
+                            <div className="text-sm text-text-2 italic">{t('noParent')}</div>
                           )}
                         </section>
                       )}
@@ -4966,16 +5017,17 @@ function IssueDetail({
                           <SectionHead
                             icon="child"
                             inlineAction
-                            label={`Subtasks${countOf(subtasks)}`}
+                            label={t('subtasks') + countOf(subtasks)}
                           >
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon"
                               className="task-heading-action"
-                              aria-label="Add subtask"
+                              data-relation-open="subtask"
+                              aria-label={t('addSubtask')}
                               title={
-                                (saving ? WAITS_FOR_SAVE : roTip) || noSubtask || 'Add subtask'
+                                (saving ? WAITS_FOR_SAVE() : roTip) || noSubtask || t('addSubtask')
                               }
                               disabled={!canRelate || saving || !!noSubtask}
                               onClick={() => openPickerUnder(subSecRef, setSubAnchor, 340)}
@@ -4991,7 +5043,7 @@ function IssueDetail({
                                   task={row}
                                   onOpen={onOpen}
                                   remove={{
-                                    label: 'Remove subtask',
+                                    label: t('removeSubtask'),
                                     // detaching edits the subtask, not this task, from
                                     // its row as the window shows it
                                     onClick: () =>
@@ -5006,20 +5058,20 @@ function IssueDetail({
                                     // parent is saved, as Subtasks + does
                                     disabled: !canDetach(row) || saving,
                                     hint: saving
-                                      ? WAITS_FOR_SAVE
+                                      ? WAITS_FOR_SAVE()
                                       : current
                                         ? waits(subtasks)
-                                          ? WAITS_FOR_CHECK
+                                          ? WAITS_FOR_CHECK()
                                           : undefined
                                         : roTip,
                                     busy: removing.has(row.uuid),
                                   }}
                                 />
                               ))}
-                              {sectionNote('subtasks', subtasks, 'No subtasks.')}
+                              {sectionNote(t, 'subtasks', subtasks, t('noSubtasks'))}
                             </div>
                           ) : (
-                            sectionNote('subtasks', subtasks, 'No subtasks.')
+                            sectionNote(t, 'subtasks', subtasks, t('noSubtasks'))
                           )}
                         </section>
                       )}
@@ -5034,19 +5086,20 @@ function IssueDetail({
                           <SectionHead
                             icon="link"
                             inlineAction
-                            label={`Linked tasks${countOf(linked)}`}
+                            label={t('links') + countOf(linked)}
                           >
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon"
                               className="task-heading-action"
-                              aria-label="Link task"
+                              data-relation-open="link"
+                              aria-label={t('linkTask')}
                               title={
                                 saving
-                                  ? WAITS_FOR_SAVE
+                                  ? WAITS_FOR_SAVE()
                                   : canLinkAny
-                                    ? noLink || 'Link task'
+                                    ? noLink || t('linkTask')
                                     : linkOffTip(P.editsSomeProject(it.org))
                               }
                               disabled={!canLinkAny || !!noLink}
@@ -5062,9 +5115,9 @@ function IssueDetail({
                                   key={row.uuid}
                                   task={row}
                                   onOpen={onOpen}
-                                  relation={relMapID[row.type]}
+                                  relation={relationLabels[row.type]}
                                   remove={{
-                                    label: 'Remove link (both directions)',
+                                    label: t('removeLink'),
                                     // the relation the row shows goes out as the one
                                     // expected
                                     onClick: () =>
@@ -5074,17 +5127,17 @@ function IssueDetail({
                                     disabled: !canUnlink(row),
                                     hint: current
                                       ? waits(linked)
-                                        ? WAITS_FOR_CHECK
-                                        : NEEDS_EDIT_ON_EITHER
+                                        ? WAITS_FOR_CHECK()
+                                        : t('editEither')
                                       : linkOffTip(rowEditor(row)),
                                     busy: removing.has(row.uuid),
                                   }}
                                 />
                               ))}
-                              {sectionNote('links', linked, 'No dependencies yet.')}
+                              {sectionNote(t, 'links', linked, t('noDependencies'))}
                             </div>
                           ) : (
-                            sectionNote('links', linked, 'No dependencies yet.')
+                            sectionNote(t, 'links', linked, t('noDependencies'))
                           )}
                         </section>
                       )}
@@ -5106,10 +5159,10 @@ function IssueDetail({
           own heading exactly as the column draws it — minus the pop-out
           button, which is what got you here. */}
       {it && focus === 'desc' && (
-        <FocusWindow name="Description" onClose={closeFocus} scope={focusWindow}>
+        <FocusWindow name={t('description')} onClose={closeFocus} scope={focusWindow}>
           {windowHead({ chrome: focusChrome, live: false, padBottom: 10 })}
           <div className="[flex:1] [min-height:0] [display:flex] [flex-direction:column] [padding:0_20px_20px]">
-            <SectionHead icon="page" label="Description" inlineAction>
+            <SectionHead icon="page" label={t('description')} inlineAction>
               {editDescription}
             </SectionHead>
             {descBody(false)}
@@ -5117,11 +5170,11 @@ function IssueDetail({
         </FocusWindow>
       )}
       {it && focus === 'activity' && (
-        <FocusWindow name="Activity" onClose={closeFocus} scope={focusWindow}>
+        <FocusWindow name={t('activity')} onClose={closeFocus} scope={focusWindow}>
           {windowHead({ chrome: focusChrome, live: false, padBottom: 4 })}
           <div className="task-activity-head flex items-center gap-2 px-5 py-2 shrink-0">
             <Icon name="comment" size={16} color="var(--text-3)" />
-            <span className={labelClass}>Activity</span>
+            <span className={labelClass}>{t('activity')}</span>
             <div className="[flex:1]" />
             {/* the All ⇄ Comments switch comes with it — the same state, so
                 flipping it in here is flipping it in the column behind */}
@@ -5147,7 +5200,7 @@ function IssueDetail({
           task={it}
           anchor={subAnchor}
           onDone={() => setSubAnchor(null)}
-          placeholder="Add subtasks: ID or title…"
+          placeholder={t('searchSubtasks')}
           current={currentSubtasks}
           seenOf={(c) =>
             c.current
@@ -5162,7 +5215,7 @@ function IssueDetail({
               refused,
             )
           }
-          createLabel="Create new subtask:"
+          createLabel={t('createSubtask')}
           // a new subtask goes into this task's project, which P.addIssue
           // needs the project cache to have answered, so a project it has
           // not answered offers no create row yet
@@ -5186,18 +5239,19 @@ function IssueDetail({
           task={it}
           anchor={linkAnchor}
           onDone={() => setLinkAnchor(null)}
-          placeholder="Link tasks: ID or title…"
+          placeholder={t('searchLinks')}
           current={currentLinks}
           linkKind={linkType}
           header={
             <NativeSelect
+              aria-label={t('linkTask')}
               value={linkType}
               onChange={(e) => setLinkType(e.target.value)}
               className="h-control-sm shrink-0 cursor-pointer bg-surface-1 text-sm text-text-1"
             >
-              <option value="blocked_by">is blocked by</option>
-              <option value="blocks">blocks</option>
-              <option value="relates">relates to</option>
+              <option value="blocked_by">{t('linkBlockedBy')}</option>
+              <option value="blocks">{t('linkBlocks')}</option>
+              <option value="relates">{t('linkRelates')}</option>
             </NativeSelect>
           }
           seenOf={(c) =>
@@ -5210,7 +5264,7 @@ function IssueDetail({
               ? P.linkTasks(it.id, linkType, { uuid: choice.uuid }, refused)
               : P.unlinkTasks(it.id, { uuid: choice.uuid }, seen.link ?? 'relates', refused)
           }
-          createLabel="Create new linked task:"
+          createLabel={t('createLink')}
           // the new task lands in this task's project, so only with edit access there
           onCreate={
             canRelate && !noLink
@@ -5231,7 +5285,7 @@ function IssueDetail({
           anchor={parentAnchor}
           onDone={() => setParentAnchor(null)}
           single
-          placeholder="Set parent: ID or title…"
+          placeholder={t('searchParent')}
           current={currentParent}
           seenOf={(c) => ({ on: !!c.current, busy: false })}
           toggle={(choice, on) =>
@@ -5242,7 +5296,7 @@ function IssueDetail({
                 P.updateIssue(it.id, { parent: choice.uuid }, { parentRow: choice.candidate })
               : P.updateIssue(it.id, { parent: null })
           }
-          createLabel="Create new parent task:"
+          createLabel={t('createParent')}
           onCreate={canRelate ? (title) => void P.createParent(it.id, title) : undefined}
         />
       )}
@@ -5259,7 +5313,7 @@ function IssueDetail({
             if (P.refusePausedEdit()) return
             // the key is org-scoped and immutable (0050): the modal stays
             // anchored to the same issue, nothing to re-open or re-anchor
-            const t = P.project(pid)
+            const target = P.project(pid)
             const shownKey = it.key
             // the server checks that everyone on the task and its subtasks
             // keeps access; a refusal is toasted with its sentence and the
@@ -5270,14 +5324,15 @@ function IssueDetail({
               // the handle is a uuid for another organization's tasks —
               // toasts and every other human-facing string name the
               // readable key
+              const task = (key && P.taskShown(key)?.key) || shownKey
               window.showToast?.(
-                `Moved ${(key && P.taskShown(key)?.key) || shownKey} to ${t ? t.name : 'the sub-project'}`,
+                target ? t('moved', { task, project: target.name }) : t('movedUnnamed', { task }),
               )
             })
             setMoveOpen(false)
             if (!key) {
               // the target vanished between render and click (concurrent delete)
-              window.showToast?.("Couldn't move: the sub-project no longer exists", 'error')
+              window.showToast?.(t('moveFailed'), 'error')
             }
           }}
         />
@@ -5323,7 +5378,7 @@ function IssueDetail({
               const shownNow = shownIssue.current === opened
               if (shownNow || reason)
                 window.showToast?.(
-                  `${shown} was already archived.${reason ? ' The reason you typed was not used.' : ''}`,
+                  t(reason ? 'alreadyArchivedReason' : 'alreadyArchived', { task: shown }),
                 )
               if (!shownNow) return true
               // still on the board, or still shown from the window's answer,
@@ -5345,7 +5400,7 @@ function IssueDetail({
               // and text typed for it has nowhere to go
               closeGone()
             }
-            window.showToast?.(`Archived ${shown}`)
+            window.showToast?.(t('archived', { task: shown }))
             return true
           }}
           onDelete={async (subtasks, reason) => {
@@ -5364,7 +5419,9 @@ function IssueDetail({
             }
             const n = subtasks.length
             window.showToast?.(
-              n ? `Deleted ${shown} and ${n} subtask${n === 1 ? '' : 's'}` : `Deleted ${shown}`,
+              n
+                ? t('deletedWithSubtasks', { task: shown, count: n })
+                : t('deleted', { task: shown }),
             )
             return true
           }}

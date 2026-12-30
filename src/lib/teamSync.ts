@@ -17,8 +17,8 @@
      with one, else the assignee (convex/lib/review.ts);
    · `since` is the page owner's reading point in ms (convex/lib/teamSync.ts
      `syncSince`): "Done since", "untouched" and "changed" all read from it. */
+import { currentLocale, messages } from '@/i18n/text'
 import { type LoadTask, loadRowFor } from '../../convex/lib/loadRows'
-import { STATUS_NAMES } from '../../convex/lib/taskRefs'
 import {
   askHorizon,
   doneSinceKind,
@@ -30,20 +30,15 @@ import {
 import type { AgendaScope } from '../../convex/lib/teamSyncAgenda'
 import type { Figure } from '../../convex/lib/viewLoads'
 import type { IssueVM, UserVM } from '../store/planner'
-import {
-  fmtDate,
-  isoFromDate,
-  isoToWeek,
-  TODAY_WEEK,
-  tsToWeek,
-  WEEKDAYS,
-  weekStartOf,
-} from './dates'
+import { fmtDate, isoFromDate, isoToWeek, TODAY_WEEK, tsToWeek, weekStartOf } from './dates'
 import type { DelayInfo } from './delay'
 import { isIssueGroup } from './issueGroups'
 import type { MdInline } from './md'
 import { astToMd } from './mdSerialize'
 import { committedByWeek, hasPlannableWeek, type LoadTone, loadTone } from './workload'
+
+const translate = messages('sync')
+const plannerText = messages('planner')
 
 /* ---- input shapes: the slices of the store's view models the rules read -- */
 
@@ -130,18 +125,37 @@ function daysBetween(at: number, now: number): number {
 }
 
 /** A moment as the sync says it: "today", "yesterday", else "Thu 24 Sep"
-    (the weekday, then the date in the org's day/month order). */
+    (the weekday and the date in the org's day/month order). */
 export function dayLabel(at: number, now: number): string {
   const days = daysBetween(at, now)
-  if (days === 0) return 'today'
-  if (days === 1) return 'yesterday'
-  const d = new Date(at)
-  return `${WEEKDAYS[d.getDay()].slice(0, 3)} ${fmtDate(d)}`
+  if (days === 0) return translate('today')
+  if (days === 1) return translate('yesterday')
+  return syncDate(new Date(at))
+}
+
+export function syncNumber(value: number) {
+  const locale = currentLocale()
+  return locale === 'en' ? String(value) : value.toLocaleString(locale)
+}
+
+const weekdays = new Map<string, Intl.DateTimeFormat>()
+
+export function syncDate(date: Date) {
+  const locale = currentLocale()
+  let weekday = weekdays.get(locale)
+  if (!weekday) {
+    weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' })
+    weekdays.set(locale, weekday)
+  }
+  return translate('weekdayDate', {
+    weekday: weekday.format(date),
+    date: fmtDate(date),
+  })
 }
 
 /** The person header's "Last sync Thu 24 Sep" for a stamp's `at` (ms). */
 export function stampLabel(at: number, now: number): string {
-  return `Last sync ${dayLabel(at, now)}`
+  return translate('lastSync', { when: dayLabel(at, now) })
 }
 
 /** The previous sync the person header names (ms): the stamp once its
@@ -158,10 +172,10 @@ export function previousSync(stamp: SyncStamp | null, now: number): number | nul
 
 /** How long a review has waited: "waiting since today", "waiting 1 day",
     "waiting 3 days". An unknown hand-off shows no age at all. */
-export function waitingLabel(at: number, now: number): string {
+export function waitingLabel(at: number, now: number, t = translate): string {
   const days = Math.max(0, daysBetween(at, now))
-  if (days === 0) return 'waiting since today'
-  return `waiting ${days} ${days === 1 ? 'day' : 'days'}`
+  if (days === 0) return t('waitingToday')
+  return t('waitingDays', { count: days })
 }
 
 /* ---- scope ------------------------------------------------------------------ */
@@ -460,7 +474,9 @@ function sinceMark(
   const lastTouch = Math.max(it.updatedAt, comment ?? 0)
   if (it.status === 'progress' && lastTouch < since) return { kind: 'untouched', at: lastTouch }
   const commented: SinceMark | null =
-    comment != null && comment > since ? { kind: 'changed', what: 'commented', at: comment } : null
+    comment != null && comment > since
+      ? { kind: 'changed', what: translate('commented'), at: comment }
+      : null
   if (reviewing) {
     // No recorded hand-off: handed over before review_at existed, or a leaf
     // again after subtasks cleared it (model/issues.ts clearParentRemaining).
@@ -475,7 +491,7 @@ function sinceMark(
   if (commented && (movedAt == null || commented.at >= movedAt)) return commented
   return movedAt == null
     ? null
-    : { kind: 'changed', what: `moved to ${STATUS_NAMES[it.status]}`, at: movedAt }
+    : { kind: 'changed', what: translate('moved', { status: plannerText(it.status) }), at: movedAt }
 }
 
 /* ---- the team opening ------------------------------------------------------------- */
@@ -543,7 +559,7 @@ export type SentencePart = string | { n: number; tone: 'danger' | 'warning' }
 
 /** The sentence that ends the summary where some projected delay is not
     known (OpeningFacts projected null). */
-export const PROJECTED_UNKNOWN = 'Qivo could not work out every projected delay.'
+export const PROJECTED_UNKNOWN = () => translate('projectedUnknown')
 
 /** The one-sentence summary: overdue first, then projected misses, then
     blocked, stating only numbers the opening also shows; a calm line when
@@ -553,42 +569,46 @@ export const PROJECTED_UNKNOWN = 'Qivo could not work out every projected delay.
 export function syncSentence(
   f: Pick<OpeningFacts, 'overdue' | 'projected' | 'blocked'>,
 ): SentencePart[] {
-  const tasks = (n: number) => (n === 1 ? 'task' : 'tasks')
-  const is = (n: number) => (n === 1 ? 'is' : 'are')
-  const clauses: SentencePart[][] = []
-  if (f.overdue > 0) {
-    clauses.push([
-      { n: f.overdue, tone: 'danger' },
-      ` ${tasks(f.overdue)} ${is(f.overdue)} overdue`,
-    ])
+  const locale = currentLocale()
+  const clauses: string[] = []
+  const numbers: SentencePart[] = []
+  const marker = '\uFFFC'
+  const add = (clause: string, n: number, tone: 'danger' | 'warning') => {
+    clauses.push(clause.replace(n.toLocaleString(locale), marker))
+    numbers.push({ n, tone })
   }
-  if (f.projected !== null && f.projected > 0) {
-    const n = f.projected
-    const who = clauses.length ? `more ${is(n)}` : `${tasks(n)} ${is(n)}`
-    const its = n === 1 ? 'its' : 'their'
-    clauses.push([{ n, tone: 'danger' }, ` ${who} projected to miss ${its} due date`])
-  }
-  if (f.blocked > 0) {
-    const n = f.blocked
-    const who = clauses.length ? is(n) : `${tasks(n)} ${is(n)}`
-    clauses.push([{ n, tone: 'warning' }, ` ${who} blocked`])
-  }
-  if (!clauses.length && f.projected === null)
-    return [`No task is overdue or blocked. ${PROJECTED_UNKNOWN}`]
-  if (!clauses.length) return ['No task is overdue, projected to miss its due date, or blocked.']
-  const out: SentencePart[] = []
-  clauses.forEach((c, i) => {
-    if (i > 0) out.push(clauses.length > 2 ? (i === clauses.length - 1 ? ', and ' : ', ') : ' and ')
-    out.push(...c)
+  if (f.overdue > 0) add(translate('summaryOverdue', { count: f.overdue }), f.overdue, 'danger')
+  if (f.projected !== null && f.projected > 0)
+    add(
+      translate(clauses.length ? 'summaryMoreProjected' : 'summaryProjected', {
+        count: f.projected,
+      }),
+      f.projected,
+      'danger',
+    )
+  if (f.blocked > 0)
+    add(
+      translate(clauses.length ? 'summaryAlsoBlocked' : 'summaryBlocked', { count: f.blocked }),
+      f.blocked,
+      'warning',
+    )
+  if (!clauses.length)
+    return [
+      f.projected === null
+        ? translate('summaryClearIncomplete', { unknown: PROJECTED_UNKNOWN() })
+        : translate('summaryClear'),
+    ]
+  const summary = new Intl.ListFormat(locale).format(clauses)
+  const sentence =
+    f.projected === null
+      ? translate('summaryIncomplete', { summary, unknown: PROJECTED_UNKNOWN() })
+      : translate('summaryComplete', { summary })
+  const parts: SentencePart[] = []
+  sentence.split(marker).forEach((text, index) => {
+    if (index) parts.push(numbers[index - 1])
+    if (text) parts.push(text)
   })
-  out.push(f.projected === null ? `. ${PROJECTED_UNKNOWN}` : '.')
-  // adjacent text runs merge, so the parts alternate text and count
-  return out.reduce<SentencePart[]>((acc, p) => {
-    const last = acc.at(-1)
-    if (typeof p === 'string' && typeof last === 'string') acc[acc.length - 1] = last + p
-    else acc.push(p)
-    return acc
-  }, [])
+  return parts
 }
 
 /** "Needs an owner": unassigned leaf tasks in scope that someone has to pick

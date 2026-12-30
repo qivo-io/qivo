@@ -153,15 +153,16 @@ async function authorize({ cancel = false, signIn = false, readOnly = true } = {
   }).toString()
   await page.goto(url.toString(), { waitUntil: 'domcontentloaded' })
   if (signIn) await signInBrowser(page, demo.account('nora'))
-  await page.getByRole('heading', { name: `Connect ${clientName} to Qivo`, exact: true }).waitFor()
+  const consent = page.locator('[data-oauth-consent]')
+  await consent.getByRole('heading').filter({ hasText: clientName }).waitFor()
   assert.ok(
-    (await page.locator('body').innerText()).includes(demo.orgName),
+    (await consent.locator('[data-oauth-organization]').innerText()).includes(demo.orgName),
     'Consent names Northstar',
   )
-  const allowChanges = page.getByRole('checkbox', { name: 'Allow changes', exact: true })
+  const allowChanges = consent.locator('[data-oauth-allow-changes]')
   assert.ok(await allowChanges.isChecked(), 'Write access is selected by default')
   if (!cancel && readOnly) await allowChanges.uncheck()
-  await page.getByRole('button', { name: cancel ? 'Cancel' : 'Connect', exact: true }).click()
+  await consent.locator(`[data-oauth-decision="${cancel ? 'cancel' : 'connect'}"]`).click()
   await page.waitForURL((candidate) => candidate.origin === new URL(redirectUri).origin)
   const callback = callbacks.get(state)
   assert.ok(callback, 'Callback preserves the client state')
@@ -353,32 +354,31 @@ try {
   const reconnected = await authorize()
   stage = 'opening connected-app settings'
   await page.goto(`${demo.base}/app/${demo.orgSlug}/settings/account`)
-  await page.getByRole('heading', { name: 'Account', exact: true }).waitFor({ timeout: 30_000 })
+  await page.locator('[data-settings-page="account"] h1').waitFor({ timeout: 30_000 })
   const mcpSection = page.locator('[data-settings-account-section="mcp"]')
   if (await mcpSection.count()) await mcpSection.click()
   stage = 'loading connected apps'
-  await page.getByRole('group', { name: 'Connected apps', exact: true }).scrollIntoViewIfNeeded()
+  await page.locator('[data-connected-apps=""]').scrollIntoViewIfNeeded()
   const connections = page.locator('[data-oauth-connection]').filter({ hasText: clientName })
-  await connections.first().getByRole('button', { name: 'Delete', exact: true }).waitFor()
+  const remove = connections.first().locator('[data-oauth-delete="open"]')
+  await remove.waitFor()
   assert.equal(
     await connections.count(),
     3,
     'Both active approvals and the revoked grant can be deleted',
   )
   stage = 'cancelling connection deletion'
-  await connections.first().getByRole('button', { name: 'Delete', exact: true }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click()
+  await remove.click()
+  const dialog = page.getByRole('alertdialog')
+  await dialog.locator('[data-oauth-delete="cancel"]').click()
   assert.equal(await connections.count(), 3, 'Cancelling deletion preserves the connection')
   stage = 'confirming settings deletion'
   // Delete active and revoked grants for this uniquely registered client.
   while (await connections.count()) {
     const connectionId = await connections.first().getAttribute('data-oauth-connection')
     const row = page.locator(`[data-oauth-connection="${connectionId}"]`)
-    await row.getByRole('button', { name: 'Delete', exact: true }).click()
-    await page
-      .getByRole('alertdialog')
-      .getByRole('button', { name: 'Delete connection', exact: true })
-      .click()
+    await row.locator('[data-oauth-delete="open"]').click()
+    await dialog.locator('[data-oauth-delete="confirm"]').click()
     await row.waitFor({ state: 'detached' })
   }
   stage = 'checking deleted credentials'

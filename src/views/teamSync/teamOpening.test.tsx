@@ -2,7 +2,7 @@
 import { getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   answerMilestones,
   type ForcedMilestones,
@@ -352,6 +352,25 @@ describe('one read failing alone', () => {
   const nextNote = () => q('[data-sync-next-milestone-note]')
   const retry = () =>
     [...document.querySelectorAll('button')].find((b) => b.textContent === 'Retry')
+
+  it('explains each milestone refusal in the selected language and shows a shared one once', async () => {
+    fixture()
+    force = { section: 'unchecked', between: 'refused' }
+    loaded = await load()
+    const { createAppI18n } = await import('../../i18n')
+    const { setAppI18n } = await import('../../i18n/active')
+    setAppI18n(await createAppI18n(['nb']))
+    onTestFinished(() => setAppI18n(undefined))
+    await render(['plan', 'ship'])
+    expect(note()?.textContent).toContain('Velg færre prosjekter.')
+    const access =
+      'Qivo kunne ikke sjekke hvilke prosjekter du kan se i én forespørsel. Kontakt support@qivo.io, så hjelper vi deg.'
+    expect(nextNote()?.textContent).toBe(access)
+    force = { section: 'unchecked', between: 'unchecked' }
+    await rerun()
+    expect(note()?.textContent).toBe(access)
+    expect(nextNote()).toBeNull()
+  })
 
   it('says the next milestone failed, with Retry, when only its read fails', async () => {
     fixture()

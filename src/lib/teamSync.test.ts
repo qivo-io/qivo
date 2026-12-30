@@ -544,10 +544,10 @@ describe('the team opening', () => {
   })
   it('leaves the projected clause out where some delay is unknown, and says so', () => {
     expect(text(syncSentence({ overdue: 2, projected: null, blocked: 1 }))).toBe(
-      `2 tasks are overdue and 1 is blocked. ${PROJECTED_UNKNOWN}`,
+      `2 tasks are overdue and 1 is blocked. ${PROJECTED_UNKNOWN()}`,
     )
     const calm = text(syncSentence({ overdue: 0, projected: null, blocked: 0 }))
-    expect(calm).toBe(`No task is overdue or blocked. ${PROJECTED_UNKNOWN}`)
+    expect(calm).toBe(`No task is overdue or blocked. ${PROJECTED_UNKNOWN()}`)
     // never the calm line that says nothing is projected to miss
     expect(calm).not.toContain('projected to miss')
   })

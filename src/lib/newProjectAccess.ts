@@ -5,10 +5,13 @@
    shows, and what follows once the project is saved. The server stores the
    creator's grant by the shared rule (convex/lib/projectGrants.ts
    creatorGrant); the dialog shows that grant before saving and sends only
-   what the creator changed. Pure functions of plain inputs, so they test
-   without the store or a render. */
+   what the creator changed. No store or render is needed. */
+
 import { creatorGrant } from '../../convex/lib/projectGrants'
+import { messages } from '../i18n/text'
 import type { AccessLevel, NewProjectInput } from '../store/planner'
+
+const t = messages('projects')
 
 /** Where the creator's own Project access entry came from: 'none' while
  * there is none and the creator has not touched it, 'auto' while it is the
@@ -121,12 +124,11 @@ export function afterProjectSaved({
   sees?: boolean | null
 }): { message: string; open: boolean } {
   if (type === 'project') {
-    if (sees === false)
-      return { message: `Sub-project “${name}” created. You don't have access to it.`, open: false }
-    return { message: `Sub-project “${name}” created`, open: visible && sees === true }
+    if (sees === false) return { message: t('createdSubProjectHidden', { name }), open: false }
+    return { message: t('createdSubProject', { name }), open: visible && sees === true }
   }
   if (!visible) {
-    return { message: `Project “${name}” created. You don't have access to it.`, open: false }
+    return { message: t('createdProjectHidden', { name }), open: false }
   }
-  return { message: `Project “${name}” created`, open: true }
+  return { message: t('createdProject', { name }), open: true }
 }

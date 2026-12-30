@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownChevron } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { useText } from '../i18n/text'
 import { insertSection, textBeside, unwrapSection } from './descBlocks'
 import { menuControl } from './ground'
 
@@ -32,11 +33,12 @@ export function DescBlockMenu({
   disabled: boolean
   onOpen: () => void
 }) {
+  const t = useText('editor')
   const [open, setOpen] = useState(false)
   const editing = useRef(false)
   const table = isInTable(editor.state)
   const rect = open && table ? selectedRect(editor.state) : null
-  const label = table ? 'Table' : 'Insert'
+  const label = table ? t('table') : t('insert')
   const action = (
     name: string,
     Icon: LucideIcon,
@@ -98,40 +100,40 @@ export function DescBlockMenu({
       >
         {table ? (
           <>
-            {action('Add row above', Rows2PlusTop, (c) => c.addRowBefore())}
-            {action('Add row below', Rows2PlusBottom, (c) => c.addRowAfter())}
-            {action('Add column left', Columns2PlusLeft, (c) => c.addColumnBefore())}
-            {action('Add column right', Columns2PlusRight, (c) => c.addColumnAfter())}
+            {action(t('addRowAbove'), Rows2PlusTop, (c) => c.addRowBefore())}
+            {action(t('addRowBelow'), Rows2PlusBottom, (c) => c.addRowAfter())}
+            {action(t('addColumnLeft'), Columns2PlusLeft, (c) => c.addColumnBefore())}
+            {action(t('addColumnRight'), Columns2PlusRight, (c) => c.addColumnAfter())}
             <div className="my-1 flex flex-col border-y py-1">
-              {action('Text before table', ArrowUpToLine, (c) =>
+              {action(t('textBeforeTable'), ArrowUpToLine, (c) =>
                 c.command(textBeside('table', 'before')),
               )}
-              {action('Text after table', ArrowDownToLine, (c) =>
+              {action(t('textAfterTable'), ArrowDownToLine, (c) =>
                 c.command(textBeside('table', 'after')),
               )}
             </div>
             {action(
-              'Delete row',
+              t('deleteRow'),
               Trash2,
               (c) => c.deleteRow(),
               rect && rect.bottom - rect.top === rect.map.height,
             )}
             {action(
-              'Delete column',
+              t('deleteColumn'),
               Trash2,
               (c) => c.deleteColumn(),
               rect && rect.right - rect.left === rect.map.width,
             )}
-            {action('Delete table', Trash2, (c) => c.deleteTable())}
+            {action(t('deleteTable'), Trash2, (c) => c.deleteTable())}
           </>
         ) : (
           <>
             {!editor.isActive('detailsSummary') && (
               <>
-                {action('Insert table', Table2, (c) => c.insertTable())}
-                {action('Divider', Minus, (c) => c.setHorizontalRule())}
+                {action(t('insertTable'), Table2, (c) => c.insertTable())}
+                {action(t('divider'), Minus, (c) => c.setHorizontalRule())}
                 {action(
-                  'Collapsible section',
+                  t('collapsibleSection'),
                   FoldVertical,
                   (c) => c.command(insertSection),
                   open && !editor.can().command(insertSection),
@@ -140,13 +142,13 @@ export function DescBlockMenu({
             )}
             {editor.isActive('details') && (
               <>
-                {action('Text before section', ArrowUpToLine, (c) =>
+                {action(t('textBeforeSection'), ArrowUpToLine, (c) =>
                   c.command(textBeside('details', 'before')),
                 )}
-                {action('Text after section', ArrowDownToLine, (c) =>
+                {action(t('textAfterSection'), ArrowDownToLine, (c) =>
                   c.command(textBeside('details', 'after')),
                 )}
-                {action('Unwrap section', UnfoldVertical, (c) => c.command(unwrapSection))}
+                {action(t('unwrapSection'), UnfoldVertical, (c) => c.command(unwrapSection))}
               </>
             )}
           </>

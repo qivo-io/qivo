@@ -2,7 +2,7 @@
 import { getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { TODAY_WEEK, weekToISO } from '../lib/dates'
 import type { IssueFilters } from '../store/planner'
 import type { Snapshot } from '../store/plannerFixture.setup'
@@ -165,6 +165,27 @@ const cells = (id: string) =>
   )
 
 describe('Team utilization from the owner loads', { timeout: BOARD_TEST_TIMEOUT }, () => {
+  it.each([
+    ['en', '1 hour/week', '32 hours/week'],
+    ['sv', '1 timme/vecka', '32 timmar/vecka'],
+    ['nb', '1 time/uke', '32 timer/uke'],
+  ])('uses the right weekly capacity unit in %s', async (locale, one, many) => {
+    const board = await loadBoard(network, (snap) => {
+      twoPeople()(snap)
+      snap.profiles[0].plannable_hours = 1
+    })
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n([locale]))
+    onTestFinished(() => setAppI18n(undefined))
+    await renderRoadmap(board)
+    expect(container.querySelector('[data-res-plannable="1"]')?.textContent).toBe(one)
+    board.snapshot.profiles[0].plannable_hours = 32
+    await board.deliver()
+    await renderRoadmap(board)
+    expect(container.querySelector('[data-res-plannable="32"]')?.textContent).toBe(many)
+  })
+
   it("spreads each person's hours from their load, with the paused weeks, and This project by project", async () => {
     const board = await loadBoard(network, plan, { scope: 'two' })
     const me = board.snapshot.profiles[0].id

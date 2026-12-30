@@ -11,7 +11,7 @@
 }
 
 .md.ProseMirror [data-type="detailsSummary"]:has(> br:only-child)::before {
-  content: "Section title";
+  content: var(--section-title);
   float: left;
   height: 0;
   pointer-events: none;

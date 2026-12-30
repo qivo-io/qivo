@@ -30,7 +30,13 @@ import { MobileHeader, MobileNavigation, MobileTaskList } from './components/Mob
 import { navRow } from './components/navRow'
 import { type ChooserShows, ProjectChooser } from './components/ProjectChooser'
 import { ProjectDirectory } from './components/ProjectDirectory'
-import { navMoved, onNavMove, openedName, openResolved } from './components/projectNavRows'
+import {
+  navMoved,
+  onNavMove,
+  openedName,
+  openResolved,
+  uncheckedText,
+} from './components/projectNavRows'
 import { Icon, MenuItem, Popover, Seg } from './components/qivo'
 import { type FocusRow, SidebarProjects } from './components/SidebarProjects'
 import { ViewBoundary } from './components/ViewBoundary'
@@ -43,6 +49,7 @@ import {
   WorkspaceToolbar,
 } from './components/WorkspaceShell'
 import { flushWalkInput } from './components/walkRows'
+import { messages, useText } from './i18n/text'
 import { addressMoved, rememberAddress } from './lib/addressBook'
 import { closeOrAsk, closeQuestion, currentQuestion, questionOpen } from './lib/discardQuestion'
 import { lazyFromModule, preloadInBackground } from './lib/lazyModule'
@@ -141,9 +148,10 @@ const Roadmap = lazyFromModule(loadRoadmap, (module) => module.Roadmap)
 const TeamSync = lazyFromModule(loadTeamSync, (module) => module.TeamSync)
 
 function ViewLoading() {
+  const t = useText('workspace')
   return (
     <div role="status" className="[padding:24px] [color:var(--text-2)]">
-      Loading…
+      {t('loading')}
     </div>
   )
 }
@@ -194,6 +202,8 @@ function Sidebar({
   // row is the only lit one, and the scope underneath waits unlit for its
   // return, as it does under the directory. A row of the project tree
   // (components/SidebarProjects.tsx) lights by scopeOn.
+  const t = useText('workspace')
+  const common = useText('common')
   const allOn = !inboxOpen && !syncOpen && projectsOpen
   const showingScope = !inboxOpen && !syncOpen && !projectsOpen
   const mineOn = showingScope && P.isMineScope(scope)
@@ -203,7 +213,7 @@ function Sidebar({
      (styles/flat.css). */
   return (
     <aside
-      aria-label="Workspace navigation"
+      aria-label={t('navigation')}
       className="planner-sidebar [width:var(--sidebar-w)] [flex-shrink:0] [background:var(--chrome)] [display:flex] [flex-direction:column] [height:100%]"
     >
       <KeptInPlace shown={!hidden}>
@@ -243,7 +253,7 @@ function Sidebar({
                       opener.isConnected
                         ? null
                         : (document.querySelector<HTMLElement>(
-                            'aside [aria-label="New project"]',
+                            'aside [data-sidebar-new-project]',
                           ) ?? document.querySelector<HTMLElement>('aside [data-mine-nav]')),
                     )
                   }}
@@ -257,7 +267,7 @@ function Sidebar({
                 >
                   <Icon name="plus" size={16} />
                   <span className="[font-weight:600] [font-size:var(--fs-base)] [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
-                    Create your organization…
+                    {t('createOrganization')}
                   </span>
                 </Button>
               )
@@ -282,7 +292,7 @@ function Sidebar({
               }}
               variant="unstyled"
             >
-              <Icon name="search" size={16} /> Search
+              <Icon name="search" size={16} /> {t('search')}
             </Button>
           </div>
 
@@ -301,7 +311,7 @@ function Sidebar({
               className={navRow}
             >
               <Icon name="user" size={16} />
-              <span>My view</span>
+              <span>{t('myView')}</span>
             </Button>
           </div>
 
@@ -320,7 +330,7 @@ function Sidebar({
                 className={navRow}
               >
                 <Icon name="people" size={16} />
-                <span>Team sync</span>
+                <span>{t('teamSync')}</span>
               </Button>
             </div>
           )}
@@ -351,7 +361,7 @@ function Sidebar({
               className="menu-control w-full justify-start border-0 px-2 font-normal text-text-2 shadow-none forced-colors:border has-[>svg]:px-2"
             >
               <Icon name="cog" size={16} />
-              Settings
+              {common('settings.title')}
             </Button>
           </div>
         </div>
@@ -363,12 +373,6 @@ function Sidebar({
 /* ---------- top bar ---------- */
 const PAGE_CLASS = '[flex:1] [display:flex] [flex-direction:column] [overflow:hidden]'
 const VIEW_CLASS = `${PAGE_CLASS} animate-in fade-in`
-
-const VIEWS = [
-  { id: 'overview', label: 'Overview', icon: 'chart' },
-  { id: 'kanban', label: 'Board', icon: 'board' },
-  { id: 'roadmap', label: 'Roadmap', icon: 'timeline' },
-]
 
 /* The desktop top bar: the Inbox glyph and the three views in one switch,
    then the Board's filter row. It stays up while the inbox is open, with the
@@ -391,6 +395,7 @@ function TopBar({
   setTweak,
   actions,
 }) {
+  const t = useText('workspace')
   // Assignee lanes also arrange tasks inside a single sub-project; every
   // scope that shows a view offers them, as the store holds no list of a
   // scope's sub-projects to ask
@@ -414,10 +419,12 @@ function TopBar({
         left={
           <h1 className="sr-only">
             {inboxOpen
-              ? 'Inbox'
+              ? t('inbox')
               : syncOpen
-                ? 'Team sync'
-                : (info?.name ?? (starting ? 'Projects' : 'Choose a project'))}
+                ? t('teamSync')
+                : info?.mine
+                  ? t('myView')
+                  : (info?.name ?? (starting ? t('projects') : t('chooseProject')))}
           </h1>
         }
       >
@@ -461,11 +468,9 @@ function TopBar({
                 ),
                 divider: true,
               },
-              ...VIEWS.map((v) => ({
-                value: v.id,
-                label: v.label,
-                icon: v.icon,
-              })),
+              { value: 'overview', label: t('overview'), icon: 'chart' },
+              { value: 'kanban', label: t('board'), icon: 'board' },
+              { value: 'roadmap', label: t('roadmap'), icon: 'timeline' },
             ]}
           />
         </div>
@@ -502,23 +507,23 @@ function TopBar({
                 <Popover
                   width={242}
                   align="right"
-                  button={(t) => (
+                  button={(toggle) => (
                     <Button
                       type="button"
                       variant="quiet"
                       className="menu-control rounded-sm pr-2 has-[>svg]:pr-2"
-                      data-group-menu
-                      onClick={t}
-                      title="Arrange tasks on the board"
+                      data-group-menu={tweaks.metaViz}
+                      onClick={toggle}
+                      title={t('arrangeTasks')}
                     >
                       <Icon name="layers" size={16} />
-                      <MenuLabel reserve="By assignee">
+                      <MenuLabel reserve={t('byAssignee')}>
                         {
                           {
-                            swimlanes: 'By project',
-                            assignees: 'By assignee',
-                            pool: 'Pooled',
-                            sideboards: 'Separated',
+                            swimlanes: t('byProject'),
+                            assignees: t('byAssignee'),
+                            pool: t('pooled'),
+                            sideboards: t('separated'),
                           }[tweaks.metaViz]
                         }
                       </MenuLabel>
@@ -529,16 +534,17 @@ function TopBar({
                   {(close) => (
                     <>
                       <div className="[font-size:var(--fs-xs)] [font-weight:600] [color:var(--text-3)] [padding:6px_8px_4px]">
-                        Board layout
+                        {t('boardLayout')}
                       </div>
                       {[
-                        ['swimlanes', 'Swimlanes by project', 'rows3'],
-                        ['assignees', 'Swimlanes by assignee', 'people'],
-                        ['pool', 'Pooled, one board', 'board'],
-                        ['sideboards', 'Side-by-side boards', 'layers'],
+                        ['swimlanes', t('projectLanes'), 'rows3'],
+                        ['assignees', t('assigneeLanes'), 'people'],
+                        ['pool', t('oneBoard'), 'board'],
+                        ['sideboards', t('sideBoards'), 'layers'],
                       ].map(([v, l, ic]) => (
                         <MenuItem
                           key={v}
+                          data-group-choice={v}
                           active={tweaks.metaViz === v}
                           onClick={() => {
                             setTweak({ metaViz: v })
@@ -546,7 +552,7 @@ function TopBar({
                           }}
                         >
                           <Icon name={ic} size={15} />
-                          {l}
+                          <span className="wrap-anywhere whitespace-normal">{l}</span>
                         </MenuItem>
                       ))}
                     </>
@@ -568,14 +574,15 @@ function TopBar({
    them through announce() (see showToast), so they carry no live role and are
    not read twice. */
 function ToastHost({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number) => void }) {
+  const t = useText('workspace')
   if (!toasts.length) return null
   return createPortal(
     <div className="planner-toast-host">
-      {toasts.map((t) => (
+      {toasts.map((toast) => (
         <div
-          key={t.id}
+          key={toast.id}
           data-floating-surface
-          data-toast-tone={t.tone ?? 'success'}
+          data-toast-tone={toast.tone ?? 'success'}
           // A modal layer below turns off pointer events on <body>, and a press
           // here would count as an outside press that closes it. Take the press
           // so Dismiss closes only the toast, as the update notice does. While
@@ -587,17 +594,19 @@ function ToastHost({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number)
           }}
           className={`pointer-events-auto ${TOAST_CLASS}`}
         >
-          <Icon name={toastLook(t.tone).icon} size={16} color={toastLook(t.tone).color} />
-          <span className="min-w-0 [overflow-wrap:anywhere] [white-space:pre-line]">{t.text}</span>
+          <Icon name={toastLook(toast.tone).icon} size={16} color={toastLook(toast.tone).color} />
+          <span className="min-w-0 [overflow-wrap:anywhere] [white-space:pre-line]">
+            {toast.getText?.() ?? toast.text}
+          </span>
           <Button
             type="button"
             variant="ghost"
             size="icon"
             className="w-control-xs h-control-xs"
-            aria-label="Dismiss"
+            aria-label={t('dismiss')}
             // leave focus in the dialog or field the user was in
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => dismiss(t.id)}
+            onClick={() => dismiss(toast.id)}
           >
             <Icon name="close" size={16} />
           </Button>
@@ -665,19 +674,21 @@ type ScopeOpened = { id: string; of: 'remembered' | 'address' | 'row' }
     newest check's answer counts. */
 type Opening =
   | { kind: 'checking'; n: number; check: StartupCheck }
-  | { kind: 'retry'; n: number; check: StartupCheck; line: string }
+  | { kind: 'retry'; n: number; check: StartupCheck; line: () => string }
   | {
       kind: 'choose'
       n: number
-      note: string | null
+      note: (() => string) | null
       lost: { id: string; top: string | null } | null
     }
   | { kind: 'task'; n: number }
 
+const workspace = messages('workspace')
+
 /** What the chooser says for an address naming a project the person
     cannot open, and for a remembered project they can no longer open. */
-const ADDRESS_UNAVAILABLE = 'That project is not available to you.'
-const REMEMBERED_UNAVAILABLE = 'The project you opened last is no longer available to you.'
+const addressUnavailable = () => workspace('addressUnavailable')
+const rememberedUnavailable = () => workspace('rememberedUnavailable')
 
 /** The remembered project (UIPrefs.lastProject), which the startup rule
     opens as the scope where the address names none, or undefined. */
@@ -695,37 +706,37 @@ function scopeOpeningShows(info: ScopeInfo, opened: ScopeOpened | null): Chooser
   // the scope's own or its top-level project's
   if (info.state === 'unchecked') {
     const apart = P.projectState(info.id) === 'unchecked' ? info.id : (info.topId ?? info.id)
-    return { kind: 'retry', line: P.writeNote(apart) ?? "Couldn't open the project." }
+    return { kind: 'retry', line: uncheckedText(P.writeNote(apart), 'openFailed') }
   }
   if (info.state === 'failed')
     return {
       kind: 'retry',
       line: name
-        ? `Couldn't open ${name}.`
+        ? workspace('openNamedFailed', { name })
         : of === 'remembered'
-          ? "Couldn't check the project you opened last."
+          ? workspace('rememberedCheckFailed')
           : of === 'address'
-            ? "Couldn't check that project."
-            : "Couldn't open the project.",
+            ? workspace('addressCheckFailed')
+            : workspace('openFailed'),
     }
   return {
     kind: 'checking',
     line: name
-      ? `Opening ${name}…`
+      ? workspace('openingNamed', { name })
       : of === 'remembered'
-        ? 'Opening the project you opened last…'
+        ? workspace('openingRemembered')
         : of === 'address'
-          ? 'Opening that project…'
-          : 'Opening the project…',
+          ? workspace('openingAddress')
+          : workspace('openingProject'),
   }
 }
 
 /** The note of the chooser for project scope `id` that the project cache
     answered gone (App's guard), with the name the scope showed. */
-function lostNote(id: string, opened: ScopeOpened | null, name: string | null): string {
-  if (opened?.id === id && opened.of === 'remembered') return REMEMBERED_UNAVAILABLE
-  if (opened?.id === id && opened.of === 'address' && !name) return ADDRESS_UNAVAILABLE
-  return `${name ?? 'That project'} is no longer available to you.`
+function lostNote(id: string, opened: ScopeOpened | null, name: string | null): () => string {
+  if (opened?.id === id && opened.of === 'remembered') return rememberedUnavailable
+  if (opened?.id === id && opened.of === 'address' && !name) return addressUnavailable
+  return () => (name === null ? workspace('projectLost') : workspace('namedProjectLost', { name }))
 }
 
 /** The person a Team sync jump opened the chooser for (App showPersonOn):
@@ -785,9 +796,9 @@ function withJumpMark(state: unknown, mark: JumpMark | null): unknown {
 
 /** What the chooser shows for `opening`, which waits for no task. */
 function chooserShows(opening: Exclude<Opening, { kind: 'task' }>): ChooserShows {
-  if (opening.kind === 'choose') return { kind: 'choose', note: opening.note }
-  if (opening.kind === 'retry') return { kind: 'retry', line: opening.line }
-  return { kind: 'checking', line: 'Opening that project…' }
+  if (opening.kind === 'choose') return { kind: 'choose', note: opening.note?.() ?? null }
+  if (opening.kind === 'retry') return { kind: 'retry', line: opening.line() }
+  return { kind: 'checking', line: workspace('openingAddress') }
 }
 
 /** The project address `opening` checks on page `page` (pageKey), or
@@ -833,6 +844,7 @@ function settleOf(
 type ViewReveal = RevealRequest & { view: 'kanban' | 'roadmap'; scope: string | undefined }
 
 function App() {
+  const t = useText('workspace')
   const mobile = useMobile()
   const ui0 = P.loadUI()
   /* Deep link wins over the remembered project. Two grammars are read, in
@@ -1054,7 +1066,7 @@ function App() {
   const [opening, setOpening] = useState<Opening>(() => {
     if (r0 && !r0.sync && r0.issue && !task0) return { kind: 'task', n: 0 }
     if (r0 && !r0.sync && !r0.issue && r0.unheld === null)
-      return { kind: 'choose', n: 0, note: ADDRESS_UNAVAILABLE, lost: null }
+      return { kind: 'choose', n: 0, note: addressUnavailable, lost: null }
     if (r0 && !r0.sync && !r0.issue && r0.unheld) {
       const page = pageKey({ scope, view, settingsPage, inboxOpen, projectsOpen, sync })
       const address = { pathname: location.pathname, hash: location.hash, page }
@@ -1403,9 +1415,8 @@ function App() {
     window.showToast = (text, tone, opts = {}) => {
       const id = ++toastSeq
       announce(text, toastLook(tone).politeness)
-      const { sticky, key, onDismiss } = opts
-      setToasts((t) => withToast(t, { id, text, tone, sticky, key, onDismiss }))
-      if (sticky) return
+      setToasts((t) => withToast(t, { id, text, tone, ...opts }))
+      if (opts.sticky) return
       const expiry = setTimeout(() => {
         expiries.delete(id)
         setToasts((t) => t.filter((x) => x.id !== id))
@@ -1491,8 +1502,8 @@ function App() {
   const jumpLine =
     jumpHolds && chooserShown && personJump && (view === 'kanban' || view === 'roadmap')
       ? mobile
-        ? `Choose a project to see ${personJump.first}'s tasks in its task list.`
-        : `Choose a project to see ${personJump.first}'s tasks on the ${view === 'kanban' ? 'Board' : 'Roadmap'}.`
+        ? t('personList', { name: personJump.first })
+        : t(view === 'kanban' ? 'personBoard' : 'personRoadmap', { name: personJump.first })
       : null
   // the scope's project cache state, which a scope opened from a row
   // reaches after it is set, so the rule looks again after every commit and
@@ -1885,7 +1896,7 @@ function App() {
         showOpening((n) =>
           ask
             ? { kind: 'checking', n, check: { ask, name: null, of: 'address', address } }
-            : { kind: 'choose', n, note: ADDRESS_UNAVAILABLE, lost: null },
+            : { kind: 'choose', n, note: addressUnavailable, lost: null },
         )
       }
       /* A person jump's entry shows the chooser again, with its line, as
@@ -2031,7 +2042,8 @@ function App() {
     stopCheck.current = openResolved(check.ask, (answer) => {
       stopCheck.current = null
       if (openingRef.current.n !== n || scopeRef.current !== undefined) return
-      const retry = (line: string) => showOpening((m) => ({ kind: 'retry', n: m, check, line }))
+      const retry = (line: () => string) =>
+        showOpening((m) => ({ kind: 'retry', n: m, check, line }))
       switch (answer.state) {
         case 'open':
           // the address the check held takes the project's in place
@@ -2043,13 +2055,13 @@ function App() {
           return showOpening((m) => ({
             kind: 'choose',
             n: m,
-            note: ADDRESS_UNAVAILABLE,
+            note: addressUnavailable,
             lost: null,
           }))
         case 'unchecked':
-          return retry(answer.message)
+          return retry(() => answer.message)
         case 'failed':
-          return retry("Couldn't check that project.")
+          return retry(() => workspace('addressCheckFailed'))
       }
     })
   }, [opening, scope, viewShown])
@@ -2617,7 +2629,7 @@ function App() {
     // The create dialog's phone marker, a spare once it closes in this
     // commit, takes the task's address (lib/pageHistory pushPage).
     setModal(null)
-    window.showToast?.(`Created ${P.keyOfOpen(open)}`)
+    window.showToast?.(t('taskCreated', { task: P.keyOfOpen(open) }))
     /* A create from a scope that does not hold the task moves to the
        task's sub-project, whose parent the project cache names (the
        create refused unless the cache answered it), so the task shows
@@ -2773,32 +2785,44 @@ function App() {
         <div className="[height:100%] [display:grid] [place-items:center]">
           <div
             data-floating-surface
-            className="animate-in fade-in slide-in-from-bottom-1 [width:420px] [max-width:calc(100vw-40px)] [padding:20px] [border-radius:var(--r-lg)] [background:var(--surface-1)] [border:1px_solid_var(--border)] [box-shadow:var(--qivo-shadow-pop)]"
+            className="animate-in fade-in slide-in-from-bottom-1 wrap-anywhere [width:420px] [max-width:calc(100vw-40px)] [padding:20px] [border-radius:var(--r-lg)] [background:var(--surface-1)] [border:1px_solid_var(--border)] [box-shadow:var(--qivo-shadow-pop)]"
           >
             <div className="[font-size:var(--fs-base)] [font-weight:600] [margin-bottom:8px]">
-              This address has changed hands
+              {t('addressChanged')}
             </div>
             <div className="[color:var(--text-2)] [font-size:var(--fs-base)] [line-height:1.6] [margin-bottom:8px]">
-              <span className="!font-mono">
-                {location.host}/app/{addrMoved.slug}
-              </span>{' '}
-              opened a different organization the last time you used it. It now belongs to{' '}
-              <strong className="[color:var(--text-1)]">{addrMoved.org.name}</strong>.
+              {t('addressChangeDetails', { address: '@address@', organization: '@organization@' })
+                .split(/(@address@|@organization@)/)
+                .map((part) => {
+                  if (part === '@address@')
+                    return (
+                      <span key={part} className="!font-mono">
+                        {location.host}/app/{addrMoved.slug}
+                      </span>
+                    )
+                  if (part === '@organization@')
+                    return (
+                      <strong key={part} className="[color:var(--text-1)]">
+                        {addrMoved.org.name}
+                      </strong>
+                    )
+                  return part
+                })}
             </div>
             <div className="[color:var(--text-3)] [font-size:var(--fs-sm)] [line-height:1.6] [margin-bottom:24px]">
-              Check that this is the organization you intended to open before continuing.
+              {t('checkOrganization')}
             </div>
             <Button
               type="button"
               variant="primary"
-              className="[width:100%] [justify-content:center]"
+              className="[width:100%] [justify-content:center] h-auto min-h-control wrap-anywhere whitespace-normal"
               data-address-continue
               onClick={() => {
                 rememberAddress(P.CURRENT_USER, addrMoved.slug, addrMoved.org.id)
                 setAddrMoved(null)
               }}
             >
-              Continue to {addrMoved.org.name}
+              {t('continueTo', { organization: addrMoved.org.name })}
             </Button>
           </div>
         </div>
@@ -3141,7 +3165,7 @@ function App() {
               actions={actions}
             />
           ) : projectsOpen ? (
-            <WorkspacePageHeader label="All projects" icon="layers" />
+            <WorkspacePageHeader label={t('allProjects')} icon="layers" />
           ) : (
             <TopBar
               info={viewInfo}

@@ -14,17 +14,19 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
+import { LIMITS } from '../../convex/lib/limits'
 import {
   manualImageDimensions,
-  manualImageRequirements,
   validateManualImageFile,
   validatePanoramaDimensions,
 } from '../../convex/lib/panoramaImage'
 import { SettingsGroup } from '../components/settingsPage'
 import { ThemeSelector } from '../components/ThemeSelector'
+import { messages, useCurrentLocale, useText } from '../i18n/text'
 import { announce } from '../lib/announce'
 import { useAppearance, usePreview } from '../lib/appearanceContext'
 import { assertDemoFileSize, DEMO_FILE_MIB } from '../lib/demoMode'
+import { imageProblem } from '../lib/imageProblem'
 import { useUnsaved } from '../lib/leaveGuard'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { type AppearancePreferences, P } from '../store/planner'
@@ -34,6 +36,7 @@ import { SettingsSwitch } from './settings/controls'
    no thumbnail, reuse the painted Canvas image so opening Settings never
    downloads an original. */
 function MonthlyPreview({ preferences }: { preferences: AppearancePreferences }) {
+  const t = useText('settings')
   const { dailyImage } = useAppearance()
   const { preview, retry } = usePreview()
   const [broken, setBroken] = useState<string | null>(null)
@@ -51,7 +54,7 @@ function MonthlyPreview({ preferences }: { preferences: AppearancePreferences })
           <img
             data-appearance-monthly-preview
             src={url}
-            alt="Current Canvas background"
+            alt={t('currentCanvasBackground')}
             className="block h-auto w-full"
             onError={() => {
               setBroken(url)
@@ -61,7 +64,7 @@ function MonthlyPreview({ preferences }: { preferences: AppearancePreferences })
         ) : (
           <span className="flex aspect-video items-center justify-center gap-2 p-4 text-sm text-text-2">
             <ImageIcon className="size-5 shrink-0" aria-hidden="true" />
-            {loading ? 'Loading preview…' : 'Preview unavailable.'}
+            {loading ? t('loadingPreview') : t('previewUnavailable')}
           </span>
         )}
       </div>
@@ -106,22 +109,20 @@ function NoImagePreview({ mode }: { mode: AppearancePreferences['mode'] }) {
   )
 }
 
+const appearanceText = messages('settings')
+
 /* The sentence of a failed appearance change, with its first letter
    capitalized, since server refusals start lowercase. */
 function errorText(error: unknown): string {
-  let message = error instanceof Error ? error.message : 'Could not save appearance.'
+  const problem = imageProblem(error)
+  if (problem) return problem
+  let message = error instanceof Error ? error.message : appearanceText('appearanceFailed')
   if (error instanceof ConvexError && typeof error.data === 'object' && error.data !== null) {
     const data = (error.data as { message?: unknown }).message
     if (typeof data === 'string') message = data
   }
   return message.charAt(0).toUpperCase() + message.slice(1)
 }
-
-/** What Settings says in place of a preview the demo's full storage left no
-    room for, which the demo makes once 1 MiB is free
-    (convex/schema.ts custom_backgrounds.preview_skipped). */
-const PREVIEW_SKIPPED =
-  "No preview yet, because the demo's file storage is full. Qivo makes one once 1 MiB is free, and your background still shows."
 
 async function inspectFile(file: File) {
   // the demo's smaller limit first, so a large pick names the one that applies
@@ -135,7 +136,7 @@ async function inspectFile(file: File) {
     try {
       await image.decode()
     } catch {
-      throw new Error('Invalid image. Choose another file.')
+      throw new Error(appearanceText('invalidImage'))
     }
     validatePanoramaDimensions(image.naturalWidth, image.naturalHeight)
   } finally {
@@ -154,7 +155,9 @@ const carriesFiles = (transfer: DataTransfer | null) => transfer?.types.includes
    refused, failed to get or failed to renew. */
 function PrivatePreview({ image }: { image: NonNullable<AppearancePreferences['custom_image']> }) {
   const { preview, retry } = usePreview()
-  const [error, setError] = useState('')
+  const t = useText('settings')
+  const locale = useCurrentLocale()
+  const [error, setError] = useState(false)
   const recoveries = useRef(0)
   const ours =
     preview.key === `custom:${image.id}` &&
@@ -163,17 +166,23 @@ function PrivatePreview({ image }: { image: NonNullable<AppearancePreferences['c
   const url = image.preview_ready && ours && preview.status === 'ready' ? preview.url : null
   // a new preview read starts clean
   useEffect(() => {
-    if (url) setError('')
+    if (url) setError(false)
   }, [url])
-  const message =
-    error ||
-    (!image.preview_ready
+  const message = error
+    ? t('previewFailed')
+    : !image.preview_ready
       ? image.preview_skipped
-        ? PREVIEW_SKIPPED
-        : 'Preparing preview…'
+        ? t('previewSkipped')
+        : t('preparingPreview')
       : ours && preview.status === 'unavailable'
-        ? 'Preview unavailable.'
-        : 'Loading preview…')
+        ? t('previewUnavailable')
+        : t('loadingPreview')
+  const small = image.byte_size < 1024 * 1024
+  const size = (image.byte_size / (small ? 1024 : 1024 * 1024)).toLocaleString(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    useGrouping: false,
+  })
   return (
     <div className="space-y-2">
       <div className="max-w-72 overflow-hidden rounded-md border border-border bg-surface-2">
@@ -181,7 +190,7 @@ function PrivatePreview({ image }: { image: NonNullable<AppearancePreferences['c
           <img
             data-appearance-preview
             src={url}
-            alt="Your custom background"
+            alt={t('customBackground')}
             className="block h-auto w-full"
             onLoad={() => {
               recoveries.current = 0
@@ -192,7 +201,7 @@ function PrivatePreview({ image }: { image: NonNullable<AppearancePreferences['c
               if (recoveries.current === 0) {
                 recoveries.current++
                 retry()
-              } else setError('Could not load preview.')
+              } else setError(true)
             }}
           />
         ) : (
@@ -203,21 +212,23 @@ function PrivatePreview({ image }: { image: NonNullable<AppearancePreferences['c
         )}
       </div>
       <p className="break-words text-xs text-text-2">
-        {image.name}, {image.width} × {image.height},{' '}
-        {image.byte_size < 1024 * 1024
-          ? `${(image.byte_size / 1024).toFixed(1)} KB`
-          : `${(image.byte_size / 1024 / 1024).toFixed(1)} MB`}
+        {t('imageDetails', {
+          name: image.name,
+          width: image.width.toLocaleString(locale, { useGrouping: false }),
+          height: image.height.toLocaleString(locale, { useGrouping: false }),
+          size: small ? t('sizeKb', { size }) : t('sizeMb', { size }),
+        })}
       </p>
       {(error || (image.preview_ready && ours && preview.status === 'unavailable')) && (
         <Button
           type="button"
           onClick={() => {
             recoveries.current = 0
-            setError('')
+            setError(false)
             retry()
           }}
         >
-          Reload preview
+          {t('reloadPreview')}
         </Button>
       )}
     </div>
@@ -230,6 +241,7 @@ type AppearanceSwitches = Pick<
 >
 
 export function AppearanceSettings() {
+  const t = useText('settings')
   const id = useId()
   const appearance = useAppearance()
   const failed = appearance.preferencesState === 'failed'
@@ -298,7 +310,7 @@ export function AppearanceSettings() {
       })
       // The subscription owns displayed settings. An HTTP or mutation
       // acknowledgment must not overwrite a newer delivery from another tab.
-      window.showToast?.('Appearance saved.')
+      window.showToast?.(t('appearanceSaved'))
     } catch {
       // toasted by the store
     } finally {
@@ -313,7 +325,7 @@ export function AppearanceSettings() {
       if (choice === 'roadmap_hide_backlog') await P.setRoadmapHideBacklog(value)
       else if (choice === 'roadmap_hide_done') await P.setRoadmapHideDone(value)
       else await P.setCollapseCodeBlocks(value)
-      window.showToast?.('Appearance saved.')
+      window.showToast?.(t('appearanceSaved'))
     } catch {
       // toasted by the store
     } finally {
@@ -352,7 +364,7 @@ export function AppearanceSettings() {
     const controller = new AbortController()
     uploadController.current = controller
     // the button says it too, which a screen reader does not read out
-    announce('Uploading image…')
+    announce(t('uploadingImage'))
     try {
       try {
         await inspectFile(file)
@@ -362,7 +374,7 @@ export function AppearanceSettings() {
       }
       if (controller.signal.aborted) return
       await P.uploadAppearanceImage(file, controller.signal)
-      window.showToast?.('Custom image saved.')
+      window.showToast?.(t('imageSaved'))
     } catch {
       // toasted by the store, unless the page closed and so cancelled it
     } finally {
@@ -378,7 +390,7 @@ export function AppearanceSettings() {
     setBusy(true)
     try {
       await P.removeAppearanceImage()
-      window.showToast?.('Custom image removed. Image of the month is selected.')
+      window.showToast?.(t('imageRemoved'))
     } catch {
       // toasted by the store
     } finally {
@@ -397,12 +409,12 @@ export function AppearanceSettings() {
         <div role="alert" data-appearance-error className="space-y-2 text-sm text-danger">
           <p>{loadError}</p>
           <Button type="button" onClick={appearance.retryPreferences}>
-            Try again
+            {t('tryAgain')}
           </Button>
         </div>
       ) : !preferences ? (
         <p role="status" data-appearance-loading className="text-sm text-text-2">
-          Loading appearance…
+          {t('loadingAppearance')}
         </p>
       ) : (
         <>
@@ -411,7 +423,11 @@ export function AppearanceSettings() {
             disabled={busy || stale}
             onChange={(mode) => void update({ mode })}
           />
-          <SettingsGroup legend="Canvas" data-appearance-image-controls="" disabled={busy || stale}>
+          <SettingsGroup
+            legend={t('canvas')}
+            data-appearance-image-controls=""
+            disabled={busy || stale}
+          >
             {/* The controls stack is spaced inside its own wrapper: `space-y` on the
                 fieldset would also pad below the legend, opening a gap above the
                 first control. */}
@@ -419,18 +435,14 @@ export function AppearanceSettings() {
               <div className="flex flex-wrap gap-x-6 gap-y-2">
                 {(
                   [
-                    ['daily', 'Image of the month'],
-                    ['custom', 'Custom image'],
-                    ['none', 'No image'],
+                    ['daily', t('monthlyImage')],
+                    ['custom', t('customImage')],
+                    ['none', t('noImage')],
                   ] as const
                 ).map(([value, label]) => (
                   <Label
                     key={value}
-                    title={
-                      value === 'daily'
-                        ? 'The monthly image can change for special occasions.'
-                        : undefined
-                    }
+                    title={value === 'daily' ? t('monthlyImageHint') : undefined}
                     className="flex min-h-8 items-center gap-2 text-sm"
                   >
                     <Input
@@ -466,7 +478,7 @@ export function AppearanceSettings() {
                     event.preventDefault()
                     setDragOver(false)
                     const { files } = event.dataTransfer
-                    if (files.length > 1) window.showToast?.('Drop one image at a time.', 'error')
+                    if (files.length > 1) window.showToast?.(t('dropOne'), 'error')
                     else void upload(files[0])
                   }}
                 >
@@ -486,14 +498,14 @@ export function AppearanceSettings() {
                         onClick={() => fileInput.current?.click()}
                       >
                         {uploading
-                          ? 'Uploading…'
+                          ? t('uploading')
                           : preferences.custom_image
-                            ? 'Replace your image'
-                            : 'Choose your image'}
+                            ? t('replaceImage')
+                            : t('chooseImage')}
                       </Button>
                       {preferences.custom_image && (
                         <Button type="button" data-appearance-remove onClick={() => void remove()}>
-                          Remove custom image
+                          {t('removeImage')}
                         </Button>
                       )}
                     </div>
@@ -510,7 +522,7 @@ export function AppearanceSettings() {
                       }}
                     />
                     <p id={`${id}-requirements`} className="text-sm text-text-2">
-                      {manualImageRequirements(DEMO_FILE_MIB)}
+                      {t('imageRequirements', { max: DEMO_FILE_MIB ?? LIMITS.backgroundSize.max })}
                     </p>
                   </div>
                 </div>
@@ -519,26 +531,14 @@ export function AppearanceSettings() {
               {preferences.image_source === 'none' && <NoImagePreview mode={preferences.mode} />}
             </div>
           </SettingsGroup>
-          <SettingsGroup legend="Roadmap">
+          <SettingsGroup legend={t('roadmap')}>
             <div className="space-y-4">
-              {preferenceSwitch(
-                'roadmap_hide_backlog',
-                'Hide Backlog in Roadmap',
-                'Backlog tasks take no row on the Roadmap.',
-              )}
-              {preferenceSwitch(
-                'roadmap_hide_done',
-                'Hide Done in Roadmap',
-                'Done tasks take no row on the Roadmap.',
-              )}
+              {preferenceSwitch('roadmap_hide_backlog', t('hideBacklog'), t('hideBacklogHint'))}
+              {preferenceSwitch('roadmap_hide_done', t('hideDone'), t('hideDoneHint'))}
             </div>
           </SettingsGroup>
-          <SettingsGroup legend="Descriptions and comments">
-            {preferenceSwitch(
-              'collapse_code_blocks',
-              'Collapse code blocks',
-              'Start with code hidden when reading. Code always stays open while editing.',
-            )}
+          <SettingsGroup legend={t('descriptionsComments')}>
+            {preferenceSwitch('collapse_code_blocks', t('collapseCode'), t('collapseCodeHint'))}
           </SettingsGroup>
         </>
       )}

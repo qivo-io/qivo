@@ -5,6 +5,11 @@
    write. */
 
 import type { FieldChange } from '../../convex/lib/functions'
+import { currentLocale, messages, type TextKey } from '../i18n/text'
+
+const t = messages('store')
+const settings = messages('settings')
+const modals = messages('modals')
 
 /** What a refused write was and what became of the person's change. */
 export type Refusal = {
@@ -42,63 +47,63 @@ export type Lookup = {
 }
 
 /* How the notice names each field, by record kind. */
-const WORDS: Partial<Record<FieldChange['record'], Record<string, string>>> = {
+const WORDS: Partial<Record<FieldChange['record'], Record<string, TextKey<'store'>>>> = {
   task: {
-    title: 'title',
-    description: 'description',
-    status: 'status',
-    priority: 'priority',
-    assignee_id: 'assignee',
-    reviewer_id: 'reviewer',
-    start_week: 'start date',
-    end_week: 'end date',
-    due_date: 'due date',
-    remaining_hours: 'remaining hours',
-    paused: 'pause',
-    parent_id: 'parent',
-    project_id: 'project',
+    title: 'fieldTitle',
+    description: 'fieldDescription',
+    status: 'fieldStatus',
+    priority: 'fieldPriority',
+    assignee_id: 'fieldAssignee',
+    reviewer_id: 'fieldReviewer',
+    start_week: 'fieldStartDate',
+    end_week: 'fieldEndDate',
+    due_date: 'fieldDueDate',
+    remaining_hours: 'fieldRemainingHours',
+    paused: 'fieldPause',
+    parent_id: 'fieldParent',
+    project_id: 'fieldProject',
   },
-  milestone: { name: 'name', week: 'date', date: 'date' },
+  milestone: { name: 'fieldName', week: 'fieldDate', date: 'fieldDate' },
   project: {
-    name: 'name',
-    description: 'description',
-    key: 'key',
-    track_delay: 'delay tracking',
-    review_hours: 'review time',
-    lead_id: 'lead',
+    name: 'fieldName',
+    description: 'fieldDescription',
+    key: 'fieldKey',
+    track_delay: 'fieldDelayTracking',
+    review_hours: 'fieldReviewTime',
+    lead_id: 'fieldLead',
   },
   team: {
-    name: 'name',
-    track_delay_default: 'default delay tracking',
+    name: 'fieldName',
+    track_delay_default: 'fieldDefaultDelayTracking',
   },
-  label: { name: 'name', color: 'color' },
+  label: { name: 'fieldName', color: 'fieldColor' },
   profile: {
-    org_role: 'role',
-    active: 'status',
-    name: 'name',
-    email: 'email',
-    can_create_projects: 'project creation right',
-    plannable_hours: 'plannable hours',
-    avatar_storage_id: 'profile picture',
+    org_role: 'fieldRole',
+    sign_in_method: 'fieldSignInMethod',
+    active: 'fieldStatus',
+    name: 'fieldName',
+    email: 'fieldEmail',
+    can_create_projects: 'fieldProjectCreationRight',
+    plannable_hours: 'fieldPlannableHours',
+    avatar_storage_id: 'fieldProfilePicture',
   },
   organization: {
-    name: 'name',
-    date_format: 'date format',
-    week_start: 'week start',
-    week_one_rule: 'week-one rule',
-    default_plannable_hours: 'default plannable hours',
-    max_attachment_mb: 'attachment size limit',
-    project_creators: 'project creators',
-    slug: 'address',
+    name: 'fieldName',
+    date_format: 'fieldDateFormat',
+    week_start: 'fieldWeekStart',
+    week_one_rule: 'fieldWeekOneRule',
+    default_plannable_hours: 'fieldDefaultPlannableHours',
+    max_attachment_mb: 'fieldAttachmentSizeLimit',
+    project_creators: 'fieldProjectCreators',
+    slug: 'fieldAddress',
   },
 }
 
 const PLURAL = new Set([
-  'dates',
-  'remaining hours',
-  'plannable hours',
-  'default plannable hours',
-  'project creators',
+  'fieldRemainingHours',
+  'fieldPlannableHours',
+  'fieldDefaultPlannableHours',
+  'fieldProjectCreators',
 ])
 
 /* Records whose one checked field is the whole record, so the notice names
@@ -107,37 +112,39 @@ const WHOLE = new Set<FieldChange['record']>(['comment', 'grant', 'link'])
 
 /* Each editor that keeps a draft sends `expected` only for the fields it
    edits, so the refusal's first change tells where the draft waits. */
-function keptTail(first: FieldChange, version: string): string {
-  const save = `Save again to replace ${version}.`
+function keptTail(first: FieldChange, own: boolean, keepMine?: boolean): string {
+  if (keepMine)
+    return t(own ? 'keepMineOther' : 'keepMineTheirs', { keepMine: settings('keepMine') })
   if (first.record === 'comment' || (first.record === 'task' && first.field === 'description'))
-    return `Your text is still in the editor. ${save}`
-  if (first.record === 'milestone') return `Your change is still in the Milestones window. ${save}`
-  return `Your text is still in the field. ${save}`
+    return t(own ? 'editorOther' : 'editorTheirs')
+  if (first.record === 'milestone')
+    return t(own ? 'milestoneOther' : 'milestoneTheirs', { milestones: modals('milestones') })
+  return t(own ? 'fieldOther' : 'fieldTheirs')
 }
-
-/** Joins words as people list them: "a", "a and b", "a, b and c". */
-const listed = (words: readonly string[]) =>
-  words.length <= 1 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
-
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /* The fields of one record's changes as the notice names them. A task's
    start and end date together are its dates. */
-function fieldWords(changes: readonly FieldChange[]): string[] {
-  const fields = new Set(changes.map((c) => c.field))
+function fieldWords(changes: readonly FieldChange[]) {
+  const names = new Set(changes.map((c) => c.field))
   const record = changes[0]?.record
   const words: string[] = []
-  for (const field of fields) {
-    if (record === 'task' && fields.has('start_week') && fields.has('end_week')) {
+  let plural = false
+  for (const field of names) {
+    if (record === 'task' && names.has('start_week') && names.has('end_week')) {
       if (field === 'end_week') continue
       if (field === 'start_week') {
-        words.push('dates')
+        words.push(t('fieldDates'))
+        plural = true
         continue
       }
     }
-    words.push((record && WORDS[record]?.[field]) ?? field.replaceAll('_', ' '))
+    const key = record && WORDS[record]?.[field]
+    if (key && PLURAL.has(key)) plural = true
+    words.push(key ? t(key) : field.replaceAll('_', ' '))
   }
-  return words
+  const locale = currentLocale()
+  const fields = new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale).format(words)
+  return { fields, plural: plural || words.length > 1 }
 }
 
 /** Who wrote the values a refusal's `changes` found: one writer for them
@@ -151,41 +158,50 @@ export function refusalWriter(changes: readonly FieldChange[], look: Lookup): Wr
 /** The one line a notice shows for refusal `r`. */
 export function refusalLine(r: Refusal, look: Lookup): string {
   const first = r.changes[0]
-  // a link is removed rather than deleted
-  const verb = first?.record === 'link' ? 'remove' : 'delete'
-  const not = r.deletes ? `Not ${verb}d.` : 'Not saved.'
-  if (!first) return not
+  const link = first?.record === 'link'
+  const result = t(r.deletes ? (link ? 'notRemoved' : 'notDeleted') : 'notSaved')
+  if (!first) return result
   const record = look.record(first, r.seenName)
-  // one record per refusal: the server refuses the first record that conflicts
-  const words = fieldWords(r.changes.filter((c) => c.id === first.id && c.of === first.of))
-  const whole = WHOLE.has(first.record)
   const writer = refusalWriter(r.changes, look)
-  const what = whole ? record : `the ${listed(words)} of ${record}`
-  const plural = !whole && (words.length > 1 || PLURAL.has(words[0] ?? ''))
-  const offline = r.offline ? ' while you were offline' : ''
-  const changed =
-    writer === 'you'
-      ? `You changed ${what} elsewhere${offline}.`
-      : writer
-        ? `${writer.name} changed ${what}${offline}.`
-        : `${capital(what)} ${plural ? 'were' : 'was'} changed elsewhere${offline}.`
-  const version = writer === 'you' ? 'the other version' : 'their version'
+  let changed: string
+  if (WHOLE.has(first.record)) {
+    if (writer === 'you') changed = t(r.offline ? 'youChangedOffline' : 'youChanged', { record })
+    else if (writer)
+      changed = t(r.offline ? 'writerChangedOffline' : 'writerChanged', {
+        record,
+        name: writer.name,
+      })
+    else
+      changed = t(r.offline ? 'changedOffline' : 'changed', {
+        record:
+          currentLocale() === 'en' ? record.charAt(0).toUpperCase() + record.slice(1) : record,
+      })
+  } else {
+    const { fields, plural } = fieldWords(
+      r.changes.filter((c) => c.id === first.id && c.of === first.of),
+    )
+    if (writer === 'you')
+      changed = t(r.offline ? 'youChangedFieldsOffline' : 'youChangedFields', { record, fields })
+    else if (writer)
+      changed = t(r.offline ? 'writerChangedFieldsOffline' : 'writerChangedFields', {
+        record,
+        fields,
+        name: writer.name,
+      })
+    else if (plural)
+      changed = t(r.offline ? 'fieldsChangedOffline' : 'fieldsChanged', { record, fields })
+    else changed = t(r.offline ? 'fieldChangedOffline' : 'fieldChanged', { record, fields })
+  }
   const tail = r.deletes
-    ? `Check it before you ${verb} it again.`
+    ? t(link ? 'checkRemoval' : 'checkDeletion')
     : r.kept
-      ? r.keepMine
-        ? `Your text is still in the field. Choose Keep mine under it to replace ${version}.`
-        : keptTail(first, version)
+      ? keptTail(first, writer === 'you', r.keepMine)
       : r.batch !== undefined && r.batch > 1
-        ? `None of the ${r.batch} roadmap changes were saved.`
-        : writer === 'you'
-          ? r.count > 1
-            ? `These ${r.count} changes were discarded.`
-            : 'This change was discarded.'
-          : r.count > 1
-            ? `Your ${r.count} changes were discarded.`
-            : 'Your change was discarded.'
-  return `${not} ${changed} ${tail}`
+        ? t('roadmapDiscarded', { count: r.batch })
+        : r.count > 1
+          ? t(writer === 'you' ? 'theseDiscarded' : 'yoursDiscarded', { count: r.count })
+          : t(writer === 'you' ? 'thisDiscarded' : 'yourDiscarded')
+  return t('notice', { result, changed, tail })
 }
 
 /** The most lines one notice shows before it says how many more. */
@@ -196,5 +212,5 @@ const NOTICE_LINES = 3
 export function noticeText(lines: readonly string[]): string {
   const shown = lines.slice(0, NOTICE_LINES)
   const more = lines.length - shown.length
-  return [...shown, ...(more > 0 ? [`And ${more} more not saved.`] : [])].join('\n')
+  return [...shown, ...(more > 0 ? [t('moreNotSaved', { count: more })] : [])].join('\n')
 }

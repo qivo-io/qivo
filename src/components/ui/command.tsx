@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useText } from '@/i18n/text'
 import { commandSearchFilter } from '@/lib/search'
 import { cn } from '@/lib/utils'
 
@@ -32,8 +33,8 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
    item is selected, as on Command, for a list that chooses its selection
    itself, such as the first row of each page that arrives. */
 function CommandDialog({
-  title = 'Command Palette',
-  description = 'Search for a command to run...',
+  title,
+  description,
   children,
   className,
   showCloseButton = true,
@@ -54,11 +55,12 @@ function CommandDialog({
   onOpenAutoFocus?: React.ComponentProps<typeof DialogContent>['onOpenAutoFocus']
   onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>['onCloseAutoFocus']
 }) {
+  const t = useText('ui')
   return (
     <Dialog {...props}>
       <DialogHeader className="sr-only">
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
+        <DialogTitle>{title ?? t('commandPalette')}</DialogTitle>
+        <DialogDescription>{description ?? t('commandSearch')}</DialogDescription>
       </DialogHeader>
       <DialogContent
         className={cn('overflow-hidden p-0', className)}
@@ -118,10 +120,16 @@ function CommandInput({
   )
 }
 
-function CommandList({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.List>) {
+function CommandList({
+  className,
+  label,
+  ...props
+}: React.ComponentProps<typeof CommandPrimitive.List>) {
+  const t = useText('ui')
   return (
     <CommandPrimitive.List
       data-slot="command-list"
+      label={label ?? t('suggestions')}
       className={cn('max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto', className)}
       {...props}
     />

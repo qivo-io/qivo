@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { webcrypto } from 'node:crypto'
 import { ConvexError } from 'convex/values'
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -6,7 +7,16 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { api } from '../convex/_generated/api'
 import type { Seatless } from '../convex/lib/workspaceJoin'
+import type { Catalogs } from './i18n'
+import { AppLanguage } from './i18n/AppLanguage'
+import { english, renderInEnglish } from './i18n/english.setup'
+import { LanguageAccount } from './i18n/LanguageAccount'
+import germanPlanner from './i18n/locales/de/planner.json'
+import englishAuth from './i18n/locales/en/auth.json'
+import englishCommon from './i18n/locales/en/common.json'
+import englishPlanner from './i18n/locales/en/planner.json'
 import { type AuthLanding, captureAuthLanding, watchAuthLanding } from './lib/authLanding'
 import { createAuthSession } from './lib/authSession'
 import {
@@ -18,7 +28,6 @@ import {
 import { convex } from './lib/convex'
 import {
   claimProviderReturn,
-  type ProviderReturn,
   redeemProviderReturn,
   SIGN_IN_PARAM,
   startProviderSignIn,
@@ -54,9 +63,7 @@ const auth = vi.hoisted(() => ({
     async () => ({ data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null }),
   ),
   // what the provider return in the address came to
-  handleOAuthReturn: vi.fn<(params: URLSearchParams) => Promise<ProviderReturn>>(
-    async () => 'none',
-  ),
+  handleOAuthReturn: vi.fn<typeof import('./lib/auth').handleOAuthReturn>(async () => 'none'),
   armConvexAuth: vi.fn(async () => true),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
   redeem: vi.fn<AuthCall>(),
@@ -104,7 +111,8 @@ vi.mock('./lib/convex', async () => {
       return () => backend.changes.delete(fn)
     },
   }
-  return { convex: { query: call, mutation: call, action: call }, live }
+  const connectionState = () => ({ isWebSocketConnected: true, connectionCount: 1 })
+  return { convex: { query: call, mutation: call, action: call, connectionState }, live }
 })
 /* What the gate passes the store's boot. */
 type InitArgs = Parameters<typeof import('./store/planner').initStore>
@@ -217,12 +225,11 @@ function button(label: string) {
 /* Opens the gate. */
 async function render() {
   const { AuthGate } = await import('./AuthGate')
-  await act(async () =>
-    root.render(
-      <TooltipProvider>
-        <AuthGate landing={captureAuthLanding()} />
-      </TooltipProvider>,
-    ),
+  await renderInEnglish(
+    root,
+    <TooltipProvider>
+      <AuthGate landing={captureAuthLanding()} />
+    </TooltipProvider>,
   )
 }
 
@@ -279,6 +286,293 @@ function stubLocation(href = 'http://localhost:3000/app') {
   return reload
 }
 
+async function renderWithLanguages(germanAvailable = true, workspace: Catalogs['loaders'] = {}) {
+  const { AuthGate } = await import('./AuthGate')
+  const catalogs = {
+    locales: ['en', 'de'],
+    loaders: {
+      ...workspace,
+      './locales/en/auth.json': async () => englishAuth,
+      './locales/en/common.json': async () => englishCommon,
+      './locales/de/common.json': async () => {
+        if (!germanAvailable) throw new Error('Offline')
+        return { language: { label: 'Sprache' } }
+      },
+      './locales/de/auth.json': async () => ({
+        form: { signIn: 'Anmelden' },
+        errors: { credentials: 'E-Mail oder Passwort falsch.' },
+        mail: {
+          resetUncertain: 'Der Versand konnte nicht bestätigt werden.',
+          resetUnsent: 'Die E-Mail wurde nicht gesendet.',
+        },
+      }),
+    },
+  }
+  await act(async () =>
+    root.render(
+      <AppLanguage catalogs={catalogs}>
+        <LanguageAccount
+          client={convex}
+          saveLanguage={(choice) => convex.mutation(api.preferences.setLanguage, choice)}
+        >
+          <TooltipProvider>
+            <AuthGate landing={captureAuthLanding()} />
+          </TooltipProvider>
+        </LanguageAccount>
+      </AppLanguage>,
+    ),
+  )
+}
+
+async function chooseGerman() {
+  const language = container.querySelector('[data-language-select]')
+  if (!(language instanceof HTMLSelectElement)) throw new Error('No language selector')
+  await act(async () => {
+    language.value = 'de'
+    language.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+it('changes language after a sign-in error without losing the form or repeating sign-in', async () => {
+  auth.signIn.mockClear()
+  await renderWithLanguages()
+  const password = field('auth-password')
+  await type(field('auth-email'), 'ada@example.com')
+  await type(password, 'mistyped password')
+  await submit(password)
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe('Wrong email or password.')
+  await chooseGerman()
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    'E-Mail oder Passwort falsch.',
+  )
+  expect(button('Anmelden').disabled).toBe(false)
+  expect(field('auth-password')).toBe(password)
+  expect(password?.value).toBe('mistyped password')
+  expect(field('auth-email')?.value).toBe('ada@example.com')
+  expect(auth.signIn).toHaveBeenCalledOnce()
+  expect(container.querySelector('[data-auth-forgot]')?.textContent).toBe('Forgot password?')
+})
+
+it('distinguishes uncertain reset email delivery from a failed send with the same code', async () => {
+  await renderWithLanguages()
+  await press('[data-auth-forgot]')
+  await chooseGerman()
+  const email = field('reset-email')
+  await type(email, 'ada@example.com')
+  for (const [message, translated] of [
+    [
+      'We could not confirm that the email was sent. If it does not arrive, try again in a few minutes.',
+      'Der Versand konnte nicht bestätigt werden.',
+    ],
+    [
+      'We could not send the email. Try again in a few minutes.',
+      'Die E-Mail wurde nicht gesendet.',
+    ],
+  ]) {
+    auth.requestPasswordReset.mockResolvedValueOnce({
+      error: { code: 'AUTH_MAIL_NOT_SENT', message },
+    })
+    await submit(email)
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(translated)
+  }
+})
+
+function openLanguageAccount(locale: 'en' | null, workspace: true | null = true) {
+  const save = vi.fn(() => null)
+  backend.answers['preferences:setLanguage'] = save
+  backend.answers['preferences:language'] = () => ({ accountId: 'ada', locale })
+  planner.initStore.mockImplementationOnce(async (onAuthenticated) => {
+    onAuthenticated?.('ada')
+    return workspace
+  })
+  return save
+}
+
+it.each([true, false])(
+  'saves the shown password signup language only when it loaded (%s)',
+  async (loaded) => {
+    history.replaceState(null, '', '/app?lang=de#signup')
+    await renderWithLanguages(loaded)
+    expect(container.querySelector('select')?.value).toBe(loaded ? 'de' : 'en')
+    const email = 'ada@example.com'
+    await type(field('auth-email'), email)
+    await type(field('auth-password'), 'correct horse')
+    const save = openLanguageAccount(null)
+    auth.signUp.mockImplementationOnce(async () => {
+      signIn()
+      return { data: { token: 'example', user: { id: 'ada', email } }, error: null }
+    })
+    await submit(field('auth-password'))
+    await vi.waitFor(() =>
+      expect(container.querySelector('main')?.textContent).toBe('Project board'),
+    )
+    if (loaded)
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        accountId: 'ada',
+        locale: 'de',
+        onlyIfUnset: true,
+      })
+    else expect(save).not.toHaveBeenCalled()
+  },
+)
+
+it('retries missing English files before organization creation without repeating signup', async () => {
+  history.replaceState(null, '', '/app?lang=de#signup')
+  const roadmap = vi.fn(async () => ({ title: 'Roadmap' }))
+  roadmap.mockRejectedValueOnce(new Error('Offline'))
+  await renderWithLanguages(true, {
+    './locales/en/roadmap.json': roadmap,
+    './locales/de/roadmap.json': async () => ({ title: 'Zeitplan' }),
+  })
+  const email = 'ada@example.com'
+  await type(field('auth-email'), email)
+  await type(field('auth-password'), 'correct horse')
+  const save = openLanguageAccount(null, null)
+  auth.signUp.mockClear().mockImplementationOnce(async () => {
+    signIn()
+    return { data: { token: 'example', user: { id: 'ada', email } }, error: null }
+  })
+  await submit(field('auth-password'))
+  expect(field('organization-name')).toBeNull()
+  expect(container.querySelector('[role=alert]')?.textContent).toBe(
+    'Qivo couldn’t load its language files.',
+  )
+  expect(save).not.toHaveBeenCalled()
+
+  await act(async () => button('Try again').click())
+  expect(field('organization-name')?.value).toBe('')
+  expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(email)
+  expect(document.documentElement.lang).toBe('de')
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    accountId: 'ada',
+    locale: 'de',
+    onlyIfUnset: true,
+  })
+  expect(auth.signUp).toHaveBeenCalledOnce()
+})
+
+async function finishProviderLogin(url: URL, saved: 'en' | null) {
+  url.searchParams.set('ott', 'example')
+  await act(async () => root.unmount())
+  root = createRoot(container)
+  history.replaceState(null, '', url)
+  const { authClient } = await import('./lib/auth')
+  auth.handleOAuthReturn.mockImplementationOnce((...args) =>
+    redeemProviderReturn(authClient, ...args),
+  )
+  auth.redeem.mockResolvedValueOnce({ data: { session: { token: 'example', userId: 'ada' } } })
+  signIn()
+  const save = openLanguageAccount(saved)
+  await renderWithLanguages()
+  await vi.waitFor(() => expect(container.querySelector('main')?.textContent).toBe('Project board'))
+  return save
+}
+
+it.each([
+  { form: 'signup', provider: 'google', saved: null, expected: 'de' },
+  { form: 'signup', provider: 'azure', saved: 'en', expected: 'en' },
+  { form: 'signin', provider: 'google', saved: null, expected: 'en' },
+] as const)(
+  'uses the right account language after $provider $form',
+  async ({ form, provider, saved, expected }) => {
+    localStorage.setItem('qivo-language', 'de')
+    history.replaceState(null, '', `/app#${form}`)
+    await renderWithLanguages()
+    expect(container.querySelector('select')?.value).toBe('de')
+    await press(`[data-oauth-${provider}]`)
+    const save = await finishProviderLogin(
+      new URL(auth.social.mock.lastCall![0].callbackURL),
+      saved,
+    )
+    expect(document.documentElement.lang).toBe(expected)
+    if (expected === 'de')
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        accountId: 'ada',
+        locale: 'de',
+        onlyIfUnset: true,
+      })
+    else expect(save).not.toHaveBeenCalled()
+  },
+)
+
+it.each([
+  { source: 'suggested', replacement: false, minutes: 1 },
+  { source: 'selected', replacement: true, minutes: 59 },
+  { source: 'selected', replacement: true, minutes: 61 },
+])(
+  'limits the $source language to one hour from signup (replacement $replacement, verified at $minutes min)',
+  async ({ source, replacement, minutes }) => {
+    vi.stubGlobal('crypto', webcrypto)
+    const digest = vi.spyOn(webcrypto.subtle, 'digest')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = Date.UTC(2026, 8, 24)
+    vi.setSystemTime(start)
+    history.replaceState(null, '', source === 'suggested' ? '/app?lang=de#signup' : '/app#signup')
+    const email = 'ada@example.com'
+    await renderWithLanguages()
+    if (source === 'selected') await chooseGerman()
+    expect(container.querySelector('select')?.value).toBe('de')
+    await type(field('auth-email'), email)
+    await type(field('auth-password'), 'correct horse')
+    auth.signUp.mockResolvedValueOnce({
+      data: { token: null, user: { email, emailVerified: false } },
+      error: null,
+    })
+    await submit(field('auth-password'))
+    await act(async () => {
+      await digest.mock.results.at(-1)?.value
+    })
+    expect(container.querySelector('h1')?.textContent).toBe('Check your inbox')
+    if (replacement) {
+      vi.setSystemTime(start + 55 * 60_000)
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      history.replaceState(null, '', '/app')
+      await renderWithLanguages()
+      await type(field('auth-email'), email)
+      await type(field('auth-password'), 'correct horse')
+      auth.signIn.mockResolvedValueOnce({
+        data: { token: null, user: { email, emailVerified: false } },
+        error: null,
+      })
+      await submit(field('auth-password'))
+      expect(container.querySelector('h1')?.textContent).toBe('Check your inbox')
+    }
+    vi.setSystemTime(start + minutes * 60_000)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    history.replaceState(null, '', '/app#verify?token=example')
+    auth.verifyEmail.mockResolvedValueOnce({
+      data: { status: false, passwordRequired: true, user: { email } },
+      error: null,
+    })
+    await renderWithLanguages()
+    expect(field('auth-email')?.value).toBe(email)
+    const save = openLanguageAccount(null)
+    auth.signIn.mockImplementationOnce(async () => {
+      signIn()
+      return {
+        data: { token: 'example', user: { id: 'ada', email, emailVerified: true } },
+        error: null,
+      }
+    })
+    await type(field('auth-password'), 'correct horse')
+    await submit(field('auth-password'))
+    await act(async () => vi.waitFor(() => expect(planner.initStore).toHaveBeenCalledOnce()))
+    expect(container.querySelector('main')?.textContent).toBe('Project board')
+    if (minutes > 60) {
+      expect(document.documentElement.lang).toBe('en')
+      expect(save).not.toHaveBeenCalled()
+      return
+    }
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      accountId: 'ada',
+      locale: 'de',
+      ...(source === 'suggested' && { onlyIfUnset: true }),
+    })
+  },
+)
+
 /* The sign-in gate sends an address as Qivo stores and mails it
    (convex/lib/email.ts asciiEmail): lowercase, with a Unicode domain in
    punycode, so it matches the address an invitation used. */
@@ -317,9 +611,126 @@ const invitation = {
   sign_in_method: 'any',
 }
 
+it.each([
+  { method: 'google', form: 'signin', selected: true },
+  { method: 'microsoft', form: 'signup', selected: false },
+] as const)(
+  'keeps the language when an invitation requires $method $form',
+  async ({ method, form, selected }) => {
+    history.replaceState(
+      null,
+      '',
+      `/app${selected ? '' : '?lang=de'}#${form}?invite=${inviteToken}`,
+    )
+    backend.answers['invites:landing'] = () => ({ ...invitation, sign_in_method: method })
+    await renderWithLanguages()
+    if (selected) await chooseGerman()
+    expect(container.querySelector('select')?.value).toBe('de')
+    await press(method === 'google' ? '[data-oauth-google]' : '[data-oauth-azure]')
+    const url = new URL(auth.social.mock.lastCall![0].callbackURL)
+    expect(url.hash).toContain(inviteToken)
+    const save = await finishProviderLogin(url, selected ? 'en' : null)
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      accountId: 'ada',
+      locale: 'de',
+      ...(!selected && { onlyIfUnset: true }),
+    })
+  },
+)
+
+it.each(['original', 'replacement'])(
+  'ties a desktop choice to its %s sign-in attempt',
+  async (attempt) => {
+    const callbackURL = 'http://localhost:3000/app?desktop_auth=s'
+    vi.stubGlobal('qivoDesktop', {
+      auth: { beginOAuth: async () => ({ callbackURL }), openOAuth: async () => true },
+    })
+    await renderWithLanguages()
+    await chooseGerman()
+    await press('[data-oauth-google]')
+    expect(auth.social.mock.lastCall![0].callbackURL).toBe(callbackURL)
+    if (attempt === 'replacement') startProviderSignIn(callbackURL, 'azure')
+    const save = await finishProviderLogin(new URL('/app', location.origin), 'en')
+    if (attempt === 'original')
+      expect(save).toHaveBeenCalledExactlyOnceWith({ accountId: 'ada', locale: 'de' })
+    else {
+      expect(document.documentElement.lang).toBe('en')
+      expect(save).not.toHaveBeenCalled()
+    }
+  },
+)
+
+it.each([
+  { method: 'password', session: 'original' },
+  { method: 'google', session: 'original' },
+  { method: 'password', session: 'unrelated' },
+])(
+  'carries a $method choice through consent only for the $session session',
+  async ({ method, session }) => {
+    vi.stubGlobal('crypto', webcrypto)
+    vi.stubEnv('VITE_CONVEX_SITE_URL', 'https://auth.example.test')
+    const consent = `${CONNECT_URL}#consent`
+    const request = vi.fn(async () =>
+      Response.json(
+        { redirect: true, url: consent },
+        {
+          headers: {
+            'set-better-auth-cookie':
+              '__Secure-better-auth.session_token=original.signature; HttpOnly; Secure',
+          },
+        },
+      ),
+    )
+    vi.stubGlobal('fetch', request)
+    const { authClient } = createAuthSession('test', convex)
+    history.replaceState(null, '', CONNECT_URL)
+    await renderWithLanguages()
+    await chooseGerman()
+    if (method === 'password') {
+      const gate = await import('./lib/auth')
+      vi.spyOn(gate.authClient.signIn, 'email').mockImplementationOnce(authClient.signIn.email)
+      await type(field('auth-email'), 'ada@example.com')
+      await type(field('auth-password'), 'correct horse')
+      await submit(field('auth-password'))
+    } else {
+      await press('[data-oauth-google]')
+      const url = new URL(auth.social.mock.lastCall![0].callbackURL)
+      url.searchParams.set('ott', 'example')
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      history.replaceState(null, '', url)
+      auth.handleOAuthReturn.mockImplementationOnce((...args) =>
+        redeemProviderReturn(authClient, ...args),
+      )
+      await renderWithLanguages()
+    }
+    await act(async () => vi.waitFor(() => expect(location.href).toBe(consent)))
+    expect(request).toHaveBeenCalledOnce()
+    expect(JSON.stringify(sessionStorage)).not.toContain('original')
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    auth.session = {
+      data: {
+        session: { token: session },
+        user: { id: 'ada', email: 'ada@example.com', emailVerified: true },
+      },
+      error: null,
+    }
+    const save = openLanguageAccount('en')
+    await renderWithLanguages()
+    await act(async () => vi.waitFor(() => expect(planner.initStore).toHaveBeenCalledOnce()))
+    expect(container.querySelector('[data-oauth-consent]')).not.toBeNull()
+    if (session === 'original')
+      expect(save).toHaveBeenCalledExactlyOnceWith({ accountId: 'ada', locale: 'de' })
+    else {
+      expect(document.documentElement.lang).toBe('en')
+      expect(save).not.toHaveBeenCalled()
+    }
+  },
+)
+
 async function renderStrict(landing = captureAuthLanding()) {
   const { AuthGate } = await import('./AuthGate')
-  const { english } = await import('./i18n/english.setup')
   await act(async () =>
     root.render(
       <StrictMode>
@@ -476,6 +887,27 @@ describe('private links while startup waits for language files', () => {
 
 describe('required organization sign-in', () => {
   const requirement = { ...invitation, method: 'microsoft' }
+
+  it('waits for language files before work sign-in and lets the user sign out on failure', async () => {
+    const reload = stubLocation()
+    signIn()
+    openLanguageAccount('en', null)
+    backend.answers['identity:requiredSignIns'] = () => [requirement]
+    let fail!: (error: Error) => void
+    await renderWithLanguages(true, {
+      './locales/en/roadmap.json': () =>
+        new Promise((_, reject) => {
+          fail = reject
+        }),
+    })
+    expect(container.querySelector('[data-oauth-azure]')).toBeNull()
+    await act(async () => fail(new Error('Offline')))
+    expect(button('Try again').disabled).toBe(false)
+    auth.signOut.mockClear()
+    await act(async () => button('Sign out').click())
+    expect(auth.signOut).toHaveBeenCalledOnce()
+    expect(reload).toHaveBeenCalledOnce()
+  })
 
   function announceRequirements() {
     return act(async () => {
@@ -772,6 +1204,30 @@ describe('required organization sign-in', () => {
     })
     expect(JSON.stringify([localStorage, sessionStorage])).not.toContain('switch-proof')
     expect(container.querySelector('main')?.textContent).toBe('Project board')
+  })
+
+  it('explains a billing refusal in the sign-in language before opening the workspace', async () => {
+    signIn()
+    const url = new URL(startProviderSignIn(location.href, 'google', 'google', 'switch-proof'))
+    url.searchParams.set('ott', 'google-token')
+    url.searchParams.set('lang', 'de')
+    history.replaceState(null, '', url)
+    auth.handleOAuthReturn.mockResolvedValueOnce('signedIn')
+    backend.answers['signIn:finishSwitch'] = () => {
+      throw new ConvexError({
+        code: 'forbidden',
+        reason: 'billing_required',
+        message: 'This organization is read-only.',
+      })
+    }
+    await renderWithLanguages(true, {
+      './locales/en/planner.json': async () => englishPlanner,
+      './locales/de/planner.json': async () => germanPlanner,
+    })
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Diese Organisation ist schreibgeschützt.',
+    )
+    expect(planner.initStore).not.toHaveBeenCalled()
   })
 
   it('explains a refused self change and never repeats it on workspace retry', async () => {
@@ -1856,7 +2312,7 @@ describe('password signup and email verification', () => {
       password: 'correct password',
       verificationToken: 'link+proof',
       callbackURL: `${CONNECT_URL}#verify`,
-      fetchOptions: { signal: expect.any(AbortSignal) },
+      fetchOptions: { signal: expect.any(AbortSignal), onSuccess: expect.any(Function) },
     })
     expect(auth.verifyEmail).toHaveBeenCalledOnce()
     expect(planner.initStore).toHaveBeenCalledOnce()

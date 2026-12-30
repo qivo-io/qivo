@@ -1,5 +1,6 @@
 import { CopyValue } from '@/components/CopyValue'
 import { Button } from '@/components/ui/button'
+import { useText } from '@/i18n/text'
 import { type UnsentScope, useUnsaved } from '@/lib/leaveGuard'
 import { useUpdateBlocker } from '@/lib/updateSafety'
 
@@ -14,6 +15,7 @@ export function SyncDraft({
   scope: UnsentScope
   discard: () => void
 }) {
+  const t = useText('sync')
   useUnsaved(true, draft.kind, scope, discard)
   useUpdateBlocker(true)
   const note = draft.kind === 'note'
@@ -24,19 +26,15 @@ export function SyncDraft({
     >
       <div className="min-w-0 flex-1 basis-60">
         <div role="status">
-          {draft.sending
-            ? 'Sending your note…'
-            : note
-              ? 'Your note wasn’t sent.'
-              : 'Your remaining hours weren’t saved.'}
+          {draft.sending ? t('sendingNote') : note ? t('unsentNote') : t('unsavedHours')}
         </div>
         <div className="max-h-32 overflow-y-auto px-2">
-          <CopyValue value={draft.text} label={note ? 'Copy note' : 'Copy remaining hours'} />
+          <CopyValue value={draft.text} label={note ? t('copyNote') : t('copyHours')} />
         </div>
       </div>
       {!draft.sending && (
         <Button type="button" size="sm" onClick={discard}>
-          Discard
+          {t('discard')}
         </Button>
       )}
     </div>

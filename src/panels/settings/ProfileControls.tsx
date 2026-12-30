@@ -1,11 +1,13 @@
 import { type ChangeEvent, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useText } from '@/i18n/text'
 import { LIMITS } from '../../../convex/lib/limits'
 import { LimitedInput } from '../../components/LimitedField'
 import { Avatar, type AvatarSize, Icon, MenuItem, Popover } from '../../components/qivo'
 import { SettingsField } from '../../components/settingsPage'
 import { cleanName, overLimit } from '../../lib/fieldLimits'
+import { isSubmitEnter } from '../../lib/isSubmitEnter'
 import { PERSON_NAME, useSavedDraft } from '../../lib/savedDraft'
 import { useUpdateBlocker } from '../../lib/updateSafety'
 import { P, type PersonOk, type PersonView, type ToastTone, type UserVM } from '../../store/planner'
@@ -14,6 +16,7 @@ import { DraftConflictLine } from './controls'
 // Account owners and organization admins share the same avatar controls.
 // Each write sends the picture the control showed as its `expected`.
 function useAvatarUpload(user: PersonOk) {
+  const t = useText('people')
   const ref = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   // The avatar mutators answer an error sentence, or nothing when they worked.
@@ -26,14 +29,14 @@ function useAvatarUpload(user: PersonOk) {
     setBusy(true)
     const err = await P.setAvatar(user.id, file, user.avatar)
     setBusy(false)
-    toast(err || 'Picture updated', err ? 'error' : 'success')
+    toast(err || t('pictureUpdated'), err ? 'error' : 'success')
   }
   const clear = async () => {
     if (busy) return
     setBusy(true)
     const err = await P.clearAvatar(user.id, user.avatar)
     setBusy(false)
-    toast(err || 'Picture removed', err ? 'error' : 'success')
+    toast(err || t('pictureRemoved'), err ? 'error' : 'success')
   }
   const input = (
     <Input
@@ -66,8 +69,9 @@ export function AvatarPicker({ person, size = 28 }: { person: PersonView; size?:
 }
 
 function AvatarMenu({ user, size }: { user: PersonOk; size: AvatarSize }) {
+  const t = useText('people')
   const { input, busy, clear, pick } = useAvatarUpload(user)
-  const source = user.sample ? 'Sample portrait' : null
+  const source = user.sample ? t('samplePortrait') : null
   return (
     <>
       {input}
@@ -82,8 +86,8 @@ function AvatarMenu({ user, size }: { user: PersonOk; size: AvatarSize }) {
             aria-haspopup="menu"
             aria-expanded={open}
             disabled={busy}
-            title={busy ? 'Uploading…' : `Change ${user.name}’s picture`}
-            aria-label={busy ? 'Uploading…' : `Change ${user.name}’s picture`}
+            title={busy ? t('uploading') : t('changeUserPicture', { name: user.name })}
+            aria-label={busy ? t('uploading') : t('changeUserPicture', { name: user.name })}
             onClick={toggle}
             variant="unstyled"
           >
@@ -113,7 +117,7 @@ function AvatarMenu({ user, size }: { user: PersonOk; size: AvatarSize }) {
               }}
             >
               <Icon name="camera" size={14} />
-              {user.avatar || user.sample ? 'Change picture…' : 'Upload a picture…'}
+              {user.avatar || user.sample ? t('changePicture') : t('uploadPicture')}
             </MenuItem>
             {/* Only private uploads can be removed; sample portraits are demo data. */}
             {user.avatar && (
@@ -126,7 +130,7 @@ function AvatarMenu({ user, size }: { user: PersonOk; size: AvatarSize }) {
                 }}
               >
                 <Icon name="trash" size={14} />
-                Remove picture
+                {t('removePicture')}
               </MenuItem>
             )}
           </>
@@ -137,8 +141,9 @@ function AvatarMenu({ user, size }: { user: PersonOk; size: AvatarSize }) {
 }
 
 export function AvatarField({ user }: { user: UserVM }) {
+  const t = useText('people')
   return (
-    <SettingsField label="Picture" width={430}>
+    <SettingsField label={t('picture')} width={430}>
       <AvatarPicker person={P.person(user.id) ?? { state: 'loading', id: user.id }} size={40} />
     </SettingsField>
   )
@@ -148,6 +153,7 @@ export function AvatarField({ user }: { user: UserVM }) {
 // A draft stays against the name it began from (lib/savedDraft.ts), and Save
 // waits while a name changed elsewhere shows under the field.
 export function NameField({ me }: { me: Pick<UserVM, 'id' | 'name'> }) {
+  const t = useText('people')
   // the Save below, which the close's question offers too
   const saveRef = useRef(async () => false)
   const draft = useSavedDraft(`${me.id}:name`, me.name, PERSON_NAME, 'name', false, () =>
@@ -174,21 +180,21 @@ export function NameField({ me }: { me: Pick<UserVM, 'id' | 'name'> }) {
       return false
     }
     saving.accepted()
-    window.showToast?.(`You are now “${next}”`)
+    window.showToast?.(t('renamedSelf', { name: next }))
     return true
   }
   saveRef.current = save
   return (
-    <SettingsField label="Your name" width={470}>
+    <SettingsField label={t('yourName')} width={470}>
       <div className="flex min-h-10 items-center gap-2">
         <LimitedInput
           limit={LIMITS.personName}
           clean={cleanName}
           value={draft.text}
           data-account-name
-          aria-label="Your name"
+          aria-label={t('yourName')}
           aria-describedby={draft.conflict ? draft.conflictId : undefined}
-          placeholder="Your name"
+          placeholder={t('yourName')}
           autoComplete="name"
           onChange={(e) => {
             draft.edit(e.target.value)
@@ -199,7 +205,7 @@ export function NameField({ me }: { me: Pick<UserVM, 'id' | 'name'> }) {
             if (!changed) draft.showSaved()
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (isSubmitEnter(e)) {
               e.preventDefault()
               void save()
             }
@@ -217,7 +223,7 @@ export function NameField({ me }: { me: Pick<UserVM, 'id' | 'name'> }) {
           disabled={busy || !changed || tooLong || !!draft.conflict}
           onClick={() => void save()}
         >
-          {busy ? 'Saving…' : 'Save'}
+          {busy ? t('saving') : t('save')}
         </Button>
       </div>
       {/* a choice ends the refusal the conflict answered */}

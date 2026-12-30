@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIMITS } from '../../convex/lib/limits'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { endClosing, playClosingAnimations } from '../lib/closingAnimation.setup'
+import { confirmCandidate, pressEnter } from '../lib/composition.setup'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
 import {
   type ForcedProjectLists,
@@ -351,6 +352,33 @@ describe('New project for a standard user', () => {
     expect(checkbox.getAttribute('aria-label')).toBe('Aisha Rahman (you)')
     expect(checkbox.getAttribute('data-state')).toBe('checked')
     expect(checkbox.closest('div')?.textContent).toContain('Aisha Rahman (you)')
+  })
+
+  it('waits for Enter after IME confirmation to create a project', async () => {
+    const onCreate = vi.fn()
+    await render(<dialogs.NewProjectModal onClose={vi.fn()} onCreate={onCreate} />)
+    await type(nameField(), 'けんきゅう')
+    await confirmCandidate(nameField())
+    expect(onCreate).not.toHaveBeenCalled()
+    await type(nameField(), '研究計画')
+    await pressEnter(nameField())
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: '研究計画' }))
+  })
+
+  it('waits for Enter after IME confirmation to create an organization', async () => {
+    await render(<dialogs.CreateOrgModal onClose={vi.fn()} />)
+    const name = find<HTMLInputElement>('input[aria-label="Organization name"]')
+    const creates = () =>
+      network.mutation.mock.calls
+        .filter(([ref]) => getFunctionName(ref) === 'identity:createOrganization')
+        .map(([, args]) => args)
+    network.mutation.mockClear()
+    await type(name, 'けんきゅう')
+    await confirmCandidate(name)
+    expect(creates()).toEqual([])
+    await type(name, '研究所')
+    await pressEnter(name)
+    expect(creates()).toEqual([{ name: '研究所' }])
   })
 
   it('keeps a pasted name and description over their caps, marks them and holds Create', async () => {

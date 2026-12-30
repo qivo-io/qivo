@@ -45,6 +45,7 @@ import { searchTerms } from '../../convex/lib/searchTerms'
 import { ProjectPicker } from '../components/ProjectPicker'
 import { useNavOpen } from '../components/projectNavRows'
 import { Icon, IssueKey, ProjectName, StatusDot } from '../components/qivo'
+import { useText } from '../i18n/text'
 import { limitSentence, overLimit } from '../lib/fieldLimits'
 import { restoreFocus } from '../lib/focusVisibility'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
@@ -172,10 +173,8 @@ const WORD_CHAR = /[\p{Alphabetic}\p{N}]/u
 
 /* Why a text that is not blank asks nothing: its words are all too long to
    search, or it holds no word at all. */
-const noTerms = (text: string): string =>
-  WORD_CHAR.test(text)
-    ? 'Words longer than about 30 letters are not searched.'
-    : 'Type a word or a task ID to search.'
+const noTerms = (text: string): 'longWords' | 'typeWord' =>
+  WORD_CHAR.test(text) ? 'longWords' : 'typeWord'
 
 /* The keys the command list's root acts on from any element inside it
    (cmdk 1.1.1): the arrows move the selection, Home and End jump, and Enter
@@ -224,6 +223,7 @@ type SearchPaletteProps = {
 }
 
 function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
+  const t = useText('inbox')
   const mobile = useMobile()
   const [text, setText] = useState('')
   // the text a search asks with: the text once typing rests, and at once
@@ -445,11 +445,11 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   let status: ReactNode = null
   let action: ReactNode = null
   if (tooLong) status = limitSentence(LIMITS.search)
-  else if (unavailable && searchTerms(text).length > 0) status = 'No selected labels are available.'
-  else if (typed === null) status = text.trim() ? noTerms(text) : null
+  else if (unavailable && searchTerms(text).length > 0) status = t('labelsMissing')
+  else if (typed === null) status = text.trim() ? t(noTerms(text)) : null
   else if (refusal && refusal.key === typed) status = refusal.message
   else if (failed && failed.ask.key === typed) {
-    status = "Couldn't search. Try again."
+    status = t('searchFailed')
     action = (
       <Button
         type="button"
@@ -463,10 +463,10 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
         }}
       >
         <Icon name="rotateCcw" size={16} />
-        Retry
+        {t('retry')}
       </Button>
     )
-  } else if (stale || running?.move === 'first') status = shown ? 'Updating results…' : 'Searching…'
+  } else if (stale || running?.move === 'first') status = shown ? t('updating') : t('searching')
   else if (shown) {
     const note = searchNote(shown.ask.text.trim(), {
       rows: shown.rows.length,
@@ -499,7 +499,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
       aria-disabled={moving !== null || stale || undefined}
       onClick={() => go(to)}
     >
-      {moving === to ? 'Loading…' : label}
+      {moving === to ? t('loading') : label}
     </Button>
   )
   // Previous and Next, for the search on screen while the text holds one
@@ -528,13 +528,14 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
         event.preventDefault()
         restoreFocus(returnFocusRef.current)
       }}
-      title="Search tasks and projects"
-      description="Search the tasks and projects you can open"
+      title={t('searchTitle')}
+      description={t('searchDesc')}
       className="top-[13%] max-h-[calc(87%-16px)] w-[580px] max-w-[93%] translate-y-0 grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-xl border-border bg-popover p-0 shadow-pop"
     >
       <CommandInput
         ref={inputRef}
-        aria-label="Search tasks and projects"
+        data-palette-search
+        aria-label={t('searchTitle')}
         autoFocus
         value={text}
         onValueChange={setText}
@@ -542,7 +543,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
           // the rows on screen answer an older search, so Enter waits
           if (event.key === 'Enter' && stale) event.preventDefault()
         }}
-        placeholder="Search tasks and projects…"
+        placeholder={t('searchPlaceholder')}
         className="h-control text-base"
         endAdornment={
           <Button
@@ -550,12 +551,12 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
             size="sm"
             className="shrink-0"
             data-palette-close
-            aria-label="Close search"
-            title={mobile ? undefined : 'Close search (Esc)'}
+            aria-label={t('closeSearch')}
+            title={mobile ? undefined : t('closeShortcut')}
             onKeyDown={keepKeys}
             onClick={closeLayer}
           >
-            {mobile ? 'Close' : 'esc'}
+            {mobile ? t('close') : 'esc'}
           </Button>
         }
       />
@@ -566,17 +567,17 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
       >
         <div className="flex min-w-0 items-center gap-2">
           <Label htmlFor="palette-scope" className="shrink-0 text-sm font-normal text-text-2">
-            Search in
+            {t('searchIn')}
           </Label>
           <ProjectPicker
             triggerRef={scopeRef}
             trigger={{ id: 'palette-scope', 'data-palette-scope': '' }}
-            name="Search in"
-            busyLabel={resolving ? 'Loading…' : null}
+            name={t('searchIn')}
+            busyLabel={resolving ? t('loading') : null}
             pick={scope && !members.has(scope.org_id) ? null : pick}
-            none="Unavailable organization"
+            none={t('orgUnavailable')}
             rules={SCOPE_RULES}
-            label="Search projects to search in"
+            label={t('searchProject')}
             // a pick asks at once, with the text as typed, also while the
             // project Search opened for still resolves
             onPick={(next) => {
@@ -616,7 +617,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
             }}
           />
           <Label htmlFor="palette-archived" className="text-sm font-normal text-text-2">
-            Include archived tasks
+            {t('includeArchived')}
           </Label>
         </div>
       </div>
@@ -662,8 +663,8 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
           className="flex items-center justify-end gap-2 border-t px-3 py-1.5"
           onKeyDown={keepKeys}
         >
-          {later && pageButton('previous', 'Previous')}
-          {more && pageButton('next', 'Next')}
+          {later && pageButton('previous', t('previous'))}
+          {more && pageButton('next', t('next'))}
         </div>
       )}
     </CommandDialog>
@@ -673,7 +674,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
 /* What a result row says it is, which screen readers hear too. */
 function Kind({ children }: { children: string }) {
   return (
-    <span data-result-kind className="w-[52px] shrink-0 text-xs text-text-3">
+    <span data-result-kind className="min-w-[52px] shrink-0 text-xs text-text-3">
       {children}
     </span>
   )
@@ -735,9 +736,10 @@ function ResultLines({
 /* A task result: its key, title, Archived mark, status and place, and its
    organization when it is not the home one. A group has no status. */
 function TaskResultRow({ row, mobile }: { row: SearchTaskRow; mobile: boolean }) {
+  const t = useText('inbox')
   return (
     <>
-      <Kind>Task</Kind>
+      <Kind>{t('task')}</Kind>
       <ResultLines
         mobile={mobile}
         main={
@@ -749,7 +751,7 @@ function TaskResultRow({ row, mobile }: { row: SearchTaskRow; mobile: boolean })
                 data-result-archived
                 className="shrink-0 rounded-sm border border-border px-1 text-xs text-text-2"
               >
-                Archived
+                {t('archived')}
               </span>
             )}
             {row.status !== null && <StatusDot status={row.status} />}
@@ -768,10 +770,11 @@ function TaskResultRow({ row, mobile }: { row: SearchTaskRow; mobile: boolean })
 /* A project result: its name, and for a sub-project its parent's, and its
    organization when it is not the home one. */
 function ProjectResultRow({ row, mobile }: { row: SearchProjectRow; mobile: boolean }) {
+  const t = useText('inbox')
   const org = foreignOrg(row.org_id)
   return (
     <>
-      <Kind>Project</Kind>
+      <Kind>{t('project')}</Kind>
       <ResultLines
         mobile={mobile}
         main={

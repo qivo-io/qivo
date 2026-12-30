@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "隱藏通知",
+    "tryAgain": "重試"
+  },
+  "settings": {
+    "title": "設定",
+    "open": "開啟設定",
+    "navigation": "設定導覽",
+    "mine": "我的設定",
+    "preferences": "偏好設定"
+  },
+  "language": {
+    "label": "語言",
+    "loadFailed": "Qivo 無法載入此語言。",
+    "readFailed": "Qivo 無法讀取你儲存的語言設定。",
+    "saveFailed": "Qivo 無法儲存你的語言設定。",
+    "unsupported": "目前無法使用此語言。",
+    "unchanged": "你儲存的語言設定並未變更。",
+    "usingEnglish": "Qivo 暫時使用英文。"
+  },
+  "legal": {
+    "terms": "服務條款",
+    "privacy": "隱私權聲明"
+  },
+  "desktopSignIn": {
+    "continue": "請繼續登入桌面應用程式。",
+    "open": "開啟 Qivo"
+  },
+  "appUpdates": {
+    "title": "Qivo 新版本已準備就緒",
+    "updateNow": "立即更新",
+    "messages": {
+      "updating": "正在更新 Qivo…",
+      "offline": "網路連線恢復後，Qivo 才會更新。",
+      "edits": "請完成或放棄編輯，Qivo 隨後會更新。",
+      "updateNow": "選擇「立即更新」即可更新 Qivo。",
+      "soon": "Qivo 即將自動更新。"
+    }
+  }
+}

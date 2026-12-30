@@ -1,3 +1,4 @@
+import { parseSetCookieHeader } from 'better-auth/cookies'
 import { type createAuthSession, NO_QUERY, withinRequestBudget } from './authSession'
 
 /* The server finds a provider return's one-time token by its value alone and
@@ -26,6 +27,7 @@ type Pending = {
   requiredOrgId?: string
 }
 type AuthClient = ReturnType<typeof createAuthSession>['authClient']
+const attemptId = (pending: Pending) => pending.value.slice(0, 32)
 
 function forgetDisplay() {
   try {
@@ -82,6 +84,7 @@ export function startProviderSignIn(
   requiredOrgId?: string,
   display?: WorkDisplay,
   sessionId?: string,
+  onStarted?: (attempt: string) => void,
 ): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const pending: Pending = {
@@ -94,6 +97,7 @@ export function startProviderSignIn(
   }
   forgetDisplay()
   localStorage.setItem(PENDING_KEY, JSON.stringify(pending))
+  onStarted?.(attemptId(pending))
   if (!window.qivoDesktop && work === 'linkMicrosoft' && sessionId) {
     try {
       sessionStorage.setItem(LINK_KEY, JSON.stringify([pending.value, sessionId]))
@@ -249,9 +253,27 @@ export type ProviderReturn =
   | 'unanswered'
   | 'linkFailed'
 
+// A resumed authorization returns only a redirect. Match its new session before
+// Better Auth navigates, without changing the signed request or its destination.
+export function connectionRedirect(remember: (token: string) => Promise<void>) {
+  return async ({ data, response }: { data: unknown; response: Response }) => {
+    if (!data || typeof data !== 'object' || !('redirect' in data) || data.redirect !== true) return
+    try {
+      const cookies = parseSetCookieHeader(response.headers.get('set-better-auth-cookie') ?? '')
+      const session =
+        cookies.get('__Secure-better-auth.session_token') ??
+        cookies.get('better-auth.session_token')
+      const token = session?.value.split('.')[0]
+      if (token) await remember(token)
+    } catch {}
+  }
+}
+
 export async function redeemProviderReturn(
   authClient: AuthClient,
   params: URLSearchParams,
+  onAuthenticated?: (accountId: string, attempt: string) => void,
+  onRedirect?: (token: string, attempt: string) => Promise<void>,
 ): Promise<ProviderReturn> {
   const ott = params.get('ott')
   const carried = params.get(SIGN_IN_PARAM)
@@ -259,16 +281,23 @@ export async function redeemProviderReturn(
     return 'none'
   const pending = readPending()
   const status = claimPending(pending, carried)
-  if (status === 'foreign') return 'foreign'
-  if (status === 'late') return pending?.work ? 'expired' : 'failed'
+  if (!pending || status === 'foreign') return 'foreign'
+  if (status === 'late') return pending.work ? 'expired' : 'failed'
   // An own return without a token is the error address of its sign-in.
   if (!ott) return 'failed'
+  const attempt = attemptId(pending)
   const result = await withinRequestBudget((signal) =>
-    authClient.crossDomain.oneTimeToken.verify({ token: ott, fetchOptions: { signal } }),
+    authClient.crossDomain.oneTimeToken.verify({
+      token: ott,
+      fetchOptions: {
+        signal,
+        onSuccess: onRedirect && connectionRedirect((token) => onRedirect(token, attempt)),
+      },
+    }),
   ).catch(() => null)
   if (result?.error?.status === 403 && result.error.code === 'SESSION_NOT_FRESH') return 'notFresh'
-  if (pending?.work && !result) return 'unanswered'
-  if (pending?.work === 'linkMicrosoft' && result?.error?.code === 'UNABLE_TO_LINK_ACCOUNT')
+  if (pending.work && !result) return 'unanswered'
+  if (pending.work === 'linkMicrosoft' && result?.error?.code === 'UNABLE_TO_LINK_ACCOUNT')
     return 'linkFailed'
   if (!result || result.error) return 'failed'
   const session = result.data?.session
@@ -283,5 +312,6 @@ export async function redeemProviderReturn(
     }),
   ).catch(() => null)
   authClient.updateSession()
+  if (session.userId) onAuthenticated?.(session.userId, attempt)
   return 'signedIn'
 }

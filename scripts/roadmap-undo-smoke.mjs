@@ -63,12 +63,9 @@ let savedUI
 let fixture
 let passed = false
 
-async function selectView(name) {
-  await page.locator('[data-view-switch]').getByRole('radio', { name, exact: true }).click()
-  await page.waitForFunction(
-    (name) => document.querySelector(`[data-workspace-view="${name}"]`),
-    name === 'Board' ? 'kanban' : name.toLowerCase(),
-  )
+async function selectView(value) {
+  await page.locator(`[data-view-switch] [role="radio"][data-seg-value="${value}"]`).click()
+  await page.locator(`[data-workspace-view="${value}"]`).waitFor({ state: 'attached' })
 }
 
 async function settled(count) {
@@ -381,9 +378,9 @@ try {
     { tasks, milestone, listed },
   )
   await page.locator('aside').getByText(fixture.name, { exact: true }).click()
-  await selectView('Roadmap')
+  await selectView('roadmap')
   const toolbar = page.locator('[data-roadmap-toolbar]')
-  await toolbar.getByPlaceholder('Filter tasks…').fill(prefix)
+  await toolbar.locator('[data-filter-tasks]').fill(prefix)
   // the run's tasks by their handles, from the Roadmap's answer
   const [parent, child, leaf] = await roadmapHandles()
   await settled(0)
@@ -466,17 +463,21 @@ try {
   await undo().click()
   await settled(2)
   assert.equal((await persisted()).milestones.length, 1, 'Undo did not restore deleted milestone')
-  await page.locator('[data-new-milestone]').click()
+  await toolbar.locator('[data-new-milestone]').click()
   const modal = page.locator('[data-modal-shell]')
-  const newName = modal.getByRole('textbox', { name: 'New milestone', exact: true })
+  const newName = modal.locator('[data-milestone-new]')
   await newName.fill(`${prefix} added`)
-  await modal.getByRole('button', { name: 'Add', exact: true }).click()
-  await modal.getByRole('button', { name: `Edit ${prefix} added`, exact: true }).waitFor()
+  await modal.locator('[data-milestone-add]').click()
+  await modal
+    .locator('[data-milestone-row]')
+    .filter({ has: page.getByText(`${prefix} added`, { exact: true }) })
+    .locator('[data-milestone-edit]')
+    .waitFor()
   // The row shows before the server answers, and the window keeps the typed
   // name until the milestone is created; Done before then asks whether to
   // discard that name.
   await page.waitForFunction((input) => input.value === '', await newName.elementHandle())
-  await modal.getByRole('button', { name: 'Done', exact: true }).click()
+  await modal.locator('[data-milestone-done]').click()
   await modal.waitFor({ state: 'detached' })
   await settled(3)
   assert.equal((await persisted()).milestones.length, 2, 'New milestone was not saved')
@@ -507,7 +508,7 @@ try {
   await undoShows(true, 'Reading a task cleared undo history')
   await readTask(child)
   await page.locator('h1[data-task-title]').click()
-  const title = page.getByRole('textbox', { name: 'Task title', exact: true })
+  const title = page.locator('[data-task-title-edit]')
   await title.fill(`${prefix} child edited`)
   await title.press('Enter')
   await page.waitForFunction(() => window.PLANNER.roadmapUndo.disabled)
@@ -519,21 +520,21 @@ try {
   await undoShows(false, 'History restarted before leaving Roadmap')
   log('Scope changes and task reading retain history; task editing disables it for the visit')
 
-  await selectView('Board')
-  await selectView('Roadmap')
+  await selectView('kanban')
+  await selectView('roadmap')
   await settled(0)
   assert.equal(await page.evaluate(() => window.PLANNER.roadmapUndo.disabled), false)
   await dragWeeks(leaf, 1)
   await settled(1)
   const beforeLeaving = await persisted()
-  await selectView('Board')
-  await selectView('Roadmap')
+  await selectView('kanban')
+  await selectView('roadmap')
   await settled(0)
   assert.deepEqual(await persisted(), beforeLeaving, 'Leaving Roadmap reverted saved data')
 
-  await selectView('Board')
+  await selectView('kanban')
   await page.setViewportSize({ width: 390, height: 844 })
-  await selectView('Roadmap')
+  await selectView('roadmap')
   await page.locator('.mobile-roadmap-agenda').waitFor()
   const mobileBaseline = await persisted()
   // the agenda's row of the leaf, a write of the Roadmap's answer's row
@@ -543,7 +544,7 @@ try {
     P.updateIssue(id, { start: it.start - 1, end: it.end - 1 })
   }, leaf)
   await settled(1)
-  await page.getByRole('button', { name: 'Timeline & team', exact: true }).click()
+  await page.locator('[data-agenda-timeline]').click()
   await page.locator('[data-roadmap-landscape]').waitFor()
   await settled(1)
   await page.locator('[data-landscape-back]').click()

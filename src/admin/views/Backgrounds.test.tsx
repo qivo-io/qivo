@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { createAppI18n } from '@/i18n'
+import { setAppI18n } from '@/i18n/active'
 import { endClosing, playClosingAnimations } from '../../lib/closingAnimation.setup'
 import { Backgrounds } from './Backgrounds'
 
@@ -284,6 +287,41 @@ describe('the background calendar', () => {
       expected_image_id: null,
       expected_agent_review_id: null,
     })
+  })
+
+  it('translates only the override overlap rule when the language changes', async () => {
+    const url = location.href
+    try {
+      history.replaceState(null, '', '/admin')
+      const i18n = await createAppI18n(['en'])
+      setAppI18n(i18n)
+      server.overrides = [spring]
+      await calendar()
+      await press(button('Edit'))
+      await fillDate('End date', '2027-03-05')
+      const alert = () => document.querySelector('[role="alert"]')?.textContent
+      async function refuse(code: string, reason: string) {
+        server.refusals = []
+        await press(button('Save override'))
+        const error = new ConvexError({ code, reason, message: 'Dates already in use.' })
+        await act(async () => server.refusals?.[0](error))
+      }
+      await refuse('conflict', 'override_overlap')
+      expect(alert()).toBe('Dates already in use.')
+      await refuse('rule', 'another_rule')
+      expect(alert()).toBe('Dates already in use.')
+      await refuse('rule', 'override_overlap')
+      expect(alert()).toBe('image overrides cannot overlap. Choose different dates.')
+      await act(async () => {
+        await i18n.changeLanguage('de')
+      })
+      expect(alert()).toBe(
+        'Die Zeiträume für Bildwechsel dürfen sich nicht überschneiden. Wähle einen anderen Zeitraum.',
+      )
+    } finally {
+      setAppI18n(undefined)
+      history.replaceState(null, '', url)
+    }
   })
 
   it('keeps the chosen image and dates after an overlap so the operator can retry', async () => {

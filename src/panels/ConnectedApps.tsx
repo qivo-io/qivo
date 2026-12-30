@@ -10,17 +10,18 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { useText } from '@/i18n/text'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { focusAround, useFocusAfterRender, useFocusWhenGone } from '@/lib/focusWhenGone'
 import { LIMITS } from '../../convex/lib/limits'
 import { FilterSearch } from '../components/FilterSearch'
 import { Icon } from '../components/qivo'
 import { SettingsGroup } from '../components/settingsPage'
-import { PERSONAL_AGENT_STATUS, SUBSCRIPTION_WARNING } from '../lib/apiAccess'
+import { PERSONAL_AGENT_STATUS } from '../lib/apiAccess'
 import { useClosingWords } from '../lib/closingWords'
 import { APP_LIST } from '../lib/credentialLists'
 import { limitSentence } from '../lib/fieldLimits'
-import { connectionScopeLabel } from '../lib/oauthConnection'
+import { connectionDetail, connectionScopeLabel } from '../lib/oauthConnection'
 import { type ListEnd, listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { useMobileBackLayer } from '../lib/useMobile'
@@ -34,27 +35,34 @@ const noteClass = 'px-0.5 py-1 text-sm text-text-2'
 const appId = (connection: Connection) => connection.id
 
 function ConnectionIdentity({ connection }: { connection: Connection }) {
-  const { personalAgent, profileName, orgName } = connection
+  const t = useText('access')
+  const { personalAgent, orgName } = connection
+  const profileName = connection.profileRemoved ? t('removedMember') : connection.profileName
   const namedAgent = personalAgent && 'name' in personalAgent ? personalAgent : undefined
   return (
     <span className="block [overflow-wrap:anywhere]">
       {connection.profileRemoved && !personalAgent && <span className="block">{profileName}</span>}
       {!connection.profileRemoved && (!personalAgent || namedAgent) && (
         <span className="block">
-          Connected as <bdi>{namedAgent?.name ?? profileName}</bdi>
-          {namedAgent?.suffix} {namedAgent ? '(personal agent)' : '(you)'}
+          {connectionDetail(
+            (name) => t(namedAgent ? 'connectedAgent' : 'connectedYou', { name }),
+            <>
+              <bdi>{namedAgent?.name ?? profileName}</bdi>
+              {namedAgent?.suffix}
+            </>,
+          )}
         </span>
       )}
       <bdi>{orgName}</bdi>
       {personalAgent && (
         <>
-          {' · Approved by '}
-          <bdi>{profileName}</bdi>
+          {' · '}
+          {connectionDetail((name) => t('approvedBy', { name }), <bdi>{profileName}</bdi>)}
         </>
       )}
       {personalAgent && personalAgent.state !== 'active' && (
         <span className="block text-danger">
-          Access stopped · <span>{PERSONAL_AGENT_STATUS[personalAgent.state]}</span>
+          {t('accessStopped')} · <span>{PERSONAL_AGENT_STATUS[personalAgent.state]}</span>
         </span>
       )}
     </span>
@@ -68,6 +76,7 @@ export function ConnectedApps({
   agent?: { id: string; label: string }
   excludeAgentIds?: string[]
 }) {
+  const t = useText('access')
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const scope = agent
@@ -101,7 +110,7 @@ export function ConnectedApps({
   const [selected, setSelected] = useState<Connection | null>(null)
   useMcpDialog(!!selected)
   // a refused delete, shown in the dialog only and cleared when it opens
-  const [deleteError, setDeleteError] = useState('')
+  const [deleteError, setDeleteError] = useState(false)
   const [busy, setBusy] = useState(false)
   const closeDelete = useMobileBackLayer(
     !!selected,
@@ -127,7 +136,7 @@ export function ConnectedApps({
   const remove = async () => {
     if (!selected || busy) return
     setBusy(true)
-    setDeleteError('')
+    setDeleteError(false)
     const id = selected.id
     if (await P.revokeOAuthConnection(id)) {
       setDeleted((current) => new Set(current).add(id))
@@ -138,7 +147,7 @@ export function ConnectedApps({
       // so a dialog that closed first left focus nowhere. One still fading
       // gives focus itself.
       focusAfterRender(() => (content.current?.isConnected ? null : focusAfter.current()))
-    } else setDeleteError('Could not delete this connection. Try again.')
+    } else setDeleteError(true)
     setBusy(false)
   }
 
@@ -185,23 +194,23 @@ export function ConnectedApps({
 
   return (
     <SettingsGroup
-      legend="Connected apps"
+      legend={t('connectedApps')}
       data-connected-apps={agent?.id ?? ''}
       className={agent ? 'mt-2 pt-3' : undefined}
     >
       {!agent && (
         <p className="mb-4 text-sm text-text-2">
-          {otherApps && 'Apps connected as Me or as an agent not listed above appear here. '}
-          Delete a connection to stop access. To switch identities, connect again from the app.
+          {otherApps && `${t('otherApps')} `}
+          {t('manageApps')}
         </p>
       )}
       {showSearch && (
         <FilterSearch
           limited
           ref={searchBox}
-          aria-label={agent ? `Search connected apps for ${agent.label}` : 'Search connected apps'}
+          aria-label={agent ? t('searchAgentApps', { agent: agent.label }) : t('searchApps')}
           data-connected-apps-search=""
-          placeholder="Search connected apps"
+          placeholder={t('searchApps')}
           value={text}
           onValue={setText}
           className="mb-3"
@@ -235,6 +244,7 @@ export function ConnectedApps({
                   type="button"
                   variant="ghost"
                   size="sm"
+                  data-oauth-delete="open"
                   className="text-danger"
                   disabled={busy}
                   onClick={() => {
@@ -245,28 +255,28 @@ export function ConnectedApps({
                         endLine.current?.contains(row) ? row.querySelector('button') : null,
                       () => empty.current ?? retryButton(),
                     )
-                    setDeleteError('')
+                    setDeleteError(false)
                     setSelected(connection)
                   }}
                 >
                   <Icon name="trash" size={16} />
-                  Delete
+                  {t('delete')}
                 </Button>
               </div>
               <div className="mt-2 space-y-1 text-xs text-text-2">
                 {connection.revokedAt || connection.signInChanged ? (
                   <div data-oauth-connection-revoked="" className="text-danger">
                     {connection.signInChanged
-                      ? 'Sign-in requirements changed. Reconnect from your app.'
+                      ? t('reconnectSignIn')
                       : connection.revokedByAdmin
-                        ? 'Revoked by an admin'
-                        : 'Access revoked'}
+                        ? t('adminRevoked')
+                        : t('accessRevoked')}
                   </div>
                 ) : (
                   // its app is no longer in Qivo, so it can never act again
                   connection.appGone && (
                     <div data-oauth-connection-revoked="app-gone" className="text-danger">
-                      App no longer available
+                      {t('appGone')}
                     </div>
                   )
                 )}
@@ -274,10 +284,12 @@ export function ConnectedApps({
                   <div key={scope}>{connectionScopeLabel(scope)}</div>
                 ))}
                 <div>
-                  Connected {P.fmtDate(new Date(connection.createdAt))}
                   {connection.lastUsedAt
-                    ? `, last used ${P.fmtDate(new Date(connection.lastUsedAt))}`
-                    : ''}
+                    ? t('connectedUsed', {
+                        date: P.fmtDate(new Date(connection.createdAt)),
+                        last: P.fmtDate(new Date(connection.lastUsedAt)),
+                      })
+                    : t('connectedDate', { date: P.fmtDate(new Date(connection.createdAt)) })}
                 </div>
               </div>
             </div>
@@ -312,31 +324,35 @@ export function ConnectedApps({
           }}
         >
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {shown.connection?.clientName} connection?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {t('deleteTitle', { app: shown.connection?.clientName ?? '' })}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {shown.connection && <ConnectionIdentity connection={shown.connection} />}
               <span className="mt-2 block">
-                This stops access and automatic renewal for this connection only.{' '}
-                {SUBSCRIPTION_WARNING} You can connect again from the app.
+                {t('deleteEffect')} {t('subscriptionsEnd')} {t('connectAgain')}
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (
             <p role="alert" className="text-sm text-danger">
-              {deleteError}
+              {t('deleteFailed')}
             </p>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={shown.busy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel data-oauth-delete="cancel" disabled={shown.busy}>
+              {t('cancel')}
+            </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
+              data-oauth-delete="confirm"
               disabled={shown.busy}
               onClick={(event) => {
                 event.preventDefault()
                 void remove()
               }}
             >
-              {shown.busy ? 'Deleting…' : 'Delete connection'}
+              {shown.busy ? t('deleting') : t('deleteConnection')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -380,6 +396,7 @@ function AppsEnd({
   onMore: () => void
   onRetry: () => void
 }) {
+  const t = useText('access')
   const busy = loading || refreshing
   const line = (text: string, status = false) => (
     <p data-connected-apps-note={end} role={status ? 'status' : undefined} className={noteClass}>
@@ -411,16 +428,16 @@ function AppsEnd({
     case 'loading':
       return (
         <p role="status" data-connected-apps-note={end} className="text-sm text-text-2">
-          Loading…
+          {t('loading')}
         </p>
       )
     case 'failed':
       return first ? (
         <div data-connected-apps-note={end} className="mb-3">
           <p role="alert" className="text-sm text-danger">
-            Could not load connected apps. Try again.
+            {t('appsFailed')}
           </p>
-          {button('Try again', onRetry)}
+          {button(t('tryAgain'), onRetry)}
         </div>
       ) : (
         <div
@@ -428,30 +445,24 @@ function AppsEnd({
           data-connected-apps-note={end}
           className="mt-2 flex flex-wrap items-center gap-2 px-0.5 py-1 text-sm text-danger"
         >
-          Couldn't load more connected apps.
-          {button('Retry', onRetry)}
+          {t('moreAppsFailed')}
+          {button(t('retry'), onRetry)}
         </div>
       )
     case 'full':
-      return line('Search to find more connected apps.')
+      return line(t('findApps'))
     case 'more':
       return (
         <div data-connected-apps-note={end} className="mt-2 flex flex-col items-start gap-1">
-          {stopped && (
-            <p className={noteClass}>
-              {none
-                ? 'Qivo checked part of the list and found no matches there. Load more continues.'
-                : 'Qivo checked part of the list. Load more continues.'}
-            </p>
-          )}
-          {button(loading ? 'Loading…' : 'Load more', onMore, true)}
+          {stopped && <p className={noteClass}>{none ? t('checkedNoMatch') : t('checkedPart')}</p>}
+          {button(loading ? t('loading') : t('loadMore'), onMore, true)}
         </div>
       )
     case 'none':
-      return refreshing ? null : emptyLine('No connected apps match.')
+      return refreshing ? null : emptyLine(t('noAppsMatch'))
     case 'end':
       return none && !searching && !refreshing
-        ? emptyLine(otherApps ? 'No other connected apps.' : 'No connected apps.')
+        ? emptyLine(otherApps ? t('noOtherApps') : t('noApps'))
         : null
     case 'held':
     case 'partial':

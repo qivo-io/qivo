@@ -37,6 +37,7 @@
      until the answer arrives; unavailable shows the picker. */
 
 import { useEffect, useState } from 'react'
+import { messages } from '@/i18n/text'
 import { roundTenths } from '../../../convex/lib/numbers'
 import { syncSince } from '../../../convex/lib/teamSync'
 import type { AgendaAnswer, AgendaRow } from '../../../convex/lib/teamSyncAgenda'
@@ -59,6 +60,8 @@ import { type IssueVM, P } from '../../store/planner'
 import { useStall } from '../board/useBoardView'
 import { useViewsNews } from '../useViewsNews'
 import { syncRequest } from './syncArgs'
+
+const translate = messages('sync')
 
 /** Where the page stands, as its root's data-sync-state names it. */
 type SyncState =
@@ -88,9 +91,7 @@ type SyncState =
     after a failed read it points to the note's Try again, as that note
     does (views/teamSync/SyncNote.tsx StaleNote). */
 export function stoppedTitle(note: SyncMeeting['note']): string {
-  return note === 'error'
-    ? 'This meeting stopped updating. Try again from the note above.'
-    : 'This meeting stopped updating. Choose a smaller team or project.'
+  return note === 'error' ? translate('stoppedRetry') : translate('stoppedSmaller')
 }
 
 /** An ok agenda. */
@@ -104,8 +105,7 @@ export type SyncMeeting = {
   why: 'none' | 'unresolved' | null
   /** the note above a stale meeting: the refusal or the failure */
   note: 'over_ceiling' | 'over_budget' | 'error' | null
-  /** the sentence an unavailable answer carries (access_unchecked) */
-  message: string | null
+  unavailable?: Extract<AgendaAnswer, { state: 'unavailable' }>
   /** whether the page waits for an answer (its root's aria-busy) */
   busy: boolean
   /** whether a meeting shows, as ok, refreshing or stale, and as loading
@@ -290,7 +290,6 @@ export function useSyncMeeting(scopeKey: string, now: number): SyncMeeting {
   const base = {
     why: null,
     note: null,
-    message: null,
     stoppedAt: null,
     retry,
     answer: null,
@@ -320,8 +319,7 @@ export function useSyncMeeting(scopeKey: string, now: number): SyncMeeting {
   if (!sameMeeting || (!value && !failed)) return note('loading', { busy: true })
   if (!okAnswer || !facts) {
     if (failed) return note('error')
-    if (value?.state === 'unavailable')
-      return note('unavailable', { message: value.message ?? null })
+    if (value?.state === 'unavailable') return note('unavailable', { unavailable: value })
     if (value?.state === 'over_ceiling' || value?.state === 'over_budget') return note(value.state)
     return note('loading', { busy: true })
   }

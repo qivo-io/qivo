@@ -19,6 +19,7 @@ import { useId, useState } from 'react'
 import { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
 import type { NavTargetRow, NavTargets } from '../../convex/model/projectNavReads'
+import { useText } from '../i18n/text'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { cn } from '../lib/utils'
 import { ChoiceEnd, PickerSearch } from './pickerParts'
@@ -64,6 +65,7 @@ export function TargetPicker({
   words?: ChoiceWords
   label: string
 }) {
+  const t = useText('projects')
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const query = search.settled
@@ -117,12 +119,7 @@ export function TargetPicker({
   }
   return (
     <div data-target-picker data-picker-state={answered ? list.phase : 'loading'}>
-      <PickerSearch
-        text={text}
-        onText={setText}
-        label={`Find a ${label.toLowerCase()}`}
-        probe={TARGET_SEARCH}
-      />
+      <PickerSearch text={text} onText={setText} label={t('findTarget')} probe={TARGET_SEARCH} />
       <div
         role="radiogroup"
         aria-label={label}
@@ -161,7 +158,7 @@ export function TargetPicker({
                     onChange={() => choose(row)}
                   />
                   <span className="min-w-0 flex-1 truncate">{labelOf(row.id, row.name)}</span>
-                  {isCurrent && <span className="text-xs text-text-3">Current</span>}
+                  {isCurrent && <span className="text-xs text-text-3">{t('current')}</span>}
                 </Label>
               )
             })}

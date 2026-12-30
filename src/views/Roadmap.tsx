@@ -12,6 +12,7 @@
    screen (roadmap/useRoadmapMilestones.ts), never from the workspace's
    milestones. In a project or sub-project they sit in the header, and in
    My view each sits on its own project's track row. */
+
 import type React from 'react'
 import {
   memo,
@@ -25,6 +26,7 @@ import {
 } from 'react'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { currentLocale, useText } from '@/i18n/text'
 import { closeQuestion, currentQuestion } from '@/lib/discardQuestion'
 import { focusAround } from '@/lib/focusWhenGone'
 import { UnsentScopeContext } from '@/lib/leaveGuard'
@@ -87,6 +89,7 @@ import {
   TRACK_FLAGS_H,
 } from './roadmap/flagLanes'
 import { GRID_X, GUTTER_W, HEAD_STICK, LABEL_W, ROW_H, SUB_STICK } from './roadmap/layout'
+import { roadmapNumber } from './roadmap/numbers'
 import { PlanCard, type PlanSession } from './roadmap/PlanCard'
 import { DoneHiddenNote, RoadmapNote } from './roadmap/RoadmapNote'
 import { RoadmapOptions } from './roadmap/RoadmapOptions'
@@ -128,10 +131,10 @@ function restorableDates(s: PlanSession, task: IssueVM | undefined, dates: reado
 /** The facts a track shows under a heading while the project cache has
     not answered for its project (store/scopeGroups.ts): it says it is
     loading, never a wrong name, and keeps its rows. */
-const loadingTrack = (id: string): ProjectFacts => ({
+const loadingTrack = (id: string, name: string): ProjectFacts => ({
   id,
   org: '',
-  name: 'Loading…',
+  name,
   num: 0,
   parent: undefined,
   type: 'meta',
@@ -188,12 +191,6 @@ type PendingRequest = RoadmapRequest & { kind: 'plan' | 'reveal' }
 
 /* No request of either kind. */
 const NO_REQUESTS = { plan: null, reveal: null }
-
-/** Why Auto-move is off once the visit's undo history is cleared, which
-    takes its moves as one step (P.batchRoadmapChanges), and how to get it
-    back, as Undo says (components/RoadmapUndo.tsx). */
-const AUTO_MOVE_NO_HISTORY =
-  'Auto-move is unavailable while undo history is cleared. Leave Roadmap and return to use it again.'
 
 /** The Roadmap's own root, which names its state and its milestone flags'
     for drives, tests and the benchmark (data-roadmap-root,
@@ -307,6 +304,7 @@ function Roadmap({
   revealTask?: RoadmapRequest | null
   onRevealConsumed?: (n: number) => void
 }) {
+  const t = useText('roadmap')
   const phone = useMobile()
   useUpdateBlocker(P.roadmapUndo.count > 0)
   // Keep the phone layer after physical rotation crosses the desktop width.
@@ -564,18 +562,10 @@ function Roadmap({
       plannedWrites.current = null
       setSession(null)
       closePlannedQuestion('')
-      if (planningHiddenBacklog)
-        window.showToast?.(
-          `${s.key} is in Backlog, and Backlog tasks are hidden on the Roadmap. Its dates stay as they were saved.`,
-          'info',
-        )
-      else if (planningReadOnly)
-        window.showToast?.(
-          `You now have Viewer access to ${s.key}. Planning ended and its dates stay as they were saved.`,
-          'info',
-        )
+      if (planningHiddenBacklog) window.showToast?.(t('backlogSaved', { task: s.key }), 'info')
+      else if (planningReadOnly) window.showToast?.(t('viewerSaved', { task: s.key }), 'info')
     }
-  }, [P.roadmapUndo.disabled, planningHiddenBacklog, planningGroup, planningReadOnly])
+  }, [P.roadmapUndo.disabled, planningHiddenBacklog, planningGroup, planningReadOnly, t])
   /* Is a filter the Clear button can undo switched on? The same question the
      board asks (its `clearable`), and it gates the same two things here: the
      pruning below, and the zero-match note. **Focus** is not one of them: it
@@ -594,9 +584,9 @@ function Roadmap({
      project, one per PROJECT across all of them (deviation #47) — a track per
      sub-project of every project would bury the timeline. Alphabetical either
      way; the sort lives here (not in the store) because it is this view's. */
-  const allTracks = view.groups
-    .map((g) => ({ proj: g.proj ?? loadingTrack(g.id), subIds: g.subIds }))
-    .sort((a, b) => a.proj.name.localeCompare(b.proj.name))
+  const allTracks = [...view.groups]
+    .sort((a, b) => (a.proj?.name ?? 'Loading…').localeCompare(b.proj?.name ?? 'Loading…'))
+    .map((g) => ({ proj: g.proj ?? loadingTrack(g.id, t('loading')), subIds: g.subIds }))
 
   /* One pass to bucket the shown tasks by sub-project; everything below
      reads the buckets. Two questions, and they are NOT the same question:
@@ -676,8 +666,8 @@ function Roadmap({
     P.saveUINow({ roadmapWinDefault: w })
     window.showToast?.(
       P.sameWin(w, P.DEFAULT_WIN)
-        ? `Your default window is the standard one again, ${P.winLabel(w)}`
-        : `The Roadmap will open on ${P.winLabel(w)} from now on`,
+        ? t('defaultRestored', { range: P.winLabel(w) })
+        : t('defaultSaved', { range: P.winLabel(w) }),
     )
   }
   /* Two popovers, one anchor: the calendar glyph opens the menu, and the
@@ -999,39 +989,42 @@ function Roadmap({
     liveRef.current = next
     setLive(next)
   })
-  const commit = useCallback((id, epoch) => {
-    const l = liveRef.current[id]
-    liveRef.current = {}
-    setLive({})
-    // the grid re-anchored mid-drag: the held positions are OLD-grid units and
-    // would silently write dates the user never saw — discard the gesture
-    // (pickers/modals don't need this: they re-render their dates live)
-    if (epoch !== undefined && epoch !== P.gridEpoch) {
-      window.showToast?.('The week grid changed mid-drag. Reschedule discarded.', 'error')
-      return
-    }
-    const it = taskOfRef.current(id)
-    // a bar that gained a subtask mid-drag now takes its dates from it
-    if (!l || !it || P.isGroup(it) || !P.canWrite(it.project)) return
-    const sess = sessionRef.current
-    const load = planLoadRef.current
-    // auto-fit: the planned issue's end follows the owner's workload — a
-    // move sets the start and recomputes the end; dragging the end is
-    // overridden by the same recompute ("checked against the rest of the plan"),
-    // unless the fit finds no end, when the drop keeps the end it dragged to
-    // oxlint-disable-next-line react/immutability -- commit runs when a drag ends, after the render that declares capacityFor
-    const cap = capacityFor(it)
-    if (sess && sess.issueId === id && sess.autoFit && autoFits(it) && load && cap !== null) {
-      const fitted = autoFitEndWeek(load, fitTask(it, l.start), cap, P.TODAY_WEEK)
-      noteFit(sess, fitted !== null)
-      const end = fitted ?? l.end
-      if (l.start !== it.start || end !== it.end) sendDates(id, { start: l.start, end })
-      return
-    }
-    // a drag that came back to (or was pinned at) its committed position is a
-    // no-op: don't write, don't log 'rescheduled'
-    if (l.start !== it.start || l.end !== it.end) sendDates(id, { start: l.start, end: l.end })
-  }, [])
+  const commit = useCallback(
+    (id, epoch) => {
+      const l = liveRef.current[id]
+      liveRef.current = {}
+      setLive({})
+      // the grid re-anchored mid-drag: the held positions are OLD-grid units and
+      // would silently write dates the user never saw — discard the gesture
+      // (pickers/modals don't need this: they re-render their dates live)
+      if (epoch !== undefined && epoch !== P.gridEpoch) {
+        window.showToast?.(t('rescheduleDiscarded'), 'error')
+        return
+      }
+      const it = taskOfRef.current(id)
+      // a bar that gained a subtask mid-drag now takes its dates from it
+      if (!l || !it || P.isGroup(it) || !P.canWrite(it.project)) return
+      const sess = sessionRef.current
+      const load = planLoadRef.current
+      // auto-fit: the planned issue's end follows the owner's workload — a
+      // move sets the start and recomputes the end; dragging the end is
+      // overridden by the same recompute ("checked against the rest of the plan"),
+      // unless the fit finds no end, when the drop keeps the end it dragged to
+      // oxlint-disable-next-line react/immutability -- commit runs when a drag ends, after the render that declares capacityFor
+      const cap = capacityFor(it)
+      if (sess && sess.issueId === id && sess.autoFit && autoFits(it) && load && cap !== null) {
+        const fitted = autoFitEndWeek(load, fitTask(it, l.start), cap, P.TODAY_WEEK)
+        noteFit(sess, fitted !== null)
+        const end = fitted ?? l.end
+        if (l.start !== it.start || end !== it.end) sendDates(id, { start: l.start, end })
+        return
+      }
+      // a drag that came back to (or was pinned at) its committed position is a
+      // no-op: don't write, don't log 'rescheduled'
+      if (l.start !== it.start || l.end !== it.end) sendDates(id, { start: l.start, end: l.end })
+    },
+    [t],
+  )
 
   // milestone live drag
   const [msLive, setMsLive] = useStateR({})
@@ -1054,7 +1047,7 @@ function Roadmap({
     setMsLive({})
     // same mid-drag grid-re-anchor guard as the bar commit above
     if (epoch !== undefined && epoch !== P.gridEpoch) {
-      window.showToast?.('The week grid changed mid-drag. Move discarded.', 'error')
+      window.showToast?.(t('moveDiscarded'), 'error')
       return
     }
     if (w != null) P.setMilestone(id, w, markers.storedOf(id))
@@ -1295,7 +1288,7 @@ function Roadmap({
     plannedWrites.current = null
     if (!s || plan?.id !== s.issueId) return
     void Promise.all(plan.writes).then((saved) => {
-      if (saved.every(Boolean)) window.showToast?.(`Planned ${s.key}`)
+      if (saved.every(Boolean)) window.showToast?.(t('plannedTask', { task: s.key }))
     })
   }
   const cancelPlanning = () => {
@@ -1311,11 +1304,7 @@ function Roadmap({
           })
         : P.restoreUnloadedPlan(s.org, s.uuid, s.orig, now)
       void restore.then((restored) => {
-        if (!restored)
-          window.showToast?.(
-            `Qivo could not restore the dates ${it?.key ?? s.key} had before your changes, so its dates stay as they were saved.`,
-            'error',
-          )
+        if (!restored) window.showToast?.(t('restoreFailed', { task: it?.key ?? s.key }), 'error')
       })
     }
     setSession(null)
@@ -1356,7 +1345,7 @@ function Roadmap({
     session && restorableDates(session, sessionModel, sessionDates)
       ? (sessionModel?.key ?? session.key)
       : null
-  const plannedName = (key: string) => `planned dates for ${key}`
+  const plannedName = (key: string) => t('plannedDates', { task: key })
   const discardPlan = useLatest(cancelPlanning)
   const confirmPlan = useLatest(() => {
     confirmPlanning()
@@ -1368,20 +1357,20 @@ function Roadmap({
       run: confirmPlan,
       verb: 'confirm',
       question: {
-        title: `Confirm your planned dates for ${changedKey}?`,
-        body: 'Planning ends when you leave this Roadmap. Discard restores the dates from before your changes.',
-        keep: 'Keep planning',
+        title: t('confirmDates', { task: changedKey }),
+        body: t('planningEnds'),
+        keep: t('keepPlanning'),
         among: (verb) =>
           verb
-            ? `${verb} also confirms your planned dates for ${changedKey}. Discard restores the dates from before them.`
-            : `Discard also restores the dates ${changedKey} had before your planned dates.`,
+            ? t('confirmAmong', { verb, task: changedKey })
+            : t('discardAmong', { task: changedKey }),
       },
     })
-  }, [unsentPage, changedKey, discardPlan, confirmPlan])
+  }, [unsentPage, changedKey, discardPlan, confirmPlan, t])
   const sessionTaskId = session?.issueId
   useLayoutEffectR(() => {
     if (sessionRef.current) closePlannedQuestion(changedKey === null ? '' : plannedName(changedKey))
-  }, [unsentPage, changedKey, sessionTaskId])
+  }, [unsentPage, changedKey, sessionTaskId, t])
   /* The two ways here that must SHOW one task (planning and the read-only
      reveal) share these steps. `openTo` gives the timeline its pane back (a
      maxed strip hides it) and opens the task's track and, where they differ,
@@ -1459,7 +1448,7 @@ function Roadmap({
      current answer for the arguments on screen does not hold it, rather
      than dropping the request without a word. */
   const notOnRoadmap = (key?: string) =>
-    window.showToast?.(`${key ?? 'This task'} is not on the roadmap any more.`, 'error')
+    window.showToast?.(t('notOnRoadmap', { task: key ?? t('thisTask') }), 'error')
   /* The nonces of the requests taken. A kept Roadmap (components/KeptView)
      shown again runs its effects again with the props it held, which can
      be a request it took before it hid: that one goes, not again. */
@@ -1498,15 +1487,18 @@ function Roadmap({
   }
   const agendaHints = mobile && mobileLayout !== 'timeline'
   const priorityName = filters.priority && P.PRIORITIES[filters.priority].name
-  const optionsLabel = priorityName ? `Options (shown as ${priorityName})` : 'Options'
-  const optionsPath = mobile ? `Filters & planning → ${optionsLabel}` : optionsLabel
-  const showDone = `open ${optionsPath} and turn on Show Done`
+  const optionsLabel = priorityName ? t('optionsShownAs', { priority: priorityName }) : t('options')
+  const optionsPath = mobile ? t('mobileOptions', { options: optionsLabel }) : optionsLabel
+  const showDone = t('enableDone', { options: optionsPath })
   const backlogHidden = agendaHints
-    ? BACKLOG_HIDDEN
-    : `Backlog tasks are hidden. To show them, open ${optionsPath} and turn on Show Backlog.`
+    ? BACKLOG_HIDDEN()
+    : t('backlogHidden', { options: optionsPath })
   const sayDoneHidden = (req: PendingRequest) =>
     window.showToast?.(
-      `${req.key ?? 'This task'} is Done, and Done tasks are hidden on the Roadmap. To ${req.kind === 'plan' ? 'plan' : 'show'} it, ${agendaHints ? TURN_OFF_HIDE_DONE : showDone}.`,
+      t(req.kind === 'plan' ? 'planHidden' : 'showHidden', {
+        task: req.key ?? t('thisTask'),
+        action: agendaHints ? TURN_OFF_HIDE_DONE() : showDone,
+      }),
       'info',
     )
   /** Stops sending the task of plan request `req` with the read, once it
@@ -1601,12 +1593,15 @@ function Roadmap({
         if (req.kind === 'plan' || req.key) sayDoneHidden(req)
       } else if (req.kind === 'plan' && doneWithoutDates(req))
         window.showToast?.(
-          `${req.key ?? 'This task'} can't be planned. ${DONE_WITHOUT_DATES}`,
+          t('cannotPlan', { task: req.key ?? t('thisTask'), reason: DONE_WITHOUT_DATES() }),
           'error',
         )
       else if (why)
         window.showToast?.(
-          `${req.key ?? 'This task'} can't be ${req.kind === 'plan' ? 'planned' : 'shown'} here. ${why}`,
+          t(req.kind === 'plan' ? 'cannotPlanHere' : 'cannotShowHere', {
+            task: req.key ?? t('thisTask'),
+            reason: why,
+          }),
           'error',
         )
       else if (req.kind === 'plan' || req.key) notOnRoadmap(req.key)
@@ -1709,9 +1704,7 @@ function Roadmap({
     setSession(null)
     closePlannedQuestion('')
     window.showToast?.(
-      hidden
-        ? `${s.key} is Done, and Done tasks are hidden on the Roadmap. Its dates stay as they were saved.`
-        : `${s.key} left this roadmap. Its dates stay as they were saved.`,
+      hidden ? t('doneSaved', { task: s.key }) : t('leftRoadmap', { task: s.key }),
       'info',
     )
   })
@@ -1721,10 +1714,15 @@ function Roadmap({
      193px of toolbar; the ruler under the glyph says it in full and nine times
      over, so the button only has to answer when asked. */
   // a window wider than the Roadmap shows says so beside its glyph (resolveWin)
-  const winCut = capped ? `First ${NW} of ${winWeeks(win).toLocaleString('en-US')} weeks` : null
-  const winSays = `View window: ${P.fmtRange(w0, w1)}, ${NW} weeks${
-    winCut ? `. ${winCut}, the most the Roadmap shows` : ''
-  }`
+  const winCut = capped
+    ? t('windowCut', {
+        shown: roadmapNumber(NW),
+        total: winWeeks(win).toLocaleString(currentLocale()),
+      })
+    : null
+  const winSays = winCut
+    ? t('windowCapped', { range: P.fmtRange(w0, w1), shown: roadmapNumber(NW), cut: winCut })
+    : t('window', { range: P.fmtRange(w0, w1), count: NW })
 
   /* Auto-move works on the dependency answer's parts, the tasks linked to
      this Roadmap's tasks, here or in other projects, with the dates on
@@ -1766,9 +1764,9 @@ function Roadmap({
     (pendingMoves.length === 0
       ? null
       : P.roadmapUndo.disabled
-        ? AUTO_MOVE_NO_HISTORY
+        ? t('autoMoveNoHistory')
         : P.roadmapUndo.busy
-          ? 'Auto-move waits until your changes, here or elsewhere, are saved.'
+          ? t('waitingForSave')
           : null)
   const moves = autoMoveBlock ? [] : pendingMoves
   const autoMoveSays = autoMoveBlock ?? autoMoveTitle(moves.length)
@@ -1802,7 +1800,7 @@ function Roadmap({
     // once the server accepted the batch; a refusal is the store's toast,
     // and every task keeps its dates
     void saved?.then((ok) => {
-      if (ok) window.showToast?.(`Moved ${count} task${count > 1 ? 's' : ''} after their blockers`)
+      if (ok) window.showToast?.(t('moved', { count }))
     })
   }
 
@@ -1826,7 +1824,7 @@ function Roadmap({
           {markersLine}
           {markers.view.state === 'failed' && (
             <Button type="button" variant="ghost" size="sm" onClick={markers.retry}>
-              Retry
+              {t('retry')}
             </Button>
           )}
         </p>
@@ -1854,7 +1852,10 @@ function Roadmap({
 
         {/* the verbs wear the well's shape — quiet, the tighter radius its
             corners leave room for — the way ViewFilters' `ground` decides it */}
-        <div data-roadmap-verbs className="flex shrink-0 items-center gap-1">
+        <div
+          data-roadmap-verbs
+          className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-1"
+        >
           {/* a milestone lands on ONE project's roadmap (0078) — across every
             them there is no project to put it on, so the button belongs to a
             project scope. Existing flags still render, and drag for people
@@ -1872,7 +1873,7 @@ function Roadmap({
               onClick={() => actions.newMilestone({})}
             >
               <Icon name="diamond" size={16} />
-              <MenuLabel>Milestone</MenuLabel>
+              <MenuLabel>{t('milestone')}</MenuLabel>
             </Button>
           )}
           <RoadmapOptions
@@ -1899,9 +1900,9 @@ function Roadmap({
             // where its inputs are not there, or waiting while a write is
             // on its way
             data-auto-move={
-              autoMoveUnavailable(view.deps)
+              view.deps.autoMove.state !== 'ok'
                 ? view.deps.autoMove.state
-                : autoMoveBlock === AUTO_MOVE_NO_HISTORY
+                : pendingMoves.length > 0 && P.roadmapUndo.disabled
                   ? 'no_history'
                   : autoMoveBlock
                     ? 'waiting'
@@ -1910,16 +1911,14 @@ function Roadmap({
             onClick={() => autoArrange()}
             disabled={moves.length === 0}
             aria-label={
-              moves.length > 0
-                ? `Auto-move ${moves.length} blocked ${moves.length === 1 ? 'task' : 'tasks'}`
-                : undefined
+              moves.length > 0 ? t('autoMoveBlocked', { count: moves.length }) : undefined
             }
             title={
               moves.length === 0 && autoMoveBlock ? autoMoveBlock : autoMoveTitle(moves.length)
             }
           >
             <Icon name="arrowRightFromLine" size={16} />
-            <RoadmapActionLabel count={moves.length}>Auto-move</RoadmapActionLabel>
+            <RoadmapActionLabel count={moves.length}>{t('autoMove')}</RoadmapActionLabel>
           </Button>
           <RoadmapUndo ground="well" onUndo={undoPlanning} />
         </div>
@@ -2033,7 +2032,7 @@ function Roadmap({
       <details className="mobile-roadmap-timeline-tools mobile-roadmap-tools">
         <summary>
           <Icon name="sliders" size={16} />
-          Filters &amp; planning
+          {t('filtersAndPlanning')}
         </summary>
         {toolbarRow(moves)}
       </details>
@@ -2114,7 +2113,9 @@ function Roadmap({
       actions={actions}
       phone={mobile}
       priorityPath={
-        showMobileAgenda ? `Filters → ${priorityName ?? 'Priority'}` : `${optionsPath} → Priority`
+        showMobileAgenda
+          ? t('priorityPath', { priority: priorityName ?? t('priority') })
+          : t('optionsPriority', { options: optionsPath })
       }
     />
   )
@@ -2123,9 +2124,9 @@ function Roadmap({
     emptyNote = (
       <EmptyState
         icon="timeline"
-        title="Nothing to schedule yet"
-        hint="Tasks live in sub-projects."
-        actionLabel={P.canManageOwnProjectAccess(info.id) ? 'New sub-project' : undefined}
+        title={t('nothingToSchedule')}
+        hint={t('tasksInSubprojects')}
+        actionLabel={P.canManageOwnProjectAccess(info.id) ? t('newSubproject') : undefined}
         onAction={() => actions.newProject({ parent: info.id })}
       />
     )
@@ -2133,17 +2134,13 @@ function Roadmap({
     emptyNote = (
       <NoProjects
         icon="timeline"
-        title="Nothing to schedule yet"
+        title={t('nothingToSchedule')}
         onNewProject={() => actions.newProject({ kind: 'program' })}
       />
     )
   } else if (mineEmpty && holds === 'no_sub') {
     emptyNote = (
-      <EmptyState
-        icon="timeline"
-        title="Nothing to schedule yet"
-        hint="Tasks live in sub-projects."
-      />
+      <EmptyState icon="timeline" title={t('nothingToSchedule')} hint={t('tasksInSubprojects')} />
     )
   } else if (!showing) {
     // the answer's state: a wait, a limit, a failure, never part of a
@@ -2158,7 +2155,7 @@ function Roadmap({
        Asked of the SCOPE's own set, the answer's held sub-projects, never of
        `tracks`: since deviation #50 a toolbar filter can empty the rail too,
        and that has its own note, one the Clear button can actually act on. */
-    emptyNote = <EmptyState icon="user" title="Nothing assigned to you" />
+    emptyNote = <EmptyState icon="user" title={t('nothingAssigned')} />
   }
   /* The phone agenda's milestone sections, the Overview's
      (views/useScopeMilestones.ts) on the Roadmap page's own slots, read
@@ -2366,6 +2363,7 @@ function Roadmap({
   // rhythm on their own: a solid gridline, and a brighter date in the cell
   // that opens the month. Team utilization's week lines read the same set.
   const monthStarts = monthStartWeeks(w0, w1)
+  const weekLabelWidth = /^[A-Za-z0-9]{3}$/.test(t('shortWeek', { week: '00' })) ? 30 : 40
   const timelineW = NW * weekW
   const dueX = (iso) =>
     ((P.isoToDate(iso).getTime() - P.weekToDate(w0).getTime()) / 86400000) * (weekW / 7)
@@ -2384,22 +2382,20 @@ function Roadmap({
     const wkEnd = endW != null ? P.weekToDate(endW + 1).getTime() - 86400000 : null
     const di = P.tracksDelay(iss) ? P.delayOf(iss) : null
     let state: string
-    if (P.isDone(iss)) state = 'Done'
+    if (P.isDone(iss)) state = t('done')
     // the owner's load could not be read, so the plan says nothing either way
-    else if (P.delayUnknown(iss)) state = 'Delay unknown'
+    else if (P.delayUnknown(iss)) state = t('delayUnknown')
     else if (di && di.status === 'late')
-      state = iss.due < P.TODAY_ISO ? 'overdue' : 'projected to finish after the due date'
-    else if (di && di.fin != null && di.fin === P.isoToWeek(iss.due))
-      state = 'tight, projected to finish in the due week'
-    else if (di) state = 'on track, projected to finish before the due date'
-    else if (iss.due < P.TODAY_ISO) state = 'overdue'
-    else if (wkStart != null && dueT < wkStart) state = 'planned end is after the due date'
-    else if (wkEnd != null && dueT <= wkEnd) state = 'tight, due falls in the final planned week'
+      state = iss.due < P.TODAY_ISO ? t('overdue') : t('projectedAfterDue')
+    else if (di && di.fin != null && di.fin === P.isoToWeek(iss.due)) state = t('projectedDueWeek')
+    else if (di) state = t('projectedBeforeDue')
+    else if (iss.due < P.TODAY_ISO) state = t('overdue')
+    else if (wkStart != null && dueT < wkStart) state = t('plannedAfterDue')
+    else if (wkEnd != null && dueT <= wkEnd) state = t('plannedDueWeek')
     // subtasks Qivo could not read may end later, so the plan it read
     // cannot show the group finishing before its due date
-    else if (P.isGroup(iss) && view.family.partial(iss))
-      state = 'Qivo could not read all of its subtasks'
-    else state = 'on track, plan ends before the due date'
+    else if (P.isGroup(iss) && view.family.partial(iss)) state = t('subtasksIncomplete')
+    else state = t('plannedBeforeDue')
     return { x, state }
   }
 
@@ -2469,7 +2465,7 @@ function Roadmap({
           />
         ))}
       {P.TODAY_WEEK >= w0 && P.TODAY_WEEK <= w1 && (
-        <HoverTooltip content={`Today, ${P.fmtISO(P.TODAY_ISO)}`}>
+        <HoverTooltip content={t('today', { date: P.fmtISO(P.TODAY_ISO) })}>
           <div
             data-today
             tabIndex={-1}
@@ -2623,16 +2619,8 @@ function Roadmap({
                     data-rail-fold={anyCollapsed ? 'expand' : 'collapse'}
                     className="size-8"
                     onClick={foldAll}
-                    aria-label={
-                      anyCollapsed
-                        ? 'Expand all projects and sub-projects'
-                        : 'Collapse all projects and sub-projects'
-                    }
-                    title={
-                      anyCollapsed
-                        ? 'Expand all projects and sub-projects'
-                        : 'Collapse all projects and sub-projects'
-                    }
+                    aria-label={anyCollapsed ? t('expandAll') : t('collapseAll')}
+                    title={anyCollapsed ? t('expandAll') : t('collapseAll')}
                   >
                     <Icon name={anyCollapsed ? 'chevronsDown' : 'chevronsUp'} size={16} />
                   </Button>
@@ -2640,7 +2628,7 @@ function Roadmap({
                 that read the cell's text to prove the heading says "Task" would
                 now be reading the glyphs' company too */}
                   <span data-rail-cap className="[line-height:32px]">
-                    Task
+                    {t('task')}
                   </span>
 
                   {/* ═══ THE VIEW WINDOW, in the corner of its own column heading ═══
@@ -2660,7 +2648,7 @@ function Roadmap({
                 calendar — the one that is always there — never moves. */}
                   <span
                     data-win-controls
-                    className="[margin-left:auto] [display:inline-flex] [align-items:center] [gap:8px]"
+                    className="min-w-0 [margin-left:auto] [display:inline-flex] [align-items:center] [gap:8px]"
                   >
                     {!isDefaultWin && (
                       <Button
@@ -2670,8 +2658,8 @@ function Roadmap({
                         data-win="reset"
                         className="size-8"
                         onClick={() => setWin(winDefault)}
-                        aria-label="Restore the default window"
-                        title={`Restore the default window (${P.winLabel(winDefault)})`}
+                        aria-label={t('restoreWindow')}
+                        title={t('restoreWindowHint', { range: P.winLabel(winDefault) })}
                       >
                         <Icon name="rotateCcw" size={16} />
                       </Button>
@@ -2681,7 +2669,7 @@ function Roadmap({
                         <span
                           tabIndex={-1}
                           data-win-capped
-                          className="[font-size:var(--fs-xs)] [color:var(--text-3)] [white-space:nowrap]"
+                          className="truncate [font-size:var(--fs-xs)] [color:var(--text-3)]"
                         >
                           {winCut}
                         </span>
@@ -2721,8 +2709,8 @@ function Roadmap({
                     data-win="back"
                     className="size-8"
                     onClick={() => setWin(P.shiftWin(win, -jump))}
-                    aria-label={`Back ${jump} weeks`}
-                    title={`Back ${jump} week${jump > 1 ? 's' : ''}`}
+                    aria-label={t('backLabel', { count: jump })}
+                    title={t('back', { count: jump })}
                   >
                     <Icon name="chevronLeft" size={16} />
                   </Button>
@@ -2745,30 +2733,38 @@ function Roadmap({
                 that opens a YEAR appends it — the one thing the removed band
                 said that no week label does. Every cell's full date and
                 week-year stay one hover away, in the tooltip. Narrow columns
-                drop the date, then the "W". */}
+                drop the date, then the week abbreviation. */}
                   {Array.from({ length: NW }).map((_, i) => {
                     const w = w0 + i
                     const wk = P.weekNumberOf(w)
                     const d = P.weekToDate(w)
                     const curWeek = w === P.TODAY_WEEK
                     const opensMonth = monthStarts.has(w)
+                    const week = roadmapNumber(wk.num)
+                    const date = weekW >= 46 ? P.fmtDate(d) : ''
+                    const extraWidth = Math.max(0, date.length - 6) * 7
                     // ≥54 is the width "26 Jan 27" needs — a year that would be cut
                     // off mid-digit is worse than one the tooltip still carries
                     const opensYear =
-                      weekW >= 54 &&
+                      weekW >= 54 + extraWidth &&
                       d.getMonth() === 0 &&
                       (i === 0 || P.weekToDate(w - 1).getFullYear() !== d.getFullYear())
                     return (
                       <HoverTooltip
                         key={w}
                         content={
-                          'Week ' +
-                          wk.num +
-                          ' of ' +
-                          wk.year +
-                          ', starts ' +
-                          P.fmtFull(d) +
-                          (curWeek ? `, today is ${P.fmtISO(P.TODAY_ISO)}` : '')
+                          curWeek
+                            ? t('currentWeekStarts', {
+                                week,
+                                year: roadmapNumber(wk.year),
+                                date: P.fmtFull(d),
+                                today: P.fmtISO(P.TODAY_ISO),
+                              })
+                            : t('weekStarts', {
+                                week,
+                                year: roadmapNumber(wk.year),
+                                date: P.fmtFull(d),
+                              })
                         }
                       >
                         <div
@@ -2799,17 +2795,17 @@ function Roadmap({
                             }}
                             className="!font-mono [font-weight:700] [line-height:1.15] [white-space:nowrap] [color:var(--text-1)]"
                           >
-                            {weekW >= 30 ? `W${wk.num}` : wk.num}
+                            {weekW >= weekLabelWidth ? t('shortWeek', { week }) : week}
                           </span>
-                          {weekW >= 46 && (
+                          {weekW >= 46 + extraWidth && (
                             <span
                               style={{
                                 fontWeight: opensMonth ? 600 : 500,
                               }}
                               className="[font-size:var(--fs-xs)] [line-height:1.15] [white-space:nowrap] [color:var(--text-2)]"
                             >
-                              {P.fmtDate(d) +
-                                (opensYear ? ` ${String(d.getFullYear()).slice(2)}` : '')}
+                              {date +
+                                (opensYear ? ` ${roadmapNumber(d.getFullYear()).slice(2)}` : '')}
                             </span>
                           )}
                         </div>
@@ -2870,8 +2866,8 @@ function Roadmap({
                     data-win="fwd"
                     className="size-8"
                     onClick={() => setWin(P.shiftWin(win, jump))}
-                    aria-label={`Forward ${jump} weeks`}
-                    title={`Forward ${jump} week${jump > 1 ? 's' : ''}`}
+                    aria-label={t('forwardLabel', { count: jump })}
+                    title={t('forward', { count: jump })}
                   >
                     <Icon name="chevronRight" size={16} />
                   </Button>
@@ -2885,10 +2881,12 @@ function Roadmap({
                       className="[position:absolute] [left:0] [right:0] [bottom:0] [display:flex] [flex-direction:column] [justify-content:space-between] [align-items:center] [padding:2px_0] [pointer-events:none] [font-size:var(--fs-2xs)] [line-height:13px] [font-weight:600] [color:var(--text-3)] [white-space:nowrap]"
                     >
                       <span data-msband-more={flagRows.above > 0 ? 'above' : undefined}>
-                        {flagRows.above > 0 && `+${flagRows.above} more`}
+                        {flagRows.above > 0 &&
+                          t('moreFlags', { number: roadmapNumber(flagRows.above) })}
                       </span>
                       <span data-msband-more={flagRows.below > 0 ? 'below' : undefined}>
-                        {flagRows.below > 0 && `+${flagRows.below} more`}
+                        {flagRows.below > 0 &&
+                          t('moreFlags', { number: roadmapNumber(flagRows.below) })}
                       </span>
                     </div>
                   )}
@@ -3008,6 +3006,7 @@ function Roadmap({
                      one project's milestones in My view renders that
                      track's chunks alone. */
                   const chunkDeps = [
+                    t,
                     session?.issueId,
                     revealed?.id,
                     hlRows,
@@ -3088,10 +3087,10 @@ function Roadmap({
                       style={{ width: paneW || GRID_X + timelineW + GUTTER_W }}
                     >
                       <span className="[font-size:var(--fs-base)] [color:var(--text-3)]">
-                        Nothing matches your filters
+                        {t('nothingMatches')}
                       </span>
                       <Button type="button" onClick={actions.clearFilters}>
-                        Clear filters
+                        {t('clearFilters')}
                       </Button>
                     </div>
                   )

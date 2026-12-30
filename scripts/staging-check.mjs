@@ -2705,7 +2705,7 @@ async function openAccountMcp() {
   await app.goto(`${cfg.appOrigin}/app/${ORG_SLUG}/settings/account`, {
     waitUntil: 'domcontentloaded',
   })
-  await app.getByRole('heading', { name: 'Account', exact: true }).waitFor({ timeout: 45_000 })
+  await app.locator('[data-settings-page="account"] h1').waitFor({ timeout: 45_000 })
   const section = app.locator('[data-settings-account-section="mcp"]')
   if (await section.count()) await section.first().click()
   await app.locator(`[${MCP_ACCESS_MARKS.newToken}]`).waitFor()
@@ -2751,7 +2751,7 @@ async function createTokenInUi(name, allowChanges) {
   const dialog = app.getByRole('dialog')
   const form = dialog.locator('[data-new-mcp-token="form"]')
   await form.waitFor()
-  const nameBox = form.getByRole('textbox', { name: 'Name', exact: true })
+  const nameBox = form.locator('input[data-autofocus]')
   await nameBox.fill(name)
   const box = form.locator('[data-new-mcp-token-changes]')
   eq(await box.getAttribute('data-state'), 'checked', 'Allow changes starts on')
@@ -2762,7 +2762,7 @@ async function createTokenInUi(name, allowChanges) {
     true,
     'expiry starts at Never',
   )
-  await dialog.getByRole('button', { name: 'Create token', exact: true }).click()
+  await dialog.locator('button[data-modal-submit]').click()
   const shown = app.locator('[data-new-mcp-token="created"]')
   await shown.waitFor()
   eq(
@@ -2774,7 +2774,7 @@ async function createTokenInUi(name, allowChanges) {
     ((await shown.locator('[data-fresh-token] span[translate="no"]').textContent()) ?? '').trim(),
   )
   expect(/^qvt_[0-9a-f]{20,}$/.test(secret), 'the revealed token has the qvt_ shape')
-  await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+  await dialog.locator('[data-credential-done]').click()
   await shown.waitFor({ state: 'detached' })
   await searchMcpList(MCP_LISTS.tokens, name)
   const row = app.locator('[data-mcp-token]').filter({ hasText: name })
@@ -2789,25 +2789,35 @@ async function createTokenInUi(name, allowChanges) {
   return secret
 }
 
+async function revokeCredential(row, kind, name) {
+  await row.locator('[data-credential-action="revoke"]').click()
+  const details = app.locator(`[data-revoke-credential="${kind}"]`)
+  const dialog = app.getByRole('dialog').filter({ has: details.getByText(name, { exact: true }) })
+  await dialog.locator('button[data-modal-submit]').click()
+  await row.locator('[data-credential-revoked]').waitFor()
+}
+
+async function deleteRevokedCredential(row) {
+  await row.locator('[data-credential-revoked]').waitFor()
+  await confirmTwice(
+    row.locator('[data-credential-action="delete"]'),
+    row.locator('[data-credential-action="confirm"]'),
+  )
+}
+
 /** Revokes a personal token on MCP access and waits for the revoked mark. */
 async function revokeTokenInUi(name) {
   await openAccountMcp()
   await searchMcpList(MCP_LISTS.tokens, name)
   const row = app.locator('[data-mcp-token]').filter({ hasText: name })
-  await row.getByRole('button', { name: `Revoke ${name}`, exact: true }).click()
-  const dialog = app.getByRole('dialog', { name: `Revoke ${name}?`, exact: true })
-  await dialog.getByRole('button', { name: 'Revoke', exact: true }).click()
-  await row.getByText('revoked', { exact: true }).waitFor()
+  await revokeCredential(row, 'mcp_tokens', name)
 }
 
 async function deleteTokenInUi(name) {
   await openAccountMcp()
   await searchMcpList(MCP_LISTS.tokens, name)
   const row = app.locator('[data-mcp-token]').filter({ hasText: name })
-  await confirmTwice(
-    row.getByRole('button', { name: 'Delete revoked token', exact: true }),
-    row.getByRole('button', { name: 'Confirm token deletion', exact: true }),
-  )
+  await deleteRevokedCredential(row)
   await row.waitFor({ state: 'detached' })
 }
 
@@ -3095,8 +3105,8 @@ function recordFrames() {
  *  and the secret of the key the page creates with it. */
 async function createAgentInUi(name, role) {
   await openUsers()
-  await app.getByRole('radio', { name: 'Agent', exact: true }).click()
-  await app.getByRole('textbox', { name: 'New agent name', exact: true }).fill(name)
+  await app.locator('[role="radio"][data-seg-value="agent"]').click()
+  await app.locator('input[data-add-name="agent"]').fill(name)
   await app.locator('[data-add-role]').selectOption(role)
   await app.locator('[data-add-user]').click()
   const fresh = app.locator('[data-fresh-agent]')
@@ -3109,7 +3119,7 @@ async function createAgentInUi(name, role) {
     ((await fresh.locator('[data-fresh-key] span[translate="no"]').textContent()) ?? '').trim(),
   )
   expect(/^qva_[0-9a-f]{20,}$/.test(secret), 'the revealed key has the qva_ shape')
-  await fresh.getByRole('button', { name: 'Done', exact: true }).click()
+  await fresh.locator('[data-credential-done]').click()
   await fresh.waitFor({ state: 'detached' })
   // the page keeps a person added on this visit at the top, Added, until a
   // page holds them, so the agent shows whichever page is on screen
@@ -3128,10 +3138,7 @@ async function openAgentKeys(agent) {
   await searchUsers(agent.name)
   const panel = app.locator(`[data-agent-keys="${agent.id}"]`)
   if (!(await panel.count())) {
-    await app
-      .locator(`[data-user-row="${agent.id}"]`)
-      .getByRole('button', { name: "Manage this agent's keys", exact: true })
-      .click()
+    await app.locator(`[data-user-row="${agent.id}"] [data-agent-keys-toggle]`).click()
   }
   await panel.waitFor()
   // the panel reads the agent's keys once when it opens (tokens.agentKeys)
@@ -3141,42 +3148,29 @@ async function openAgentKeys(agent) {
 
 async function createAgentKeyInUi(agent, keyName) {
   const panel = await openAgentKeys(agent)
-  await panel.getByPlaceholder('Key name, e.g. CI runner').fill(keyName)
+  await panel.locator('input[data-agent-key-name]').fill(keyName)
   await panel.locator(`[data-new-agent-key="${agent.id}"]`).click()
   const fresh = panel.locator('[data-fresh-key]')
   await fresh.waitFor()
   const secret = keep(((await fresh.locator('span[translate="no"]').textContent()) ?? '').trim())
   expect(/^qva_[0-9a-f]{20,}$/.test(secret), 'the revealed key has the qva_ shape')
-  await panel.getByRole('button', { name: 'Done', exact: true }).click()
+  await panel.locator('[data-credential-done]').click()
   await fresh.waitFor({ state: 'detached' })
   await panel.getByText(keyName, { exact: true }).waitFor()
   return secret
 }
 
-/** The row of one key in an agent's open key panel: the innermost element
- *  that holds both the key's name and a button. */
-const keyRow = (panel, keyName) =>
-  panel
-    .locator('div')
-    .filter({ hasText: keyName })
-    .filter({ has: app.locator('button') })
-    .last()
+const keyRow = (panel, keyName) => panel.locator('[data-agent-key]').filter({ hasText: keyName })
 
 async function revokeAgentKeyInUi(agent, keyName) {
   const row = keyRow(await openAgentKeys(agent), keyName)
-  await row.getByRole('button', { name: `Revoke ${keyName}`, exact: true }).click()
-  const dialog = app.getByRole('dialog', { name: `Revoke ${keyName}?`, exact: true })
-  await dialog.getByRole('button', { name: 'Revoke', exact: true }).click()
-  await row.getByText('revoked', { exact: true }).waitFor()
+  await revokeCredential(row, 'agent_keys', keyName)
 }
 
 async function deleteAgentKeyInUi(agent, keyName) {
   const panel = await openAgentKeys(agent)
   const row = keyRow(panel, keyName)
-  await confirmTwice(
-    row.getByRole('button', { name: 'Delete this revoked key', exact: true }),
-    row.getByRole('button', { name: 'Confirm key deletion', exact: true }),
-  )
+  await deleteRevokedCredential(row)
   await panel.getByText(keyName).waitFor({ state: 'detached' })
 }
 
@@ -3185,8 +3179,8 @@ async function removeAgentInUi(agent) {
   await searchUsers(agent.name)
   const row = app.locator(`[data-user-row="${agent.id}"]`)
   await confirmTwice(
-    row.getByRole('button', { name: /^Remove from the organization/ }),
-    row.getByRole('button', { name: 'Click again to confirm removal', exact: true }),
+    row.locator('[data-user-remove="remove"]'),
+    row.locator('[data-user-remove="confirm"]'),
   )
   await row.waitFor({ state: 'detached' })
   // The removal paints at once and saves in the background; a reload before
@@ -3208,17 +3202,14 @@ async function removeAgentInUi(agent) {
 async function deleteConnectionInUi(clientName) {
   await openAccountMcp()
   await searchMcpList(MCP_LISTS.apps, clientName)
-  await app.getByRole('group', { name: 'Connected apps', exact: true }).scrollIntoViewIfNeeded()
+  await app.locator('[data-connected-apps=""]').scrollIntoViewIfNeeded()
   const rows = app.locator('[data-oauth-connection]').filter({ hasText: clientName })
   await rows.first().waitFor()
   while (await rows.count()) {
     const id = await rows.first().getAttribute('data-oauth-connection')
     const row = app.locator(`[data-oauth-connection="${id}"]`)
-    await row.getByRole('button', { name: 'Delete', exact: true }).click()
-    await app
-      .getByRole('alertdialog')
-      .getByRole('button', { name: 'Delete connection', exact: true })
-      .click()
+    await row.locator('[data-oauth-delete="open"]').click()
+    await app.getByRole('alertdialog').locator('[data-oauth-delete="confirm"]').click()
     await row.waitFor({ state: 'detached' })
   }
 }
@@ -3475,7 +3466,8 @@ async function openDeletedItems(kind, search) {
   if ((await all.getAttribute('aria-checked')) !== 'true') await all.click()
   if ((await field.count()) > 0) await field.press('Escape')
   await field.waitFor({ state: 'detached', timeout: 10_000 })
-  await app.getByRole('radio', { name: kind, exact: true }).click()
+  const value = { All: 'all', Projects: 'project', Tasks: 'task' }[kind]
+  await app.locator(`[data-deleted-items] [role="radio"][data-seg-value="${value}"]`).click()
   const holds = await typeSearch(app.locator(`[${m.search}]`), search, "Deleted items' search")
   // the page sends a search once typing rests, and a new filter opens its
   // first page afresh, so what shows after that is the search's answer
@@ -6427,7 +6419,7 @@ async function earlierThreadChecks(task, comments, ends, changes) {
   if (created)
     await check('thread-pages/ui/earlier-activity', async () => {
       await open()
-      await app.getByRole('radio', { name: 'All', exact: true }).click()
+      await app.locator('.task-activity-head [role="radio"][data-seg-value="all"]').click()
       await more.waitFor({ timeout: 20_000 })
       eq((await more.textContent())?.trim(), 'Show earlier activity', 'the control under All')
       expect(!(await shown('data-event')).includes(created), 'the created row is already shown')
@@ -7293,7 +7285,7 @@ async function relationPickersCheck() {
       )
     }
     const openPicker = async (label, kind) => {
-      const press = app.locator(`[role="dialog"] button[aria-label="${label}"]`)
+      const press = app.locator(`[role="dialog"] button[data-relation-open="${kind}"]`)
       expect(await until(async () => await press.isEnabled()), `${label} stays disabled`)
       await press.click()
       const picker = app.locator(`[data-relation-picker="${kind}"]`)
@@ -7442,13 +7434,13 @@ async function labelMentionPickersCheck() {
     /** Opens Add label, types `text` into its search and answers the
      *  picker with the search's holds check (typeSearch). */
     const pickerFor = async (text) => {
-      const add = dialog.locator('button[aria-label="Add label"]')
+      const add = dialog.locator('button[data-task-add-label]')
       expect(await until(async () => await add.isEnabled()), 'Add label stays disabled')
       await add.click()
       const picker = app.locator('[data-label-picker]')
       await picker.waitFor({ timeout: 20_000 })
       const holds = await typeSearch(
-        picker.locator('input[aria-label="Search labels"]'),
+        picker.locator('input[data-label-search]'),
         text,
         "Add label's search",
       )
@@ -7461,7 +7453,7 @@ async function labelMentionPickersCheck() {
     const takeOff = async (picker, label) => {
       await app.keyboard.press('Escape')
       await picker.waitFor({ state: 'detached', timeout: 10_000 })
-      await dialog.locator(`button[aria-label="Remove label “${label.name}”"]`).click()
+      await dialog.locator(`button[data-task-remove-label="${label.id}"]`).click()
       expect(
         await until(async () => !(await carried()).includes(label.id)),
         `GET /tasks/${run.t0.key} still lists ${label.name}`,
@@ -7484,7 +7476,7 @@ async function labelMentionPickersCheck() {
       await shown(maker.locator('[data-label-create]'), makerHolds),
       `Add label does not offer to create ${madeName}`,
     )
-    await maker.locator('input[aria-label="Search labels"]').press('Enter')
+    await maker.locator('input[data-label-search]').press('Enter')
     let made = null
     expect(
       await until(async () => {
@@ -7498,7 +7490,7 @@ async function labelMentionPickersCheck() {
     )
     await takeOff(maker, made)
     // the Standard agent from the @ mention popup, never posted
-    const composer = dialog.locator('[role="textbox"][aria-label="Leave a comment"]')
+    const composer = dialog.locator('[data-composer] [role="textbox"]')
     await composer.click()
     await app.keyboard.type(`@${std.name}`)
     const row = app.locator(`[data-mention-popup] [data-mention-id="${std.id}"]`)
@@ -7591,9 +7583,7 @@ async function ownReadsCheck() {
         .first()
         .waitFor({ timeout: 60_000 })
       expect(adds(ROADMAP_QUERY) > 0, 'the Roadmap did not subscribe its read')
-      const view = (name) =>
-        app.locator('[data-view-switch]').getByRole('radio', { name, exact: true })
-      await view('Board').click()
+      await app.locator('[data-view-switch] [role="radio"][data-seg-value="kanban"]').click()
       return `opened the Board, ${run.t0.key} and the Roadmap, the Roadmap on its own read`
     } finally {
       app.off('websocket', record)
@@ -7752,12 +7742,13 @@ async function createAnswerCheck() {
       await app
         .locator('[data-workspace-view] [data-board-root][data-board-state="ok"]')
         .waitFor({ timeout: 60_000 })
-      await app.getByRole('button', { name: 'New task in To Do', exact: true }).first().click()
-      const field = app.locator('input[aria-label="Title"]')
+      await app.locator('[data-workspace-view] [data-status-add="todo"]').first().click()
+      const creation = app.locator('[data-modal-shell]:has([data-new-issue-subproject])')
+      const field = creation.locator('input[data-autofocus]')
       await field.waitFor({ timeout: 30_000 })
       const title = `${run.tag} create answer`
       await field.fill(title)
-      await app.getByRole('button', { name: 'Create', exact: true }).click()
+      await creation.locator('button[data-modal-submit]').click()
       const shown = app.locator('[role="dialog"] [data-task-title]')
       await shown.waitFor({ timeout: 30_000 })
       expect(
@@ -7767,7 +7758,7 @@ async function createAnswerCheck() {
       // renamed in the window at once, before or after the create answered
       const renamed = `${run.tag} create answer renamed`
       await shown.click()
-      const editor = app.locator('[role="dialog"] textarea[aria-label="Task title"]')
+      const editor = app.locator('[role="dialog"] textarea[data-task-title-edit]')
       await editor.fill(renamed)
       await editor.press('Enter')
       const order = await (async () => {
@@ -7979,7 +7970,7 @@ async function descriptionImagesCheck() {
       // Details
       await app.locator('[role="dialog"] [data-task-title]').first().waitFor({ timeout: 60_000 })
       if (!phone) return
-      const details = app.locator('[role="dialog"]').getByText('Details', { exact: true })
+      const details = app.locator('[data-mobile-task-sections] [data-seg-value="details"]')
       if (await details.count()) await details.first().click()
     }
     const image = (id) => app.locator(`[role="dialog"] [data-att="${id}"]:visible img`)
@@ -8034,7 +8025,7 @@ export const PHONE_SELECTS_STEP = 'ui/phone-selects'
  *  Overview holds no native dropdown, so none is among them. */
 export const phoneSelectPages = (num) => [
   { name: 'the Board', path: `board/p/${num}` },
-  { name: 'the Roadmap', path: `roadmap/p/${num}`, press: 'Task schedule' },
+  { name: 'the Roadmap', path: `roadmap/p/${num}`, press: 'data-agenda-tasks' },
   { name: 'Settings › Users', path: 'settings/org-users' },
   { name: 'Settings › General', path: 'settings/org-general' },
 ]
@@ -8083,10 +8074,7 @@ async function phoneSelectsCheck() {
         })
         const selects = app.locator('select[data-slot="native-select"]:visible')
         if (press) {
-          const control = app
-            .getByRole('radio', { name: press, exact: true })
-            .or(app.getByRole('button', { name: press, exact: true }))
-            .first()
+          const control = app.locator(`[${press}]`).first()
           if (await until(async () => (await control.count()) > 0, 30_000)) await control.click()
         }
         // the dropdowns come with the page's answers, a moment after the page
@@ -8297,8 +8285,7 @@ async function ownerPickersCheck() {
       `GET /tasks/${t.key} does not name ${nora.name} as the reviewer`,
     )
     await field('Reviewer').click()
-    const clear = app.locator('[data-owner-list] [cmdk-item]', { hasText: 'No reviewer' })
-    await clear.first().click()
+    await app.locator('[data-owner-list="reviewer"] [data-owner-clear]').click()
     expect(
       await until(async () => !(await task()).reviewer_id),
       `GET /tasks/${t.key} still names a reviewer`,
@@ -8349,7 +8336,8 @@ async function ownerPickersCheck() {
       'Leo is not chosen',
     )
     const note = `${run.tag} never sent`
-    await mention.locator('textarea[aria-label="Note"]').fill(note)
+    const noteBox = mention.locator('textarea[data-sync-mention-note]')
+    await noteBox.fill(note)
     // Leo loses sight of the task before Send. The lead goes back to Nora,
     // and then the User grant a handover leaves the outgoing lead goes
     await restOk(w, 'PATCH', `/projects/${sub.id}`, { lead_id: nora.id })
@@ -8368,13 +8356,9 @@ async function ownerPickersCheck() {
       (await line.textContent())?.includes(MENTION_GONE),
       `Send said "${await line.textContent()}"`,
     )
-    eq(
-      await mention.locator('textarea[aria-label="Note"]').inputValue(),
-      note,
-      'the note after a refused Send',
-    )
+    eq(await noteBox.inputValue(), note, 'the note after a refused Send')
     eq(await comments(), before, `comments on ${t.key} after the refused Send`)
-    await mention.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await mention.locator('[data-sync-mention-cancel]').click()
     await mention.waitFor({ state: 'detached', timeout: 10_000 })
     return `picked ${std.name}, ${nora.name} and No reviewer in ${t.key}'s window and ${nora.name} on its Team sync card from the deployment's lists, and Send posted nothing once ${leo.name} lost sight of the task`
   })
@@ -8417,7 +8401,9 @@ async function inboxBadgeCheck() {
     /** What the top bar's Inbox tab shows now. */
     const shown = () =>
       evaluate(app, () => {
-        const tab = document.querySelector('[data-view-switch] [aria-label^="Inbox"]')
+        const tab = document.querySelector(
+          '[data-view-switch] [role="radio"][data-seg-value="inbox"]',
+        )
         const chip = tab?.querySelector('[data-inbox-badge]')
         return {
           name: tab?.getAttribute('aria-label') ?? null,
@@ -8825,10 +8811,12 @@ async function inboxListCheck() {
         await item(app.locator(`[${m.menu}]`)).click()
         return wrote(udfPath, from, udfPath)
       }
-      const byText = (text) => (menu) => menu.locator('button', { hasText: text }).first()
-      const read = await fromMenu(byText('Mark as read'), 'messages:readItem')
+      const read = await fromMenu(
+        (menu) => menu.locator('[data-msg-menu-read="read"]'),
+        'messages:readItem',
+      )
       expect(Number.isFinite(read.through), 'Mark as read sent no cutoff')
-      await fromMenu(byText('Mark as unread'), 'messages:unreadItem')
+      await fromMenu((menu) => menu.locator('[data-msg-menu-read="unread"]'), 'messages:unreadItem')
       const beforeSnooze = Date.now()
       const snooze = await fromMenu(
         (menu) => menu.locator(`[${m.snoozeGo}]`).first(),
@@ -8914,7 +8902,10 @@ async function inboxListCheck() {
         await row.waitFor({ timeout: 60_000 })
         paging = 'Next and Previous'
       }
-      const removed = await fromMenu(byText('Remove notification'), 'messages:removeItem')
+      const removed = await fromMenu(
+        (menu) => menu.locator('[data-msg-menu-remove]'),
+        'messages:removeItem',
+      )
       expect(Number.isFinite(removed.through), 'Remove notification sent no cutoff')
       await checkInboxRemoval(app, t0)
       return `listed ${t0.key} on the deployment's pages with ${M.name} and ${A.name}, searched it by key and project, acted on it by organization and task, opened it on ${A.name}'s Board and paged with ${paging}`
@@ -9223,7 +9214,7 @@ async function removeInboxRow(page, task) {
     const row = page.locator(`.inbox-list-scroll [data-message="${task.id}"]`)
     await row.waitFor({ timeout: 60_000 })
     await row.click({ button: 'right' })
-    await page.locator('[data-msg-menu] button', { hasText: 'Remove notification' }).click()
+    await page.locator('[data-msg-menu] [data-msg-menu-remove]').click()
     await checkInboxRemoval(page, task)
   } finally {
     await restoreFilters?.()
@@ -9417,7 +9408,7 @@ async function notificationDeliveryCheck() {
           await page.goto(`${origin}/app/${ORG_SLUG}/settings/account`, {
             waitUntil: 'domcontentloaded',
           })
-          const signOut = page.getByRole('button', { name: 'Sign out', exact: true })
+          const signOut = page.locator('button[data-account-sign-out]')
           const shown = await signOut.waitFor({ timeout: 60_000 }).then(
             () => true,
             () => false,
@@ -9655,7 +9646,7 @@ async function milestoneWindowCheck() {
     await upcoming.waitFor({ timeout: 60_000 })
     const editor = upcoming.locator(`[data-milestone-editor="${made.id}"]`)
     await editor.waitFor({ timeout: 10_000 })
-    const name = editor.locator('input[aria-label="Name"]')
+    const name = editor.locator('input[data-milestone-name]')
     eq(await name.inputValue(), made.name, "the editor's name")
     // Past reads nothing until it is expanded, then shows the past one
     const pastRow = window.locator(
@@ -9673,10 +9664,7 @@ async function milestoneWindowCheck() {
     // rename it there
     const renamed = `${run.tag} Milestone renamed`
     await name.fill(renamed)
-    await editor
-      .locator('button')
-      .filter({ hasText: /^Save$/ })
-      .click()
+    await editor.locator('[data-milestone-save]').click()
     expect(
       await until(async () => (await listed()).some((m) => m.id === made.id && m.name === renamed)),
       `GET /projects/${M.key} does not name ${made.name} renamed`,
@@ -9685,20 +9673,17 @@ async function milestoneWindowCheck() {
     // a second press, one on Confirm delete
     const opened = window.locator(`[data-milestone-row="${made.id}"]`)
     await opened.waitFor({ timeout: 10_000 })
-    await opened.locator('button[aria-label^="Edit"]').click()
+    await opened.locator('button[data-milestone-edit]').click()
     await editor.waitFor({ timeout: 10_000 })
     await confirmTwice(
-      editor.locator('button').filter({ hasText: /^Delete$/ }),
-      editor.locator('button').filter({ hasText: /^Confirm delete$/ }),
+      editor.locator('[data-milestone-delete="delete"]'),
+      editor.locator('[data-milestone-delete="confirm"]'),
     )
     expect(
       await until(async () => !(await listed()).some((m) => m.id === made.id)),
       `GET /projects/${M.key} still lists ${renamed}`,
     )
-    await app
-      .locator('[data-modal-shell] button')
-      .filter({ hasText: /^Done$/ })
-      .click()
+    await app.locator('[data-modal-shell] [data-milestone-done]').click()
     return `opened ${made.name} from ${M.key}'s Overview in its place in Upcoming on the deployment's answers, showed ${past.name} in Past once expanded and dropped it once deleted over REST, renamed ${made.name} and deleted it in its window`
   })
 }
@@ -10145,7 +10130,7 @@ async function settingsLabelsCheck() {
     )
     // New label checks the typed name on the deployment's `exact`, in any
     // case, and keeps Add off while a label holds it
-    const newName = app.locator('input[placeholder="New label name"]')
+    const newName = app.locator('input[data-new-label-name]')
     const add = app.locator('button[data-label-add]')
     const nameCheck = app.locator('[data-label-name-check]')
     await newName.fill(label.name.toUpperCase())
@@ -10196,10 +10181,7 @@ async function settingsLabelsCheck() {
       LABELS_EXPECTED.confirm,
       'the delete window',
     )
-    await window
-      .locator('button')
-      .filter({ hasText: /^Delete$/ })
-      .click()
+    await window.locator('button[data-modal-submit]').click()
     expect(await until(async () => (await row.count()) === 0), 'its row did not go')
     expect(
       await until(
@@ -10647,7 +10629,7 @@ async function settingsTeamsCheck() {
     )
     await opened(row)
     const renamed = `${run.tag} Settings team renamed`
-    const name = app.locator('input[aria-label="Team name"]')
+    const name = app.locator('input[data-team-name]')
     await name.fill(renamed)
     await name.press('Enter')
     expect(
@@ -10657,7 +10639,7 @@ async function settingsTeamsCheck() {
     const member = app.locator(`[data-settings-team-member="${std.id}"]`)
     await confirmTwice(
       member.locator('[data-team-member-remove]'),
-      member.locator('[data-team-member-remove][aria-label="Click again to confirm"]'),
+      member.locator('[data-team-member-remove][data-armed]'),
     )
     expect(
       await until(async () => (await summary()).member_count === 0),
@@ -10667,7 +10649,7 @@ async function settingsTeamsCheck() {
     row = await listed(renamed)
     await confirmTwice(
       row.locator('[data-team-delete]'),
-      row.locator('[data-team-delete][aria-label="Click again to delete this team"]'),
+      row.locator('[data-team-delete][data-armed]'),
     )
     expect(
       await until(async () => (await rest(w, 'GET', `/teams/${team.id}`)).status === 404),
@@ -10890,10 +10872,9 @@ async function removalWindowCheck() {
       ),
       `the picker does not name ${run.nora.name}`,
     )
-    await app
-      .locator('[data-modal-shell] button')
-      .filter({ hasText: new RegExp(`^${REMOVAL_EXPECTED.submit}$`) })
-      .click()
+    const submit = app.locator('[data-modal-shell]:has([data-access-removal]) [data-modal-submit]')
+    eq((await submit.textContent())?.trim(), REMOVAL_EXPECTED.submit, 'the removal action')
+    await submit.click()
     expect(
       await until(async () => (await dialog.count()) === 0, 30_000),
       'the window did not close',
@@ -10983,8 +10964,8 @@ async function moveBlockersCheck() {
       waitUntil: 'domcontentloaded',
     })
     await app.locator('[role="dialog"] [data-task-title]').waitFor({ timeout: 60_000 })
-    await app.getByRole('button', { name: 'Task actions', exact: true }).click()
-    await app.getByText('Move to sub-project…', { exact: true }).click()
+    await app.locator('button[data-task-actions]').click()
+    await app.locator('[data-task-move]').click()
     await app.locator('[data-modal-shell] [data-target-picker]').waitFor({ timeout: 30_000 })
     await pressSearched(
       app.locator('[data-modal-shell] [data-target-search]'),
@@ -10992,9 +10973,7 @@ async function moveBlockersCheck() {
       app.locator('[data-modal-shell] [data-target]'),
       app.locator(`[data-modal-shell] [data-target="${to.id}"]`),
     )
-    const move = app
-      .locator('[data-modal-shell]')
-      .getByRole('button', { name: 'Move', exact: true })
+    const move = app.locator('[data-modal-shell]:has([data-target-picker]) [data-modal-submit]')
     expect(
       await until(async () => await move.isEnabled(), 60_000),
       `Move stayed off for ${to.name}`,
@@ -11195,9 +11174,9 @@ async function projectDialogsCheck() {
     const name = `${run.tag} Dialogs`
     const subName = `${run.tag} Dialogs sub`
     await app.goto(`${cfg.appOrigin}/app/${ORG_SLUG}`, { waitUntil: 'domcontentloaded' })
-    await app.locator('aside button[aria-label="New project"]').click({ timeout: 60_000 })
-    const dialog = app.getByRole('dialog', { name: 'New project', exact: true })
-    await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
+    await app.locator('aside button[data-sidebar-new-project]').click({ timeout: 60_000 })
+    const dialog = app.locator('[role="dialog"][data-modal-shell]:has([data-new-project-access])')
+    await dialog.locator('input[data-project-name]').fill(name)
     // the lead, from the server's people
     await dialog.locator('[data-project-lead-picker]').click()
     await pressSearched(
@@ -11235,7 +11214,7 @@ async function projectDialogsCheck() {
     await search.press('Escape')
     await search.press('Escape')
     await app.locator('[data-new-project-access-popup]').waitFor({ state: 'detached' })
-    await dialog.getByRole('button', { name: 'Create project', exact: true }).click()
+    await dialog.locator('button[data-modal-submit]').click()
     await dialog.waitFor({ state: 'detached', timeout: 30_000 })
     let project = null
     expect(
@@ -11268,13 +11247,13 @@ async function projectDialogsCheck() {
     const row = app.locator(`aside [data-project-row="${M.id}"]`)
     await row.waitFor({ timeout: 30_000 })
     await row.hover()
-    await row.getByRole('button', { name: 'Project actions', exact: true }).click()
-    await app.getByRole('button', { name: 'New sub-project…', exact: true }).click()
-    const sub = app.getByRole('dialog', { name: 'New sub-project', exact: true })
+    await row.locator('button[data-row-menu]').click()
+    await app.locator(`[data-new-subproject="${M.id}"]`).click()
+    const sub = app.locator('[role="dialog"][data-modal-shell]:has([data-new-subproject-parent])')
     const opened = sub.locator(`[data-new-subproject-parent="${M.id}"]`)
     // M's parent check
     await opened.waitFor({ timeout: 30_000 })
-    await sub.getByRole('textbox', { name: 'Name', exact: true }).fill(subName)
+    await sub.locator('input[data-project-name]').fill(subName)
     // D from the server's sub_project_parents list, then D's check
     await opened.click()
     await pressSearched(
@@ -11291,7 +11270,7 @@ async function projectDialogsCheck() {
       app.locator('[data-lead-choice]'),
       app.locator(`[data-lead-choice="${std.id}"]`),
     )
-    const create = sub.getByRole('button', { name: 'Create sub-project', exact: true })
+    const create = sub.locator('button[data-modal-submit]')
     expect(
       await until(async () => await create.isEnabled(), 30_000),
       'Create sub-project stays off',
@@ -11429,12 +11408,9 @@ async function adminManagementCheck() {
     const row = app.locator(`[${m.list}] [${m.row}="${project.id}"]`)
     await row.waitFor({ timeout: 60_000 })
     await row.hover()
-    await row.getByRole('button', { name: 'Project actions', exact: true }).click()
-    // the row menu's entry, not the Settings navigation's item of the
-    // same name beside it
+    await row.locator('button[data-project-actions]').click()
     await app
-      .locator('[data-slot="popover-content"]')
-      .getByRole('button', { name: 'Archived tasks', exact: true })
+      .locator(`[data-slot="popover-content"] [data-project-archived-tasks="${project.id}"]`)
       .click()
     expect(
       await until(
@@ -11452,8 +11428,8 @@ async function adminManagementCheck() {
     const open = app.locator('button[data-sidebar-search]')
     await open.waitFor({ timeout: 60_000 })
     await open.click()
-    const palette = app.getByRole('dialog', { name: 'Search tasks and projects', exact: true })
-    const input = palette.getByRole('combobox', { name: 'Search tasks and projects' })
+    const palette = app.locator('[role="dialog"]:has([data-palette-search])')
+    const input = palette.locator('[role="combobox"][data-palette-search]')
     await input.waitFor()
     const searched = await typeSearch(input, `${run.tag} managed work`, 'the Search palette')
     const item = (key) => palette.locator(`[cmdk-item][data-value="issue-${key}"]`)
@@ -12486,7 +12462,7 @@ export const DELETED_ITEMS_EXPECTED = {
   tasks: 26,
   selected: '26 selected, 25 on other pages',
   /** the end toast, which adds how many tasks finish restoring in the
-   *  background (src/lib/deletedItems.ts endText) */
+   *  background (src/lib/deletedItems.ts endNotice) */
   toast:
     /^Restored 26 tasks\.( (1 of them finishes|\d+ of them finish) restoring in the background\.)?$/,
   keepOpen:
@@ -12560,7 +12536,7 @@ async function deletedItemsCheck() {
     // typed search, and the press on Tasks then got through in Chromium
     // alone, where Playwright's scrolling moved the list from under it.
     await pickProject(app.locator(`[${m.scope}]`), run.tag, M.id)
-    await app.getByRole('radio', { name: 'Tasks', exact: true }).click()
+    await app.locator('[data-deleted-items] [role="radio"][data-seg-value="task"]').click()
     const rows = app.locator(`[${m.row}]`)
     // one person's 26 deletes in a row are one run, which the page shows
     // folded after its first rows until Show all
@@ -12593,7 +12569,7 @@ async function deletedItemsCheck() {
       DELETED_ITEMS_EXPECTED.keepOpen,
       "the window's keep-open paragraph",
     )
-    await app.getByRole('button', { name: 'Restore 26 tasks', exact: true }).click()
+    await app.locator('[data-modal-shell]:has([data-bulk-restore]) [data-modal-submit]').click()
     // the visible toast, as a screen reader's region holds a copy of it
     await app
       .locator(`.${TOAST_HOST}`)
@@ -12640,7 +12616,7 @@ async function deletedItemsCheck() {
     // items, and shows its menu once they all did
     await row.first().locator(`[${m.menu}]`).click({ timeout: 60_000 })
     await app.locator(`[${m.deleteNow}]`).click()
-    const forGood = app.getByRole('button', { name: 'Delete for good', exact: true })
+    const forGood = app.locator('[data-modal-shell]:has([data-purge]) [data-modal-submit]')
     expect(await until(async () => await forGood.isEnabled(), 60_000), 'Delete for good stays off')
     eq(
       ((await app.locator(`[${m.along}]`).textContent()) ?? '').trim(),
@@ -13072,7 +13048,7 @@ async function deletedTaskItem(own) {
   })
   await app.locator(`[${m.page}]`).waitFor({ timeout: 60_000 })
   await pickProject(app.locator(`[${m.scope}]`), M.name, M.id)
-  await app.getByRole('radio', { name: 'Tasks', exact: true }).click()
+  await app.locator('[data-deleted-items] [role="radio"][data-seg-value="task"]').click()
   const holds = await typeSearch(app.locator(`[${m.search}]`), own.title, "Deleted items' search")
   const none = DELETED_ITEMS_EXPECTED.none(own.title)
   let found = { id: null, why: `the search for “${own.title}” did not answer within a minute` }
@@ -13487,7 +13463,7 @@ async function projectPickerCheck(tasks) {
     const search = app.locator('button[data-sidebar-search]')
     await search.waitFor({ timeout: 60_000 })
     await search.click()
-    const palette = app.getByRole('dialog', { name: 'Search tasks and projects', exact: true })
+    const palette = app.locator('[role="dialog"]:has([data-palette-search])')
     await pickProject(palette.locator('[data-palette-scope]'), Z.name, Z.id, false)
     eq(
       ((await palette.locator('[data-palette-scope]').textContent()) ?? '').trim(),
@@ -13496,7 +13472,7 @@ async function projectPickerCheck(tasks) {
     )
     await palette.locator('[data-palette-archived]').click()
     const searched = await typeSearch(
-      palette.getByRole('combobox', { name: 'Search tasks and projects' }),
+      palette.locator('[role="combobox"][data-palette-search]'),
       `${run.tag} archived`,
       'the Search palette',
     )
@@ -13541,8 +13517,8 @@ async function paletteSearchCheck(target, active) {
     const open = app.locator('button[data-sidebar-search]')
     await open.waitFor({ timeout: 60_000 })
     await open.click()
-    const palette = app.getByRole('dialog', { name: 'Search tasks and projects', exact: true })
-    const input = palette.getByRole('combobox', { name: 'Search tasks and projects' })
+    const palette = app.locator('[role="dialog"]:has([data-palette-search])')
+    const input = palette.locator('[role="combobox"][data-palette-search]')
     await input.waitFor()
     expect(active, 'the run made no active task to search')
     const row = palette.locator(`[cmdk-item][data-value="issue-${target.key}"]`)
@@ -13597,7 +13573,7 @@ async function paletteSearchCheck(target, active) {
       `the window of ${target.key} does not show its description`,
     )
     eq(await opened.locator('[data-composer]').count(), 0, 'a composer on an archived task')
-    await opened.locator('.task-activity-head button').filter({ hasText: /^All$/ }).click()
+    await opened.locator('.task-activity-head [role="radio"][data-seg-value="all"]').click()
     expect(
       await until(async () => (await opened.locator('[data-event]').count()) > 0),
       `the window of ${target.key} shows no history under All`,
@@ -14858,10 +14834,8 @@ async function authorize(clientId, clientName, allowChanges) {
   consent.setDefaultTimeout(30_000)
   consent.setDefaultNavigationTimeout(90_000)
   await consent.goto(url.toString(), { waitUntil: 'domcontentloaded' })
-  const heading = consent.getByRole('heading', {
-    name: `Connect ${clientName} to Qivo`,
-    exact: true,
-  })
+  const screen = consent.locator('[data-oauth-consent]')
+  const heading = screen.getByRole('heading').filter({ hasText: clientName })
   const email = consent.locator('input[type="email"]')
   await heading.or(email).first().waitFor({ timeout: 45_000 })
   // the consent screen is the app's own, never another origin
@@ -14869,13 +14843,13 @@ async function authorize(clientId, clientName, allowChanges) {
   if (await email.isVisible()) await signInBrowser(consent, cfg.nora)
   await heading.waitFor({ timeout: 45_000 })
   expect(
-    (await consent.locator('body').innerText()).includes(run.orgName),
+    (await screen.locator('[data-oauth-organization]').innerText()).includes(run.orgName),
     'consent names the organization',
   )
-  const box = consent.getByRole('checkbox', { name: 'Allow changes', exact: true })
+  const box = screen.locator('[data-oauth-allow-changes]')
   expect(await box.isChecked(), 'Allow changes starts checked')
   if (!allowChanges) await box.uncheck()
-  await consent.getByRole('button', { name: 'Connect', exact: true }).click()
+  await screen.locator('[data-oauth-decision="connect"]').click()
   await consent.waitForURL((candidate) => candidate.origin === new URL(redirectUri).origin)
   const callback = callbacks.get(state)
   expect(callback, 'the callback kept the client state')

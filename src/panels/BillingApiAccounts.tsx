@@ -12,6 +12,7 @@
    `refresh` is the page's Refresh count, which starts the list over from
    its first batch and keeps its search; a new search starts only this list
    over. */
+
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { ApiAccessEntry } from '@/lib/apiAccess'
@@ -20,6 +21,7 @@ import type { ApiAccountRow, ApiAccounts } from '../../convex/lib/billingTypes'
 import { LIMITS } from '../../convex/lib/limits'
 import { FilterSearch } from '../components/FilterSearch'
 import { SettingsGroup } from '../components/settingsPage'
+import { useText } from '../i18n/text'
 import { ACCOUNT_LIST } from '../lib/billingDisplay'
 import { convex } from '../lib/convex'
 import { limitSentence } from '../lib/fieldLimits'
@@ -64,6 +66,7 @@ export function BillingApiAccounts({
   refresh: number
   onViewCredentials: (entry: ApiAccessEntry) => void
 }) {
+  const t = useText('billing')
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const key = JSON.stringify([orgId, refresh, period, search.settled])
@@ -112,16 +115,16 @@ export function BillingApiAccounts({
 
   return (
     <SettingsGroup
-      legend="API calls by account"
-      description="Most calls first. Each account’s total covers all of its credentials."
+      legend={t('callsByAccount')}
+      description={t('callsOrder')}
       data-billing-accounts=""
     >
       <FilterSearch
         limited
         ref={searchBox}
-        aria-label="Search accounts"
+        aria-label={t('searchAccounts')}
         data-billing-accounts-search=""
-        placeholder="Search accounts"
+        placeholder={t('searchAccounts')}
         value={text}
         onValue={setText}
         className="mb-2"
@@ -135,6 +138,7 @@ export function BillingApiAccounts({
           <ul ref={listRef} className="flex flex-col gap-3">
             {list.rows.map((row) => (
               <AccountRow
+                t={t}
                 key={row.profile_id}
                 row={row}
                 onView={() =>
@@ -166,27 +170,34 @@ export function BillingApiAccounts({
 
 /* One account: its name, or Removed user, its calls and View credentials.
    It takes focus from the code after Load more, never from Tab. */
-function AccountRow({ row, onView }: { row: ApiAccountRow; onView: () => void }) {
+function AccountRow({
+  row,
+  onView,
+  t,
+}: {
+  row: ApiAccountRow
+  onView: () => void
+  t: ReturnType<typeof useText<'billing'>>
+}) {
+  const name = row.removed ? t('removedUser') : row.name
   return (
     <li
       data-billing-account={row.profile_id}
       tabIndex={-1}
       className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     >
-      <span className="block break-words text-sm font-semibold">{row.name}</span>
+      <span className="block break-words text-sm font-semibold">{name}</span>
       <span className="mt-1 flex flex-wrap items-baseline gap-x-3 text-sm text-text-2">
-        <span data-billing-account-calls="">
-          {row.calls.toLocaleString()} call{row.calls === 1 ? '' : 's'}
-        </span>
+        <span data-billing-account-calls="">{t('calls', { count: row.calls })}</span>
         <Button
           type="button"
           variant="unstyled"
           data-billing-view-credentials={row.profile_id}
-          aria-label={`View credentials of ${row.name}`}
+          aria-label={t('viewCredentialsOf', { name })}
           onClick={onView}
           className="align-baseline font-normal text-text-1 underline underline-offset-4"
         >
-          View credentials
+          {t('viewCredentials')}
         </Button>
       </span>
     </li>
@@ -222,6 +233,7 @@ function EndLine({
   onMore: () => void
   onRetry: () => void
 }) {
+  const t = useText('billing')
   const line = (text: string, status = false) => (
     <p data-billing-accounts-note={end} role={status ? 'status' : undefined} className={noteClass}>
       {text}
@@ -244,42 +256,37 @@ function EndLine({
     case 'too_long':
       return line(limitSentence(LIMITS.search))
     case 'loading':
-      return line('Loading API calls by account…', true)
+      return line(t('loadingCalls'), true)
     case 'held':
-      return line('API calls are being counted. Check again later.')
+      return line(t('countingCalls'))
     case 'failed':
-      if (counting)
-        return line('API calls are being counted again. Refresh to start the list over.')
+      if (counting) return line(t('recountingCalls'))
       return (
         <div
           role="alert"
           data-billing-accounts-note={end}
           className="flex flex-wrap items-center gap-2 px-0.5 py-1 text-sm text-danger"
         >
-          {first ? "Couldn't load API calls by account." : "Couldn't load more accounts."}
-          {button('Retry', onRetry)}
+          {first ? t('callsFailed') : t('accountsFailed')}
+          {button(t('retry'), onRetry)}
         </div>
       )
     case 'full':
-      return line('Search to find more accounts.')
+      return line(t('moreAccounts'))
     case 'more':
       return (
         <div data-billing-accounts-note={end} className="mt-1 flex flex-col items-start gap-1">
           {stopped && (
-            <p className={noteClass}>
-              {none
-                ? 'Qivo checked part of the list and found no matches there. Load more continues.'
-                : 'Qivo checked part of the list. Load more continues.'}
-            </p>
+            <p className={noteClass}>{none ? t('noPartialMatches') : t('partialMatches')}</p>
           )}
-          {button(loading ? 'Loading…' : 'Load more', onMore, true)}
+          {button(loading ? t('loading') : t('loadMore'), onMore, true)}
         </div>
       )
     case 'partial':
       return null
     case 'none':
-      return line('No accounts match.')
+      return line(t('noAccounts'))
     case 'end':
-      return none && !searching ? line('No recorded API calls this period.') : null
+      return none && !searching ? line(t('noCalls')) : null
   }
 }

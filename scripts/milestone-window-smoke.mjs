@@ -31,18 +31,19 @@ page.on('pageerror', (error) => errors.push(error.message))
 const log = (message) => console.log(`[milestone-window] ${message}`)
 const modal = () => page.locator('[data-modal-shell]')
 const editor = () => modal().locator('[data-milestone-editor]')
-const editButton = (name) => modal().getByRole('button', { name: `Edit ${name}`, exact: true })
+const editButton = (name) =>
+  modal()
+    .locator('[data-milestone-row]')
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .locator('[data-milestone-edit]')
 // the person's saved view preferences as sign-in found them, which the
 // drive's project, views and Roadmap window change
 let savedUI
 let passed = false
 
-async function selectView(name) {
-  await page.locator('[data-view-switch]').getByRole('radio', { name, exact: true }).click()
-  await page.waitForFunction(
-    (name) => document.querySelector(`[data-workspace-view="${name}"]`),
-    name === 'Board' ? 'kanban' : name.toLowerCase(),
-  )
+async function selectView(value) {
+  await page.locator(`[data-view-switch] [role="radio"][data-seg-value="${value}"]`).click()
+  await page.locator(`[data-workspace-view="${value}"]`).waitFor({ state: 'attached' })
 }
 
 /* The ids of the milestones this run made, which cleanup() removes. */
@@ -121,7 +122,7 @@ async function pickWeek(week) {
   await calendar.waitFor()
   for (let page_ = 0; page_ < 3; page_++) {
     if (await calendar.locator(`[data-cal-day="${iso}"]`).count()) break
-    await calendar.getByRole('button', { name: 'Next month' }).click()
+    await calendar.locator('[data-cal-next]').click()
   }
   await calendar.locator(`[data-cal-day="${iso}"]`).click()
   await calendar.waitFor({ state: 'detached' })
@@ -204,12 +205,12 @@ try {
   if (!fixture) throw new Error('No Northstar project has the weeks this run needs free')
   span = { project: fixture.project, org: grid.org, from: grid.weeks[0], to: grid.weeks[26] }
   await page.locator('aside').getByText(fixture.name, { exact: true }).click()
-  await selectView('Overview')
+  await selectView('overview')
   const upcomingRows = () =>
     modal().locator('[data-milestone-section="upcoming"] [data-milestone-row]')
 
   // ---- the + opens the window on the new row; Enter adds and keeps it open
-  await page.getByRole('button', { name: 'New milestone', exact: true }).click()
+  await page.locator('[data-workspace-view="overview"] [data-new-milestone]').click()
   await modal().waitFor()
   await modal()
     .locator('[data-milestone-section="upcoming"][data-milestone-section-state="ok"]')
@@ -217,9 +218,9 @@ try {
   const existing = await upcomingRows().count()
   assert.equal(await modal().getByRole('heading', { name: 'Milestones' }).count(), 1)
   assert.ok(await modal().getByText(fixture.name, { exact: true }).isVisible(), 'No project chip')
-  const newBox = modal().getByRole('textbox', { name: 'New milestone', exact: true })
+  const newBox = modal().locator('[data-milestone-new]')
   assert.ok(await newBox.evaluate((el) => el === document.activeElement), 'New box not focused')
-  assert.equal(await modal().getByRole('button', { name: 'Add', exact: true }).isDisabled(), true)
+  assert.equal(await modal().locator('[data-milestone-add]').isDisabled(), true)
   await newBox.fill(`${prefix} A`)
   await page.keyboard.press('Enter')
   await editButton(`${prefix} A`).waitFor()
@@ -236,7 +237,7 @@ try {
 
   // ---- Edit opens the row in place: rename, move two weeks, Save
   await editButton(`${prefix} A`).click()
-  const nameBox = editor().getByRole('textbox', { name: 'Name', exact: true })
+  const nameBox = editor().locator('[data-milestone-name]')
   assert.equal(await nameBox.inputValue(), `${prefix} A`)
   assert.ok(await nameBox.evaluate((el) => el === document.activeElement), 'Editor not focused')
   await nameBox.fill(`${prefix} B`)
@@ -249,7 +250,7 @@ try {
       .isVisible(),
     'Editor does not show the picked week',
   )
-  await editor().getByRole('button', { name: 'Save', exact: true }).click()
+  await editor().locator('[data-milestone-save]').click()
   await editor().waitFor({ state: 'detached' })
   await editButton(`${prefix} B`).waitFor()
   await expectPersisted([{ name: `${prefix} B`, week: moved, project_id: fixture.project }])
@@ -257,7 +258,7 @@ try {
 
   // ---- Escape cancels an edit and leaves the window open
   await editButton(`${prefix} B`).click()
-  await editor().getByRole('textbox', { name: 'Name', exact: true }).fill(`${prefix} discarded`)
+  await editor().locator('[data-milestone-name]').fill(`${prefix} discarded`)
   await page.keyboard.press('Escape')
   await editor().waitFor({ state: 'detached' })
   assert.equal(await modal().count(), 1, 'Escape closed the window instead of the edit')
@@ -266,7 +267,7 @@ try {
     [{ name: `${prefix} B`, week: moved, project_id: fixture.project }],
     'Escape saved the discarded name',
   )
-  await modal().getByRole('button', { name: 'Done', exact: true }).click()
+  await modal().locator('[data-milestone-done]').click()
   await modal().waitFor({ state: 'detached' })
   log('Escape cancels the edit; Done closes the window')
 
@@ -280,32 +281,26 @@ try {
     })
     .click()
   await editor().waitFor()
-  assert.equal(
-    await editor().getByRole('textbox', { name: 'Name', exact: true }).inputValue(),
-    `${prefix} B`,
-  )
-  await editor().getByRole('button', { name: 'Cancel', exact: true }).click()
-  await modal().getByRole('button', { name: 'Done', exact: true }).click()
+  assert.equal(await editor().locator('[data-milestone-name]').inputValue(), `${prefix} B`)
+  await editor().locator('[data-milestone-cancel]').click()
+  await modal().locator('[data-milestone-done]').click()
   await modal().waitFor({ state: 'detached' })
   // the milestone the run made, whose id the backend's rows give
   const [flagId] = (await serverRows(page, span.project, span.from, span.to))
     .filter((row) => row.name === `${prefix} B`)
     .map((row) => row.id)
   assert.ok(flagId, 'The backend does not hold the renamed milestone')
-  await selectView('Roadmap')
+  await selectView('roadmap')
   await page.locator(`[data-msflag="${flagId}"]`).click()
   await editor().waitFor()
-  assert.equal(
-    await editor().getByRole('textbox', { name: 'Name', exact: true }).inputValue(),
-    `${prefix} B`,
-  )
+  assert.equal(await editor().locator('[data-milestone-name]').inputValue(), `${prefix} B`)
   log('An Overview row and a roadmap diamond open the window with that milestone in edit')
 
   // ---- Delete arms, then confirms, then the row is gone
-  await editor().getByRole('button', { name: 'Delete', exact: true }).click()
+  await editor().locator('[data-milestone-delete="delete"]').click()
   // the app ignores a second click within 500 ms of arming (lib/useConfirmArm)
   await page.waitForTimeout(600)
-  await editor().getByRole('button', { name: 'Confirm delete', exact: true }).click()
+  await editor().locator('[data-milestone-delete="confirm"]').click()
   await editor().waitFor({ state: 'detached' })
   assert.equal(await editButton(`${prefix} B`).count(), 0, 'Deleted milestone still listed')
   assert.equal(await upcomingRows().count(), existing)
@@ -343,7 +338,7 @@ try {
   assert.ok(days.length >= 1, 'Past shows no milestone')
   assert.deepEqual(days, [...days].sort().reverse(), 'Past is not newest first')
   log(`Past expands to ${days.length} past milestones, newest first, the run's own among them`)
-  await modal().getByRole('button', { name: 'Done', exact: true }).click()
+  await modal().locator('[data-milestone-done]').click()
   await modal().waitFor({ state: 'detached' })
   assert.deepEqual(errors, [], 'Browser reported uncaught errors')
   passed = true

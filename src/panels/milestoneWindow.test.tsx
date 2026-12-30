@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FIELD_CHANGED } from '../../convex/lib/fieldPrints'
 import { TooltipProvider } from '../components/ui/tooltip'
+import { confirmCandidate, pressEnter } from '../lib/composition.setup'
 import {
   answerMilestones,
   type ForcedMilestones,
@@ -608,6 +609,29 @@ describe('the hidden tab and a new week', { timeout: 30_000 }, () => {
 })
 
 describe("the person's writes", { timeout: 30_000 }, () => {
+  it.each(['add', 'rename'])(
+    'waits for Enter after IME confirmation to %s a milestone',
+    async (action) => {
+      const rename = action === 'rename'
+      fixture({ up: 1 })
+      await start()
+      await open({ project: 'plan', id: rename ? 'u1' : undefined })
+      const field = rename
+        ? nameBox()
+        : document.querySelector<HTMLInputElement>('[data-milestone-new]')
+      if (!field) throw new Error('missing milestone name')
+      network.mutation.mockClear()
+      const writes = () => network.mutation.mock.calls.map(([ref]) => getFunctionName(ref))
+      await typeInto(field, 'こうかい')
+      await confirmCandidate(field)
+      expect(writes()).toEqual([])
+      await typeInto(field, '公開日')
+      await pressEnter(field)
+      expect(writes()).toEqual([rename ? 'projects:updateMilestone' : 'projects:addMilestone'])
+      expect(namesOf('upcoming')).toContain('公開日')
+    },
+  )
+
   it('paints an upcoming add in its place in Upcoming', async () => {
     fixture({
       up: 2,

@@ -1,6 +1,6 @@
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, type Mock, vi } from 'vitest'
 import type { DeletedRow, DeletedTarget } from '../lib/deletedItems'
 import { plannerFixture, type Snapshot } from './plannerFixture.setup'
 
@@ -45,7 +45,7 @@ let store: typeof import('./planner')
 let P: typeof import('./planner')['P']
 let calls: Call[]
 let watches: Watch[]
-let showToast: ReturnType<typeof vi.fn>
+let showToast: Mock<NonNullable<Window['showToast']>>
 let dismissToast: ReturnType<typeof vi.fn>
 // the workspace's one read, which a case fails to pause edits and answers
 // again to end the pause
@@ -165,7 +165,16 @@ const waiting = (id: string): DeletedRow => ({
   blocked: { reason: 'project_deleted', item_id: 'trial', with_project: true },
 })
 const watchOf = (id: string) => watches.filter((w) => w.id === id && w.open)
-const toastTexts = () => showToast.mock.calls.map(([text]) => text as string)
+const toastTexts = () => showToast.mock.calls.map(([text]) => text)
+
+async function switchLanguage() {
+  const { createAppI18n } = await import('../i18n')
+  const { setAppI18n } = await import('../i18n/active')
+  setAppI18n(await createAppI18n(['zh-Hans']))
+  return showToast.mock.calls
+    .filter(([, , options]) => options?.sticky)
+    .map(([text, , options]) => options?.getText?.() ?? text)
+}
 
 describe('a restore of more than one round', () => {
   it('sends 60 items of one organization in calls of 25, 25 and 10, one at a time, projects first', async () => {
@@ -263,6 +272,27 @@ describe('a restore of more than one round', () => {
     )
     // no end toast claims the action done
     expect(toastTexts().some((text) => text.startsWith('Restored'))).toBe(false)
+    expect(await switchLanguage()).toEqual([
+      'Testbed Labs 中的恢复操作已停止。共 60 个任务，已恢复 25 项。 25 项无法恢复和10 项未发送。这些内容仍在“已删除项”中。 请重试。',
+    ])
+  })
+
+  it('keeps the scheduled deletion deadline when a stopped restore changes language', async () => {
+    await load()
+    const done = P.restoreDeletedItems(tasks(A, 30), { bulk: true })
+    await settle()
+    calls[0].reject(
+      new ConvexError({
+        code: 'forbidden',
+        reason: 'deletion_scheduled',
+        delete_after: '2026-10-31T00:01:03.000Z',
+        message: 'Deletion is scheduled for 2026-10-31 at 00:01:03 UTC.',
+      }),
+    )
+    expect((await done).error).toBe('Deletion is scheduled for 2026-10-31 at 00:01:03 UTC.')
+    expect(await switchLanguage()).toEqual([
+      expect.stringContaining('此组织处于只读状态，计划于 2026年10月31日 00:01:03 UTC 删除。'),
+    ])
   })
 
   it('stops every organization at the pause with one toast, the queued one before it sends', async () => {
@@ -289,6 +319,24 @@ describe('a restore of more than one round', () => {
         'error',
         expect.objectContaining({ key: 'deleted-restore:pause' }),
       ],
+    ])
+  })
+
+  it('keeps the original pause reason through a workspace recovery and a language switch', async () => {
+    await load()
+    const done = P.restoreDeletedItems(tasks(A, 30), { bulk: true })
+    await settle()
+    whole.fail(new Error('[CONVEX Q(workspace:whole)] [Request ID: 1] Server Error'))
+    await settle()
+    await answerNext()
+    expect(await done).toMatchObject({ paused: true, failed: tasks(A, 5, 26).map((t) => t.id) })
+    expect(toastTexts()).toContain(
+      "Restoring stopped after 25 tasks in Testbed Labs. 5 couldn't be restored. They stay in Deleted items. Editing is paused until Qivo loads the latest changes.",
+    )
+    whole.next({ ...structuredClone(whole.snap), delivered_at: '2026-10-16T17:00:00.000Z' })
+    expect(P.editsPaused()).toBe(false)
+    expect(await switchLanguage()).toEqual([
+      '恢复操作已停止。已恢复 Testbed Labs 中的 25 个任务。 5 项无法恢复。这些内容仍在“已删除项”中。 编辑已暂停。Qivo 加载最新更改后即可继续编辑。',
     ])
   })
 
@@ -320,6 +368,23 @@ describe('a restore of more than one round', () => {
     expect(toastTexts().some((text) => text.includes('before it restored any item'))).toBe(false)
   })
 
+  it('updates both a Delete now refusal and a pause still on screen after switching languages', async () => {
+    await load()
+    const done = P.purgeDeletedItems([...tasks('unknown', 30), ...tasks(B, 1)])
+    await settle()
+    calls[0].reject(new ConvexError({ code: 'forbidden', message: 'no write access' }))
+    calls[1].reject(new ConvexError({ code: 'forbidden', message: 'not signed in' }))
+    await done
+    expect(toastTexts()).toEqual([
+      "Deleting for good stopped in an organization before it deleted any item. 25 couldn't be deleted for good and 5 were not sent. They stay in Deleted items. You don't have permission for that.",
+      "Deleting for good stopped before it deleted any item. 1 couldn't be deleted for good. They stay in Deleted items. You’re signed out. Reload Qivo to sign in again.",
+    ])
+    expect(await switchLanguage()).toEqual([
+      '一个组织 中的永久删除操作已停止，尚未永久删除任何内容。 25 项无法永久删除和5 项未发送。这些内容仍在“已删除项”中。 你无权执行此操作。',
+      '永久删除操作已停止，尚未永久删除任何内容。 1 项无法永久删除。这些内容仍在“已删除项”中。 你已退出登录。请重新加载 Qivo 并再次登录。',
+    ])
+  })
+
   it('counts an organization a refusal stopped in the pause toast, leaving its refusals to its own', async () => {
     await load()
     const done = P.restoreDeletedItems([...tasks(A, 30), ...tasks(B, 30)], { bulk: true })
@@ -349,6 +414,10 @@ describe('a restore of more than one round', () => {
       ],
     ])
     expect(toastTexts().some((text) => text.includes('before it restored any item'))).toBe(false)
+    expect(await switchLanguage()).toEqual([
+      'Testbed Labs 中的恢复操作已停止。共 30 个任务，已恢复 25 项。 5 项无法恢复。这些内容仍在“已删除项”中。 The server said no.',
+      '恢复操作已停止。已恢复 Testbed Labs 中的 25 个任务。 25 项无法恢复和5 项未发送。这些内容仍在“已删除项”中。 Qivo is offline.',
+    ])
   })
 
   it('says how many go on restoring in the background', async () => {
@@ -447,7 +516,7 @@ describe('an action of one round', () => {
     expect(second).toMatchObject({
       done: [],
       failed: [`${B}:t1`],
-      error: store.DELETED_BUSY_TEXT,
+      error: store.DELETED_BUSY_TEXT(),
     })
     expect(calls.map((c) => c.name)).toEqual(['deletedItems:restore'])
   })
@@ -682,5 +751,8 @@ describe('items a restore deferred', () => {
       'error',
       expect.objectContaining({ sticky: true }),
     )
+    expect(await switchLanguage()).toEqual([
+      '共 29 项，已恢复 1 项。 其中 25 项将在所属项目恢复后随之恢复。 未发送处理 QN-31、QN-32和QN-33 的请求，这些内容仍在“已删除项”中。',
+    ])
   })
 })

@@ -76,8 +76,9 @@ In a wide window, **Settings** opens **Preferences**. In a narrow window,
 it opens the Settings menu. In both layouts, look under **My settings**
 for these pages.
 
-- **Preferences** for **Appearance**, **Notifications** and **Inbox**, with
-  links to the [Terms of service](/terms/) and [Privacy notice](/privacy/).
+- **Preferences** for **Language**, **Appearance**, **Notifications** and
+  **Inbox**, with links to the [Terms of service](/terms/) and
+  [Privacy notice](/privacy/).
   In **Notifications**, choose which [task updates](./working-together.md#your-inbox)
   reach you in your Inbox or by email and where desktop alerts appear.
 - **Account** for your [**Profile**](./working-together.md#who-a-person-is)
@@ -85,6 +86,13 @@ for these pages.
   your picture or sign out.
 - [**Desktop app**](./qivo-in-one-minute.md#desktop-app) for startup, tray
   and notification settings in supported Windows and Linux desktop builds.
+
+Under **My settings → Preferences**, choose **Language** above **UI theme**
+or, on a phone, above **Appearance**. The public app currently offers only
+English. Your choice follows your account across devices. If Qivo can't
+load your language, it uses English without changing your saved choice.
+The website, guides, emails and task history stay in English. Tasks and
+comments stay as written.
 
 The Settings navigation also contains Organization settings and **Projects**,
 with **All projects**, **Archived projects**,

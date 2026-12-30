@@ -8,12 +8,14 @@
    through the shared paged list's `once` source (lib/pagedList.ts), holds
    at most NAME_LIST.most rows, and starts over from its first batch,
    keeping its search, when `refresh`, the page's Refresh count, changes. */
+
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { api } from '../../convex/_generated/api'
 import type { AccountNameRow, AccountNames } from '../../convex/lib/billingTypes'
 import { LIMITS } from '../../convex/lib/limits'
 import { FilterSearch } from '../components/FilterSearch'
+import { useText } from '../i18n/text'
 import { NAME_LIST } from '../lib/billingDisplay'
 import { convex } from '../lib/convex'
 import { limitSentence } from '../lib/fieldLimits'
@@ -25,13 +27,10 @@ export type AccountListKind = 'billable' | 'non_billable'
 
 /* What each list says where it differs: its search box's name and its line
    for an empty list. */
-const KINDS: Record<AccountListKind, { search: string; empty: string }> = {
-  billable: { search: 'Search who counts toward your bill', empty: 'No billable users.' },
-  non_billable: {
-    search: 'Search who does not count toward your bill',
-    empty: 'No non-billable users.',
-  },
-}
+const KINDS = {
+  billable: { search: 'searchBillable', empty: 'noBillable' },
+  non_billable: { search: 'searchNonBillable', empty: 'noNonBillable' },
+} as const
 
 /* One batch read once, or null for a read that failed. Empty fields are
    left out. */
@@ -67,6 +66,7 @@ export function BillingAccountNames({
   kind: AccountListKind
   refresh: number
 }) {
+  const t = useText('billing')
   const words = KINDS[kind]
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
@@ -115,9 +115,9 @@ export function BillingAccountNames({
       <FilterSearch
         limited
         ref={searchBox}
-        aria-label={words.search}
+        aria-label={t(words.search)}
         data-billing-names-search={kind}
-        placeholder="Search names"
+        placeholder={t('searchNames')}
         value={text}
         onValue={setText}
         className="mb-2"
@@ -145,7 +145,7 @@ export function BillingAccountNames({
         )}
         <EndLine
           end={end}
-          empty={words.empty}
+          empty={t(words.empty)}
           stopped={list.stopped}
           none={list.rows.length === 0}
           first={list.batches.length === 0}
@@ -187,6 +187,7 @@ function EndLine({
   onMore: () => void
   onRetry: () => void
 }) {
+  const t = useText('billing')
   const line = (text: string, status = false) => (
     <p data-billing-names-note={end} role={status ? 'status' : undefined} className={noteClass}>
       {text}
@@ -209,40 +210,36 @@ function EndLine({
     case 'too_long':
       return line(limitSentence(LIMITS.search))
     case 'loading':
-      return line('Loading…', true)
+      return line(t('loading'), true)
     case 'held':
-      return line('This list is being prepared. Check again later.')
+      return line(t('listPreparing'))
     case 'failed':
-      if (preparing) return line('This list is being prepared again. Refresh to start it over.')
+      if (preparing) return line(t('listRestart'))
       return (
         <div
           role="alert"
           data-billing-names-note={end}
           className="flex flex-wrap items-center gap-2 py-1 text-sm text-danger"
         >
-          {first ? "Couldn't load this list." : "Couldn't load more names."}
-          {button('Retry', onRetry)}
+          {first ? t('listFailed') : t('namesFailed')}
+          {button(t('retry'), onRetry)}
         </div>
       )
     case 'full':
-      return line('Search to find more accounts.')
+      return line(t('moreAccounts'))
     case 'more':
       return (
         <div data-billing-names-note={end} className="mt-1 flex flex-col items-start gap-1">
           {stopped && (
-            <p className={noteClass}>
-              {none
-                ? 'Qivo checked part of the list and found no matches there. Load more continues.'
-                : 'Qivo checked part of the list. Load more continues.'}
-            </p>
+            <p className={noteClass}>{none ? t('noPartialMatches') : t('partialMatches')}</p>
           )}
-          {button(loading ? 'Loading…' : 'Load more', onMore, true)}
+          {button(loading ? t('loading') : t('loadMore'), onMore, true)}
         </div>
       )
     case 'partial':
       return null
     case 'none':
-      return line('No accounts match.')
+      return line(t('noAccounts'))
     case 'end':
       return none && !searching ? line(empty) : null
   }

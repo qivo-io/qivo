@@ -2,6 +2,7 @@ import { Check, Moon, Sun } from 'lucide-react'
 import { useId } from 'react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useText } from '../i18n/text'
 import type { AppearancePreferences } from '../store/planner'
 import { SettingsGroup } from './settingsPage'
 
@@ -44,14 +45,15 @@ export function ThemeSelector({
   disabled: boolean
   onChange: (mode: Theme) => void
 }) {
+  const t = useText('workspace')
   const id = useId()
   return (
-    <SettingsGroup legend="UI theme" className="theme-selector" aria-busy={disabled}>
+    <SettingsGroup legend={t('theme')} className="theme-selector" aria-busy={disabled}>
       <div className="theme-choice-grid">
         {(
           [
-            ['dark', 'Dark', Moon],
-            ['light', 'Light', Sun],
+            ['dark', t('dark'), Moon],
+            ['light', t('light'), Sun],
           ] as const
         ).map(([mode, label, Icon]) => (
           <Label key={mode} className="theme-choice">

@@ -1,3 +1,7 @@
+import { messages } from '../i18n/text'
+
+const t = messages('helpers')
+
 /* The one runner for an app action that sends several calls one after
    another (design-spec §9.2, "Large app actions").
    The Inbox's page and account actions (store/planner.ts actOnDisplayed
@@ -60,8 +64,7 @@
 export const LANES_AT_ONCE = 2
 
 /** What every keep-open notice ends with (design-spec §9.2). */
-export const KEEP_OPEN =
-  'Keep Qivo open until it finishes. Closing or reloading Qivo stops it, and the steps already done stay done.'
+export const KEEP_OPEN = () => t('keepOpen')
 
 /**
  * How many rounds lanes of these numbers of calls take at `atOnce` lanes

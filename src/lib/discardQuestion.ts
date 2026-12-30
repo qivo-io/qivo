@@ -1,5 +1,8 @@
 import type { OwnQuestion, UnsentSave, UnsentScope } from '@/lib/leaveGuard'
 import { OUT_OF_USE } from '@/lib/viewHidden'
+import { currentLocale, messages, type TextKey } from '../i18n/text'
+
+const t = messages('helpers')
 
 /* The question before a window closes with text it has not sent.
 
@@ -114,10 +117,44 @@ function returnFieldFor(focused: HTMLElement | null) {
     two macrotasks, so a render a timer of the first one posts commits. */
 const afterRenders = (then: () => void) => setTimeout(() => setTimeout(then, 0), 0)
 
-/** "comment", "comment and title", "comment, title and description". */
-export function unsentList(what: readonly string[]) {
-  if (what.length < 2) return what[0] ?? 'text'
-  return `${what.slice(0, -1).join(', ')} and ${what[what.length - 1]}`
+const draftLabels = new Map<string, TextKey<'helpers'>>([
+  ['text', 'draftText'],
+  ['comment', 'draftComment'],
+  ['title', 'draftTitle'],
+  ['reason', 'draftReason'],
+  ['name', 'draftName'],
+  ['email', 'draftEmail'],
+  ['address', 'draftAddress'],
+  ['team name', 'draftTeamName'],
+  ['label name', 'draftLabelName'],
+  ['milestone name', 'draftMilestoneName'],
+  ['organization name', 'draftOrganizationName'],
+  ['attachment size', 'draftAttachmentSize'],
+  ['plannable hours', 'draftPlannableHours'],
+  ['review time', 'draftReviewTime'],
+  ['remaining hours', 'draftRemainingHours'],
+  ['description', 'draftDescription'],
+  ['note', 'draftNote'],
+  ['background image', 'draftBackgroundImage'],
+  ['token name', 'draftTokenName'],
+  ['agent name', 'draftAgentName'],
+  ['key name', 'draftKeyName'],
+  ['task', 'draftTask'],
+])
+
+export function unsentList(what: readonly string[], { commentCount = 0, unsent = false } = {}) {
+  const locale = currentLocale()
+  const labels = what.map((field, index) => {
+    const key = draftLabels.get(field)
+    const markUnsent = unsent && index === 0
+    if (field === 'comment' && commentCount > 1)
+      return t(markUnsent ? 'draftUnsentComments' : 'draftComments', { count: commentCount })
+    const label = key ? t(key) : field
+    return markUnsent ? t('draftUnsentField', { field: label }) : label
+  })
+  return labels.length
+    ? new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale).format(labels)
+    : t('draftText')
 }
 
 /** Runs `go`, the close of the windows `scopes` belong to, at once while

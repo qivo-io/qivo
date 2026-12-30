@@ -1,3 +1,4 @@
+import { useText } from '../i18n/text'
 import { noProjectsHint } from '../lib/noProjects'
 import { P } from '../store/planner'
 import { EmptyState } from './qivo'
@@ -17,12 +18,13 @@ export function NoProjects({
   hint?: string
   onNewProject?: () => void
 }) {
+  const t = useText('workspace')
   return (
     <EmptyState
       icon={icon}
       title={title}
       hint={hint}
-      actionLabel={onNewProject && P.canCreateProject() ? 'New project' : undefined}
+      actionLabel={onNewProject && P.canCreateProject() ? t('newProject') : undefined}
       onAction={onNewProject}
     />
   )

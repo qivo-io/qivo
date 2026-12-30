@@ -5,6 +5,9 @@
    the REST and MCP workload read too. */
 
 import { spreadWindow, type WeekRange } from '../../convex/lib/workload'
+import { currentLocale, messages } from '../i18n/text'
+
+const projectText = messages('projects')
 
 export {
   autoFitEndWeek,
@@ -27,7 +30,28 @@ export function hasPlannableWeek(cap: number): boolean {
 /** Hours as the load surfaces print them: at most one decimal, no trailing zero. */
 export function fmtHours(value: number): string {
   const scaled = value * 10
-  return String(Number.isFinite(scaled) ? Math.round(scaled) / 10 : value)
+  const rounded = Number.isFinite(scaled) ? Math.round(scaled) / 10 : value
+  const locale = currentLocale()
+  if (locale === 'en') return String(rounded)
+  return loadFormats(locale).hours.format(rounded)
+}
+
+const formats = new Map<string, { hours: Intl.NumberFormat; percent: Intl.NumberFormat }>()
+function loadFormats(locale: string) {
+  let format = formats.get(locale)
+  if (!format) {
+    format = {
+      hours: new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false }),
+      percent: new Intl.NumberFormat(locale, { style: 'percent', useGrouping: false }),
+    }
+    formats.set(locale, format)
+  }
+  return format
+}
+
+export function fmtLoadPercent(percent: number) {
+  const locale = currentLocale()
+  return locale === 'en' ? `${percent}%` : loadFormats(locale).percent.format(percent / 100)
 }
 
 export type LoadTone = 'over' | 'near' | 'normal'
@@ -155,14 +179,19 @@ export function loadByProject(
     if (it.visible && it.projectId) {
       const b = named.get(it.projectId) || {
         projectId: it.projectId,
-        name: it.projectName || 'Project',
+        name: it.projectName || projectText('project'),
         hours: 0,
         other: false,
       }
       b.hours += hours
       named.set(it.projectId, b)
     } else {
-      other = other || { projectId: null, name: 'Other projects', hours: 0, other: true }
+      other = other || {
+        projectId: null,
+        name: projectText('otherProjects'),
+        hours: 0,
+        other: true,
+      }
       other.hours += hours
     }
   }

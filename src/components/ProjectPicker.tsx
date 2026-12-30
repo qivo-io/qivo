@@ -74,6 +74,7 @@ import type {
   NavSearch,
   NavSearchRow,
 } from '../../convex/model/projectNavReads'
+import { useText } from '../i18n/text'
 import { limitSentence } from '../lib/fieldLimits'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
 import {
@@ -104,6 +105,7 @@ import { duplicateNameTags, type TaggableProject } from '../store/viewModels'
 import { FieldTrigger } from './FieldTrigger'
 import { ClearSearch } from './FilterSearch'
 import { PickerList } from './pickerParts'
+import { uncheckedAccess } from './pickerWords'
 import { foreignOrg } from './projectNavRows'
 import { Icon, Popover } from './qivo'
 
@@ -124,21 +126,18 @@ type Entry =
 function heldNote(
   answer: NavPage | NavSearch | NavChildren | undefined,
   what: 'projects' | 'sub-projects',
+  t: ReturnType<typeof useText<'projects'>>,
 ): { mark: string; text: string } | null {
   if (!answer || answer.state === 'ok') return null
-  if (answer.state === 'not_ready')
-    return { mark: 'not_ready', text: 'Qivo is still preparing your project list.' }
+  if (answer.state === 'not_ready') return { mark: 'not_ready', text: t('preparingProjects') }
   if (answer.reason === 'access_unchecked')
     return {
       mark: 'unchecked',
-      text: answer.message ?? 'Qivo could not finish checking which projects you can see.',
+      text: uncheckedAccess(answer.message),
     }
   return {
     mark: 'unavailable',
-    text:
-      what === 'sub-projects'
-        ? 'You can no longer open this project.'
-        : 'Qivo cannot list your projects.',
+    text: what === 'sub-projects' ? t('cannotOpen') : t('cannotList'),
   }
 }
 
@@ -164,6 +163,7 @@ function ListLines({
   none: string
   onMore: () => void
 }): ReactNode {
+  const t = useText('projects')
   const note = (mark: string, children: ReactNode, alert = false) => (
     <div
       role={alert ? 'alert' : 'status'}
@@ -174,31 +174,35 @@ function ListLines({
     </div>
   )
   if (end === 'too_long') return note('too_long', limitSentence(LIMITS.search))
-  if (end === 'loading') return note('loading', `Loading ${what}…`)
+  if (end === 'loading')
+    return note('loading', t(what === 'projects' ? 'loadingProjects' : 'loadingSubProjects'))
   if (end === 'held') return held ? note(held.mark, held.text) : null
   if (end === 'failed')
     return note(
       'failed',
       <>
-        {list.rows.length === 0 ? `Couldn't load your ${what}.` : `Couldn't load more ${what}.`}
+        {list.rows.length === 0
+          ? t(what === 'projects' ? 'projectsFailed' : 'subProjectsFailed')
+          : t(what === 'projects' ? 'moreProjectsFailed' : 'moreSubProjectsFailed')}
         <Button
           type="button"
           variant="ghost"
           className="h-control-sm text-sm"
           onClick={() => list.retry()}
         >
-          Retry
+          {t('retry')}
         </Button>
       </>,
       true,
     )
-  if (end === 'full') return note('full', `Search to find more ${what}.`)
+  if (end === 'full')
+    return note('full', t(what === 'projects' ? 'searchMoreProjects' : 'searchMoreSubProjects'))
   if (end === 'more')
     return (
       <div className="flex flex-wrap items-center gap-2 px-1">
         {list.stopped && (
           <span data-project-picker-note="stopped" className={noteClass}>
-            Qivo checked part of your {what}.
+            {t(what === 'projects' ? 'projectsStopped' : 'subProjectsStopped')}
           </span>
         )}
         <Button
@@ -209,7 +213,7 @@ function ListLines({
           onClick={onMore}
           className="h-control-sm text-sm"
         >
-          {list.phase === 'more' ? 'Loading…' : 'Load more'}
+          {list.phase === 'more' ? t('loading') : t('loadMore')}
         </Button>
       </div>
     )
@@ -231,6 +235,7 @@ function BatchNote({
   last: boolean
   what: 'projects' | 'sub-projects'
 }) {
+  const t = useText('projects')
   if (batch.note === null || (batch.note === 'failed' && last)) return null
   return (
     <div
@@ -239,8 +244,8 @@ function BatchNote({
       className={cn('flex flex-wrap items-center gap-2', noteClass)}
     >
       {batch.note === 'stuck'
-        ? `Qivo checked part of your ${what}.`
-        : `Couldn't load part of your ${what}.`}
+        ? t(what === 'projects' ? 'projectsStopped' : 'subProjectsStopped')
+        : t(what === 'projects' ? 'projectsPartFailed' : 'subProjectsPartFailed')}
       <Button
         type="button"
         variant="ghost"
@@ -248,7 +253,7 @@ function BatchNote({
         aria-disabled={batch.retrying || undefined}
         onClick={() => list.retry(batch.id)}
       >
-        {batch.retrying ? 'Retrying…' : 'Retry'}
+        {batch.retrying ? t('retrying') : t('retry')}
       </Button>
     </div>
   )
@@ -289,12 +294,13 @@ export function ProjectPickerPanel({
   onPick,
   rules,
   onDone,
-  oneOrgNote = 'Choose projects of one organization at a time.',
-  label = 'Search projects',
+  oneOrgNote,
+  label,
   autoFocus = true,
   fill = false,
   whenEmpty,
 }: ProjectPickerPanelProps) {
+  const t = useText('projects')
   const id = useId()
   // a sub-project's text sits 16 px past its project's, which follows the
   // project's arrow, a 44 px touch target on a phone
@@ -378,14 +384,14 @@ export function ProjectPickerPanel({
       ? listEnd(main, !browsing)
       : 'loading'
   const kidsEnd: ListEnd = kidsAnswered ? listEnd(kids, false) : 'loading'
-  const mainHeld = mainEnd === 'held' ? heldNote(main.answers[0], 'projects') : null
-  const kidsHeld = kidsEnd === 'held' ? heldNote(kids.answers[0], 'sub-projects') : null
+  const mainHeld = mainEnd === 'held' ? heldNote(main.answers[0], 'projects', t) : null
+  const kidsHeld = kidsEnd === 'held' ? heldNote(kids.answers[0], 'sub-projects', t) : null
 
   // the rows, fixed ones first, each sub-project of the expanded row under it
   const orgs = P.orgs
   const fixed: Entry[] = []
   if (rules.all === 'every') {
-    fixed.push({ kind: 'fixed', key: 'every', fixed: { kind: 'every' }, label: 'All projects' })
+    fixed.push({ kind: 'fixed', key: 'every', fixed: { kind: 'every' }, label: t('allProjects') })
   }
   if (rules.all === 'every' ? orgs.length > 1 : rules.all === 'org')
     for (const o of orgs)
@@ -393,7 +399,7 @@ export function ProjectPickerPanel({
         kind: 'fixed',
         key: `org:${o.id}`,
         fixed: { kind: 'org', org_id: o.id },
-        label: orgs.length > 1 ? `All projects in ${o.name}` : 'All projects',
+        label: orgs.length > 1 ? t('allProjectsIn', { name: o.name }) : t('allProjects'),
       })
   const mainShown = mainAnswered && mainEnd !== 'too_long'
   // an expanded row the shown list no longer holds, as after a narrowed
@@ -648,7 +654,7 @@ export function ProjectPickerPanel({
             tabIndex={-1}
             data-project-expand={row.id}
             aria-expanded={open}
-            aria-label={`${open ? 'Hide' : 'Show'} the sub-projects of ${row.name}`}
+            aria-label={t(open ? 'hidePickerChildren' : 'showPickerChildren', { name: row.name })}
             onMouseMove={() => setActive(null)}
             onClick={() => toggle(row)}
             className="size-6 shrink-0"
@@ -682,7 +688,9 @@ export function ProjectPickerPanel({
             {tagView(tag)}
           </span>
           {included && row.parent && (
-            <span className="shrink-0 text-xs text-text-3">Included in {row.parent.name}</span>
+            <span className="max-w-[50%] truncate text-xs text-text-3">
+              {t('includedIn', { name: row.parent.name })}
+            </span>
           )}
           {!included && org && (
             <span data-project-pick-org className="max-w-[40%] shrink truncate text-xs text-text-3">
@@ -732,11 +740,11 @@ export function ProjectPickerPanel({
           ref={searchBox}
           autoFocus={autoFocus}
           data-project-picker-search=""
-          aria-label={label}
+          aria-label={label ?? t('searchProjects')}
           aria-controls={`${id}-list`}
           aria-activedescendant={activeEntry ? domId(activeEntry.key) : undefined}
           value={text}
-          placeholder="Search projects…"
+          placeholder={t('searchProjectsPlaceholder')}
           onChange={(event) => searchFor(event.target.value)}
           onKeyDown={onKeyDown}
           className="h-control-sm min-w-0 flex-1 rounded-none border-none bg-transparent p-0 text-base shadow-none focus-visible:ring-0"
@@ -748,7 +756,7 @@ export function ProjectPickerPanel({
           data-project-picker-note={atMost ? 'most' : 'org'}
           className={cn('flex flex-wrap items-center gap-2 border-b', noteClass)}
         >
-          {atMost ? `You can choose up to ${most} projects.` : oneOrgNote}
+          {atMost ? t('projectLimit', { count: most }) : (oneOrgNote ?? t('oneOrganization'))}
           {otherOrg && (
             <Button
               type="button"
@@ -757,7 +765,7 @@ export function ProjectPickerPanel({
               className="h-control-sm text-sm"
               onClick={() => onPick(null)}
             >
-              Clear
+              {t('clear')}
             </Button>
           )}
         </div>
@@ -796,8 +804,8 @@ export function ProjectPickerPanel({
                         end={kidsEnd}
                         held={kidsHeld}
                         what="sub-projects"
-                        empty="No active sub-projects."
-                        none="No active sub-projects."
+                        empty={t('noActiveSubProjects')}
+                        none={t('noActiveSubProjects')}
                         onMore={() => {
                           if (kids.phase !== 'more') kids.more()
                         }}
@@ -815,8 +823,8 @@ export function ProjectPickerPanel({
           end={mainEnd}
           held={mainHeld}
           what="projects"
-          empty={browsing ? 'You have no active projects to choose.' : null}
-          none={`No projects match “${search.settled}”.`}
+          empty={browsing ? t('noActiveProjects') : null}
+          none={t('noProjectMatches', { search: search.settled })}
           onMore={() => {
             if (main.phase !== 'more') main.more()
           }}
@@ -859,6 +867,7 @@ export function ProjectPicker({
   modal = false,
   ...panel
 }: ProjectPickerProps) {
+  const t = useText('projects')
   const mobile = useMobile()
   const width = mobile ? Math.min(358, window.innerWidth - 32) : 360
   const orgName = (orgId: string) =>
@@ -882,7 +891,7 @@ export function ProjectPicker({
         <FieldTrigger
           ref={triggerRef}
           {...trigger}
-          aria-label={`${name}, ${text}`}
+          aria-label={t('fieldValue', { field: name, value: text })}
           data-project-picker-busy={busyLabel === null ? undefined : ''}
           className={cn('min-w-0 max-w-[260px] font-sans', className)}
         >
@@ -920,6 +929,7 @@ export function PickChips({
   hooks: ChipHooks
   className?: string
 }) {
+  const t = useText('projects')
   const [all, setAll] = useState(false)
   if (picked.length === 0) return null
   return (
@@ -935,7 +945,7 @@ export function PickChips({
             variant="ghost"
             size="icon"
             {...{ [hooks.chip]: p.id }}
-            aria-label={`Remove ${placeName(p)}`}
+            aria-label={t('removeProject', { name: placeName(p) })}
             className="size-6 shrink-0 rounded-pill"
             onClick={() => onRemove(p.id)}
           >
@@ -952,7 +962,7 @@ export function PickChips({
           aria-expanded={all}
           onClick={() => setAll((shown) => !shown)}
         >
-          {all ? 'Show fewer' : `Show all ${picked.length}`}
+          {all ? t('showFewer') : t('showAll', { count: picked.length })}
         </Button>
       )}
     </div>

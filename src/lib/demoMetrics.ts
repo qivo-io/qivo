@@ -1,9 +1,9 @@
 import type { DemoMetricsReport } from '../../convex/lib/demoMetricsReport'
+import { displayBytes } from './displayBytes'
 
 const DAY = 86_400_000
 // Match the storage units displayed by Convex's dashboard for this approximation.
 const KB = 1024
-const MB = KB ** 2
 const GB = KB ** 3
 export const DEMO_STORAGE_STALE_MS = 2 * 60 * 60 * 1000
 
@@ -189,8 +189,5 @@ export function estimateDemoMonthlyCost(report: DemoMetricsReport, settings: Dem
 }
 
 export function fmtDemoBytes(bytes: number): string {
-  if (bytes < KB) return `${Math.round(bytes)} B`
-  if (bytes < MB) return `${(bytes / KB).toFixed(1)} KB`
-  if (bytes < GB) return `${(bytes / MB).toFixed(1)} MB`
-  return `${(bytes / GB).toFixed(2)} GB`
+  return displayBytes(bytes, 1024)
 }

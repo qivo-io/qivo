@@ -8,7 +8,9 @@ import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { api } from '../../convex/_generated/api'
 import type { DemoMetricsResult } from '../../convex/lib/demoMetricsReport'
+import { currentLocale, messages } from '../i18n/text'
 import { convex } from '../lib/convex'
+import { AdminError } from './adminError'
 import { runAction, sendMutation } from './convex'
 
 // Admin responses normalize absent optional fields to null on the wire.
@@ -52,16 +54,22 @@ export type OrgUsageMonths = FunctionReturnType<typeof api.usage.orgMonths>
 export type OrgUsageMonth = OrgUsageMonths['months'][number]
 export type UsagePeople = FunctionReturnType<typeof api.usage.orgPeople>
 
-/* ConvexError.data = { code, message, reason? } (convex/lib/functions.ts) —
-   surface the server's sentence; anything else rethrows untouched. */
+const t = messages('adminShell')
+
 function mapError(e: unknown): never {
   if (e instanceof ConvexError) {
-    const data = e.data as { message?: string } | string
-    const message =
-      typeof data === 'object' && data !== null && typeof data.message === 'string'
-        ? data.message
-        : String(data)
-    throw new Error(message)
+    const data = e.data as { code?: string; reason?: string; message?: string } | string
+    if (typeof data === 'object' && data !== null) {
+      if (data.code === 'conflict') {
+        if (data.reason === 'row_out_of_date') throw new AdminError('rowOutOfDate')
+        if (data.reason === 'member_exists') throw new AdminError('memberExists')
+        if (data.reason === 'slug_taken') throw new AdminError('addressTaken')
+        if (data.reason === 'slug_reserved') throw new AdminError('reserved')
+        if (data.reason === 'slug_shape') throw new AdminError('slugShape')
+      }
+      if (typeof data.message === 'string') throw new Error(data.message)
+    }
+    throw new Error(String(data))
   }
   throw e
 }
@@ -183,21 +191,34 @@ export const createBreakGlassLogin = (orgId: string, email: string): Promise<Rec
   runAction(api.adminAuth.createBreakGlass, { org_id: orgId, email }).catch(mapError)
 
 export function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
+  const locale = currentLocale()
+  const size = (
+    value: number,
+    digits: number,
+    unit: 'bytes' | 'kilobytes' | 'megabytes' | 'gigabytes',
+  ) =>
+    t(unit, {
+      size: value.toLocaleString(locale, {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+        useGrouping: locale !== 'en',
+      }),
+    })
+  if (n < 1024) return size(n, 0, 'bytes')
+  if (n < 1024 ** 2) return size(n / 1024, 1, 'kilobytes')
+  if (n < 1024 ** 3) return size(n / 1024 ** 2, 1, 'megabytes')
+  return size(n / 1024 ** 3, 2, 'gigabytes')
 }
 
 export function fmtWhen(ts: string | null): string {
   if (!ts) return '—'
+  const locale = currentLocale()
   const d = new Date(ts)
   const days = (Date.now() - d.getTime()) / 86400000
-  if (days < 0)
-    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-  if (days < 1) return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-  if (days < 7) return `${Math.floor(days)}d ago`
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  if (days >= 0 && days < 1)
+    return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  if (days >= 1 && days < 7) return t('daysAgo', { count: Math.floor(days) })
+  return d.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 export const isBanned = (bannedUntil: string | null) =>

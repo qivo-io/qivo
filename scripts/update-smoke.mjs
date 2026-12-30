@@ -277,11 +277,13 @@ async function verifyLazyLoading() {
   // sub-project Electronics, which every layout shows, opens New task.
   await page.locator('aside').getByText('Electronics', { exact: true }).click()
   await page.locator('[data-status-add="todo"]').click()
-  const creation = page.getByRole('dialog', { name: 'New task', exact: true })
+  const creation = page.locator(
+    '[role="dialog"][data-modal-shell]:has([data-new-issue-subproject])',
+  )
   await creation.waitFor()
   assertChunkRequested('Modals', true)
   assertChunkRequested('IssueDetail', true)
-  await creation.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await creation.locator('button[data-modal-cancel]').click()
   await creation.waitFor({ state: 'detached' })
 
   const card = page.locator('[data-card]').first()
@@ -296,7 +298,7 @@ async function verifyLazyLoading() {
   await page.locator('[data-task-close]').click()
   await page.locator('[data-task-scrim]').waitFor({ state: 'detached' })
   await page.locator('[data-sidebar-search]').click()
-  await page.getByRole('combobox', { name: 'Search tasks and projects' }).waitFor()
+  await page.locator('[role="combobox"][data-palette-search]').waitFor()
   assertChunkRequested('Palette', true)
   await page.locator('[data-palette-close]').click()
   log(
@@ -310,7 +312,7 @@ async function verifyLazyLoading() {
   await page.goto(`${demo.base}/app/${demo.orgSlug}/inbox/tasks/${identity.ref}`, {
     waitUntil: 'domcontentloaded',
   })
-  const reply = page.getByRole('textbox', { name: 'Leave a comment', exact: true })
+  const reply = page.locator('[data-composer] [role="textbox"]')
   await reply.waitFor()
   const draft = `Unsaved lazy-loading reply ${STAMP}`
   await reply.fill(draft)
@@ -319,19 +321,14 @@ async function verifyLazyLoading() {
     window.__smokeLazyPlanner = window.PLANNER
   })
   await page.locator('[data-sidebar-search]').click()
-  const recovery = page.getByRole('dialog', { name: 'View unavailable', exact: true })
+  const recovery = page.getByRole('dialog').filter({ has: page.locator('[data-view-recovery]') })
   await recovery.waitFor()
   assertChunkRequested('Palette', true)
-  assert.equal(
-    await recovery.getByRole('button', { name: 'Reload', exact: true }).isDisabled(),
-    true,
-  )
+  assert.equal(await recovery.locator('[data-view-reload]').isDisabled(), true)
   // Radix hides the underlying Inbox from assistive technology while this
   // modal is open. Inspect its retained DOM without bypassing interaction guards.
   assert.equal(
-    await page
-      .locator('[data-composer] [role="textbox"][aria-label="Leave a comment"]')
-      .innerText(),
+    await page.locator('[data-composer] [role="textbox"]').innerText(),
     draft,
     'Failed search lost the task reply draft',
   )
@@ -341,10 +338,7 @@ async function verifyLazyLoading() {
   assert.equal(await reply.innerText(), draft, 'Closing recovery lost the task reply draft')
   assert.equal(await page.locator('[data-inbox]').isVisible(), true)
   assert.equal(await page.evaluate(() => window.PLANNER === window.__smokeLazyPlanner), true)
-  await page
-    .locator('[data-composer]')
-    .getByRole('button', { name: 'Discard changes', exact: true })
-    .click()
+  await page.locator('[data-composer] [data-editor-discard]').click()
   assert.equal((await reply.innerText()).trim(), '', 'The temporary reply was not discarded')
   for (const path of chunks('Palette')) blockedAssets.delete(path)
   log('Failed search preserves the Inbox task and reply, guards reload and contains Escape')
@@ -372,7 +366,7 @@ async function verifyLazyLoading() {
       page.waitForEvent('domcontentloaded'),
       name === 'common'
         ? page.keyboard.press('Enter')
-        : page.getByRole('button', { name: 'Try again', exact: true }).click(),
+        : page.locator('[data-workspace-retry]').click(),
     ])
     await page.locator('[data-card]').first().waitFor({ timeout: 30_000 })
     assert.equal(documentLoads, beforeRetry + 1, `Retry after ${name} failed must reload once`)
@@ -404,8 +398,8 @@ try {
   await page.locator('aside').getByText('Luma Sensor', { exact: true }).click()
   await page.locator('aside').getByText('Electronics', { exact: true }).click()
   await page.locator('[data-status-add="todo"]').click()
-  const newTask = page.getByRole('dialog', { name: 'New task', exact: true })
-  const title = newTask.getByRole('textbox', { name: 'Title', exact: true })
+  const newTask = page.locator('[role="dialog"][data-modal-shell]:has([data-new-issue-subproject])')
+  const title = newTask.locator('input[data-autofocus]')
   const draftTitle = `Unsaved update smoke ${STAMP}`
   await title.fill(draftTitle)
   await blurEditor()
@@ -465,7 +459,7 @@ try {
   assert.equal(await title.inputValue(), draftTitle, 'Hiding the notice dismissed the task draft')
   log('Hiding the notice preserves the draft and keeps its update queued')
 
-  await newTask.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await newTask.locator('button[data-modal-cancel]').click()
   await expectOneReload(initialLoads)
   const afterAutomatic = documentLoads
   await page.waitForTimeout(QUIET_PROOF_MS)
@@ -480,10 +474,10 @@ try {
 
   await page.locator('[data-card]').first().click()
   await page.locator('[data-task-scrim]').waitFor()
-  const description = page.getByRole('textbox', { name: 'Task description', exact: true })
-  const editDescription = page.getByRole('button', { name: 'Edit description', exact: true })
+  const description = page.locator('[data-task-description] [role="textbox"]')
+  const editDescription = page.locator('[data-task-edit-description]')
   await editDescription.click()
-  const reply = page.getByRole('textbox', { name: 'Leave a comment', exact: true })
+  const reply = page.locator('[data-composer] [role="textbox"]')
   await description.and(page.locator(':focus')).waitFor()
   const originalDescription = await description.innerText()
   const descriptionDraft = `Unsaved description ${STAMP}`
@@ -500,12 +494,7 @@ try {
 
   await hideButton.click()
   await notice.waitFor({ state: 'detached' })
-  await description
-    .locator(
-      'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " descfield ")]',
-    )
-    .getByRole('button', { name: 'Discard changes', exact: true })
-    .click()
+  await page.locator('[data-task-description] [data-editor-discard]').click()
   await blurEditor()
   await assertHeld(beforeDescriptionReload, 'Remaining reply draft', false)
   await editDescription.click()
@@ -513,10 +502,7 @@ try {
   assert.equal(await reply.innerText(), replyDraft, 'Discarding the description cleared the reply')
   log('Discarding one editor keeps the remaining reply protected')
 
-  await page
-    .locator('[data-composer]')
-    .getByRole('button', { name: 'Discard changes', exact: true })
-    .click()
+  await page.locator('[data-composer] [data-editor-discard]').click()
   await blurEditor()
   await expectOneReload(beforeDescriptionReload)
   assert.equal((await reply.innerText()).trim(), '', 'Discarded reply reappeared after reload')
@@ -530,10 +516,7 @@ try {
   const beforeChooser = documentLoads
   await publishVersion('chooser')
   const chooser = page.waitForEvent('filechooser')
-  await page
-    .locator('[data-section="attachments"]')
-    .getByRole('button', { name: 'browse', exact: true })
-    .click()
+  await page.locator('[data-section="attachments"] [data-attachment-browse]').click()
   await chooser
   await assertHeld(beforeChooser, 'Open file chooser')
   const chooserReload = expectOneReload(beforeChooser)
@@ -543,7 +526,7 @@ try {
 
   await page.locator('[data-task-close]').click()
   await page.locator('[data-task-scrim]').waitFor({ state: 'detached' })
-  await page.getByPlaceholder('Filter tasks…', { exact: true }).click()
+  await page.locator('[data-filter-tasks]').click()
   const beforeAway = documentLoads
   await publishVersion('away')
   await assertHeld(beforeAway, 'Focused filter field')

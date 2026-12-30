@@ -1,6 +1,6 @@
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import type { Id } from '../../convex/_generated/dataModel'
 import { plannerFixture, type Snapshot, underProgram } from './plannerFixture.setup'
 
@@ -66,7 +66,7 @@ describe('the pause while Qivo cannot save', () => {
   let status: typeof import('../lib/syncStatus')
   let snapshot: Snapshot
   let sent: Sent[]
-  let showToast: ReturnType<typeof vi.fn>
+  let showToast: Mock<NonNullable<Window['showToast']>>
   let storage: Map<string, string>
   let reload: ReturnType<typeof vi.fn>
   let probes: (() => void)[] = []
@@ -203,7 +203,9 @@ describe('the pause while Qivo cannot save', () => {
       return new Promise((resolve, reject) => sent.push({ name, args, resolve, reject }))
     })
   })
-  afterEach(() => {
+  afterEach(async () => {
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(undefined)
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     vi.useRealTimers()
@@ -235,7 +237,7 @@ describe('the pause while Qivo cannot save', () => {
     expect(windowTask().status).toBe('todo')
     expect(windowTask().subscribed).toBe(false)
     expect(P.inboxMarks.size).toBe(0)
-    expect(showToast).toHaveBeenCalledWith(store.OFFLINE_TEXT, 'error', { key: 'connection' })
+    expect(showToast).toHaveBeenCalledWith(store.OFFLINE_TEXT(), 'error', { key: 'connection' })
     expect(showToast).toHaveBeenCalledTimes(2)
     expect(notes()).toEqual([])
   })
@@ -262,6 +264,29 @@ describe('the pause while Qivo cannot save', () => {
     })
   })
 
+  it('keeps the original Inbox pause reason through a reconnect and a language change', async () => {
+    await boot()
+    const org = snapshot.orgs[0].id
+    network.query.mockResolvedValueOnce({ seats: [{ org_id: org, reach: 'many', before: 5 }] })
+    const action = store.P.markAllMessagesRead()
+    await settle()
+    expect(sentNames()).toEqual(['messages:markAllRead'])
+    await goOffline()
+    sent[0].resolve({ marked: 1, ids: ['message-a'], hasMore: true, before: 5 })
+    await action
+    const stop = showToast.mock.calls.find(
+      ([, , options]) => options?.key === 'inbox-bulk:read:pause',
+    )
+    expect(stop?.[0]).toContain('That action didn’t go through. Try again in a moment.')
+    status.syncStatus.setSocket(UP)
+    await answerProbe()
+    expect(store.P.savePause()).toBeNull()
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['zh-Hans']))
+    expect(stop?.[2]?.getText?.() ?? stop?.[0]).toContain('操作未成功。请稍后重试。')
+  })
+
   it('pauses after a write waits too long on a connected socket and ends when it settles', async () => {
     await boot()
     const { P } = store
@@ -270,7 +295,7 @@ describe('the pause while Qivo cannot save', () => {
     vi.advanceTimersByTime(status.SLOW_SAVE_MS)
     expect(P.savePause()).toEqual({ kind: 'slow', waiting: 1 })
     expect(await P.updateIssue(task.id, { priority: 'high' })).toBe(false)
-    expect(showToast).toHaveBeenCalledWith(store.SLOW_TEXT, 'error')
+    expect(showToast).toHaveBeenCalledWith(store.SLOW_TEXT(), 'error')
     sent[0].resolve(null)
     await settle()
     expect(P.savePause()).toBeNull()
@@ -301,8 +326,8 @@ describe('the pause while Qivo cannot save', () => {
     const stored = notes()
     expect(stored).toHaveLength(1)
     expect(JSON.parse(stored[0][1])).toEqual([
-      { task: 'QN-12', what: 'description', id: '1', at: expect.any(Number) },
-      { task: 'QN-12', what: 'comment', id: '2', at: expect.any(Number) },
+      { task: 'QN-12', what: ['fieldDescription'], id: '1', at: expect.any(Number) },
+      { task: 'QN-12', what: ['noteComment'], id: '2', at: expect.any(Number) },
     ])
     expect(stored[0][1]).not.toMatch(/Secret|Private/)
     sent[0].resolve(null)
@@ -318,18 +343,18 @@ describe('the pause while Qivo cannot save', () => {
     store.P.removeAttachment('file-a')
     await settle()
     expect(JSON.parse(notes()[0][1])).toEqual([
-      { task: 'QN-12', what: 'attachment removal', id: '3', at: expect.any(Number) },
+      { task: 'QN-12', what: ['noteRemoveAttachment'], id: '3', at: expect.any(Number) },
     ])
     // a new task has no key until the server numbers it
     void P.addIssue({ title: 'Fresh task', project: snapshot.projects[0].id })
     await settle()
-    expect(JSON.parse(notes()[0][1]).at(-1)).toMatchObject({ task: null, what: 'a new task' })
+    expect(JSON.parse(notes()[0][1]).at(-1)).toMatchObject({ task: null, what: ['newTask'] })
     // a star names no task and says what kind of change it is
     void P.setFavorite({ id: snapshot.projects[0].id, org_id: snapshot.orgs[0].id }, true)
     await settle()
     expect(JSON.parse(notes()[0][1]).at(-1)).toMatchObject({
       task: null,
-      what: 'a favorite change',
+      what: ['noteFavoriteChange'],
     })
   })
 
@@ -424,7 +449,7 @@ describe('the pause while Qivo cannot save', () => {
     await boot()
     await goOffline()
     expect(await store.P.revokeMcpToken('token-a')).toBe(false)
-    expect(showToast).toHaveBeenCalledWith(store.OFFLINE_TEXT, 'error', { key: 'connection' })
+    expect(showToast).toHaveBeenCalledWith(store.OFFLINE_TEXT(), 'error', { key: 'connection' })
     expect(sent).toEqual([])
   })
 
@@ -436,6 +461,22 @@ describe('the pause while Qivo cannot save', () => {
     await answerProbe()
     expect(store.P.savePause()).toBeNull()
     expect(showToast).toHaveBeenCalledWith('Back online.', 'success', { key: 'connection' })
+  })
+
+  it('separates the fields of an unconfirmed change in English and Chinese', async () => {
+    await boot()
+    void store.P.updateIssue(windowTask().id, {
+      status: 'progress',
+      assignee: snapshot.profiles[0].id,
+    })
+    await settle()
+    await boot()
+    await settle()
+    expect(store.P.unconfirmedReport()).toContain('QN-12 (status, assignee)')
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['zh-Hans']))
+    expect(store.P.unconfirmedReport()).toContain('状态和负责人')
   })
 
   it('tells the next start about a change no page heard back about, once', async () => {
@@ -450,6 +491,10 @@ describe('the pause while Qivo cannot save', () => {
     expect(store.P.unconfirmedReport()).toBe(
       'Qivo closed before it could confirm 1 change to QN-12 (description). Check the task.',
     )
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['de']))
+    expect(store.P.unconfirmedReport()).toContain('(Beschreibung)')
     expect(notes()).toEqual([])
     store.P.dismissUnconfirmedReport()
     await boot()

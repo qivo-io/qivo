@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { useText } from '@/i18n/text'
 import { useClosingWords } from '@/lib/closingWords'
 import {
   closeQuestion,
@@ -29,13 +30,29 @@ import { OUT_OF_USE } from '@/lib/viewHidden'
    has its state and the closeOrAsk every window's close goes through). */
 
 const SAVE_WORDS = {
-  save: { verb: 'Save', done: 'saved', busy: 'Saving…' },
-  send: { verb: 'Send', done: 'sent', busy: 'Sending…' },
-  confirm: { verb: 'Confirm', done: 'confirmed', busy: 'Confirming…' },
-}
+  save: {
+    question: 'saveQuestion',
+    pending: 'savePending',
+    several: 'saveSeveralPending',
+    busy: 'saving',
+  },
+  send: {
+    question: 'sendQuestion',
+    pending: 'sendPending',
+    several: 'sendSeveralPending',
+    busy: 'sending',
+  },
+  confirm: {
+    question: 'confirmQuestion',
+    pending: 'confirmPending',
+    several: 'confirmSeveralPending',
+    busy: 'confirming',
+  },
+} as const
 
 /** The one question about unsent text, mounted once at the root. */
 export function DiscardPrompt() {
+  const t = useText('modals')
   const ask = useSyncExternalStore(subscribe, currentQuestion)
   const saving = useSyncExternalStore(subscribe, questionSaving)
   // the last question's words, for its last render as it closes
@@ -53,14 +70,7 @@ export function DiscardPrompt() {
   const others = what.filter((name) => !ownNames.has(name))
   const named = others.length ? others : what
   const commentCount = shown?.commentCount ?? 0
-  const list = unsentList(
-    named.map((name, index) => {
-      const unsent = !saves && index === 0 ? 'unsent ' : ''
-      return name === 'comment' && commentCount > 1
-        ? `${commentCount} ${unsent}comments`
-        : `${unsent}${name}`
-    }),
-  )
+  const fields = unsentList(named, { commentCount, unsent: !saves })
   const several = named.length > 1 || commentCount > 1
   const plain = saves?.filter((save) => !save.question) ?? []
   const verb =
@@ -70,17 +80,13 @@ export function DiscardPrompt() {
         ? 'send'
         : 'save'
   const words = saves && SAVE_WORDS[verb]
-  const title = alone
-    ? alone.title
-    : words
-      ? `${words.verb} your ${list}?`
-      : `Discard your ${list}?`
+  const title = alone?.title ?? t(words ? words.question : 'discardQuestion', { fields })
   const plainBody = words
-    ? `${several ? 'They are' : 'It is'} not ${words.done} yet. If you discard ${several ? 'them' : 'it'}, Qivo keeps no copy.`
-    : `${several ? 'They were' : 'It was'} not sent, and Qivo keeps no copy.`
+    ? t(several ? words.several : words.pending)
+    : t(several ? 'discardSeveralPending' : 'discardPending')
   const body = alone
     ? alone.body
-    : [plainBody, ...own.map(({ question }) => question.among(words?.verb ?? null))].join(' ')
+    : [plainBody, ...own.map(({ question }) => question.among(words ? t(verb) : null))].join(' ')
   return (
     <AlertDialog
       open={!!ask}
@@ -92,7 +98,7 @@ export function DiscardPrompt() {
         data-discard-prompt
         // no fade-out: a fading question would still hold focus and Escape
         overlayClassName="z-[130] data-[state=closed]:!animate-none"
-        className="z-[131] data-[state=closed]:!animate-none"
+        className="z-[131] max-h-[92dvh] overflow-y-auto wrap-anywhere data-[state=closed]:!animate-none"
         onCloseAutoFocus={(event) => {
           // back to the text after Keep editing, Escape or a refused save
           const field = takeReturnField()
@@ -105,8 +111,8 @@ export function DiscardPrompt() {
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{body}</AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel data-discard-keep>{alone?.keep ?? 'Keep editing'}</AlertDialogCancel>
+        <AlertDialogFooter className="sm:flex-wrap">
+          <AlertDialogCancel data-discard-keep>{alone?.keep ?? t('keepEditing')}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             data-discard-confirm
@@ -115,7 +121,7 @@ export function DiscardPrompt() {
               if (ask) discardAndClose(ask)
             }}
           >
-            Discard
+            {t('discard')}
           </AlertDialogAction>
           {words && (
             // aria-disabled rather than disabled, so a pressed Save keeps focus
@@ -129,7 +135,7 @@ export function DiscardPrompt() {
                 if (ask) saveAndClose(ask)
               }}
             >
-              {saving ? words.busy : words.verb}
+              {t(saving ? words.busy : verb)}
             </Button>
           )}
         </AlertDialogFooter>

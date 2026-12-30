@@ -1,6 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { createInstance } from 'i18next'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { DEMO_FILE_BYTES, MIB } from '../../convex/lib/limits'
-import { assertDemoFileSize, attachmentTooLarge } from './demoMode'
+import { setAppI18n } from '../i18n/active'
+import { assertDemoFileSize, attachmentTooLarge, workspaceSignupUrl } from './demoMode'
+
+it('carries only the chosen demo language to signup and keeps the English URL', async () => {
+  const language = createInstance()
+  await language.init({ lng: 'en', resources: {} })
+  setAppI18n(language)
+  onTestFinished(() => setAppI18n(undefined))
+  expect(workspaceSignupUrl()).toBe('https://qivo.io/app#signup')
+  await language.changeLanguage('zh-Hant')
+  expect(workspaceSignupUrl()).toBe('https://qivo.io/app?lang=zh-Hant#signup')
+})
 
 describe('assertDemoFileSize', () => {
   it("refuses a file over the demo's limit with the backend's sentence, only on the demo", () => {

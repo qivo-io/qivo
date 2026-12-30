@@ -6,22 +6,46 @@ import type {
   BillingUsageFigures,
   StorageProjectRow,
 } from '../../convex/lib/billingTypes'
+import { currentLocale, messages } from '../i18n/text'
+import { displayBytes } from './displayBytes'
+
+const t = messages('helpers')
+const planner = messages('planner')
 
 export const BILLING_STATUS_LABELS: Record<BillingDetails['status'], string> = {
-  unconfigured: 'Not configured',
-  pending: 'Subscription required',
-  free: 'Free',
-  complimentary: 'Complimentary access',
-  active: 'Active',
-  trialing: 'Trial',
-  past_due: 'Payment overdue',
-  canceled: 'Canceled',
-  unpaid: 'Payment required',
-  paused: 'Paused',
+  get unconfigured() {
+    return t('billingUnconfigured')
+  },
+  get pending() {
+    return t('billingPending')
+  },
+  get free() {
+    return t('billingFree')
+  },
+  get complimentary() {
+    return t('billingComplimentary')
+  },
+  get active() {
+    return t('billingActive')
+  },
+  get trialing() {
+    return t('billingTrialing')
+  },
+  get past_due() {
+    return t('billingPastDue')
+  },
+  get canceled() {
+    return t('billingCanceled')
+  },
+  get unpaid() {
+    return t('billingUnpaid')
+  },
+  get paused() {
+    return t('billingPaused')
+  },
 }
 
-export const FREE_PLAN_TERMS =
-  'All current and future members, API calls and storage are free. No card or expiry date.'
+export const FREE_PLAN_TERMS = () => t('freePlanTerms')
 
 export function afterFree(
   billing: Pick<BillingDetails, 'status' | 'deletion' | 'complimentary_until'>,
@@ -35,8 +59,7 @@ export function afterFree(
 
 /** What Billing and the workspace's banner say after a finished checkout,
     until the subscription is active. */
-export const PAYMENT_WAITING =
-  'Waiting for payment confirmation. Your subscription will activate automatically.'
+export const PAYMENT_WAITING = () => t('paymentWaiting')
 
 export function billingError(cause: unknown): string {
   if (cause instanceof ConvexError) {
@@ -44,9 +67,7 @@ export function billingError(cause: unknown): string {
     if (typeof data === 'string') return data
     if (data && typeof data === 'object' && typeof data.message === 'string') return data.message
   }
-  return cause instanceof Error
-    ? cause.message
-    : 'Could not complete the billing request. Try again.'
+  return cause instanceof Error ? cause.message : t('billingFailed')
 }
 
 export function formatMoney(
@@ -55,12 +76,14 @@ export function formatMoney(
   digits?: Pick<Intl.NumberFormatOptions, 'minimumFractionDigits' | 'maximumFractionDigits'>,
 ): string {
   const usd = currency.toUpperCase() === 'USD'
-  const price = new Intl.NumberFormat(usd ? 'en-US' : undefined, {
+  const language = currentLocale()
+  const price = new Intl.NumberFormat(language, {
     style: 'currency',
     currency,
+    ...(usd && language !== 'en' && Number.isInteger(amount) ? { minimumFractionDigits: 0 } : {}),
     ...digits,
   }).format(amount)
-  return usd ? price.replace(/\.00$/, '') : price
+  return usd && language === 'en' ? price.replace(/\.00$/, '') : price
 }
 
 export function billingMoney(cents: number, currency: string): string {
@@ -68,32 +91,58 @@ export function billingMoney(cents: number, currency: string): string {
 }
 
 export function billingUserPrice(plan: Pick<BillingPlan, 'seat_price_cents' | 'currency'>): string {
-  return `${billingMoney(plan.seat_price_cents, plan.currency)} per user/month`
+  return t('userPrice', { price: billingMoney(plan.seat_price_cents, plan.currency) })
 }
 
 /** A short local date such as "1 Oct 2026". Pass `'UTC'` for dates that name
  * a UTC day, such as the bounds of a calendar-month usage period. */
 export function billingDate(value: string | number | null | undefined, timeZone?: string): string {
-  return value == null
-    ? '—'
-    : new Date(value).toLocaleDateString(undefined, {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        timeZone,
-      })
+  if (value == null) return '—'
+  return new Date(value).toLocaleDateString(currentLocale(), {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone,
+  })
 }
 
 export function deletionDeadline(deleteAfter: string): string {
-  const time = new Date(deleteAfter).toLocaleTimeString('en-GB', { timeZoneName: 'shortOffset' })
-  return `${billingDate(deleteAfter)} at ${time}`
+  const locale = currentLocale()
+  const time = new Date(deleteAfter).toLocaleTimeString(locale === 'en' ? 'en-GB' : locale, {
+    hourCycle: 'h23',
+    timeZoneName: 'shortOffset',
+  })
+  return t('deadline', { date: billingDate(deleteAfter), time })
+}
+
+export function readOnlyRefusal(data?: {
+  code?: string
+  state?: string
+  leave_only?: boolean
+  reason?: string
+  delete_after?: string
+}) {
+  if (
+    !data ||
+    currentLocale() === 'en' ||
+    (data.code !== 'forbidden' &&
+      data.state !== 'refused' &&
+      !(data.state === 'ok' && data.leave_only))
+  )
+    return null
+  if (data.reason === 'billing_required') return planner('billingRequired')
+  if (data.reason !== 'deletion_scheduled' || typeof data.delete_after !== 'string') return null
+  const at = Date.parse(data.delete_after)
+  if (!Number.isFinite(at)) return null
+  const deadline = t('deadline', {
+    date: billingDate(at, 'UTC'),
+    time: `${new Date(at).toISOString().slice(11, 19)} UTC`,
+  })
+  return t('deletionReadOnly', { deadline })
 }
 
 export function billingBytes(bytes: number): string {
-  if (bytes < 1_000) return `${bytes} B`
-  if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(1)} KB`
-  if (bytes < 1_000_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`
-  return `${(bytes / 1_000_000_000).toFixed(2)} GB`
+  return displayBytes(bytes, 1000)
 }
 
 /** What the storage lines read of Billing's usage figures about the paid
@@ -116,55 +165,58 @@ export function usageHints(
 ): { api: string; storage: string } {
   if (usage.period_kind === 'month')
     return {
-      api: 'API calls are not charged without a paid period.',
-      storage: 'Storage is not charged without a paid period.',
+      api: t('apiWithoutPeriod'),
+      storage: t('storageWithoutPeriod'),
     }
   // recordApiCall never charges an interval whose renewal is unconfirmed,
   // and the new period's storage is measured once the renewal is confirmed.
   if (usage.period_kind === 'pending')
     return {
-      api: 'API calls are not charged while the renewal awaits confirmation.',
-      storage: 'Storage for the new period is measured once the renewal is confirmed.',
+      api: t('apiPending'),
+      storage: t('storagePending'),
     }
   if (usage.waived) {
     // Usage is waived from the moment billing is off or access is granted,
     // which can come after a charge of the same period was recorded.
-    const recorded = (cents: number) =>
-      cents > 0 && currency !== undefined
-        ? ` Recorded earlier this period: ${billingMoney(cents, currency)}.`
-        : ''
     return {
-      api: `API usage is not charged at present.${recorded(usage.api_overage_cents)}`,
-      storage: `Storage is not charged at present.${recorded(usage.storage_overage_cents)}`,
+      api:
+        usage.api_overage_cents > 0 && currency !== undefined
+          ? t('apiWaivedRecorded', { charge: billingMoney(usage.api_overage_cents, currency) })
+          : t('apiWaived'),
+      storage:
+        usage.storage_overage_cents > 0 && currency !== undefined
+          ? t('storageWaivedRecorded', {
+              charge: billingMoney(usage.storage_overage_cents, currency),
+            })
+          : t('storageWaived'),
     }
   }
   if (currency === undefined)
     return {
-      api: 'API charges are not shown, because the plan has no price.',
-      storage: 'Storage charges are not shown, because the plan has no price.',
+      api: t('apiNoPrice'),
+      storage: t('storageNoPrice'),
     }
-  const api = `Extra API charges recorded this period: ${billingMoney(usage.api_overage_cents, currency)}. Added to the invoice at the end of this period.`
+  const api = t('apiCharge', { charge: billingMoney(usage.api_overage_cents, currency) })
   const charge = billingMoney(usage.storage_overage_cents, currency)
   if (usage.storage_basis !== 'daily')
     return {
       api,
-      storage: `Extra storage charge recorded this period: ${charge}, based on the storage measured for this period. Added to the invoice at the end of this period.`,
+      storage: t('storageCharge', { charge }),
     }
   const average = usage.storage_average
   if (!average?.final)
     return {
       api,
-      storage:
-        'Storage is charged on the average of this period’s daily measurements, which is recorded about a day before the period ends, or within two hours of its end at the latest. Added to the invoice at the end of this period.',
+      storage: t('storageDaily'),
     }
   if (average.bytes === null)
     return {
       api,
-      storage: 'No storage charge for this period, since no storage measurement was available.',
+      storage: t('storageNoCharge'),
     }
   return {
     api,
-    storage: `Extra storage charge recorded this period: ${charge}, based on this period’s average storage. Added to the invoice at the end of this period.`,
+    storage: t('storageAverageCharge', { charge }),
   }
 }
 
@@ -198,16 +250,15 @@ export const NAME_LIST = { most: 2000 }
 export const storageRowId = (row: StorageProjectRow) => `${row.project_id}:${row.num ?? ''}`
 
 /** What Billing's current storage counts, under its figure. */
-export const STORAGE_COUNTS =
-  'Task attachments and description images, files in Deleted items included until they are deleted for good. Profile pictures and backgrounds are part of the base price.'
+export const STORAGE_COUNTS = () => t('storageCounts')
 
 /** What Billing shows while the organization's stored-byte totals are
     being counted, in place of a figure, never 0. */
-export const STORAGE_COUNTING = 'Being counted. Check again later.'
+export const STORAGE_COUNTING = () => t('storageCounting')
 
 /** What Billing shows while the bucket's API calls are being counted
     (billing.usageFigures answers null), in place of a figure, never 0. */
-export const CALLS_COUNTING = 'Being counted. Check again later.'
+export const CALLS_COUNTING = () => t('callsCounting')
 
 /** How long after its period's start a sample still reads as measured at
     the start. A sample normally finishes within a second of the renewal. */
@@ -239,15 +290,12 @@ export function storageSampleLine(
   if (usage.period_kind !== 'paid' || status === 'trialing' || usage.storage_basis === 'daily')
     return null
   const bytes = usage.sampled_storage_bytes
-  if (bytes === null) return 'Not measured yet for this period.'
+  if (bytes === null) return t('notMeasured')
   const at = usage.sampled_storage_at
   return at === null || Date.parse(at) - Date.parse(usage.period_start) < SAMPLE_AT_START_MS
-    ? `${billingBytes(bytes)} measured at the start of this period.`
-    : `${billingBytes(bytes)} measured on ${billingDate(at)}.`
+    ? t('storageStart', { size: billingBytes(bytes) })
+    : t('storageDate', { size: billingBytes(bytes), date: billingDate(at) })
 }
-
-/* `n` days, in words. */
-const dayCount = (n: number) => `${n} day${n === 1 ? '' : 's'}`
 
 /* The sentence on a daily average's estimated days, those that copied the
    next measured day's reading and, at the cutoff, those that copied the
@@ -256,9 +304,13 @@ function estimatedDays(average: NonNullable<BillingUsageFigures['storage_average
   const { estimated, estimated_earlier: earlier } = average
   const next = estimated - earlier
   if (estimated === 0) return ''
-  if (earlier === 0) return ` ${estimated} of them estimated from the next measured day.`
-  if (next === 0) return ` ${estimated} of them estimated from the most recent measured day.`
-  return ` ${estimated} of them estimated, ${next} from the next measured day and ${earlier} from the most recent one.`
+  const estimate =
+    earlier === 0
+      ? t('estimateNext', { estimated })
+      : next === 0
+        ? t('estimatePrevious', { estimated })
+        : t('estimateBoth', { estimated, next, earlier })
+  return ['zh-Hans', 'zh-Hant', 'ja'].includes(currentLocale()) ? estimate : ` ${estimate}`
 }
 
 /** The line under current storage for a paid period charged on the
@@ -279,12 +331,12 @@ export function storageAverageLine(
   if (usage.period_kind !== 'paid' || status === 'trialing' || usage.storage_basis !== 'daily')
     return null
   const average = usage.storage_average
-  if (!average) return 'Not measured yet for this period.'
-  if (average.final)
-    return average.bytes === null
-      ? 'No storage measurement was available for this period.'
-      : `${billingBytes(average.bytes)} average over this period’s ${dayCount(average.days)}.${estimatedDays(average)}`
-  if (average.bytes === null) return 'Not measured yet for this period.'
-  const covered = average.measured + average.estimated
-  return `${billingBytes(average.bytes)} average so far, from ${covered} of this period’s ${dayCount(average.days)}.${estimatedDays(average)}`
+  if (!average) return t('notMeasured')
+  if (average.bytes === null) return t(average.final ? 'noMeasurement' : 'notMeasured')
+  const size = billingBytes(average.bytes)
+  const count = average.days
+  const line = average.final
+    ? t('averageFinal', { size, count })
+    : t('averageCurrent', { size, count, covered: average.measured + average.estimated })
+  return line + estimatedDays(average)
 }

@@ -59,6 +59,13 @@ crons.weekly(
   {},
 )
 
+crons.weekly(
+  'reap-orphan-preferences',
+  { dayOfWeek: 'sunday', hourUTC: 3, minuteUTC: 5 },
+  internal.preferences.reapOrphans,
+  {},
+)
+
 // Deletes expired attachment upload tickets and erases the files nothing
 // names that they hold, within an hour of their expiry. The empty arguments
 // start a run; each leg schedules the next (files.ts reapUploadTickets).

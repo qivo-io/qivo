@@ -4,26 +4,12 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { api } from '../../../convex/_generated/api'
 import { SettingsField } from '../../components/settingsPage'
+import { useText } from '../../i18n/text'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { useKeptLiveView } from '../../lib/liveView'
 import { P } from '../../store/planner'
 
 type Preferences = FunctionReturnType<typeof api.notifications.preferences>
-
-const reasons = [
-  ['mention', 'Mentions in comments and descriptions'],
-  ['assignment', 'Tasks assigned by others or handed back to you'],
-  ['own_agent_assignment', 'Tasks assigned to you by your agents'],
-  ['review', 'Ready for your review'],
-  ['comment', 'Comments from others on tasks you follow'],
-  ['own_agent_comment', 'Comments from your agents on tasks you follow'],
-  ['status', 'Status changes on tasks you follow'],
-  ['other', 'Other changes on tasks you follow'],
-] as const
-const channels = [
-  ['inbox', 'Inbox'],
-  ['email', 'Email'],
-] as const
 
 function PreferenceCheckbox({
   category,
@@ -38,6 +24,7 @@ function PreferenceCheckbox({
   enabled: boolean
   refreshing: boolean
 }) {
+  const t = useText('settings')
   const id = useId()
   const [pending, setPending] = useState<boolean | null>(null)
   const disabled = refreshing || (DEMO_MODE && channel === 'email')
@@ -45,7 +32,7 @@ function PreferenceCheckbox({
     if (disabled || pending !== null || on === enabled) return
     setPending(on)
     if (await P.setNotificationPreference({ channel, category, enabled: on }))
-      window.showToast?.('Notification preference saved.')
+      window.showToast?.(t('notificationSaved'))
     setPending(null)
   }
   return (
@@ -68,6 +55,21 @@ function PreferenceCheckbox({
 }
 
 export function NotificationPreferencesField({ linked }: { linked: boolean }) {
+  const t = useText('settings')
+  const reasons = [
+    ['mention', t('mentions')],
+    ['assignment', t('assigned')],
+    ['own_agent_assignment', t('agentAssigned')],
+    ['review', t('review')],
+    ['comment', t('comments')],
+    ['own_agent_comment', t('agentComments')],
+    ['status', t('status')],
+    ['other', t('otherChanges')],
+  ] as const
+  const channels = [
+    ['inbox', t('inbox')],
+    ['email', t('email')],
+  ] as const
   const view = useKeptLiveView<Preferences>(api.notifications.preferences, '{}')
   const preferences = view.value
   const table = useRef<HTMLTableElement>(null)
@@ -79,43 +81,43 @@ export function NotificationPreferencesField({ linked }: { linked: boolean }) {
   if (view.state === 'failed')
     return (
       <div role="alert" className="mb-6 space-y-2 text-sm">
-        <p className="text-danger">Notification preferences couldn't be loaded.</p>
+        <p className="text-danger">{t('notificationFailed')}</p>
         <Button type="button" onClick={view.retry}>
-          Try again
+          {t('tryAgain')}
         </Button>
       </div>
     )
   if (!preferences)
     return (
       <p role="status" className="mb-6 text-sm text-text-2">
-        Loading notification preferences…
+        {t('loadingNotifications')}
       </p>
     )
 
   const refreshing = view.state === 'refreshing'
   return (
     <SettingsField
-      label="Choose which updates to receive across all your organizations and devices."
+      label={t('chooseUpdates')}
       width={520}
-      hint={
-        DEMO_MODE
-          ? 'Email notifications are unavailable in the demo.'
-          : 'Qivo emails you five minutes after the latest update on a task. It groups updates and skips any you’ve read in your Inbox.'
-      }
+      hint={DEMO_MODE ? t('demoEmail') : t('emailHint')}
     >
       <table
         ref={table}
-        aria-label="Task notifications"
+        aria-label={t('taskNotifications')}
         aria-busy={refreshing}
         className="w-full table-fixed text-sm"
       >
         <thead>
           <tr className="text-text-2">
             <th scope="col" className="py-2 text-left font-normal">
-              Activity
+              {t('activity')}
             </th>
             {channels.map(([channel, label]) => (
-              <th key={channel} scope="col" className="w-14 text-center font-normal sm:w-20">
+              <th
+                key={channel}
+                scope="col"
+                className="w-14 wrap-anywhere text-center font-normal sm:w-20"
+              >
                 {label}
               </th>
             ))}
@@ -132,7 +134,7 @@ export function NotificationPreferencesField({ linked }: { linked: boolean }) {
                   <PreferenceCheckbox
                     category={category}
                     channel={channel}
-                    label={`${label} for ${reason}`}
+                    label={t('notificationLabel', { channel: label, reason })}
                     enabled={preferences[channel].includes(category)}
                     refreshing={refreshing}
                   />

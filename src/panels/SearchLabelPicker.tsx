@@ -10,6 +10,7 @@ import { FilterSearch } from '../components/FilterSearch'
 import { ChoiceEnd, PickerList } from '../components/pickerParts'
 import { escapeClearsFirst, LABEL_WORDS } from '../components/pickerWords'
 import { Icon, MenuDivider, MenuItem, Popover } from '../components/qivo'
+import { useText } from '../i18n/text'
 import { limitSentence } from '../lib/fieldLimits'
 import { restoreFocus } from '../lib/focusVisibility'
 import { useFocusAfterRender, useFocusWhenGone } from '../lib/focusWhenGone'
@@ -47,6 +48,7 @@ function LabelNotice({
   batch?: 'failed' | 'stuck'
   retry: (() => void) | null
 }) {
+  const t = useText('inbox')
   return (
     <div
       role="alert"
@@ -61,7 +63,7 @@ function LabelNotice({
         aria-disabled={!retry || undefined}
         onClick={retry ?? undefined}
       >
-        {retry ? 'Retry' : 'Loading…'}
+        {retry ? t('retry') : t('loading')}
       </Button>
     </div>
   )
@@ -80,6 +82,7 @@ function OrganizationLabels({
   field: RefObject<HTMLInputElement | null>
   restoreLostFocus: () => void
 }) {
+  const t = useText('inbox')
   const [start, setStart] = useState<string | null>(null)
   const group = useRef<HTMLDivElement>(null)
   const move = (cursor: string | null) => {
@@ -152,7 +155,7 @@ function OrganizationLabels({
         key={label.id}
         data-label-option={label.id}
         data-label-unavailable={label.unavailable ? true : undefined}
-        aria-label={label.unavailable ? `Remove unavailable label ${label.name}` : undefined}
+        aria-label={label.unavailable ? t('removeNamedLabel', { name: label.name }) : undefined}
         active={active}
         aria-pressed={active}
         onClick={() => {
@@ -165,12 +168,12 @@ function OrganizationLabels({
         {label.unavailable ? (
           <>
             <Icon name="close" size={14} />
-            <span className="text-sm text-text-2">Unavailable</span>
+            <span className="text-sm text-text-2">{t('unavailable')}</span>
           </>
         ) : label.stale ? (
           <>
             <Icon name="warning" size={14} />
-            <span className="shrink-0 text-sm text-text-2">Last known name</span>
+            <span className="shrink-0 text-sm text-text-2">{t('lastName')}</span>
           </>
         ) : (
           <LabelDot color={label.color} />
@@ -190,9 +193,7 @@ function OrganizationLabels({
         batch={batch.note}
         retry={batch.retrying ? null : () => list.retry(batch.id)}
       >
-        {batch.note === 'failed'
-          ? "Couldn't load these labels."
-          : 'Qivo could not check part of the list.'}
+        {batch.note === 'failed' ? t('labelLoadFailed') : t('labelCheckFailed')}
       </LabelNotice>,
     )
   }
@@ -201,20 +202,20 @@ function OrganizationLabels({
     <div ref={group}>
       {start && (
         <MenuItem data-palette-label-first onClick={() => move(null)}>
-          Back to start
+          {t('backStart')}
         </MenuItem>
       )}
       {items}
       {next ? (
         <MenuItem data-palette-label-next onClick={() => move(next)}>
-          Next
+          {t('next')}
         </MenuItem>
       ) : (
         <ChoiceEnd
           end={end}
           list={{ ...list, answers: [], failure: null }}
           tooLong={false}
-          words={start ? { ...LABEL_WORDS, empty: 'No more labels.' } : LABEL_WORDS}
+          words={start ? { ...LABEL_WORDS, empty: t('noMoreLabels') } : LABEL_WORDS}
           menu={false}
           choosable={rows.length}
           onMore={more}
@@ -231,6 +232,7 @@ function LabelMenu({
   retry,
   showRefreshNotice,
 }: LabelMenuProps & { showRefreshNotice: boolean }) {
+  const t = useText('inbox')
   const [text, setText] = useState('')
   const { typed, settled, tooLong } = useSettledSearch(text, LIMITS.search)
   const field = useRef<HTMLInputElement>(null)
@@ -249,7 +251,7 @@ function LabelMenu({
     : orgs.length === 0
       ? LABEL_WORDS.held(undefined)
       : typed !== settled
-        ? 'Loading…'
+        ? t('loading')
         : null
   return (
     <div
@@ -264,8 +266,8 @@ function LabelMenu({
           limited
           ref={field}
           data-palette-label-search
-          aria-label="Search labels"
-          placeholder="Search labels…"
+          aria-label={t('searchLabels')}
+          placeholder={t('searchLabelsPlaceholder')}
           value={text}
           onValue={setText}
           className="h-control-sm border-none bg-transparent"
@@ -278,26 +280,24 @@ function LabelMenu({
           aria-pressed={all}
           onClick={() => onChange([])}
         >
-          All labels
+          {t('allLabels')}
         </MenuItem>
         <MenuDivider />
-        {showRefreshNotice && (
-          <LabelNotice retry={retry}>Couldn't refresh selected labels.</LabelNotice>
-        )}
+        {showRefreshNotice && <LabelNotice retry={retry}>{t('labelRefreshFailed')}</LabelNotice>}
         {lost.map((label, index) => {
-          const number = lost.length > 1 ? ` ${index + 1}` : ''
+          const number = lost.length > 1 ? index + 1 : null
           return (
             <MenuItem
               key={label.id}
               data-label-option={label.id}
               data-label-unavailable
-              aria-label={`Remove unavailable label${number}`}
+              aria-label={number ? t('removeNumberedLabel', { number }) : t('removeLabel')}
               active
               aria-pressed
               onClick={() => onChange(selected.filter((item) => item.id !== label.id))}
             >
               <Icon name="close" size={14} />
-              Unavailable label{number}
+              {number ? t('numberedLabel', { number }) : t('labelUnavailable')}
             </MenuItem>
           )
         })}
@@ -328,24 +328,27 @@ function LabelMenu({
 }
 
 export function SearchLabelPicker({ disabled, ...props }: LabelMenuProps & { disabled: boolean }) {
+  const t = useText('inbox')
   const mobile = useMobile()
   const { selected } = props
   const unavailable = selected.filter((label) => label.unavailable).length
   const stale = props.retry !== null || selected.some((label) => label.stale)
   const text =
     selected.length > 1
-      ? `${selected.length} labels${unavailable ? `, ${unavailable} unavailable` : ''}`
+      ? unavailable
+        ? t('someUnavailable', { total: selected.length, count: unavailable })
+        : t('selectedLabels', { count: selected.length })
       : unavailable
-        ? 'Unavailable label'
+        ? t('labelUnavailable')
         : stale
-          ? '1 label'
-          : (selected[0]?.name ?? 'All labels')
+          ? t('selectedLabels', { count: 1 })
+          : (selected[0]?.name ?? t('allLabels'))
   return (
     <Popover
       picker
       backLayer
       modal
-      label="Labels"
+      label={t('labels')}
       width={mobile ? Math.min(358, window.innerWidth - 32) : 360}
       collisionPadding={16}
       onEscapeKeyDown={escapeClearsFirst('data-palette-label-search')}
@@ -353,7 +356,7 @@ export function SearchLabelPicker({ disabled, ...props }: LabelMenuProps & { dis
         <FieldTrigger
           data-palette-labels
           disabled={disabled}
-          aria-label={`Labels, ${text}${stale ? ', names may be out of date' : ''}`}
+          aria-label={t(stale ? 'staleLabels' : 'labelsSummary', { text })}
           className="h-control-sm min-w-0 max-w-[180px] font-sans"
         >
           {stale && <Icon name="warning" size={14} />}

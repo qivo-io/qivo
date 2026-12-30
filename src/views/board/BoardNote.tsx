@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { LIMITS } from '../../../convex/lib/limits'
 import { EmptyState } from '../../components/qivo'
 import { ViewNote } from '../../components/ViewNote'
+import { useCurrentLocale, useText } from '../../i18n/text'
 import { limitSentence } from '../../lib/fieldLimits'
 import { byNameOrder } from '../../lib/pagedList'
 import { P, type ScopeInfo } from '../../store/planner'
@@ -34,6 +35,8 @@ export function BoardNote({
   actions: Actions
   variant: BoardVariant
 }) {
+  const t = useText('board')
+  const locale = useCurrentLocale()
   const phone = variant === 'phone'
   // a project's Board, by the way each face opens one
   const open = (id: string) => (phone ? actions.openProject(id) : actions.setScope(id))
@@ -41,19 +44,17 @@ export function BoardNote({
   const narrowing = () => {
     if (info.mine)
       return {
-        hint: phone
-          ? 'Narrow your filters, such as Focus, Priority or Stale, or open a project.'
-          : 'Narrow your filters, such as Focus, Priority, Stale or the text filter, or open a project.',
+        hint: phone ? t('narrowMinePhone') : t('narrowMine'),
       }
     if (info.isMeta) {
       // the answer's sub-projects the project cache names, in the sidebar's
       // order, as the Roadmap's and Team sync's notes list them
       return {
-        hint: 'Choose a sub-project or narrow your filters.',
+        hint: t('narrowProject'),
         projects: view.groups.flatMap((g) => (g.proj ? [g.proj] : [])).sort(byNameOrder),
       }
     }
-    return { hint: 'Narrow your filters.' }
+    return { hint: t('narrow') }
   }
   switch (view.state) {
     case 'over_ceiling': {
@@ -80,13 +81,13 @@ export function BoardNote({
           hooks="board"
           phone={phone}
           icon="filter"
-          title="This selection could not be loaded within the Board's limits."
-          hint={sub ? 'Narrow your filters, or find its tasks with Search.' : hint}
+          title={t('overBudget')}
+          hint={sub ? t('narrowOrSearch') : hint}
           projects={projects}
           onProject={open}
           action={
             sub
-              ? { label: 'Search this sub-project', onClick: () => actions.openPalette(info.id) }
+              ? { label: t('searchSubproject'), onClick: () => actions.openPalette(info.id) }
               : undefined
           }
         />
@@ -98,11 +99,13 @@ export function BoardNote({
           hooks="board"
           phone={phone}
           icon="eyeOff"
-          title="This Board is not available"
+          title={t('unavailable')}
           hint={
             view.answer?.state === 'unavailable' && view.answer.message
-              ? view.answer.message
-              : 'Qivo cannot show this project here. Choose another project.'
+              ? locale !== 'en' && view.answer.reason === 'access_unchecked'
+                ? t('accessUnchecked')
+                : view.answer.message
+              : t('chooseAnother')
           }
         />
       )
@@ -112,9 +115,9 @@ export function BoardNote({
           hooks="board"
           phone={phone}
           icon="alert"
-          title="The Board could not be loaded"
-          hint="Try again asks the server for this Board once more."
-          action={{ label: 'Try again', onClick: view.retry }}
+          title={t('loadFailed')}
+          hint={t('retryHint')}
+          action={{ label: t('tryAgain'), onClick: view.retry }}
         />
       )
     case 'search_limit':
@@ -124,7 +127,7 @@ export function BoardNote({
           phone={phone}
           icon="search"
           title={limitSentence(LIMITS.search)}
-          hint="The Board shows tasks again once the text filter is short enough."
+          hint={t('shortenFilter')}
         />
       )
     case 'loading':
@@ -135,8 +138,8 @@ export function BoardNote({
           hooks="board"
           phone={phone}
           icon="board"
-          title="Loading tasks…"
-          hint="Qivo is checking which tasks this Board shows."
+          title={t('loadingTasks')}
+          hint={t('checkingTasks')}
         />
       )
     default:
@@ -157,7 +160,8 @@ export function NoSubProjectsNote({
   actions: Actions
   variant: BoardVariant
 }) {
-  const label = P.canManageOwnProjectAccess(info.id) ? 'New sub-project' : undefined
+  const t = useText('board')
+  const label = P.canManageOwnProjectAccess(info.id) ? t('newSubproject') : undefined
   const onAction = () => actions.newProject({ parent: info.id })
   if (variant === 'phone')
     return (
@@ -165,16 +169,16 @@ export function NoSubProjectsNote({
         hooks="board"
         phone
         icon="layers"
-        title="No sub-projects yet"
-        hint="Tasks live in sub-projects."
+        title={t('noSubprojects')}
+        hint={t('tasksInSubprojects')}
         action={label ? { label, onClick: onAction } : undefined}
       />
     )
   return (
     <EmptyState
       icon="layers"
-      title="No sub-projects yet"
-      hint="Tasks live in sub-projects."
+      title={t('noSubprojects')}
+      hint={t('tasksInSubprojects')}
       actionLabel={label}
       onAction={onAction}
     />
@@ -188,20 +192,16 @@ export function NoSubProjectsNote({
     asks only for the Board's answer, and the note says so rather than
     promise the tasks. */
 export function IncompleteNote({ onRetry }: { onRetry: () => void }) {
+  const t = useText('board')
   return (
     <div
       data-board-incomplete
       className="board-empty-note flex flex-col items-center gap-1.5 px-4 py-[26px] text-center"
     >
-      <span className="text-base text-text-3">
-        Some tasks of this Board have not reached this window.
-      </span>
-      <span className="text-sm text-text-3">
-        Try again asks the server for this Board once more. If the tasks still do not show, reload
-        the page.
-      </span>
+      <span className="text-base text-text-3">{t('incomplete')}</span>
+      <span className="text-sm text-text-3">{t('reloadHint')}</span>
       <Button type="button" onClick={onRetry}>
-        Try again
+        {t('tryAgain')}
       </Button>
     </div>
   )

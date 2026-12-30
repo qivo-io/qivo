@@ -16,8 +16,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { useFocusAfterRender } from '@/lib/focusWhenGone'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
+import { FREE_PLAN_ID } from '../../../convex/lib/billingAccess'
 import {
   createBreakGlassLogin,
   fmtBytes,
@@ -40,12 +42,22 @@ import {
   LinkReveal,
   Loading,
 } from '../ui'
+import { usePlanLabels } from '../usePlanLabels'
 
 /* The organization whose page is open. A just-created organization may not
    be in the list yet, and then its size is unknown. */
 type OpenOrg = Pick<OrgRow, 'id' | 'name' | 'created_at'> & { approx_bytes: number | null }
 
+const customPlanPrefix = 'plan:'
+
+function planKey(org: OrgRow) {
+  if (org.is_free) return FREE_PLAN_ID
+  return org.plan ? customPlanPrefix + org.plan : null
+}
+
 export function Orgs() {
+  const t = useText('adminOrgs')
+  const locale = useCurrentLocale()
   const [orgs, setOrgs] = useState<OrgRow[] | null>(null)
   const [openOrg, setOpenOrg] = useState<OpenOrg | null>(null)
   const [error, setError] = useState('')
@@ -57,6 +69,12 @@ export function Orgs() {
   const [creating, setCreating] = useState(false)
   const searchInput = useRef<HTMLInputElement>(null)
   const focusAfterRender = useFocusAfterRender()
+  const plans = [...new Set((orgs ?? []).map(planKey).filter((key) => key !== null))]
+  const labels = usePlanLabels(
+    [...plans, plan]
+      .filter((key) => key.startsWith(customPlanPrefix))
+      .map((key) => key.slice(customPlanPrefix.length)),
+  )
 
   useEffect(() => {
     let active = true
@@ -101,9 +119,13 @@ export function Orgs() {
     return (
       <OrgDetailView
         org={openOrg}
-        onAssigned={(name) =>
+        onAssigned={(name, free) =>
           setOrgs((rows) =>
-            rows ? rows.map((row) => (row.id === openOrg.id ? { ...row, plan: name } : row)) : null,
+            rows
+              ? rows.map((row) =>
+                  row.id === openOrg.id ? { ...row, plan: name, is_free: free } : row,
+                )
+              : null,
           )
         }
         onBack={() => {
@@ -115,15 +137,21 @@ export function Orgs() {
       />
     )
 
-  const plans = [
-    ...new Set((orgs ?? []).map((org) => org.plan).filter((value): value is string => !!value)),
-  ].sort()
+  function planLabel(key: string) {
+    return key === FREE_PLAN_ID ? labels.free : labels.paid(key.slice(customPlanPrefix.length))
+  }
+
+  function orgPlan(org: OrgRow) {
+    return org.is_free ? labels.free : org.plan && labels.paid(org.plan)
+  }
+
+  plans.sort((a, b) => planLabel(a).localeCompare(planLabel(b), locale))
   const visible = (orgs ?? [])
-    .filter((org) => plan === 'all' || org.plan === plan)
+    .filter((org) => plan === 'all' || planKey(org) === plan)
     .filter(
       (org) =>
         !search.trim() ||
-        `${org.name} ${org.plan ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()),
+        `${org.name} ${orgPlan(org) ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()),
     )
     .sort((a, b) => {
       if (sort === 'recent') return (b.last_activity ?? '').localeCompare(a.last_activity ?? '')
@@ -139,13 +167,13 @@ export function Orgs() {
   return (
     <div className="min-w-0 space-y-6">
       <AdminPageHeader
-        title="Organizations"
-        description="Review workspace health, membership and billing one organization at a time."
+        title={t('orgs')}
+        description={t('orgsIntro')}
         actions={
           <>
             <Button type="button" variant="primary" onClick={() => setCreating(true)}>
               <Plus />
-              New organization
+              {t('newOrg')}
             </Button>
             <AdminRefresh loading={loading} onClick={() => setAttempt((value) => value + 1)} />
           </>
@@ -159,35 +187,37 @@ export function Orgs() {
           ref={searchInput}
           value={search}
           onValue={setSearch}
-          placeholder="Search organizations…"
-          aria-label="Search organizations"
+          placeholder={t('orgsPlaceholder')}
+          aria-label={t('orgsSearch')}
           className="min-w-0 flex-1 basis-72"
         />
         <NativeSelect
-          aria-label="Filter organizations by plan"
+          aria-label={t('orgsPlan')}
           value={plan}
           onChange={(event) => setPlan(event.target.value)}
         >
-          <option value="all">All plans</option>
-          {plan !== 'all' && !plans.includes(plan) && <option value={plan}>{plan}</option>}
+          <option value="all">{t('allPlans')}</option>
+          {plan !== 'all' && !plans.includes(plan) && (
+            <option value={plan}>{planLabel(plan)}</option>
+          )}
           {plans.map((value) => (
             <option key={value} value={value}>
-              {value}
+              {planLabel(value)}
             </option>
           ))}
         </NativeSelect>
         <NativeSelect
-          aria-label="Sort organizations"
+          aria-label={t('orgsSort')}
           value={sort}
           onChange={(event) => setSort(event.target.value)}
         >
-          <option value="name">Name A–Z</option>
-          <option value="members">Most members</option>
-          <option value="recent">Recent activity</option>
+          <option value="name">{t('sortName')}</option>
+          <option value="members">{t('sortMembers')}</option>
+          <option value="recent">{t('sortActivity')}</option>
         </NativeSelect>
         {hasFilters && (
           <Button type="button" variant="ghost" onClick={clearFilters}>
-            Clear filters
+            {t('clearFilters')}
           </Button>
         )}
       </AdminToolbar>
@@ -198,21 +228,18 @@ export function Orgs() {
         orgs && (
           <>
             <p role="status" className="text-sm text-text-2">
-              {visible.length.toLocaleString()} organization{visible.length === 1 ? '' : 's'}
-              {hasFilters ? ' matching your filters' : ''}
+              {hasFilters
+                ? t('matchingOrgs', { count: visible.length })
+                : t('orgCount', { count: visible.length })}
             </p>
             {visible.length === 0 ? (
               <AdminEmptyState
-                title={hasFilters ? 'No matching organizations' : 'No organizations yet'}
-                description={
-                  hasFilters
-                    ? 'Try another search or clear the plan filter.'
-                    : 'Create one with New organization.'
-                }
+                title={hasFilters ? t('noMatchingOrgs') : t('noOrgs')}
+                description={hasFilters ? t('orgsHint') : t('orgsEmpty')}
                 action={
                   hasFilters ? (
                     <Button type="button" variant="outline" onClick={clearFilters}>
-                      Clear filters
+                      {t('clearFilters')}
                     </Button>
                   ) : undefined
                 }
@@ -222,15 +249,15 @@ export function Orgs() {
                 <Table className="min-w-[1080px]">
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Plan</TableHead>
-                      <TableHead>Members</TableHead>
-                      <TableHead>Guests</TableHead>
-                      <TableHead>Teams</TableHead>
-                      <TableHead>Projects</TableHead>
-                      <TableHead>Tasks</TableHead>
-                      <TableHead>Data</TableHead>
-                      <TableHead>Last activity</TableHead>
+                      <TableHead>{t('orgNameColumn')}</TableHead>
+                      <TableHead>{t('plan')}</TableHead>
+                      <TableHead data-org-column="members">{t('members')}</TableHead>
+                      <TableHead data-org-column="guests">{t('guests')}</TableHead>
+                      <TableHead>{t('teams')}</TableHead>
+                      <TableHead>{t('projects')}</TableHead>
+                      <TableHead data-org-column="tasks">{t('tasks')}</TableHead>
+                      <TableHead>{t('data')}</TableHead>
+                      <TableHead>{t('lastActivity')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -252,16 +279,18 @@ export function Orgs() {
                           </Button>
                         </TableCell>
                         <TableCell>
-                          {org.plan ?? <span className="text-text-2">No plan</span>}
+                          {orgPlan(org) ?? <span className="text-text-2">{t('noPlan')}</span>}
                         </TableCell>
                         <TableCell>
-                          {org.member_count}{' '}
-                          <span className="text-text-2">({org.login_count} logins)</span>
+                          {org.member_count.toLocaleString(locale)}{' '}
+                          <span className="text-text-2">
+                            {t('logins', { count: org.login_count })}
+                          </span>
                         </TableCell>
-                        <TableCell>{org.guest_count || 0}</TableCell>
-                        <TableCell>{org.team_count}</TableCell>
-                        <TableCell>{org.project_count}</TableCell>
-                        <TableCell>{org.issue_count}</TableCell>
+                        <TableCell>{(org.guest_count || 0).toLocaleString(locale)}</TableCell>
+                        <TableCell>{org.team_count.toLocaleString(locale)}</TableCell>
+                        <TableCell>{org.project_count.toLocaleString(locale)}</TableCell>
+                        <TableCell>{org.issue_count.toLocaleString(locale)}</TableCell>
                         <TableCell className="text-sm">{fmtBytes(org.approx_bytes)}</TableCell>
                         <TableCell className="text-xs text-text-2">
                           {fmtWhen(org.last_activity)}
@@ -286,20 +315,21 @@ function OrgDetailView({
 }: {
   org: OpenOrg
   onBack: () => void
-  onAssigned: (name: string) => void
+  onAssigned: (name: string, free: boolean) => void
 }) {
+  const t = useText('adminOrgs')
   const [detail, setDetail] = useState<OrgDetail | null>(null)
   const [error, setError] = useState('')
   const bgInput = useRef<HTMLInputElement>(null)
   const links = useRecoveryLink(bgInput)
-  const [peopleError, setPeopleError] = useState('')
+  const [peopleError, setPeopleError] = useState<Error | null>(null)
   const [bgEmail, setBgEmail] = useState('')
   const [bgBusy, setBgBusy] = useState(false)
   /* What became of the last break-glass request, shown beside its form
      whatever recovery request is newer: its failure, or the account it made
      when a newer request's link took the display. */
   const [bgOutcome, setBgOutcome] = useState<
-    { failed: string } | { made: string; shown: boolean } | null
+    { failed: Error } | { made: string; shown: boolean } | null
   >(null)
   /* Counts the reloads, so the billing card recounts seats after people
      are invited, cancelled or added for break-glass access. */
@@ -335,7 +365,7 @@ function OrgDetailView({
     const releaseUpdateBlock = beginUpdateBlock()
     setBgBusy(true)
     setError('')
-    setPeopleError('')
+    setPeopleError(null)
     setBgOutcome(null)
     const request = links.begin(bgInput.current)
     createBreakGlassLogin(org.id, bgEmail.trim())
@@ -344,7 +374,7 @@ function OrgDetailView({
         setBgEmail('')
         refresh()
       })
-      .catch((err: Error) => setBgOutcome({ failed: err.message }))
+      .catch((err: Error) => setBgOutcome({ failed: err }))
       .finally(() => {
         setBgBusy(false)
         releaseUpdateBlock()
@@ -358,12 +388,12 @@ function OrgDetailView({
         headingRef={heading}
         description={
           org.approx_bytes === null
-            ? `Created ${fmtWhen(org.created_at)}`
-            : `Created ${fmtWhen(org.created_at)}, ~${fmtBytes(org.approx_bytes)} of data`
+            ? t('created', { when: fmtWhen(org.created_at) })
+            : t('createdData', { when: fmtWhen(org.created_at), size: fmtBytes(org.approx_bytes) })
         }
         actions={
           <Button type="button" variant="ghost" onClick={onBack}>
-            ← All organizations
+            {t('allOrgs')}
           </Button>
         }
       />
@@ -374,7 +404,7 @@ function OrgDetailView({
           <div className="space-y-2" role="alert">
             <ErrorNote message={error} />
             <Button type="button" variant="outline" onClick={refresh}>
-              Retry loading organization
+              {t('retryOrg')}
             </Button>
           </div>
         ) : (
@@ -399,52 +429,48 @@ function OrgDetailView({
           />
           <div className="grid grid-cols-1 items-start lg:grid-cols-2 gap-6">
             <Card className="gap-0 p-5 shadow-card">
-              <div className="mb-2 text-md font-semibold">Teams</div>
+              <div className="mb-2 text-md font-semibold">{t('teams')}</div>
               {detail.teams.length === 0 ? (
-                <AdminEmptyState
-                  title="No teams yet"
-                  description="Teams created in this organization will appear here."
-                />
+                <AdminEmptyState title={t('noTeams')} description={t('teamsEmpty')} />
               ) : (
                 detail.teams.map((w) => (
                   <div key={w.id} className="flex justify-between py-2 text-base">
                     <span>{w.name}</span>
                     <span className="text-text-2">
-                      {w.member_count} member{w.member_count === 1 ? '' : 's'}, {w.project_count}{' '}
-                      project{w.project_count === 1 ? '' : 's'}
+                      {t('teamTotals', {
+                        members: t('memberCount', { count: w.member_count }),
+                        projects: t('projectCount', { count: w.project_count }),
+                      })}
                     </span>
                   </div>
                 ))
               )}
             </Card>
             <Card className="gap-0 p-5 shadow-card">
-              <div className="mb-2 text-md font-semibold">Break-glass access</div>
-              <div className="mb-2 text-sm leading-normal text-text-2">
-                Creates an organization admin account for lockout recovery. Share its one-time link
-                securely with the customer, then have them remove the account after recovery.
-              </div>
-              <form onSubmit={createBreakGlass} className="flex flex-wrap gap-2">
+              <div className="mb-2 text-md font-semibold">{t('emergency')}</div>
+              <div className="mb-2 text-sm leading-normal text-text-2">{t('emergencyInfo')}</div>
+              <form data-break-glass onSubmit={createBreakGlass} className="flex flex-wrap gap-2">
                 <Input
                   ref={bgInput}
                   value={bgEmail}
                   onChange={(e) => setBgEmail(e.target.value)}
                   type="email"
-                  placeholder="Email address"
-                  aria-label="Break-glass account email"
+                  placeholder={t('emailAddress')}
+                  aria-label={t('emergencyEmail')}
                   className="min-w-0 flex-1 basis-40 bg-surface-2"
                 />
                 <Button variant="primary" type="submit" disabled={bgBusy || !bgEmail.trim()}>
-                  {bgBusy ? 'Creating…' : 'Create'}
+                  {bgBusy ? t('creating') : t('create')}
                 </Button>
               </form>
               {bgOutcome && 'failed' in bgOutcome && (
                 <p role="alert" className="mt-2 text-sm text-danger">
-                  {bgOutcome.failed}
+                  {bgOutcome.failed.message}
                 </p>
               )}
               {bgOutcome && 'made' in bgOutcome && !bgOutcome.shown && (
                 <p role="status" className="mt-2 text-sm text-text-2">
-                  Created {bgOutcome.made}. Get its link with Recovery link on its row.
+                  {t('createdAccount', { email: bgOutcome.made })}
                 </p>
               )}
             </Card>

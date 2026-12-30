@@ -11,6 +11,7 @@ import type { ReactNode, Ref } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../convex/lib/limits'
+import { useText } from '../i18n/text'
 import { limitSentence } from '../lib/fieldLimits'
 import type { PagedPages, PageEnd } from '../lib/pagedList'
 import type { MoveFocus } from './pageMoves'
@@ -62,6 +63,7 @@ export function PageFold<A>({
   focus: MoveFocus
   retryRef?: Ref<HTMLButtonElement>
 }) {
+  const t = useText('ui')
   const running = page.moving
   const button = (to: 'next' | 'previous') => (
     <Button
@@ -74,7 +76,7 @@ export function PageFold<A>({
       aria-disabled={running !== null || undefined}
       onClick={() => running === null && focus.move(to)}
     >
-      {running === to ? 'Loading…' : to === 'next' ? 'Next' : 'Previous'}
+      {running === to ? t('loading') : t(to)}
     </Button>
   )
   const retry = (
@@ -87,7 +89,7 @@ export function PageFold<A>({
       data-page-retry=""
       onClick={focus.retry}
     >
-      {end === 'failed' && page.failedMove === null ? 'Try again' : 'Retry'}
+      {end === 'failed' && page.failedMove === null ? t('tryAgain') : t('retry')}
     </Button>
   )
   const moves = (failed: 'next' | 'previous' | null) => (
@@ -102,7 +104,7 @@ export function PageFold<A>({
   if (tooLong) line = limitSentence(LIMITS.search)
   else if (page.failedMove !== null) {
     alert = true
-    line = `Couldn't load the ${page.failedMove} page.`
+    line = page.failedMove === 'next' ? t('nextPageFailed') : t('previousPageFailed')
     action = retry
   } else
     switch (end) {
@@ -121,16 +123,15 @@ export function PageFold<A>({
         action = retry
         break
       case 'stuck':
-        line = words.stuck ?? 'Qivo could not check part of the list.'
+        line = words.stuck ?? t('listStuck')
         action = retry
         break
       case 'more':
         if (page.stopped)
           line =
             page.rows.length === 0
-              ? (words.stoppedEmpty ??
-                'Qivo checked part of the list and found nothing there yet. Next continues.')
-              : (words.stopped ?? 'Qivo checked part of the list. Next continues.')
+              ? (words.stoppedEmpty ?? t('listStoppedEmpty'))
+              : (words.stopped ?? t('listStopped'))
         break
       case 'none':
         line = words.none

@@ -118,7 +118,9 @@ describe('console changes', () => {
     expect(() => unchanged()).not.toThrow()
     socket(false)
     socket(true)
-    expect(() => unchanged()).toThrow(gate.DROPPED_TEXT)
+    expect(() => unchanged()).toThrow(
+      'The connection dropped while Qivo checked this, so nothing was changed. Try again.',
+    )
     socket(false)
     sync.syncStatus.interact()
     expect(() => gate.beginChange()).toThrow(RETRY)
@@ -134,6 +136,21 @@ describe('console changes', () => {
     expect(() => gate.beginChange()).toThrow(RETRY)
     vi.advanceTimersByTime(3_000)
     expect(() => gate.beginChange()).toThrow(RETRY)
+  })
+
+  it('keeps the original reason in the current language after saving resumes', async () => {
+    goOffline()
+    const refused = await gate
+      .runAction(api.adminAuth.banUser, { email: 'a@example.test' })
+      .catch((cause: Error) => cause)
+    expect(refused).toBeInstanceOf(Error)
+    socket(true)
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['de']))
+    expect(refused).toMatchObject({
+      message: 'Die Aktion ist fehlgeschlagen. Versuche es gleich noch einmal.',
+    })
   })
 
   it('still runs the actions that only read while offline', async () => {
@@ -170,7 +187,9 @@ describe('console changes', () => {
     client.action.mockRejectedValue(new Error('Connection lost while action was in flight'))
     await expect(
       gate.runAction(api.adminAuth.banUser, { email: 'a@example.test' }),
-    ).rejects.toThrow(gate.LOST_TEXT)
+    ).rejects.toThrow(
+      'The connection dropped before Qivo heard back, so this may or may not have happened. Check before you try again.',
+    )
     client.action.mockRejectedValue(new Error('This person is already banned.'))
     await expect(
       gate.runAction(api.adminAuth.banUser, { email: 'a@example.test' }),

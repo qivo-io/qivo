@@ -27,7 +27,7 @@ import { api } from '../../convex/_generated/api'
 import type { Id } from '../../convex/_generated/dataModel'
 import { ORG_DELETING, type OrgCreate } from '../../convex/lib/billingAccess'
 import type { BoardAnswer } from '../../convex/lib/board'
-import { cleanEmail, emailRefusal as storedEmailRefusal } from '../../convex/lib/email'
+import { address, asciiEmail, cleanEmail } from '../../convex/lib/email'
 import { descriptionForm, FIELD_CHANGED, printOf, trimmedForm } from '../../convex/lib/fieldPrints'
 import type { FieldChange } from '../../convex/lib/functions'
 import { imageRefs } from '../../convex/lib/imageRefs'
@@ -35,7 +35,6 @@ import {
   CHOSEN_TEAM_GONE,
   COMMENTS_COUNTING,
   DEMO_FILE_BYTES,
-  grouped,
   LABEL_NOT_IN_TASK_ORG,
   LIMITS,
   LIST_BATCH,
@@ -66,6 +65,7 @@ import type { AgendaAnswer } from '../../convex/lib/teamSyncAgenda'
 import { WORK_GROUPS, type WorkGroup } from '../../convex/lib/workGroups'
 import type { NavByIdRow, NavByIds } from '../../convex/model/projectNavReads'
 import type { PersonRow } from '../../convex/model/projectSettings'
+import { currentLocale, messages, type TextKey } from '../i18n/text'
 import { agentPortraitUrl } from '../lib/agentPortraits'
 import {
   AUTH_STORAGE_PREFIX,
@@ -79,6 +79,7 @@ import { avatarCacheScope, createAvatarImageCache } from '../lib/avatarImageCach
 import { createAvatarSources } from '../lib/avatarSources'
 import { browserBackendUrl, configuredConvexDeploymentUrl } from '../lib/backendUrl'
 import { LANE_POOL, type LaneStop, roundsOf, runLanes } from '../lib/batchRunner'
+import { readOnlyRefusal } from '../lib/billingDisplay'
 import { convex, live } from '../lib/convex'
 import {
   clampBarDrag,
@@ -129,13 +130,14 @@ import {
   type DeletedAction,
   type DeletedItemsOutcome,
   type DeletedLane,
+  type DeletedLaneTally,
   type DeletedRow,
   type DeletedStop,
   type DeletedTarget,
   deletedBusy,
-  endText,
+  endNotice,
   faultText,
-  itemsNoun,
+  itemsNounFor,
   type PurgeRefusal,
   pauseText,
   planOf,
@@ -161,6 +163,7 @@ import { type LiveResult, watchLive } from '../lib/liveView'
 import { loadFailureText } from '../lib/loadFailure'
 import { watchLocalDay } from '../lib/localDay'
 import { createMintQueue, type MintOutcome } from '../lib/mintQueue'
+import { nameList } from '../lib/nameList'
 import { pauseRefusalText, pauseSentence, RETRY_ACTION } from '../lib/noticeText'
 import {
   createNotificationFeed,
@@ -189,7 +192,7 @@ import {
   releaseThread,
   THREAD_KEEP,
 } from '../lib/threadBudget'
-import type { ToastTone } from '../lib/toasts'
+import type { Toast, ToastTone } from '../lib/toasts'
 import { type UnconfirmedChange, unconfirmedNote, unconfirmedText } from '../lib/unconfirmedNote'
 import { beginUpdateBlock } from '../lib/updateSafety'
 import { watchVisibility } from '../lib/viewVisibility'
@@ -335,6 +338,9 @@ export type {
   UserVM,
 } from './viewModels'
 export { personShownOf } from './viewModels'
+
+const tr = messages('planner')
+const projectWords = messages('projectSettings')
 
 /* Personal theme and Canvas background, exactly as appearance:get returns them. */
 export type AppearancePreferences = FunctionReturnType<typeof api.appearance.get>
@@ -3157,20 +3163,78 @@ const handleFor = (uuid: string, orgId: string, key: string) =>
 // all the date tests still want it for — it is not part of the store's API.
 
 const STATUSES = [
-  { id: 'backlog', name: 'Backlog', tone: 'var(--status-backlog)' },
-  { id: 'todo', name: 'To Do', tone: 'var(--status-todo)' },
-  { id: 'progress', name: 'In Progress', tone: 'var(--status-progress)' },
-  { id: 'review', name: 'In Review', tone: 'var(--status-review)' },
-  { id: 'done', name: 'Done', tone: 'var(--status-done)' },
+  {
+    id: 'backlog',
+    get name() {
+      return tr('backlog')
+    },
+    tone: 'var(--status-backlog)',
+  },
+  {
+    id: 'todo',
+    get name() {
+      return tr('todo')
+    },
+    tone: 'var(--status-todo)',
+  },
+  {
+    id: 'progress',
+    get name() {
+      return tr('progress')
+    },
+    tone: 'var(--status-progress)',
+  },
+  {
+    id: 'review',
+    get name() {
+      return tr('review')
+    },
+    tone: 'var(--status-review)',
+  },
+  {
+    id: 'done',
+    get name() {
+      return tr('done')
+    },
+    tone: 'var(--status-done)',
+  },
 ]
 /* Rank is carried by the glyph — the number of bars — and by a lightness ramp
    down the text scale, not by four competing hues. Only `urgent` spends a hue,
    which is what makes it read as the exception it is meant to be. */
 const PRIORITIES: Record<string, { id: string; name: string; rank: number; color: string }> = {
-  urgent: { id: 'urgent', name: 'Urgent', rank: 0, color: 'var(--prio-urgent)' },
-  high: { id: 'high', name: 'High', rank: 1, color: 'var(--prio-high)' },
-  medium: { id: 'medium', name: 'Medium', rank: 2, color: 'var(--prio-medium)' },
-  low: { id: 'low', name: 'Low', rank: 3, color: 'var(--prio-low)' },
+  urgent: {
+    id: 'urgent',
+    get name() {
+      return tr('urgent')
+    },
+    rank: 0,
+    color: 'var(--prio-urgent)',
+  },
+  high: {
+    id: 'high',
+    get name() {
+      return tr('high')
+    },
+    rank: 1,
+    color: 'var(--prio-high)',
+  },
+  medium: {
+    id: 'medium',
+    get name() {
+      return tr('medium')
+    },
+    rank: 2,
+    color: 'var(--prio-medium)',
+  },
+  low: {
+    id: 'low',
+    get name() {
+      return tr('low')
+    },
+    rank: 3,
+    color: 'var(--prio-low)',
+  },
 }
 /* Milestones are always the one colour (deviation #29 dropped the per-milestone
    pick); the token moved it off blue, which the accent now owns alone.
@@ -3328,7 +3392,7 @@ declare global {
       | ((
           msg: string,
           tone?: ToastTone,
-          opts?: { sticky?: boolean; key?: string; onDismiss?: () => void },
+          opts?: Pick<Toast, 'sticky' | 'key' | 'onDismiss' | 'getText'>,
         ) => void)
       | null
     /** Takes away the toast shown with `key`, if one shows. */
@@ -5465,7 +5529,7 @@ function start<M extends FunctionReference<'mutation'>, T>(
     DEMO_MODE && demoDisposed
       ? new ConvexError({ code: 'forbidden', message: 'Your demo has expired.' })
       : isPausedWrite(name)
-        ? new ConvexError({ code: 'paused', message: pausedText(name) })
+        ? new ConvexError({ code: 'paused', ...pausedNotice(name) })
         : null
   if (paused) {
     o.onRefused?.()
@@ -5964,7 +6028,7 @@ function clearRoadmapHistory(visit: RoadmapVisit) {
 function expireRoadmapHistory() {
   if (roadmapVisit && !roadmapVisit.disabled && Date.now() >= roadmapVisit.expiresAt) {
     clearRoadmapHistory(roadmapVisit)
-    toast('Roadmap undo history expired. Leave Roadmap and return to start a new history.', 'info')
+    toast(tr('historyExpired'), 'info')
   }
 }
 
@@ -6098,37 +6162,43 @@ function isTaskContentWrite(name: string) {
   )
 }
 
-/* ConvexError.data = { code, message, reason? } (lib/functions.ts) — the one
-   place the untyped `data` payload is given that shape, so every refusal
-   reader below stays cast-free. A non-ConvexError answers {}: every field
-   read stays undefined and the caller lands on its generic fallback. */
+/* A non-ConvexError answers {} so each reader uses its own fallback. */
 type ErrData = {
   code?: string
   message?: string
   reason?: string
+  delete_after?: string
   changed_recipient?: string
   recipient_changed?: boolean
   changes?: FieldChange[]
   task_id?: string
 }
 const errData = (e: unknown): ErrData => (e instanceof ConvexError ? (e.data as ErrData) || {} : {})
-/** Refusals that mean the whole organization is read-only. Their sentences
-   name the reason, and for a pending deletion its date, so they show verbatim. */
 const readOnly = (d: ErrData) =>
   d.reason === 'billing_required' || d.reason === 'deletion_scheduled'
 /** Refusals of a new first day of the week (setOrg). */
 const weekStartRefusal = (d: ErrData) =>
   d.reason === WEEK_START_REFUSALS.conflicts || d.reason === WEEK_START_REFUSALS.unchecked
 const WEEK_START_TOAST = 'week-start-refused'
-/** Refusals of the demo (convex/lib/demo.ts demoRefusal), such as its change
-   limit. They are forbidden ones whose sentences say what to do, so they show
-   verbatim. */
 const demoRefusal = (d: ErrData) => typeof d.reason === 'string' && d.reason.startsWith('demo_')
-/* asSentence (lib/fieldLimits.ts sentence) shows a refusal message
-   capitalized and ending with a period. Server messages are often lowercase
-   fragments, and a toast joins them with a sentence of its own. A limit's
-   refusal reads as the registry writes it (convex/lib/limits.ts), the same
-   words REST and MCP answer. */
+
+function refusalMessage(d: ErrData) {
+  if (currentLocale() === 'en' || d.code !== 'forbidden') return d.message
+  if (orgDeleting(d)) return tr('organizationDeleting')
+  if (readOnly(d)) return readOnlyRefusal(d) ?? d.message
+  switch (d.reason) {
+    case 'demo_expired':
+      return tr('demoExpired')
+    case 'demo_preparing':
+      return tr('demoPreparing')
+    case 'demo_feature_unavailable':
+      return tr('demoFeature')
+    case 'demo_conflict':
+      return tr('demoConflict')
+    default:
+      return d.message
+  }
+}
 
 /* --- snapshot health ---------------------------------------------------------
    The live workspace (store/liveParts.ts) can stop loading mid-session, after
@@ -6146,7 +6216,7 @@ const demoRefusal = (d: ErrData) => typeof d.reason === 'string' && d.reason.sta
    that only take access away (UNPAUSED_WRITES). Each keeps its layer once
    accepted, until a good delivery holds it, so another write's refusal
    cannot take it off the stale snapshot. Without a seat most of those need
-   one too, so only the login's appearance and connected apps still save,
+   one too, so only the login's appearance, language and connected apps still save,
    and signed out nothing saves. Those mutators check the pause before
    their paint as well (refusePausedWrite). Panels that
    call Convex directly (organization deletion and its export record,
@@ -6163,17 +6233,15 @@ const demoRefusal = (d: ErrData) => typeof d.reason === 'string' && d.reason.sta
    snapshot notice says which pause holds, trouble first. */
 
 /** The sentence every paused edit shows. */
-export const PAUSED_TEXT = 'Editing is paused until Qivo loads the latest changes.'
+export const PAUSED_TEXT = () => tr('editingPaused')
 /** The sentence a paused edit shows after every seat is gone. */
-export const NO_ACCESS_TEXT = 'You no longer have access to this workspace.'
-/** The sentence a paused edit shows when the server refused it because the
-    organization's deletion has begun, the person's last seat. */
-export const ORG_DELETING_TEXT = 'This organization is being deleted.'
+export const NO_ACCESS_TEXT = () => tr('noAccess')
+export const ORG_DELETING_TEXT = asSentence(ORG_DELETING)
 /** The sentence a paused edit shows after the sign-in ended. */
-export const SIGNED_OUT_TEXT = 'You’re signed out. Reload Qivo to sign in again.'
-export const OFFLINE_TEXT = pauseSentence('offline')
+export const SIGNED_OUT_TEXT = () => tr('signedOut')
+export const OFFLINE_TEXT = () => pauseSentence('offline')
 /** The sentence a paused edit shows while a write takes too long. */
-export const SLOW_TEXT = pauseSentence('slow')
+export const SLOW_TEXT = () => pauseSentence('slow')
 
 /** Why the live snapshot is not current, while it is not. `no_access` means
     a delivery found no seat left, with ORG_DELETING_TEXT as its `reason`
@@ -6195,7 +6263,7 @@ export type SnapshotTrouble = {
 }
 let snapshotTrouble: SnapshotTrouble | null = null
 /* The crash note's report from this start (P.unconfirmedReport). */
-let unconfirmedReport: string | null = null
+let unconfirmedReport: (() => string | null) | null = null
 /* When a sign-out last said what it would lose. A second press within
    SIGN_OUT_CONFIRM_MS goes ahead. */
 const SIGN_OUT_CONFIRM_MS = 5_000
@@ -6234,7 +6302,6 @@ const UNPAUSED_WRITES = new Set([
   'profiles:setMessageRetention',
   'projectNav:setFavorite',
   'oauthConnections:getContext',
-  'oauthConnections:revoke',
   'personalAgents:retire',
   'personalAgents:revokeKey',
   'tokens:revokeAgentKey',
@@ -6247,15 +6314,19 @@ const UNPAUSED_WRITES = new Set([
 ])
 /* Whether `name` still goes out during `trouble`. Signed out, nothing goes
    out, since the server refuses every write without a sign-in. Without a
-   seat only the login's own settings go out: its appearance and deleting a
-   connected app, which need no seat. The rest act on seats the person can no
+   seat only the login's own settings go out: its appearance, language and
+   deleting a connected app. The rest act on seats the person can no
    longer use, and the server refuses them, so they pause. */
-const isUnpausedWrite = (name: string, trouble: SnapshotTrouble) =>
-  trouble.kind === 'signed_out'
-    ? false
-    : trouble.kind === 'no_access'
-      ? name.startsWith('appearance:') || name === 'oauthConnections:revoke'
-      : /^(messages|appearance):/.test(name) || UNPAUSED_WRITES.has(name)
+function isUnpausedWrite(name: string, trouble: SnapshotTrouble) {
+  if (trouble.kind === 'signed_out') return false
+  if (
+    name.startsWith('appearance:') ||
+    name === 'preferences:setLanguage' ||
+    name === 'oauthConnections:revoke'
+  )
+    return true
+  return trouble.kind !== 'no_access' && (name.startsWith('messages:') || UNPAUSED_WRITES.has(name))
+}
 
 /** Why Qivo cannot save now, or null (lib/syncStatus). */
 const savePause = (): SavePause | null => syncStatus.pause()
@@ -6267,18 +6338,22 @@ const isPausedWrite = (name: string) =>
 
 /** The sentence a paused edit shows, or the write `name` when given. Trouble
     that pauses it says why first, as the notice does, then the connection. */
-function pausedText(name?: string) {
+function pausedNotice(name?: string): { message: string; reason?: string } {
   const trouble =
     snapshotTrouble && (name === undefined || !isUnpausedWrite(name, snapshotTrouble))
       ? snapshotTrouble
       : null
   const pause = savePause()
-  if (!trouble && pause) return pauseRefusalText(pause.kind)
-  return trouble?.kind === 'no_access'
-    ? (trouble.reason ?? NO_ACCESS_TEXT)
-    : trouble?.kind === 'signed_out'
-      ? SIGNED_OUT_TEXT
-      : PAUSED_TEXT
+  if (!trouble && pause) return { message: pauseRefusalText(pause.kind), reason: pause.kind }
+  const message =
+    trouble?.kind === 'no_access'
+      ? trouble.reason === ORG_DELETING_TEXT
+        ? tr('organizationDeleting')
+        : NO_ACCESS_TEXT()
+      : trouble?.kind === 'signed_out'
+        ? SIGNED_OUT_TEXT()
+        : PAUSED_TEXT()
+  return trouble?.kind === 'failed' ? { message, reason: 'snapshot' } : { message }
 }
 
 /* One action can reach several mutators. The pause toast shows once for it. */
@@ -6296,23 +6371,21 @@ function connectionToast(text: string, tone: ToastTone) {
   if (windowHidden || !window.showToast) return
   clearConnectionToast()
   window.showToast(text, tone, { key: CONNECTION_TOAST })
-  if (text === OFFLINE_TEXT) syncStatus.offlineReported()
+  if (tone === 'error') syncStatus.offlineReported()
 }
 
-/** Toasts the pause, or `text` in its place, at most once per
-    PAUSED_TOAST_GAP_MS. */
-function toastPaused(text = pausedText()) {
+function toastPaused(notice = pausedNotice()) {
   const now = Date.now()
   if (now - pausedToastAt < PAUSED_TOAST_GAP_MS) return
-  const offline = text === RETRY_ACTION && !syncStatus.offlineDeferred()
+  const offline = notice.reason === 'offline' && !syncStatus.offlineDeferred()
   if (offline && heldNotice) {
     heldNotice.refused = true
     return
   }
   if (offline && now - offlineNoticeAt < PAUSED_TOAST_GAP_MS) return
   pausedToastAt = now
-  if (offline) connectionToast(OFFLINE_TEXT, 'error')
-  else toast(text)
+  if (offline) connectionToast(OFFLINE_TEXT(), 'error')
+  else toast(notice.message)
 }
 
 /** Toasts the pause and answers true while shared edits are paused. Every
@@ -6334,7 +6407,7 @@ function refusePausedEdit(): boolean {
 function refusePausedWrite(mutation: FunctionReference<'mutation'>, quiet = false): boolean {
   const name = getFunctionName(mutation)
   if (!isPausedWrite(name)) return false
-  if (!quiet) toastPaused(pausedText(name))
+  if (!quiet) toastPaused(pausedNotice(name))
   return true
 }
 
@@ -6365,7 +6438,7 @@ function seatGoneText(e: unknown): string | null {
     return null
   const org = typeof e === 'object' && e !== null ? refusedOrgs.get(e) : undefined
   if (![...myProfiles.keys()].every((seat) => seat === org)) return null
-  return deleting ? ORG_DELETING_TEXT : NO_ACCESS_TEXT
+  return deleting ? tr('organizationDeleting') : NO_ACCESS_TEXT()
 }
 
 /** Whether the server refused a write because the sign-in ended
@@ -6395,20 +6468,17 @@ function refusedAsPaused(e: unknown): boolean {
 function refusalPauseText(e: unknown) {
   const seat = seatGoneText(e)
   if (seat !== null) return seat
-  if (notSignedIn(e)) return SIGNED_OUT_TEXT
+  if (notSignedIn(e)) return SIGNED_OUT_TEXT()
   const d = errData(e)
-  return d.code === 'paused' && d.message ? String(d.message) : pausedText()
+  return d.code === 'paused' && d.message ? String(d.message) : pausedNotice().message
 }
 
-/* 'rule' and read-only sentences are the P0001 successors and keep their
-   words, shaped by asSentence. Everything else is deliberately generic. The
-   wording says "reverted", never "reloading", because taking a refused
-   write's paint away is a repaint, not a refetch. A paused write's sentence is the pause itself
-   (refusedAsPaused). */
+/* A refused write's paint comes off by repainting, so only a write that
+   painted a change reports a reversal. */
 function toastWriteError(e: unknown, reverted = true) {
   const d = errData(e)
   if (refusedAsPaused(e)) {
-    toastPaused(refusalPauseText(e))
+    toastPaused({ message: refusalPauseText(e), reason: d.reason })
     return
   }
   if (d.reason === FIELD_CHANGED) {
@@ -6416,21 +6486,24 @@ function toastWriteError(e: unknown, reverted = true) {
     return
   }
   // a write that painted nothing has nothing to revert
-  toast(`${refusalSentence(e)}${reverted ? ' Change reverted.' : ''}`)
+  const reason = refusalSentence(e)
+  toast(reverted ? tr('changeReverted', { reason }) : reason)
 }
 
-/** The sentence of refusal `e` that toastWriteError shows, without what it
-    says about the paint: the pause's, a rule's or read-only sentence in its
-    own words, or a generic one. */
 function refusalSentence(e: unknown): string {
-  const d = errData(e)
   if (refusedAsPaused(e)) return refusalPauseText(e)
+  return refusalDetail(errData(e))
+}
+
+function refusalDetail(d: ErrData): string {
   // the organization's deletion, to someone who keeps another one, says so
-  if ((readOnly(d) || d.code === 'rule' || orgDeleting(d) || demoRefusal(d)) && d.message)
-    return asSentence(String(d.message))
-  if (d.code === 'forbidden') return "You don't have permission for that."
+  if (orgDeleting(d)) return tr('organizationDeleting')
+  const message = refusalMessage(d)
+  if ((readOnly(d) || d.code === 'rule' || demoRefusal(d)) && message)
+    return asSentence(String(message))
+  if (d.code === 'forbidden') return tr('forbidden')
   // not_found, bad_request, conflict, transport — all generic
-  return "Couldn't save."
+  return tr('saveFailed')
 }
 
 /** Reads older comment `id` of the watched thread again from the server
@@ -6588,7 +6661,12 @@ const OFFLINE_SLACK_MS = 5_000
 /** How many refused layers the store remembers for chained refusals. */
 const REFUSED_LAYERS_KEPT = 200
 
-type FieldNoticeLine = { refusal: FieldRefusal; box: FieldNoticeBox }
+type FieldNoticeLine = {
+  refusal: FieldRefusal
+  box: FieldNoticeBox
+  record: () => string
+  writer: () => Writer
+}
 type FieldNoticeBox = { key: string; lines: FieldNoticeLine[] }
 let fieldNoticeBox: FieldNoticeBox | null = null
 let fieldNoticeSeq = 0
@@ -6607,46 +6685,54 @@ const knownName = (id: string | null | undefined): string | undefined => {
    screen, and who wrote it. */
 const fieldLookup = {
   record(change: FieldChange, seenName?: string): string {
+    return fieldLookup.recordLabel(change, seenName)()
+  },
+  recordLabel(change: FieldChange, seenName?: string): () => string {
     // a task by its key as the screen shows it: the window's answer, else
     // the number a view's answer brought, else 'a task'
     const task = (id: string | undefined) => {
-      if (!id) return 'a task'
-      const shown = PLANNER.taskShown(id)?.key
-      if (shown) return shown
-      const num = viewRows.numberOf(id)
-      return num === undefined ? 'a task' : `${ISSUE_PREFIX}-${num}`
+      const shown = id && PLANNER.taskShown(id)?.key
+      const num = id && !shown ? viewRows.numberOf(id) : undefined
+      const key = shown || (num === undefined ? null : `${ISSUE_PREFIX}-${num}`)
+      return () => key ?? tr('task')
     }
-    const named = (name: string | undefined, fallback: string) => seenName ?? name ?? fallback
+    const named = (name: string | undefined, fallback: TextKey<'planner'>) => () =>
+      seenName ?? name ?? tr(fallback)
     switch (change.record) {
       case 'task':
         return task(change.id)
       case 'comment': {
         const comment = rows.comments.get(change.id)
-        return comment ? `this comment on ${task(comment.issue_id)}` : 'this comment'
+        if (!comment) return () => tr('comment')
+        const key = task(comment.issue_id)
+        return () => tr('commentOn', { task: key() })
       }
       case 'milestone': {
         const name = seenName ?? milestoneOnScreen(change.id)?.name
-        return name ? `milestone “${name}”` : 'a milestone'
+        return () => (name ? tr('milestoneNamed', { name }) : tr('milestone'))
       }
       case 'project':
-        return named(PLANNER.project(change.id)?.name, 'a project')
+        return named(PLANNER.project(change.id)?.name, 'project')
       case 'grant': {
         const who = knownName(change.of) ?? rows.teams.get(change.of ?? '')?.name
         const where = PLANNER.project(change.id)?.name
-        return who && where ? `${who}'s access to ${where}` : 'an access level'
+        return () => (who && where ? tr('userAccess', { who, where }) : tr('accessLevel'))
       }
       case 'team':
-        return named(rows.teams.get(change.id)?.name, 'a team')
+        return named(rows.teams.get(change.id)?.name, 'team')
       case 'label':
         // the store holds no label, so a notice names one by what the page
         // showed
-        return seenName ? `label “${seenName}”` : 'a label'
+        return () => (seenName ? tr('labelNamed', { name: seenName }) : tr('label'))
       case 'profile':
-        return named(knownName(change.id), 'a person')
+        return named(knownName(change.id), 'person')
       case 'organization':
-        return 'the organization'
-      case 'link':
-        return `the link between ${task(change.id)} and ${task(change.of)}`
+        return () => tr('theOrganization')
+      case 'link': {
+        const from = task(change.id)
+        const to = task(change.of)
+        return () => tr('taskLink', { from: from(), to: to() })
+      }
     }
   },
   writer(profileId: string): Writer {
@@ -6703,7 +6789,10 @@ function noticeFieldChanged(e: unknown) {
     over && over.id === changes[0]?.id && typeof over.fields.name === 'string'
       ? over.fields.name
       : undefined
+  const writer = refusalWriter(changes, fieldLookup)
   const line: FieldNoticeLine = {
+    record: changes[0] ? fieldLookup.recordLabel(changes[0], seenName) : () => '',
+    writer: () => writer,
     refusal: {
       changes,
       count: 1,
@@ -6750,12 +6839,12 @@ function rememberRefused(layerId: number, line: FieldNoticeLine) {
 }
 
 function showFieldNotice(box: FieldNoticeBox) {
-  const text = noticeText(box.lines.map((line) => refusalLine(line.refusal, fieldLookup)))
+  const getText = () => noticeText(box.lines.map((line) => refusalLine(line.refusal, line)))
   // a closed notice takes no more lines; a later refusal opens a new one
   const onDismiss = () => {
     if (fieldNoticeBox === box) fieldNoticeBox = null
   }
-  window.showToast?.(text, 'error', { sticky: true, key: box.key, onDismiss })
+  window.showToast?.(getText(), 'error', { sticky: true, key: box.key, onDismiss, getText })
 }
 
 /* The two awaited restores share one refusal voice: a `rule` (or not_found)
@@ -6763,20 +6852,20 @@ function showFieldNotice(box: FieldNoticeBox) {
 function restoreErrorText(e: unknown): string {
   const d = errData(e)
   if (refusedAsPaused(e)) return refusalPauseText(e)
-  if (readOnly(d) && d.message) return d.message
-  if (orgDeleting(d)) return ORG_DELETING_TEXT
-  if (d.code === 'forbidden') return "You don't have permission for that"
-  if (d.message) return `Couldn't restore. ${asSentence(String(d.message))}`
-  return "Couldn't restore"
+  if (readOnly(d) && d.message) return String(refusalMessage(d))
+  if (orgDeleting(d)) return tr('organizationDeleting')
+  if (d.code === 'forbidden') return tr('forbiddenShort')
+  if (d.message) return tr('restoreReason', { reason: asSentence(String(d.message)) })
+  return tr('restoreFailed')
 }
 
 /* A Deleted items call the server refused whole, in the restore refusal voice
-   above: the pause sentence while edits pause, billing's sentence as it is,
+   above: the pause sentence while edits pause, the read-only reason,
    the fixed permission line, a rule's own sentence after what failed.
    Anything else (offline, a server fault) asks for another try. */
-function deletedItemsErrorText(e: unknown, failed: string): string {
+function deletedItemsErrorText(e: unknown, kind: 'restore' | 'purge'): string {
   const { text, alone } = deletedReasonText(e)
-  return alone ? text : `${failed}. ${text}`
+  return alone ? text : tr(kind === 'restore' ? 'restoreReason' : 'purgeReason', { reason: text })
 }
 
 /** Why the server refused a Deleted items call whole, as a sentence of its
@@ -6784,20 +6873,44 @@ function deletedItemsErrorText(e: unknown, failed: string): string {
     deletion and the permission line stand `alone`; a rule's sentence and
     "Try again." follow what failed. */
 function deletedReasonText(e: unknown): { text: string; alone: boolean } {
-  const d = errData(e)
   if (refusedAsPaused(e)) return { text: refusalPauseText(e), alone: true }
-  // read-only for billing or a scheduled deletion says why, in its own words
-  if (readOnly(d) && d.message) return { text: String(d.message), alone: true }
-  if (orgDeleting(d)) return { text: ORG_DELETING_TEXT, alone: true }
-  if (d.code === 'forbidden') return { text: "You don't have permission for that.", alone: true }
-  if (d.code === 'rule' && d.message) {
-    const m = String(d.message)
-    return {
-      text: `${m.charAt(0).toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}`,
-      alone: false,
-    }
-  }
-  return { text: 'Try again.', alone: false }
+  return deletedRefusal(errData(e))
+}
+
+function deletedRefusal(d: ErrData): { text: string; alone: boolean } {
+  if (readOnly(d) && d.message) return { text: String(refusalMessage(d)), alone: true }
+  if (orgDeleting(d)) return { text: tr('organizationDeleting'), alone: true }
+  if (d.code === 'forbidden') return { text: tr('forbidden'), alone: true }
+  if (d.code === 'rule' && d.message) return { text: asSentence(String(d.message)), alone: false }
+  return { text: tr('retry'), alone: false }
+}
+
+function deletedStopNotice(
+  kind: DeletedAction['kind'],
+  stop: DeletedStop,
+  name: string | undefined,
+  failure: ErrData,
+  noun: (count: number) => string,
+) {
+  return () =>
+    stopText(
+      kind,
+      {
+        ...stop,
+        org_name: name ?? tr('organization'),
+        reason: deletedRefusal(failure).text,
+      },
+      noun,
+    )
+}
+
+function deletedPauseNotice(
+  kind: DeletedAction['kind'],
+  tallies: readonly DeletedLaneTally[],
+  noun: (count: number) => string,
+  reason: () => string,
+) {
+  return () => pauseText(kind, tallies, noun, reason())
 }
 
 /** What one restore or Delete now call answered, in the words both share. */
@@ -6814,13 +6927,10 @@ type DeletedCalls<Reason> = {
   limit: Limit
   ref: FunctionReference<'mutation'>
   call: (orgId: string, ids: string[]) => Promise<DeletedAnswer<Reason>>
-  /** the start of a call's refusal sentence, "Couldn't restore" */
-  failed: string
 }
 
 /** What a restore or Delete now refuses while another one runs. */
-export const DELETED_BUSY_TEXT =
-  'Qivo is still restoring or deleting other items. Try again once it finishes.'
+export const DELETED_BUSY_TEXT = () => tr('busy')
 
 /* The deferred items the store watches until it can send them again
    (watchDeferred), each with the way to stop its watch. */
@@ -6911,7 +7021,6 @@ const RESTORE_CALLS = (bulk: boolean): DeletedCalls<RestoreRefusal> => ({
   limit: LIMITS.restoreBatch,
   ref: api.deletedItems.restore,
   call: (orgId, ids) => restoreCall(orgId, ids, bulk),
-  failed: "Couldn't restore",
 })
 
 /* Sends Delete now calls (purgeCall). */
@@ -6920,7 +7029,6 @@ const PURGE_CALLS: DeletedCalls<PurgeRefusal> = {
   limit: LIMITS.purgeBatch,
   ref: api.deletedItems.purge,
   call: purgeCall,
-  failed: "Couldn't delete it for good",
 }
 
 /* Runs a restore or Delete now of `items` on the shared runner
@@ -6968,19 +7076,23 @@ async function runDeletedItems<Reason>(
   const ids = [...new Set(items.map((item) => item.id))]
   if (ids.length === 0) return outcome
   if (!o.resend && deletedBusy(PLANNER.deletedAction))
-    return { ...outcome, failed: ids, error: DELETED_BUSY_TEXT }
+    return { ...outcome, failed: ids, error: DELETED_BUSY_TEXT() }
   // the page says the pause in its own toast
   if (refusePausedWrite(calls.ref, true))
-    return { ...outcome, failed: ids, error: pausedText(getFunctionName(calls.ref)), paused: true }
+    return {
+      ...outcome,
+      failed: ids,
+      error: pausedNotice(getFunctionName(calls.ref)).message,
+      paused: true,
+    }
   const { kind } = calls
   const plan = planOf(items, calls.limit.max)
+  const noun = itemsNounFor(items, plan.total)
   const epoch = storeEpoch
   const live = () => epoch === storeEpoch
   const known = new Map(items.map((item) => [item.id, item]))
   const orgName = (org: string) =>
-    items.find((item) => item.org_id === org && item.org_name)?.org_name ??
-    rows.orgs.get(org)?.name ??
-    'an organization'
+    items.find((item) => item.org_id === org && item.org_name)?.org_name ?? rows.orgs.get(org)?.name
   type LaneState = {
     next: number
     flying: readonly string[] | null
@@ -6999,6 +7111,8 @@ async function runDeletedItems<Reason>(
   const laneOf = (lane: DeletedLane) => lanes.get(lane.org_id) as LaneState
   const pending = new Set(ids)
   const stops: DeletedStop[] = []
+  const notices = new Map<string, () => string>()
+  let pauseReason: (() => string) | undefined
   let lanesDone = 0
   let action: DeletedAction | null = o.resend
     ? null
@@ -7006,7 +7120,7 @@ async function runDeletedItems<Reason>(
         kind,
         state: 'running',
         long: plan.long,
-        noun: itemsNoun(items, plan.total),
+        noun,
         total: plan.total,
         done: 0,
         refused: 0,
@@ -7043,7 +7157,11 @@ async function runDeletedItems<Reason>(
         }
       },
       more: (lane) => laneOf(lane).next < lane.calls.length,
-      pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
+      pauseOf: (error) => {
+        if (!refusedAsPaused(error)) return null
+        pauseReason ??= batchPauseReason(error)
+        return refusalPauseText(error)
+      },
       reasonOf: (error) => deletedReasonText(error).text,
       onAnswer: (lane, answer) => {
         const at = laneOf(lane)
@@ -7074,17 +7192,23 @@ async function runDeletedItems<Reason>(
         outcome.unsent.push(...left)
         for (const id of left) pending.delete(id)
         outcome.error ??=
-          at.error === undefined ? reason : deletedItemsErrorText(at.error, calls.failed)
-        stops.push({
+          at.error === undefined || o.resend ? reason : deletedItemsErrorText(at.error, kind)
+        const name = orgName(lane.org_id)
+        const stop = {
           org_id: lane.org_id,
-          org_name: orgName(lane.org_id),
+          org_name: name ?? tr('organization'),
           total: lane.calls.flat().length,
           done: at.done,
           refused: at.refused,
           unsent: left.length,
           reason,
           paused,
-        })
+        }
+        stops.push(stop)
+        if (plan.long && !o.resend && !paused) {
+          const laneNoun = itemsNounFor(items.filter((item) => item.org_id === lane.org_id))
+          notices.set(lane.org_id, deletedStopNotice(kind, stop, name, errData(at.error), laneNoun))
+        }
         show({ refused: refusedCount(), stops: [...stops] })
       },
     })
@@ -7116,15 +7240,9 @@ async function runDeletedItems<Reason>(
   // an organization that finished now leaves no stop toast of an earlier run
   for (const lane of ran.finished) dropStopToast(keyOf(lane.org_id))
   if (stops.every((stop) => !stop.paused)) dropStopToast(keyOf('pause'))
-  const nounOf = (org: string) => (n: number) =>
-    itemsNoun(
-      items.filter((item) => item.org_id === org),
-      n,
-    )
-  for (const stop of stops)
-    if (!stop.paused) showStopToast(keyOf(stop.org_id), stopText(kind, stop, nounOf(stop.org_id)))
+  for (const [org, getText] of notices) showStopToast(keyOf(org), getText)
   const pauses = stops.filter((stop) => stop.paused)
-  if (pauses.length > 0) {
+  if (pauseReason) {
     // the pause's toast is the action's end, so it counts what every
     // organization did, the finished and the refused ones too; a refused
     // one's refusals and unsent calls stay in its own toast
@@ -7145,23 +7263,20 @@ async function runDeletedItems<Reason>(
         unsent: unsent + at.deferred.length - following,
       }
     })
-    showStopToast(
-      keyOf('pause'),
-      pauseText(kind, tallies, (n) => itemsNoun(items, n), pauses[0].reason),
-    )
+    showStopToast(keyOf('pause'), deletedPauseNotice(kind, tallies, noun, pauseReason))
   }
   if (stops.length > 0) return outcome
-  const { text, tone } = endText({
+  const { getText, tone } = endNotice({
     kind,
     asked: items,
     done: outcome.done.length,
     stepping: outcome.stepping.length,
     refused: refusedCount(),
-    following: outcome.deferred.map((id) => known.get(id)),
+    following: outcome.deferred.length,
     unsent: outcome.unsent.map((id) => known.get(id)),
   })
-  if (tone === 'success') toast(text, 'success')
-  else window.showToast?.(text, 'error', { sticky: true })
+  if (tone === 'success') toast(getText(), 'success')
+  else window.showToast?.(getText(), 'error', { sticky: true, getText })
   return outcome
 }
 
@@ -7185,7 +7300,7 @@ async function runDeletedItems<Reason>(
 function watchDeferred(item: DeletedTarget, bulk: boolean, siblings: ReadonlySet<string>) {
   if (deferredWatches.has(item.id)) return
   const epoch = storeEpoch
-  let name = targetName(item)
+  let target = item
   let ended = false
   let sending = false
   // the row the watch took last, which the end of a pause judges again
@@ -7203,7 +7318,7 @@ function watchDeferred(item: DeletedTarget, bulk: boolean, siblings: ReadonlySet
       if (epoch === storeEpoch) showDeletedWaiting()
     }
     if (reason !== undefined && epoch === storeEpoch)
-      toast(`Couldn't restore ${name}. ${reason}`, 'error')
+      toast(tr('restoreNamed', { name: targetName(target), reason }), 'error')
   }
   const stopAll = () => end()
   /** Judges the last row again, once edits resume after a paused send. */
@@ -7222,7 +7337,7 @@ function watchDeferred(item: DeletedTarget, bulk: boolean, siblings: ReadonlySet
       // the pause is no refusal of the item, which waits for edits to resume
       if (outcome.paused) return afterPauseSince(since, again)
       if (outcome.failed.includes(row.id) || outcome.unknown.includes(row.id))
-        return end(outcome.error === null ? 'Try again.' : reasonAfter(outcome.error))
+        return end(outcome.error ?? tr('retry'))
       end()
     })
   }
@@ -7235,13 +7350,13 @@ function watchDeferred(item: DeletedTarget, bulk: boolean, siblings: ReadonlySet
         if (ended || !('value' in result)) return
         const state = result.value?.state
         // its project item's restore failed, so the item stays behind it
-        if (state === 'ready' || state === 'stuck') end("Its project couldn't be restored.")
+        if (state === 'ready' || state === 'stuck') end(tr('projectRestoreFailed'))
       }),
     }
   }
   /** Sends the item again, waits or ends, as its row says now. */
   function judge(row: DeletedRow) {
-    name = targetName(row)
+    target = row
     if (row.state === 'stuck') return end(refusalText('stuck'))
     if (row.state !== 'ready') return
     if (row.can_restore) return resend(row)
@@ -7270,10 +7385,6 @@ function watchDeferred(item: DeletedTarget, bulk: boolean, siblings: ReadonlySet
   else stops.push(stopRow)
 }
 
-/** A whole refusal's sentence without the "Couldn't restore." before it,
-    for a sentence that names the item first. */
-const reasonAfter = (error: string) => error.replace(/^Couldn't restore\. /, '')
-
 /* A refused project create names what disappeared, followed by the reason
    when a rule, billing or permission refusal carries one (a forbidden create
    says who can create projects); every other refusal would read
@@ -7281,22 +7392,22 @@ const reasonAfter = (error: string) => error.replace(/^Couldn't restore\. /, '')
 function toastCreateProjectError(e: unknown, label: string) {
   const d = errData(e)
   if (refusedAsPaused(e)) {
-    toastPaused(refusalPauseText(e))
+    toastPaused({ message: refusalPauseText(e), reason: d.reason })
     return
   }
-  const m = d.message ? String(d.message) : ''
+  const m = d.message ? String(refusalMessage(d)) : ''
   const reason = m && asSentence(m)
   if ((d.code === 'rule' || readOnly(d) || orgDeleting(d)) && reason) {
-    toast(`Couldn't create ${label}. ${reason}`)
+    toast(tr('createReason', { label, reason }))
     return
   }
   if (d.code === 'forbidden') {
     toast(
-      reason ? `No permission to create ${label}. ${reason}` : `No permission to create ${label}`,
+      reason ? tr('createForbiddenReason', { label, reason }) : tr('createForbidden', { label }),
     )
     return
   }
-  toast(`Couldn't create ${label}`)
+  toast(tr('createFailed', { label }))
 }
 
 /* The sentence an upload URL's receiver refused a POST with, its
@@ -7318,8 +7429,7 @@ async function receiverRefusal(res: Response): Promise<string | null> {
     when a large file on a slow connection ran out of the time the receiver
     reads it for (convex/machine/uploads.ts uploadReadMs). Sending it again
     on the same connection fails the same way. */
-const UPLOAD_NOT_FINISHED =
-  'The upload did not finish. Check your connection and try again, or send a smaller file.'
+const UPLOAD_NOT_FINISHED = () => tr('uploadInterrupted')
 
 /* The private demo's reservation in upload URL `url`, a /demo-uploads/ URL
    (convex/files.ts demoUploadUrl), else null. cancelDemoReservation releases
@@ -7427,12 +7537,12 @@ async function uploadAvatar(
   const file = 'prepared' in input ? input.prepared : input
   const type = (file.type || '').toLowerCase().split(';')[0].trim()
   if (!(AVATAR_TYPES as readonly string[]).includes(type)) {
-    return { error: 'A picture has to be a PNG, JPEG, WebP or GIF' }
+    return { error: tr('avatarFormat') }
   }
   const small = 'prepared' in input ? input.prepared : await avatarImage(file)
   if ((small ?? file).size > LIMITS.avatarSize.max * MIB)
     return { error: limitSentence(LIMITS.avatarSize) }
-  if (!small) return { error: "Couldn't prepare that picture. Try a smaller image." }
+  if (!small) return { error: tr('avatarPrepare') }
   const url = await sendAwaited(
     api.files.avatarUploadUrl,
     {
@@ -7446,7 +7556,7 @@ async function uploadAvatar(
   if ('refused' in posted) return { error: asSentence(posted.refused) }
   if ('unanswered' in posted) {
     cancelDemoReservation(url)
-    return { error: UPLOAD_NOT_FINISHED }
+    return { error: UPLOAD_NOT_FINISHED() }
   }
   return { stored: posted.storageId as Id<'_storage'> }
 }
@@ -7459,7 +7569,7 @@ function avatarErrorText(e: unknown, fallback: string): string {
   if (d.reason === FIELD_CHANGED)
     return refusalLine({ changes: d.changes ?? [], count: 1 }, fieldLookup)
   if (d.message) {
-    const m = String(d.message)
+    const m = String(refusalMessage(d))
     return m.charAt(0).toUpperCase() + m.slice(1)
   }
   return fallback
@@ -7472,19 +7582,19 @@ function slugErrorText(e: unknown): string {
   const d = errData(e)
   if (d.reason === FIELD_CHANGED) return keptFieldText(e)
   if (d.code === 'conflict') {
-    if (d.reason === 'slug_taken') return 'That address is already taken. Choose another.'
-    if (d.reason === 'slug_reserved') return 'That address is reserved. Choose another.'
+    if (d.reason === 'slug_taken') return tr('addressTaken')
+    if (d.reason === 'slug_reserved') return tr('addressReserved')
     // slug_shape — a reserved word is also a perfectly well-shaped slug,
     // so the reason is the answer
-    return 'Use lowercase letters, digits and single hyphens; 40 characters maximum.'
+    return tr('addressFormat')
   }
-  if (orgDeleting(d)) return ORG_DELETING_TEXT
-  if (d.code === 'forbidden') return "You don't have permission to change the address."
+  if (orgDeleting(d)) return tr('organizationDeleting')
+  if (d.code === 'forbidden') return tr('addressForbidden')
   if (d.message) {
-    const m = String(d.message)
+    const m = String(refusalMessage(d))
     return m.charAt(0).toUpperCase() + m.slice(1)
   }
-  return "Couldn't change the address"
+  return tr('addressFailed')
 }
 
 /* Writes the person did not make as a change: view preferences, the seat
@@ -7507,55 +7617,74 @@ const BACKGROUND_WRITES = new Set([
 
 /* What the crash note says a task write changed, by mutation, or by field
    for an edit. */
-const TASK_CHANGE: Record<string, string> = {
-  'issues:create': 'new task',
-  'issues:createParent': 'new parent task',
-  'issues:createLinked': 'new linked task',
-  'issues:move': 'move',
-  'issues:archive': 'archive',
-  'issues:unarchive': 'restore',
-  'issues:deleteDeep': 'delete',
-  'issues:addLink': 'link',
-  'issues:removeLink': 'link',
-  'issues:subscribe': 'follow',
-  'issues:unsubscribe': 'follow',
-  'issues:setSubscriber': 'follower',
-  'comments:create': 'comment',
-  'comments:update': 'comment edit',
-  'comments:remove': 'comment removal',
-  'files:attach': 'attachment',
-  'files:removeAttachment': 'attachment removal',
-  'labels:toggle': 'label',
+const TASK_CHANGE: Record<string, TextKey<'planner'>> = {
+  'issues:create': 'noteNew',
+  'issues:createParent': 'noteNewParent',
+  'issues:createLinked': 'noteLinked',
+  'issues:move': 'noteMove',
+  'issues:archive': 'noteArchive',
+  'issues:unarchive': 'noteRestore',
+  'issues:deleteDeep': 'noteDelete',
+  'issues:addLink': 'noteLink',
+  'issues:removeLink': 'noteLink',
+  'issues:subscribe': 'noteFollow',
+  'issues:unsubscribe': 'noteFollow',
+  'issues:setSubscriber': 'noteFollower',
+  'comments:create': 'noteComment',
+  'comments:update': 'noteEditComment',
+  'comments:remove': 'noteRemoveComment',
+  'files:attach': 'noteAttachment',
+  'files:removeAttachment': 'noteRemoveAttachment',
+  'labels:toggle': 'noteLabel',
 }
-const TASK_FIELD: Record<string, string> = {
-  assignee_id: 'assignee',
-  reviewer_id: 'reviewer',
-  parent_id: 'parent',
-  start_week: 'schedule',
-  end_week: 'schedule',
-  due_date: 'due date',
-  remaining_hours: 'remaining hours',
-  paused: 'pause',
+const TASK_FIELD: Record<string, TextKey<'planner'>> = {
+  title: 'fieldTitle',
+  description: 'fieldDescription',
+  status: 'fieldStatus',
+  priority: 'fieldPriority',
+  assignee_id: 'noteAssignee',
+  reviewer_id: 'noteReviewer',
+  parent_id: 'noteParent',
+  start_week: 'noteSchedule',
+  end_week: 'noteSchedule',
+  due_date: 'noteDue',
+  remaining_hours: 'noteRemaining',
+  paused: 'notePause',
 }
 /* …and what any other write changed, by its module. */
-const OTHER_CHANGE: Record<string, string> = {
-  issues: 'a task change',
-  comments: 'a comment change',
-  projects: 'a project change',
-  teams: 'a team change',
-  labels: 'a label change',
-  profiles: 'a change to people',
-  orgs: 'an organization setting',
-  identity: 'an organization change',
-  tokens: 'a key or token change',
-  apiAccess: 'a key or token change',
-  oauthConnections: 'a connected app change',
-  files: 'a picture change',
-  appearance: 'an appearance change',
-  messages: 'an inbox change',
-  deletedItems: 'a Deleted items change',
-  roadmap: 'a Roadmap change',
-  projectNav: 'a favorite change',
+const OTHER_CHANGE: Record<string, TextKey<'planner'>> = {
+  issues: 'noteTaskChange',
+  comments: 'noteCommentChange',
+  projects: 'noteProjectChange',
+  teams: 'noteTeamChange',
+  labels: 'noteLabelChange',
+  profiles: 'notePeopleChange',
+  orgs: 'noteSetting',
+  identity: 'noteOrganizationChange',
+  tokens: 'noteKeyChange',
+  apiAccess: 'noteKeyChange',
+  oauthConnections: 'noteConnectionChange',
+  files: 'notePictureChange',
+  appearance: 'noteAppearanceChange',
+  messages: 'noteInboxChange',
+  deletedItems: 'noteDeletedChange',
+  roadmap: 'noteRoadmapChange',
+  projectNav: 'noteFavoriteChange',
+}
+
+const NOTE_KEYS = new Set<string>([
+  ...Object.values(TASK_CHANGE),
+  ...Object.values(TASK_FIELD),
+  ...Object.values(OTHER_CHANGE),
+  'newTask',
+  'change',
+])
+
+function changeDescription(what: UnconfirmedChange['what']) {
+  if (typeof what === 'string') return what
+  const known = (key: string): key is TextKey<'planner'> => NOTE_KEYS.has(key)
+  const labels = what.map((key) => tr(known(key) ? key : 'change'))
+  return nameList(labels, currentLocale())
 }
 
 /** What the crash note says about write `name` with `args`: the key of the
@@ -7565,7 +7694,7 @@ const OTHER_CHANGE: Record<string, string> = {
     one on screen is a preview the server can change. The note never holds
     the text or any other content of the change. */
 function describeWrite(name: string, args: unknown, taskId = ''): UnconfirmedChange {
-  if (name === 'issues:create') return { task: null, what: 'a new task' }
+  if (name === 'issues:create') return { task: null, what: ['newTask'] }
   const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
   const text = (value: unknown) => (typeof value === 'string' ? value : '')
   const issueId =
@@ -7582,11 +7711,11 @@ function describeWrite(name: string, args: unknown, taskId = ''): UnconfirmedCha
   const task = shown?.key
   const fields =
     name === 'issues:update' && a.patch && typeof a.patch === 'object'
-      ? [...new Set(Object.keys(a.patch).map((key) => TASK_FIELD[key] ?? key))]
+      ? [...new Set(Object.keys(a.patch).map((key) => TASK_FIELD[key] ?? 'change'))]
       : []
-  const what = fields.length ? fields.join(', ') : TASK_CHANGE[name]
-  if (task && what) return { task, what }
-  return { task: null, what: OTHER_CHANGE[name.split(':')[0]] ?? 'a change' }
+  if (task && fields.length) return { task, what: fields }
+  if (task && TASK_CHANGE[name]) return { task, what: [TASK_CHANGE[name]] }
+  return { task: null, what: [OTHER_CHANGE[name.split(':')[0]] ?? 'change'] }
 }
 
 /** The crash note's scope for a write: the organization it names, else the
@@ -7626,7 +7755,7 @@ function dispatch<M extends FunctionReference<'mutation'>>(
     return Promise.reject(new ConvexError({ code: 'forbidden', message: 'Your demo has expired.' }))
   const name = getFunctionName(mutation)
   if (isPausedWrite(name))
-    return Promise.reject(new ConvexError({ code: 'paused', message: pausedText(name) }))
+    return Promise.reject(new ConvexError({ code: 'paused', ...pausedNotice(name) }))
   const releaseUpdate = beginUpdateBlock()
   const change =
     about.background || BACKGROUND_WRITES.has(name) ? null : describeWrite(name, args, about.task)
@@ -8256,10 +8385,10 @@ function factsOfProject(pid: string): ProjectFacts | undefined {
 
 /** What an off control says while its project loads, has failed, or is
     gone (P.writeNote), and for a known level without Edit. */
-const PROJECT_LOADING = 'Loading this project…'
-const PROJECT_FAILED = "Couldn't load this project."
-const PROJECT_GONE = "You can't open this project."
-export const NEEDS_EDIT_ACCESS = 'Needs User or Lead access to this project'
+const PROJECT_LOADING = () => tr('projectLoading')
+const PROJECT_FAILED = () => tr('projectFailed')
+const PROJECT_GONE = () => tr('projectGone')
+export const NEEDS_EDIT_ACCESS = () => tr('needsEdit')
 
 /* --- derived snapshot -------------------------------------------------------- */
 
@@ -8659,12 +8788,10 @@ function watchedMove(homeBefore: string): ReadonlyMap<string, string> {
    empty or unusable address. */
 const normalizeEmail = (v: unknown): string | null => cleanEmail(String(v ?? ''))
 
-/** Why `v`, which normalizeEmail refused, cannot be a person's address: the
-    server's sentence when its stored form is too long or cannot get a
-    password login. */
 const emailRefusal = (v: unknown): string => {
-  const why = storedEmailRefusal(String(v ?? ''))
-  return why === null ? 'Enter an email address for sign-in.' : asSentence(why)
+  const email = asciiEmail(String(v ?? ''))
+  if (overText(LIMITS.email, email)) return limitSentence(LIMITS.email)
+  return address(email) ? tr('passwordEmail') : tr('enterEmail')
 }
 
 /* A lookup that knows no subtask, for the group rules over a model whose
@@ -8890,7 +9017,7 @@ async function pickerRead<A>(
   } catch (e) {
     const { code, message } = errData(e)
     if (code === 'bad_request' || code === 'rule')
-      return { state: 'refused', message: asSentence(message || 'Qivo refused this search.') }
+      return { state: 'refused', message: message ? asSentence(message) : tr('searchRefused') }
     console.error(`[qivo] ${what} read failed:`, e)
     return null
   }
@@ -8964,12 +9091,11 @@ const settlesRemoval = (answer: RemovalAnswer): boolean =>
 /** What the press or the removal window says when a removal could not be
     checked on the server: the read failed, or the backend is older than the
     window's reads. Nothing was removed. */
-export const REMOVAL_UNCHECKED =
-  "Couldn't check which tasks this removal affects. Nothing was removed."
+export const REMOVAL_UNCHECKED = () => tr('removalUnchecked')
 
 /** The title of a removal control while its press waits for the server's
     preview (panels/useAccessRemoval.tsx). */
-export const REMOVAL_CHECKING = 'Checking which tasks this affects…'
+export const REMOVAL_CHECKING = () => tr('removalChecking')
 
 /* The organization whose project or team a removal changes: the one the
    page showed (AccessRemoval orgId), else for a team the store's own team,
@@ -9056,7 +9182,7 @@ function removalSettlement(
 function removeAtOnce(
   change: AccessRemoval,
   settlement: RemovalSettlement,
-  stays: string,
+  stays: () => string,
 ): Promise<boolean> {
   const orgId = removalOrg(change)
   if (!orgId) return Promise.resolve(false)
@@ -9077,7 +9203,7 @@ function removeAtOnce(
 function sendRemoval(
   change: AccessRemoval,
   settlement: RemovalSettlement,
-  stays: string,
+  stays: () => string,
   orgId: string,
 ): Promise<boolean> {
   const view: View = {
@@ -9104,13 +9230,13 @@ function sendRemoval(
     const settling = errData(error).reason === 'held_tasks'
     const held = settlement.on_held_tasks
     if (settling && typeof held === 'object') {
-      toast(`${stays}, because not every task could be reassigned.`, 'error')
+      toast(tr('reassignFailed', { stays: stays() }), 'error')
     } else if (
       settling &&
       held === 'keep_as_viewer' &&
       (change.kind === 'teamMember' || change.kind === 'deleteTeam')
     ) {
-      toast(`${stays}, because not every Viewer grant could be saved.`, 'error')
+      toast(tr('viewerFailed', { stays: stays() }), 'error')
     } else toastWriteError(error)
   }
   if (change.kind === 'deleteTeam') {
@@ -9179,17 +9305,17 @@ function newProjectGrants(
 /** A team named in a sentence: "Design team", or "Design team" for a team
     already called that; "team" when it is unknown. */
 export function teamNoun(name: string | null | undefined): string {
-  if (!name) return 'team'
-  return /\bteam$/i.test(name.trim()) ? name : `${name} team`
+  if (!name) return tr('teamUnnamed')
+  return currentLocale() === 'en' && /\bteam$/i.test(name.trim()) ? name : tr('teamNamed', { name })
 }
 /** "A", "A and B", or "A, B and 2 others", with `others` naming the rest. */
 export function andList(
   words: string[],
-  others = (n: number) => `${n} other${n === 1 ? '' : 's'}`,
+  others = (count: number) => tr('others', { count }),
 ): string {
-  if (words.length <= 2) return words.join(' and ')
-  if (words.length === 3) return `${words[0]}, ${words[1]} and ${words[2]}`
-  return `${words[0]}, ${words[1]} and ${others(words.length - 2)}`
+  const shown = words.length > 3 ? [words[0], words[1], others(words.length - 2)] : words
+  const locale = currentLocale()
+  return new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale).format(shown)
 }
 /** andList for `words.length + more` things of which `words` names the
     first and `more` counts the rest, as the server names a few projects and
@@ -9197,8 +9323,8 @@ export function andList(
     more. */
 function andMore(words: string[], more: number, others: (n: number) => string): string {
   if (more === 0) return andList(words, others)
-  if (words.length >= 2) return `${words[0]}, ${words[1]} and ${others(words.length - 2 + more)}`
-  return words.length === 1 ? `${words[0]} and ${others(more)}` : others(more)
+  const named = words.slice(0, 2)
+  return andList([...named, others(words.length - named.length + more)])
 }
 
 /** What Move and Archive or delete take along with a task (P.familyOf):
@@ -9338,7 +9464,7 @@ function mapIssuePatch(patch: IssuePatch, parentRow?: { id: string }): IssueWire
 /* What a write says when the parent it names is a task Qivo cannot find
    here, a handle that no picker row and no current answer named. It sends
    nothing, rather than a detach or a top-level task. */
-const PARENT_UNKNOWN = "Couldn't set the parent task, because Qivo cannot find it here."
+const PARENT_UNKNOWN = () => tr('parentUnknown')
 
 /** The uuid of the task `parent` names, a handle or a uuid: `row`, the
     task a relation picker showed, by its uuid, or the task the window
@@ -9590,9 +9716,7 @@ function uploadTarget(issueKey: string, org?: string): UploadTarget | null {
 function refuseUpload(id: string, name: string) {
   if (refusedCreates.has(id)) return
   if (PLANNER.refuseStaleEdit(id)) return
-  toast(
-    `Couldn't upload "${name}". The upload stopped because the window no longer shows its task.`,
-  )
+  toast(tr('uploadWindowClosed', { name }))
 }
 
 /** P.removeAttachment for attachment `attId`: a file the watched task's
@@ -9841,8 +9965,7 @@ function answerTaskOf(id: string, org?: string): AnswerTask | null {
 
 /* What a save says while the window's own answer of its task is not current
    (P.refuseStaleEdit), which the window's hint says as WAITS_FOR_CHECK. */
-const STALE_SAVE_TEXT =
-  "Couldn't save yet. Saving is available once Qivo can check this task for changes."
+const STALE_SAVE_TEXT = () => tr('savePending')
 
 /* The writes from the window's own answer that change text a view's row
    does not send, the description or the labels, by their view part and
@@ -9861,9 +9984,6 @@ const unsentText = new WeakMap<Paint, string>()
    batch, which it reads only once. The picker drops them (P.labelGone). */
 const goneLabels = new Set<string>()
 
-/** What a toggle's refusal of a label deleted since it was listed says. */
-const LABEL_GONE_TEXT = 'This label no longer exists.'
-
 /** What the label toggles do on a refusal of label `labelId`. One that says
     the label is not of the task's organization keeps it in goneLabels and
     says it no longer exists, and any other is toasted as every refusal is.
@@ -9874,7 +9994,7 @@ function labelToggleRefused(labelId: string, created?: Promise<boolean>) {
     const d = errData(e)
     const gone = d.code === 'rule' && d.message === LABEL_NOT_IN_TASK_ORG
     if (gone) goneLabels.add(labelId)
-    const say = () => (gone ? toast(`${LABEL_GONE_TEXT} Change reverted.`) : toastWriteError(e))
+    const say = () => (gone ? toast(tr('labelGone')) : toastWriteError(e))
     if (!created) say()
     else
       void created.then((saved) => {
@@ -10026,7 +10146,7 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
   // Parent row is painted from
   const parentRow = patch.parent && opts.parentRow?.id === patch.parent ? opts.parentRow : null
   if (patch.parent && !parentRow) {
-    toast(PARENT_UNKNOWN, 'error')
+    toast(PARENT_UNKNOWN(), 'error')
     return Promise.resolve(false)
   }
   // text the server would refuse is refused before the paint
@@ -10051,7 +10171,7 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
   const seenRow: Record<string, unknown> = { ...row, ...opts.seen }
   const wire = mapIssuePatch(asked, parentRow ?? undefined)
   if (!wire) {
-    toast(PARENT_UNKNOWN, 'error')
+    toast(PARENT_UNKNOWN(), 'error')
     return Promise.resolve(false)
   }
   // a field sent with the value the person saw stays unsent
@@ -10504,11 +10624,53 @@ function planBulk(reach: NonNullable<Awaited<ReturnType<typeof askReach>>>) {
   return { seats, long, why: long ? (many ? ('many' as const) : ('seats' as const)) : null }
 }
 
-/** Shows sticky stop toast `text` under `key` and remembers it until the
-    person closes it or a later run takes it away (stopToasts). */
-function showStopToast(key: string, text: string) {
+function batchPauseReason(error: unknown) {
+  const data = errData(error)
+  const { code, reason, message } = data
+  if (notSignedIn(error)) return SIGNED_OUT_TEXT
+  if (seatGoneText(error) !== null)
+    return orgDeleting(data) ? () => tr('organizationDeleting') : NO_ACCESS_TEXT
+  if (code === 'paused' && (reason === 'offline' || reason === 'slow'))
+    return () => pauseRefusalText(reason)
+  if (code === 'paused' && reason === 'snapshot') return PAUSED_TEXT
+  if (snapshotTrouble?.kind === 'signed_out') return SIGNED_OUT_TEXT
+  if (snapshotTrouble?.kind === 'no_access')
+    return snapshotTrouble.reason === ORG_DELETING_TEXT
+      ? () => tr('organizationDeleting')
+      : NO_ACCESS_TEXT
+  return message ? () => message : PAUSED_TEXT
+}
+
+function inboxRefusals() {
+  const failures = new Map<string, ErrData>()
+  let pause: (() => string) | undefined
+  const pauseOf = (error: unknown) => {
+    if (!refusedAsPaused(error)) return null
+    pause ??= batchPauseReason(error)
+    return refusalPauseText(error)
+  }
+  const reasonOf = (error: unknown) => {
+    const data = errData(error)
+    const org = error instanceof ConvexError ? refusedOrgs.get(error) : undefined
+    if (org) failures.set(org, data)
+    return refusalDetail(data)
+  }
+  const getReason = (org: string, paused: boolean) => {
+    if (paused && pause) return pause
+    const failure = failures.get(org) ?? {}
+    return () => refusalDetail(failure)
+  }
+  return { pauseOf, reasonOf, getReason }
+}
+
+function showStopToast(key: string, text: string | (() => string)) {
   stopToasts.add(key)
-  window.showToast?.(text, 'error', { sticky: true, key, onDismiss: () => stopToasts.delete(key) })
+  window.showToast?.(typeof text === 'string' ? text : text(), 'error', {
+    sticky: true,
+    key,
+    onDismiss: () => stopToasts.delete(key),
+    getText: typeof text === 'string' ? undefined : text,
+  })
 }
 
 /** Takes away stop toast `key` when one shows. */
@@ -10640,6 +10802,7 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
     bulk = { ...bulk, state: 'running' }
     setInboxBulk(bulk)
     const stops: BulkStop[] = []
+    const { pauseOf, reasonOf, getReason } = inboxRefusals()
     // the rows each seat's accepted batches confirmed
     const doneIn = new Map<string, number>()
     const ran = await runLanes<BulkSeat, R>({
@@ -10652,8 +10815,8 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
           if (!answer.hasMore) endMarks(seat.org, true)
         }),
       more: (_seat, answer) => answer.hasMore,
-      pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
-      reasonOf: refusalSentence,
+      pauseOf,
+      reasonOf,
       onAnswer: (seat, answer) => {
         const count = a.count(answer)
         doneIn.set(seat.org, (doneIn.get(seat.org) ?? 0) + count)
@@ -10677,27 +10840,25 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
     const finished = ran.finished.map((seat) => seat.org)
     bulk = { ...bulk, state: stops.length ? 'stopped' : 'finished' }
     setInboxBulk(bulk)
-    const orgName = (org: string) => rows.orgs.get(org)?.name ?? 'an organization'
     const keyOf = (org: string) => `inbox-bulk:${action}:${org}`
+    const showStops = (key: string, group: BulkStop[]) => {
+      const parts = group.map(({ org, done }) => ({ name: rows.orgs.get(org)?.name, done }))
+      const [first] = group
+      const reason = getReason(first.org, first.paused)
+      showStopToast(key, () =>
+        bulkStopText(
+          action,
+          parts.map(({ name, done }) => ({ orgName: name ?? tr('organization'), done })),
+          reason(),
+        ),
+      )
+    }
     // a seat that finished now leaves no stop toast of an earlier run
     for (const org of finished) dropStopToast(keyOf(org))
     if (stops.every((stop) => !stop.paused)) dropStopToast(keyOf('pause'))
-    for (const stop of stops)
-      if (!stop.paused)
-        showStopToast(
-          keyOf(stop.org),
-          bulkStopText(action, [{ orgName: orgName(stop.org), done: stop.done }], stop.reason),
-        )
+    for (const stop of stops) if (!stop.paused) showStops(keyOf(stop.org), [stop])
     const pauses = stops.filter((stop) => stop.paused)
-    if (pauses.length)
-      showStopToast(
-        keyOf('pause'),
-        bulkStopText(
-          action,
-          pauses.map((stop) => ({ orgName: orgName(stop.org), done: stop.done })),
-          pauses[0].reason,
-        ),
-      )
+    if (pauses.length) showStops(keyOf('pause'), pauses)
     if (stops.length === 0 && bulk.long) toast(bulkDoneText(bulk), 'success')
   } catch (fault) {
     if (asking === press) asking = null
@@ -10706,7 +10867,7 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
     reportFault(fault)
     noticeAnswer = null
     setInboxBulk(null)
-    toast(`${bulkName(action)} stopped after a fault in Qivo. What it already did stays done.`)
+    toast(tr('bulkFault', { action: bulkName(action) }))
   }
 }
 
@@ -11066,7 +11227,7 @@ const PLANNER = {
     void send(api.roadmap.undo, { session_id: visit.id, all }, 'none', {
       onOk: (result) => {
         if (roadmapVisit === visit && !visit.disabled) visit.count = result.count
-        toast(all ? 'Roadmap changes reverted' : 'Roadmap change undone', 'success')
+        toast(tr(all ? 'roadmapReverted' : 'roadmapUndone'), 'success')
       },
       onError: (error) => {
         // A conflicting history remains unavailable until a fresh visit. The
@@ -11074,14 +11235,15 @@ const PLANNER = {
         const d = errData(error)
         if (['conflict', 'forbidden', 'not_found'].includes(d.code ?? ''))
           clearRoadmapHistory(visit)
-        if (refusedAsPaused(error)) toastPaused(refusalPauseText(error))
+        if (refusedAsPaused(error))
+          toastPaused({ message: refusalPauseText(error), reason: d.reason })
         else
           toast(
             d.message
               ? // a refusal that is whole sentences, such as an occupied
                 // milestone week, ends with its own period
-                `Couldn't undo: ${String(d.message).replace(/\.$/, '')}. No changes reverted.`
-              : "Couldn't undo. Try again.",
+                tr('undoReason', { reason: String(refusalMessage(d)).replace(/[.。]$/, '') })
+              : tr('undoFailed'),
           )
       },
       onSettled: () => {
@@ -11274,20 +11436,19 @@ const PLANNER = {
       view names reads `loading` until one names it. */
   projectState: (id: string | null | undefined): CachedState | null =>
     id ? projectCache.look(id).state : null,
-  /** Why project `pid`'s write controls are off, or null where the caller
-      may write there: "Loading this project…" until the project cache
-      answers, "Couldn't load this project." after its read failed, the
-      server's sentence where the check was stopped, "You can't open this
-      project." where the answer left it out, and "Needs User or Lead
-      access to this project" for a known level without Edit. */
+  /** Why project `pid`'s write controls are off, or null where the caller may write. */
   writeNote: (pid: string | null | undefined): string | null => {
     if (pid && PLANNER.canWrite(pid)) return null
     const state = PLANNER.projectState(pid)
-    if (state === 'loading') return PROJECT_LOADING
-    if (state === 'failed') return PROJECT_FAILED
-    if (state === 'unchecked') return (pid && projectCache.look(pid).message) || PROJECT_FAILED
-    if (state === 'gone') return PROJECT_GONE
-    return NEEDS_EDIT_ACCESS
+    if (state === 'loading') return PROJECT_LOADING()
+    if (state === 'failed') return PROJECT_FAILED()
+    if (state === 'unchecked') {
+      const message = pid && projectCache.look(pid).message
+      if (!message) return PROJECT_FAILED()
+      return currentLocale() === 'en' ? message : projectWords('uncheckedProject')
+    }
+    if (state === 'gone') return PROJECT_GONE()
+    return NEEDS_EDIT_ACCESS()
   },
   /** Names project `ids` under owner `owner`, in its order, replacing what
       it named before; an empty list releases them. The project cache reads
@@ -11502,7 +11663,9 @@ const PLANNER = {
         mine: true,
         only: PLANNER.isMine,
         id: scopeId,
-        name: 'My view',
+        get name() {
+          return tr('myView')
+        },
         proj: null,
         isMeta: false,
         meta: null,
@@ -11767,16 +11930,16 @@ const PLANNER = {
       takes away is already gone, as when someone else removed it first. */
   removalGoneText: (change: AccessRemoval): string => {
     const team = removalTeamName(change)
-    const person = removalPersonName(change, 'Someone')
+    const person = removalPersonName(change, tr('someone'))
     switch (change.kind) {
       case 'userGrant':
-        return `${person} no longer has this access.`
+        return tr('personLostAccess', { person })
       case 'teamGrant':
-        return `The ${teamNoun(team)} no longer has this access.`
+        return tr('teamLostAccess', { team: teamNoun(team) })
       case 'teamMember':
-        return `${person} has already left the ${teamNoun(team)}.`
+        return tr('personLeft', { person, team: teamNoun(team) })
       case 'deleteTeam':
-        return `The ${teamNoun(team)} was already deleted.`
+        return tr('teamAlreadyDeleted', { team: teamNoun(team) })
     }
   },
 
@@ -11792,16 +11955,16 @@ const PLANNER = {
     const refs = new Map(shown.projects.map((p) => [p.id, p]))
     const label = (id: string) => {
       const ref = refs.get(id)
-      return ref ? PLANNER.projectLabel(ref) : PLANNER.projectLabelOf(id) || 'a project'
+      return ref ? PLANNER.projectLabel(ref) : PLANNER.projectLabelOf(id) || tr('project')
     }
     const { people } = shown
-    const first = (name: string) => (name || 'Someone').split(' ')[0]
+    const first = (name: string) => (name ? name.split(' ')[0] : tr('someone'))
     const count = shown.tasks
     // "the task" and "this task" read better than "the 1 task"
-    const theTasks = count === 1 ? 'the task' : `the ${count} tasks`
-    const these = count === 1 ? 'this task' : 'these tasks'
+    const tasks = count === 1 ? tr('theTask') : tr('theTasks', { count })
+    const these = tr(count === 1 ? 'thisTask' : 'theseTasks')
     const places = shown.keep.targets
-    const others = (n: number) => `${n} other project${n === 1 ? '' : 's'}`
+    const others = (count: number) => tr('otherProjects', { count })
     // a project removal names its own project; a team change names where it reached
     const granted = 'projectId' in change ? change.projectId : null
     // the preview names the granted project as its Keep target; else what
@@ -11814,15 +11977,15 @@ const PLANNER = {
     }
     const seen = granted
       ? topLevel(granted)
-        ? 'the whole project'
-        : 'the whole sub-project'
+        ? tr('wholeProject')
+        : tr('wholeSubproject')
       : andList(places.map(label), others)
-    const inIt = places.length > 1 ? 'them' : 'it'
+    const place = tr(places.length > 1 ? 'severalPlaces' : 'onePlace')
     // a deleted team's people each keep sight of the projects of their own tasks
-    const canSee =
+    const visibility =
       change.kind === 'deleteTeam' && places.length > 1 && people.length > 1
-        ? 'can each see the projects that hold them'
-        : `can see ${seen}`
+        ? tr('seeOwn')
+        : tr('seeProjects', { projects: seen })
     // what each person can still change, as the server names it: the first
     // few projects and how many more
     const changers = shown.keep.changers.map((c) => ({
@@ -11833,22 +11996,24 @@ const PLANNER = {
     if (people.length === 1) {
       const who = first(people[0].name)
       return changers.length
-        ? `${who} keeps ${theTasks} and ${canSee}, but can change only ${changers[0].list} in ${inIt}, not ${these}.`
-        : `${who} keeps ${theTasks} and ${canSee}, but can't change anything in ${inIt}, including ${these}.`
+        ? tr('keepAndEdit', { who, tasks, visibility, editable: changers[0].list, place, these })
+        : tr('keepAndView', { who, tasks, visibility, place, these })
     }
-    if (!changers.length)
-      return `They keep their tasks and ${canSee}, but can't change anything in ${inIt}, including ${these}.`
+    if (!changers.length) return tr('allKeepAndView', { visibility, place, these })
     const still = andList(
-      changers.map((c) => `${first(c.name)} can still change ${c.list}`),
-      (n) => `${n} others can still change parts of ${inIt}`,
+      changers.map((c) => tr('stillEditable', { who: first(c.name), projects: c.list })),
+      (count) => tr('othersEdit', { count, place }),
     )
     const rest = people.filter((p) => !changers.some((c) => c.id === p.id))
+    if (!rest.length) return tr('allKeepSomeEdit', { visibility, still })
     // "the others" would be ambiguous after "2 others can still change"
-    const tail = !rest.length
-      ? ''
-      : `, and ${rest.length === 1 ? first(rest[0].name) : changers.length > 3 ? `${rest.length} more` : 'the others'} can't change anything in ${inIt}`
-    // one of them may change another's task, never their own
-    return `They keep their tasks and ${canSee}, but can't change the tasks they keep. ${still}${tail}.`
+    const remaining =
+      rest.length === 1
+        ? first(rest[0].name)
+        : changers.length > 3
+          ? tr('morePeople', { count: rest.length })
+          : tr('theOthers')
+    return tr('allKeepSomeView', { visibility, still, rest: remaining, place })
   },
 
   /** Removes `change` at once and leaves the tasks it takes out of sight
@@ -11867,11 +12032,11 @@ const PLANNER = {
   ): Promise<boolean> => {
     const removed = await PLANNER.removeAccess(change, { ...target, leave: true }, shown)
     if (removed && answer.tasks > 0) {
-      const who = andList(answer.people.map((p) => p.name || 'Someone'))
+      const who = andList(answer.people.map((p) => p.name || tr('someone')))
       toast(
         answer.tasks === 1
-          ? `${who} can no longer see a task they are assigned to or reviewing. A project lead can reassign it.`
-          : `${who} can no longer see ${answer.tasks} tasks they are assigned to or reviewing. A project lead can reassign them.`,
+          ? tr('lostOneTask', { who })
+          : tr('lostTasks', { who, count: answer.tasks }),
         'info',
       )
     }
@@ -11888,7 +12053,7 @@ const PLANNER = {
         so (REMOVAL_UNCHECKED) and removes nothing;
       - nothing left to remove (`unavailable`, or `pending` false): says the
         access is already gone and changes nothing;
-      - `refused` or `too_large`: the server's sentence, and removes nothing;
+      - `refused` or `too_large`: explains why and removes nothing;
       - no task taken out of sight: the plain removal;
       - a caller the window cannot offer a choice, or an organization admin
         while the organization is read-only (`leave_only`): the removal at
@@ -11909,16 +12074,16 @@ const PLANNER = {
     const answer = await PLANNER.previewRemoval(change)
     if (!still()) return null
     if (answer === null) {
-      toast(REMOVAL_UNCHECKED)
+      toast(REMOVAL_UNCHECKED())
       return null
     }
     if (answer.state === 'unavailable' || (answer.state === 'ok' && !answer.pending)) {
-      toast(`${PLANNER.removalGoneText(change)} Nothing was changed.`, 'info')
+      toast(tr('nothingChanged', { reason: PLANNER.removalGoneText(change) }), 'info')
       removed()
       return null
     }
     if (answer.state !== 'ok') {
-      toast(asSentence(answer.message))
+      toast(readOnlyRefusal(answer) ?? asSentence(answer.message))
       return null
     }
     if (answer.tasks === 0) {
@@ -11955,23 +12120,27 @@ const PLANNER = {
   ): Promise<boolean> => {
     if (refusePausedEdit()) return false
     const teamName = removalTeamName(change)
-    const named = teamNoun(teamName)
-    const person = removalPersonName(change, 'This person')
-    // who keeps their access when a write is refused
-    const stays =
-      change.kind === 'userGrant'
-        ? `${person} keeps access`
-        : change.kind === 'teamGrant'
-          ? `The ${named} keeps access`
-          : change.kind === 'teamMember'
-            ? `${person} stays in the ${named}`
-            : `The ${named} stays`
+    const name = removalPersonName(change, '')
+    const stays = () => {
+      const team = teamNoun(teamName)
+      const person = name || tr('thisPerson')
+      switch (change.kind) {
+        case 'userGrant':
+          return tr('personKeepsAccess', { person })
+        case 'teamGrant':
+          return tr('teamKeepsAccess', { team })
+        case 'teamMember':
+          return tr('personStays', { person, team })
+        case 'deleteTeam':
+          return tr('teamStays', { team })
+      }
+    }
     // the server refuses to delete the last team: Settings › Teams turns
     // Delete off from the server's count, and the preview refuses the last
     // team over the whole organization (assertNotLastTeam)
     const removed = await removeAtOnce(change, removalSettlement(change, choice, shown), stays)
     if (removed && change.kind === 'deleteTeam' && teamName)
-      toast(`Team “${teamName}” deleted`, 'success')
+      toast(tr('teamDeleted', { name: teamName }), 'success')
     return removed
   },
   /* URL support (0081). An org-prefixed link names the organization by slug;
@@ -11987,8 +12156,8 @@ const PLANNER = {
         'none',
       )
     } catch (e) {
-      const msg = errData(e).message || "couldn't create the organization"
-      toast(msg.charAt(0).toUpperCase() + msg.slice(1))
+      const msg = refusalMessage(errData(e))
+      toast(msg ? msg.charAt(0).toUpperCase() + msg.slice(1) : tr('createOrganizationFailed'))
       return false
     }
     try {
@@ -12004,7 +12173,7 @@ const PLANNER = {
         const epoch = storeEpoch
         parts = startParts(() => epoch === storeEpoch && !demoDisposed)
       }
-      toast('The organization was created, but Qivo could not load it. Reload the page to open it.')
+      toast(tr('organizationLoad'))
     }
     emit()
     return true
@@ -12057,8 +12226,8 @@ const PLANNER = {
         noticeFieldChanged(e)
         return null
       }
-      const msg = errData(e).message || "couldn't send the invitation"
-      toast(msg.charAt(0).toUpperCase() + msg.slice(1))
+      const msg = refusalMessage(errData(e))
+      toast(msg ? msg.charAt(0).toUpperCase() + msg.slice(1) : tr('inviteFailed'))
       return null
     }
     return { emailed: invited.emailed ? invited.id : null }
@@ -12080,11 +12249,11 @@ const PLANNER = {
       or days. */
   fmtAgo: (ts: number) => {
     const m = Math.round((Date.now() - ts) / 60000)
-    if (m < 1) return 'just now'
-    if (m < 60) return `${m}m ago`
+    if (m < 1) return tr('now')
+    if (m < 60) return tr('minutesAgo', { count: m })
     const h = Math.round(m / 60)
-    if (h < 24) return `${h}h ago`
-    return `${Math.round(h / 24)}d ago`
+    if (h < 24) return tr('hoursAgo', { count: h })
+    return tr('daysAgo', { count: Math.round(h / 24) })
   },
   /** The lead of project `id`, its own or else its parent's, from the
       project cache, or null where it has none or the cache knows only a
@@ -12278,7 +12447,7 @@ const PLANNER = {
       refusePausedEdit does. Answers whether it refused. */
   refuseStaleEdit: (id: string): boolean => {
     if (!PLANNER.answerSaveWaits(id)) return false
-    toast(STALE_SAVE_TEXT, 'error')
+    toast(STALE_SAVE_TEXT(), 'error')
     return true
   },
   /** What Move and Archive or delete take along with task `it` (TaskFamily):
@@ -12944,7 +13113,8 @@ const PLANNER = {
       heldNotice = null
       // The press may end in a refused edit. Let the card explain it
       // once React commits, or give retry advice if the pause ended.
-      if (held.refused) queueMicrotask(() => toastPaused(RETRY_ACTION))
+      if (held.refused)
+        queueMicrotask(() => toastPaused({ message: RETRY_ACTION(), reason: 'offline' }))
     }
   },
   offlineNoticeShown() {
@@ -12973,7 +13143,7 @@ const PLANNER = {
   /** What the crash note found at start: the changes a page that closed
       could not confirm, as one sentence, until dismissed. Observe it through
       the `health` channel. */
-  unconfirmedReport: (): string | null => unconfirmedReport,
+  unconfirmedReport: (): string | null => unconfirmedReport?.() ?? null,
   dismissUnconfirmedReport: () => {
     unconfirmedReport = null
     emit('health')
@@ -13037,7 +13207,7 @@ const PLANNER = {
     const proj = PLANNER.project(it.project)
     const state = PLANNER.projectState(it.project)
     if (state !== 'ok' || !proj) {
-      toast(PLANNER.writeNote(it.project) ?? PROJECT_LOADING, 'error')
+      toast(PLANNER.writeNote(it.project) ?? PROJECT_LOADING(), 'error')
       return null
     }
     const orgRow = rows.orgs.get(proj.org)
@@ -13047,7 +13217,7 @@ const PLANNER = {
     // other is refused rather than created as a top-level task
     const parentId = it.parent ? parentUuidOf(it.parent) : undefined
     if (it.parent && !parentId) {
-      if (!PLANNER.refuseStaleEdit(it.parent)) toast(PARENT_UNKNOWN, 'error')
+      if (!PLANNER.refuseStaleEdit(it.parent)) toast(PARENT_UNKNOWN(), 'error')
       return null
     }
     const shownParent = it.parent && parentId ? answerTaskOf(it.parent) : null
@@ -13490,12 +13660,11 @@ const PLANNER = {
       // the parent was full (LIMITS.subtasks), or was deleted after this
       // task was archived and came back since
       if (out.left_parent) {
-        const why =
-          out.left_parent === 'full'
-            ? `its parent already has ${grouped(LIMITS.subtasks.max)} active subtasks`
-            : 'its parent was deleted after this task was archived'
+        const task = title ? tr('restoredTitle', { title }) : tr('restoredTask')
         toast(
-          `${title ? `"${title}"` : 'The task'} is back as a top-level task, because ${why}.`,
+          out.left_parent === 'full'
+            ? tr('restoredFull', { task, count: LIMITS.subtasks.max })
+            : tr('restoredDeleted', { task }),
           'info',
         )
       }
@@ -13637,7 +13806,11 @@ const PLANNER = {
     } catch (e) {
       const { code, message } = errData(e)
       if (code === 'bad_request' || code === 'rule')
-        return { state: 'refused', code, message: asSentence(message || 'Search refused this.') }
+        return {
+          state: 'refused',
+          code,
+          message: message ? asSentence(message) : tr('mainSearchRefused'),
+        }
       console.error('[qivo] search failed:', e)
       return { state: 'failed' }
     }
@@ -13666,7 +13839,7 @@ const PLANNER = {
     } catch (e) {
       const { code, message } = errData(e)
       if (code === 'bad_request' || code === 'rule')
-        return { state: 'refused', message: asSentence(message || 'Qivo refused this search.') }
+        return { state: 'refused', message: message ? asSentence(message) : tr('searchRefused') }
       console.error('[qivo] relation picker read failed:', e)
       return null
     }
@@ -13696,7 +13869,7 @@ const PLANNER = {
     } catch (e) {
       const { code, message } = errData(e)
       if (code === 'bad_request' || code === 'rule')
-        return { state: 'refused', message: asSentence(message || 'Qivo refused this search.') }
+        return { state: 'refused', message: message ? asSentence(message) : tr('searchRefused') }
       console.error('[qivo] label picker read failed:', e)
       return null
     }
@@ -14162,7 +14335,7 @@ const PLANNER = {
       // an image a description save took out no longer counts
       const full = attachmentBlock(target.count)
       if (full) {
-        toast(`Couldn't upload "${file.name}". ${full}`)
+        toast(tr('uploadReason', { name: file.name, reason: full }))
         return null
       }
       const limit = PLANNER.orgAttachmentLimit(org)
@@ -14189,8 +14362,8 @@ const PLANNER = {
           return null
         }
         if (!('storageId' in posted)) {
-          const why = 'refused' in posted ? asSentence(posted.refused) : UPLOAD_NOT_FINISHED
-          toast(`Couldn't upload "${file.name}". ${why}`)
+          const why = 'refused' in posted ? asSentence(posted.refused) : UPLOAD_NOT_FINISHED()
+          toast(tr('uploadReason', { name: file.name, reason: why }))
           return null
         }
         const { storageId } = posted
@@ -14213,7 +14386,7 @@ const PLANNER = {
           // the server's cap verdict (size from storage metadata, never ours) —
           // a RETURNED refusal so its byte-delete commits; belt-and-braces
           // behind the pre-check above
-          toast(`Couldn't upload "${file.name}". ${asSentence(out.refused.message)}`)
+          toast(tr('uploadReason', { name: file.name, reason: asSentence(out.refused.message) }))
           return null
         }
         return attId
@@ -14228,8 +14401,12 @@ const PLANNER = {
         // a file sent behind a create the server refused was refused for a
         // task that never existed, which the create's own refusal said
         if (refusedCreates.has(uuid)) return null
-        const msg = errData(e).message || ''
-        toast(`Couldn't upload "${file.name}"${msg ? `. ${asSentence(msg)}` : ''}`)
+        const msg = refusalMessage(errData(e)) || ''
+        toast(
+          msg
+            ? tr('uploadReason', { name: file.name, reason: asSentence(msg) })
+            : tr('uploadFailed', { name: file.name }),
+        )
         return null
       }
     },
@@ -15281,8 +15458,7 @@ const PLANNER = {
     const targets = selected.flatMap((row) =>
       row.revision ? [{ ...row, revision: row.revision }] : [],
     )
-    if (targets.length !== selected.length)
-      return toast('Refresh your Inbox before changing these notifications.')
+    if (targets.length !== selected.length) return toast(tr('refreshInbox'))
     if (!targets.length) return
     const epoch = storeEpoch
     const live = () => epoch === storeEpoch
@@ -15358,6 +15534,7 @@ const PLANNER = {
     setInboxBulk(bulk)
     try {
       type Answer = { index: number; changed: boolean }
+      const { pauseOf, reasonOf, getReason } = inboxRefusals()
       const ran = await runLanes<typeof targets, Answer>({
         lanes,
         pool: long ? LANE_POOL : undefined,
@@ -15384,8 +15561,8 @@ const PLANNER = {
           return { index, changed }
         },
         more: (lane, { index }) => index + 1 < lane.length,
-        pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
-        reasonOf: refusalSentence,
+        pauseOf,
+        reasonOf,
         onAnswer: (lane, { index, changed }) => {
           bulk = {
             ...bulk,
@@ -15403,19 +15580,26 @@ const PLANNER = {
       setInboxBulk({ ...bulk, displayed: total, state: left ? 'stopped' : 'finished' })
       const key = 'inbox-displayed'
       dropStopToast(key)
-      const result = `${action === 'read' ? 'Marked' : 'Removed'} ${bulk.done} notification${bulk.done === 1 ? '' : 's'}${action === 'read' ? ' as read' : ''}.`
-      if (left)
-        showStopToast(
-          key,
-          `${result} ${left} left unchanged. ${ran.stops[0]?.reason ?? 'The notifications changed while saving.'}`,
+      const result = () => tr(action === 'read' ? 'markedRead' : 'removed', { count: bulk.done })
+      if (left) {
+        const [stop] = ran.stops
+        const reason = stop
+          ? getReason(stop.lane[0].org, stop.paused)
+          : () => tr('notificationsChanged')
+        showStopToast(key, () =>
+          tr('unchanged', {
+            result: result(),
+            count: left,
+            reason: reason(),
+          }),
         )
-      else if (long && bulk.done) toast(result, 'success')
+      } else if (long && bulk.done) toast(result(), 'success')
     } catch (fault) {
       if (!live()) return
       clearPending()
       reportFault(fault)
       setInboxBulk(null)
-      toast('Saving stopped. Changes already saved will stay in your Inbox.')
+      toast(tr('savingStopped'))
     }
   },
   /* The person's answer to the keep-open notice of the bulk action that
@@ -15560,6 +15744,8 @@ const PLANNER = {
     seen?: (connection: number) => void,
     sharing?: WatchSharing,
   ) => watchLive<AppearancePreferences>(api.appearance.get, {}, take, seen, sharing),
+  setLanguage: (choice: FunctionArgs<typeof api.preferences.setLanguage>) =>
+    sendAwaited(api.preferences.setLanguage, choice, 'none'),
   setAppearance: (preferences: Pick<AppearancePreferences, 'mode' | 'image_source'>) =>
     sendAwaited(api.appearance.save, preferences, 'none', {
       onError: (e) => toastWriteError(e, false),
@@ -15616,7 +15802,7 @@ const PLANNER = {
         'none',
       )
       try {
-        if (signal.aborted) throw new DOMException('Upload canceled', 'AbortError')
+        if (signal.aborted) throw new DOMException(tr('uploadCanceled'), 'AbortError')
         const response = await fetch(browserBackendUrl(ticket.upload_url), {
           method: 'POST',
           headers: { 'Content-Type': file.type },
@@ -15625,7 +15811,7 @@ const PLANNER = {
         })
         const result = await response.json()
         if (!response.ok) {
-          refused = String(result?.error?.message || 'The image upload failed. Please try again.')
+          refused = String(result?.error?.message || tr('imageUploadFailed'))
           throw new Error(refused)
         }
         return result as AppearancePreferences
@@ -15658,11 +15844,11 @@ const PLANNER = {
      field_changed refusal (FieldSave). */
   setDisplayName: async (name: string, save: FieldSave = {}): Promise<string | null> => {
     const me = rows.profiles.get(CURRENT_USER)
-    if (!me) return 'You are not signed in'
+    if (!me) return tr('signInRequired')
     // collapse runs of whitespace as well as trimming, exactly as the server
     // does, so what the field echoes back is what would be stored
     const next = cleanName(String(name ?? ''))
-    if (!next) return 'A name cannot be blank'
+    if (!next) return tr('nameBlank')
     if (overText(LIMITS.personName, next)) return limitSentence(LIMITS.personName)
     if (next === me.name) return null
     let sentence: string | null
@@ -15676,7 +15862,7 @@ const PLANNER = {
       console.error('[qivo] rename failed:', e)
       if (epoch === storeEpoch) keepAwaitedDraft(e, save, rows.profiles.get(me.id)?.name)
       if (errData(e).reason === FIELD_CHANGED) return keptFieldText(e)
-      return refusedAsPaused(e) ? refusalPauseText(e) : 'That name could not be saved'
+      return refusedAsPaused(e) ? refusalPauseText(e) : tr('nameFailed')
     }
     if (sentence) return sentence.charAt(0).toUpperCase() + sentence.slice(1)
     return null
@@ -15941,7 +16127,7 @@ const PLANNER = {
         )
         return null
       } catch (e) {
-        return avatarErrorText(e, "Couldn't set that picture")
+        return avatarErrorText(e, tr('avatarFailed'))
       }
     },
   ),
@@ -16070,14 +16256,12 @@ const PLANNER = {
     onRefused?: (changedRecipient?: ProjectRecipientRefusal) => void,
     shown?: ProjectShown,
   ) => {
-    const what = `${p.type === 'meta' ? 'project' : 'sub-project'} “${p.name}”`
+    const { type, name } = p
+    const what = () => tr(type === 'meta' ? 'projectNamed' : 'subprojectNamed', { name })
     const orgId = shown?.orgId || (p.parent ? orgOfProject(p.parent) : '') || HOME_ORG
     const orgRow = rows.orgs.get(orgId)
     if (!orgRow) {
-      window.showToast?.(
-        `Couldn't create ${what}. Its organization hasn't loaded, so reload Qivo and try again.`,
-        'error',
-      )
+      window.showToast?.(tr('createNotLoaded', { label: what() }), 'error')
       return
     }
     if (refusePausedEdit()) return
@@ -16108,7 +16292,7 @@ const PLANNER = {
           return {}
         },
         onError: (error) => {
-          toastCreateProjectError(error, what)
+          toastCreateProjectError(error, what())
           const { changed_recipient: id, reason, recipient_changed } = errData(error)
           const unavailable = reason === 'recipient_unavailable'
           const recipientChanged = !unavailable || recipient_changed === true
@@ -16373,11 +16557,11 @@ const PLANNER = {
       `save.keepDraft` runs on a field_changed refusal (FieldSave). */
   setOrgSlug: async (next: string, save: FieldSave = {}): Promise<string | null> => {
     const org = homeRow()
-    if (!org) return 'Only an organization you belong to has an address'
+    if (!org) return tr('addressMembership')
     const slug = String(next || '')
       .trim()
       .toLowerCase()
-    if (!slug) return 'An address cannot be empty'
+    if (!slug) return tr('addressEmpty')
     if (slug === org.slug) return null
     if (overText(LIMITS.slug, slug) || !SLUG_SHAPE.test(slug)) return limitSentence(LIMITS.slug)
     const orgId = org.id
@@ -16668,7 +16852,7 @@ const PLANNER = {
     if ('name' in patch) {
       const next = cleanName(String(patch.name ?? ''))
       if (!next) {
-        toast('A name cannot be blank')
+        toast(tr('nameBlank'))
         return false
       }
       if (refuseOver(LIMITS.personName, next)) return false
@@ -16678,12 +16862,12 @@ const PLANNER = {
       // an address another seat holds is the server's to refuse, over the
       // whole organization, with its sentence; the store holds no one else
       if (shown.isAgent) {
-        toast('An agent has no email address. Its login is a key.')
+        toast(tr('agentEmail'))
         return false
       }
       // a person who is not an invitation any more has signed in
       if (!shown.pending) {
-        toast('This email cannot be changed after the user has signed in.')
+        toast(tr('emailLocked'))
         return false
       }
       if (!PLANNER.emailLooksValid(next)) {
@@ -16903,7 +17087,7 @@ const PLANNER = {
       )
     } catch (e) {
       console.error('[qivo] avatar upload failed:', e)
-      return avatarErrorText(e, "Couldn't set that picture")
+      return avatarErrorText(e, tr('avatarFailed'))
     }
     return null
   }),
@@ -16925,7 +17109,7 @@ const PLANNER = {
       })
     } catch (e) {
       console.error('[qivo] avatar clear failed:', e)
-      return avatarErrorText(e, "Couldn't remove that picture")
+      return avatarErrorText(e, tr('avatarRemoveFailed'))
     }
     return null
   },
@@ -16989,7 +17173,7 @@ const PLANNER = {
       shown.expectedRecipient !== undefined &&
       shown.expectedRecipient !== (shown.effectiveLead.invitation_revision ?? null)
     ) {
-      toast('The invitation recipient changed. Select the person again before saving.')
+      toast(tr('recipientChanged'))
       return Promise.resolve(false)
     }
     if (role === 'lead') {
@@ -17322,15 +17506,9 @@ const PLANNER = {
     const waiting = syncStatus.unconfirmed()
     if ((waiting || hasUnsaved()) && Date.now() - signOutWarnedAt > SIGN_OUT_CONFIRM_MS) {
       signOutWarnedAt = Date.now()
-      const what = !waiting
-        ? onlyExportUnsaved()
-          ? 'An organization export is still being saved'
-          : 'Text you typed is not saved'
-        : waiting === 1
-          ? '1 change is not saved yet'
-          : `${waiting} changes are not saved yet`
-      const again = DEMO_MODE ? 'Leave demo again to leave' : 'Sign out again to sign out'
-      toast(`${what}. Press ${again} and lose ${waiting > 1 ? 'them' : 'it'}.`)
+      if (waiting) toast(tr(DEMO_MODE ? 'leaveChanges' : 'signOutChanges', { count: waiting }))
+      else if (onlyExportUnsaved()) toast(tr(DEMO_MODE ? 'leaveExport' : 'signOutExport'))
+      else toast(tr(DEMO_MODE ? 'leaveDraft' : 'signOutDraft'))
       return
     }
     // a demo can start again in this page, so its warning stays armed
@@ -17457,7 +17635,7 @@ function snapshotFailed(err: unknown) {
 function snapshotRecovered() {
   if (!snapshotTrouble) return
   resetSnapshotTrouble()
-  toast('Qivo is up to date again.', 'success')
+  toast(tr('current'), 'success')
   emit('health')
   reapPausedUploads()
   resumeAfterPause()
@@ -17489,8 +17667,10 @@ syncStatus.subscribe((ended, announceRecovery) => {
   savePauseKind = kind
   if (!ended) return
   if (announceRecovery) {
-    const back = ended === 'offline' ? 'Back online.' : 'Saving caught up.'
-    const text = snapshotTrouble ? back : `${back} Editing is on again.`
+    const text =
+      ended === 'offline'
+        ? tr(snapshotTrouble ? 'online' : 'onlineEditing')
+        : tr(snapshotTrouble ? 'savingCaughtUp' : 'savingEditing')
     if (ended === 'offline') connectionToast(text, 'success')
     else toast(text, 'success')
   }
@@ -18074,18 +18254,22 @@ export async function initStore(
   // Changes an earlier page sent and never heard back about, said once. With
   // seats in several organizations, each change says which one.
   void unconfirmedNote.collect(noteScopes()).then((changes) => {
+    if (!changes.length || !stillCurrent()) return
     const several = myProfiles.size > 1
-    const text = unconfirmedText(
-      changes.map(({ scope, ...change }) => {
-        const org = several ? rows.orgs.get(scope.split(':')[0])?.name : undefined
-        if (!org) return change
-        return change.task
-          ? { ...change, task: `${change.task} in ${org}` }
-          : { ...change, what: `${change.what} in ${org}` }
-      }),
-    )
-    if (!text || !stillCurrent()) return
-    unconfirmedReport = text
+    const report = changes.map(({ scope, ...change }) => ({
+      change,
+      org: several ? rows.orgs.get(scope.split(':')[0])?.name : undefined,
+    }))
+    unconfirmedReport = () =>
+      unconfirmedText(
+        report.map(({ change: { task, what }, org }) => {
+          const description = changeDescription(what)
+          if (!org) return { task, what: description }
+          return task
+            ? { task: tr('inOrganization', { item: task, org }), what: description }
+            : { task, what: tr('inOrganization', { item: description, org }) }
+        }),
+      )
     emit('health')
   })
   return { profileId: CURRENT_USER, homeOrg: HOME_ORG }

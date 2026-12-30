@@ -1,0 +1,16 @@
+{
+  "weekNumber": "U{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} u",
+  "today": "I dag",
+  "yesterday": "I går",
+  "todayInSentence": "i dag",
+  "yesterdayInSentence": "i går",
+  "onDate": "den {{date}}",
+  "tomorrowAt": "I morgen {{time}}",
+  "fullTimestamp": "{{date}} kl. {{time}}",
+  "timeSpan": "{{start}} til {{end}}",
+  "noAutoMoves": "Ingen blokkerte oppgaver kan flyttes automatisk",
+  "autoMove_one": "Flytt {{count}} blokkert oppgave etter oppgavene som blokkerer den, inkludert avhengige oppgaver",
+  "autoMove_other": "Flytt {{count}} blokkerte oppgaver etter oppgavene som blokkerer dem, inkludert avhengige oppgaver"
+}

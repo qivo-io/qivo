@@ -34,6 +34,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../../convex/_generated/api'
 import type { NavPage } from '../../convex/model/projectNavReads'
+import { useText } from '../i18n/text'
 import { announce } from '../lib/announce'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
 import { useKeptLiveView } from '../lib/liveView'
@@ -53,19 +54,16 @@ export type ChooserShows =
   | { kind: 'retry'; line: string }
   | { kind: 'choose'; note: string | null }
 
-/** The views a pick opens on, as the line names them. */
-const VIEW_NAMES: Record<string, string> = {
-  overview: 'Overview',
-  kanban: 'Board',
-  roadmap: 'Roadmap',
-}
-
-function firstProjectStatus(page: NavPage | null, error: unknown): ChooserShows {
-  if (error !== undefined) return { kind: 'retry', line: "Couldn't load your projects." }
+function firstProjectStatus(
+  page: NavPage | null,
+  error: unknown,
+  t: ReturnType<typeof useText<'projects'>>,
+): ChooserShows {
+  if (error !== undefined) return { kind: 'retry', line: t('projectsFailed') }
   if (page?.state === 'unavailable') return { kind: 'retry', line: heldText(page, 'page') }
   return {
     kind: 'checking',
-    line: page?.state === 'not_ready' ? heldText(page, 'page') : 'Loading projects…',
+    line: page?.state === 'not_ready' ? heldText(page, 'page') : t('loadingProjects'),
   }
 }
 
@@ -110,6 +108,7 @@ export function ProjectChooser({
   onNewProject: () => void
   purpose?: string | null
 }) {
+  const t = useText('projects')
   const open = useNavOpen(onOpen)
   const [pickerEmpty, setEmpty] = useState(false)
   // The sidebar shares this subscription. Retry must refresh it for both
@@ -130,7 +129,7 @@ export function ProjectChooser({
     if (row && !wasEmpty.current) open(row)
     else autoOpenFirst.onManual()
   })
-  const shows = autoOpenFirst && !firstEmpty ? firstProjectStatus(page, first.error) : requested
+  const shows = autoOpenFirst && !firstEmpty ? firstProjectStatus(page, first.error, t) : requested
   const focusView = () =>
     document.querySelector<HTMLElement>(
       '[data-view-switch] button[aria-checked="true"], [data-projects-nav]',
@@ -186,18 +185,18 @@ export function ProjectChooser({
           onClick={autoOpenFirst ? first.retry : onRetry}
         >
           <Icon name="rotateCcw" size={16} />
-          Retry
+          {t('retry')}
         </Button>
       </div>,
     )
   const where = mobile
-    ? 'The project you choose opens in its task list.'
-    : `The project you choose opens on the ${VIEW_NAMES[view] ?? 'Board'}.`
+    ? t('openTaskList')
+    : t(view === 'overview' ? 'openOverview' : view === 'roadmap' ? 'openRoadmap' : 'openBoard')
   const empty = firstEmpty || pickerEmpty
   const noProjects = (
     <NoProjects
       icon="layers"
-      title="Nothing to show yet"
+      title={t('emptyChooser')}
       hint={noNavProjectsHint()}
       onNewProject={onNewProject}
     />
@@ -209,7 +208,7 @@ export function ProjectChooser({
         {!empty && (
           <>
             <h2 data-project-chooser-title="" className="text-md font-semibold">
-              Choose a project
+              {t('chooseProject')}
             </h2>
             {purpose ? (
               <p data-project-chooser-purpose="" className="text-base text-text-1">
@@ -238,7 +237,7 @@ export function ProjectChooser({
             if (row) open(row)
           }}
           rules={{ many: false, oneOrg: false, all: 'none' }}
-          label="Search your projects"
+          label={t('searchYourProjects')}
           autoFocus={focusField}
           fill
           whenEmpty={<Shown onShown={setEmpty}>{noProjects}</Shown>}

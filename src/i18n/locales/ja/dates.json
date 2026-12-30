@@ -1,0 +1,15 @@
+{
+  "weekNumber": "第{{number}}週",
+  "weekDate": "{{week}}、{{date}}",
+  "weekOffset": "{{offset}}週",
+  "today": "今日",
+  "yesterday": "昨日",
+  "todayInSentence": "今日",
+  "yesterdayInSentence": "昨日",
+  "onDate": "{{date}}",
+  "tomorrowAt": "明日 {{time}}",
+  "fullTimestamp": "{{date}} {{time}}",
+  "timeSpan": "{{start}}～{{end}}",
+  "noAutoMoves": "自動で移動できるブロック中のタスクはありません",
+  "autoMove_other": "ブロックされているタスク{{count}}件を、依存するタスクも含めて先行タスクの後に移動"
+}

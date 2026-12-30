@@ -17,6 +17,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useText } from '@/i18n/text'
 import { convex } from '@/lib/convex'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { useLatest } from '@/lib/useLatest'
@@ -40,6 +41,7 @@ import {
   useInviteRows,
   useRenderAt,
 } from '../../lib/inviteDeliveries'
+import { isSubmitEnter } from '../../lib/isSubmitEnter'
 import { projectRightBox } from '../../lib/projectCreators'
 import { EMAIL, PERSON_NAME, useSavedDraft, wholeNumber } from '../../lib/savedDraft'
 import { DEFAULT_PLANNABLE_HOURS } from '../../lib/workload'
@@ -51,7 +53,7 @@ import { type InviteDomains, sameRecipient, useInvitationCheck } from './useInvi
 
 /** What a control says while its page's read of the person is not
     current. */
-export const WAITING = 'Loading this person…'
+export const WAITING = 'loadingPerson'
 
 /** A person as a Settings row showed them, with their id: what every
     control shows and each write sends (store/planner.ts PersonShown). */
@@ -135,6 +137,7 @@ export function UserName({
   onUnsaved?: (id: string, unsaved: boolean) => void
   onAccepted?: OnAccepted
 }) {
+  const t = useText('people')
   const canEdit = P.isAdmin() && !waiting
   const draft = useSavedDraft(`${user.id}:name`, user.name, PERSON_NAME, 'name', !canEdit)
   const { send } = useHeldRow(user.id, draft.unsaved, onUnsaved)
@@ -162,17 +165,17 @@ export function UserName({
     send(draft.save(next).as('name'), (save) =>
       P.updateUser(user.id, { name: next }, learning(save, { name: next }, onAccepted), user),
     )
-    window.showToast?.(`${(user.isAgent ? 'Agent renamed to “' : 'Renamed to “') + next}”`)
+    window.showToast?.(t(user.isAgent ? 'agentRenamed' : 'personRenamed', { name: next }))
   }
   const chips = (
     <>
-      {isSelf && <span className="[color:var(--text-2)] [font-weight:500]"> (you)</span>}
+      {isSelf && <span className="[color:var(--text-2)] [font-weight:500]"> {t('you')}</span>}
       {user.isAgent && (
         <span
           data-agent-chip
           className="[margin-left:7px] [font-size:var(--fs-xs)] [font-weight:600] [color:var(--text-1)]"
         >
-          Agent
+          {t('agent')}
         </span>
       )}
       {user.orgRole === 'viewer' && (
@@ -195,7 +198,7 @@ export function UserName({
         {chips}
       </div>
     )
-    return waiting ? <HoverTooltip content={WAITING}>{name}</HoverTooltip> : name
+    return waiting ? <HoverTooltip content={t(WAITING)}>{name}</HoverTooltip> : name
   }
   return (
     <div className="min-w-0">
@@ -214,19 +217,19 @@ export function UserName({
           value={v}
           onChange={(e) => draft.edit(e.target.value)}
           data-user-name={user.id}
-          aria-label={`Display name for ${user.name}`}
+          aria-label={t('displayName', { name: user.name })}
           {...(draft.conflict ? { 'aria-describedby': draft.conflictId } : {})}
           spellCheck={false}
           title={
             user.isAgent
-              ? 'Rename this agent'
+              ? t('renameAgent')
               : isSelf
-                ? 'Renames you in this organization. Use Account → Profile to change it across organizations.'
-                : `Rename ${user.name} in this organization`
+                ? t('renameSelf')
+                : t('renamePerson', { name: user.name })
           }
           onBlur={commit}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
+            if (isSubmitEnter(e)) e.currentTarget.blur()
             if (e.key === 'Escape') {
               // rendered before the blur, whose save then finds nothing typed
               flushSync(draft.discard)
@@ -267,6 +270,7 @@ export function InviteLabel({
   waiting?: boolean
   addressHeld?: boolean
 }) {
+  const t = useText('people')
   const reads = useInviteRows()
   const delivery = reads?.rows.get(user.id)
   const email = asciiEmail(user.email ?? '')
@@ -278,11 +282,7 @@ export function InviteLabel({
   const label = unchecked ? INVITE_UNCHECKED : inviteLabel(state, row?.free_at)
   return (
     <>
-      <HoverTooltip
-        content={
-          mismatch ? 'The invitation address changed. Check the saved address.' : label.detail
-        }
-      >
+      <HoverTooltip content={mismatch ? t('addressChanged') : label.detail}>
         <span
           data-invite-for={user.id}
           data-invite-state={unchecked ? 'unchecked' : (state ?? 'none')}
@@ -329,6 +329,7 @@ function SendAgain({
   waiting?: boolean
   addressHeld?: boolean
 }) {
+  const t = useText('people')
   const shown = row?.state === 'held' || row?.state === 'unsent'
   // a failed send waits for the hour too, since it counts against the same cap
   const freeAt = row?.free_at ? Date.parse(row.free_at) : 0
@@ -357,12 +358,12 @@ function SendAgain({
     <HoverTooltip
       content={
         waiting
-          ? WAITING
+          ? t(WAITING)
           : addressHeld
-            ? 'Check the invitation address first.'
+            ? t('checkAddress')
             : capped
-              ? `Available after ${fmtTime(new Date(freeAt))}`
-              : 'Email the invitation again'
+              ? t('availableAfter', { time: fmtTime(new Date(freeAt)) })
+              : t('emailAgain')
       }
     >
       <Button
@@ -387,7 +388,7 @@ function SendAgain({
         }}
         className="[margin-left:6px] [flex-shrink:0] [font-size:var(--fs-xs)] [font-weight:600] [color:var(--primary)] [background:none] [border:none] [padding:0] [cursor:pointer] disabled:[color:var(--text-3)] disabled:[cursor:not-allowed]"
       >
-        {capped ? `Send after ${fmtTime(new Date(freeAt))}` : 'Send invitation'}
+        {capped ? t('sendAfter', { time: fmtTime(new Date(freeAt)) }) : t('sendInvitation')}
       </Button>
     </HoverTooltip>
   )
@@ -411,6 +412,7 @@ export function InviteOutcome({
   seat: string
   email: string
 }) {
+  const t = useText('people')
   const reads = useInviteDeliveries(orgId, [seat])
   const row = reads.rows.get(seat)
   // the row holds the address as stored (asciiEmail), so Anna@Bücher.DE
@@ -429,8 +431,8 @@ export function InviteOutcome({
   useEffectS(() => {
     if (sentSince === undefined || toasted.current === sentSince) return
     toasted.current = sentSince
-    window.showToast?.(`Invitation email sent to ${email}.`)
-  }, [sentSince])
+    window.showToast?.(t('invitationSent', { email }))
+  }, [sentSince, email, t])
   const state = current ?? last
   const freeAt = current === 'held' ? row?.free_at : undefined
   useRenderAt(freeAt ? Date.parse(freeAt) : 0)
@@ -446,7 +448,7 @@ export function InviteOutcome({
       role="status"
       className={cn('[font-size:var(--fs-sm)] [color:var(--danger)]', label && '[margin-top:8px]')}
     >
-      {label && `${email}: ${label.detail ?? label.text}`}
+      {label && t('invitationOutcome', { email, detail: label.detail ?? label.text })}
       <SendAgain orgId={orgId} seat={seat} email={address} row={ours} />
     </div>
   )
@@ -488,6 +490,7 @@ export function UserEmail({
   onUnsaved?: (id: string, unsaved: boolean) => void
   onAccepted?: OnAccepted
 }) {
+  const t = useText('people')
   const canEdit = !DEMO_MODE && P.isAdmin() && user.pending && !waiting
   const draft = useSavedDraft(`${user.id}:email`, user.email, EMAIL, 'email', !canEdit)
   const unresolved = draft.unsaved || !draft.isSaved(draft.text)
@@ -570,10 +573,7 @@ export function UserEmail({
     } catch (cause) {
       if (request !== check.current || !field.isConnected) return
       const message = cause instanceof ConvexError ? cause.data?.message : null
-      window.showToast?.(
-        typeof message === 'string' ? message : 'Couldn’t check invitation access. Try again.',
-        'error',
-      )
+      window.showToast?.(typeof message === 'string' ? message : t('checkAccessFailed'), 'error')
       if (document.activeElement === document.body) restoreFocus(field)
       return
     } finally {
@@ -589,7 +589,7 @@ export function UserEmail({
         className="[display:flex] [align-items:baseline] [min-width:0] [padding-left:6px] [font-size:var(--fs-xs)] [color:var(--text-2)] [white-space:nowrap]"
       >
         <span className="[min-width:0] [overflow:hidden] [text-overflow:ellipsis]">
-          {DEMO_MODE ? 'Fictional teammate' : user.email || 'no email address'}
+          {DEMO_MODE ? t('fictionalTeammate') : user.email || t('noAddress')}
         </span>
         {user.pending && (
           <InviteLabel
@@ -600,7 +600,7 @@ export function UserEmail({
         )}
       </div>
     )
-    return waiting ? <HoverTooltip content={WAITING}>{line}</HoverTooltip> : line
+    return waiting ? <HoverTooltip content={t(WAITING)}>{line}</HoverTooltip> : line
   }
   return (
     <div className="min-w-0">
@@ -615,14 +615,14 @@ export function UserEmail({
           }}
           onBlur={commit}
           data-user-email={user.id}
-          aria-label={`Email address for ${user.name}`}
+          aria-label={t('addressFor', { name: user.name })}
           aria-describedby={draft.conflict ? draft.conflictId : held ? hintId : undefined}
           type="email"
           spellCheck={false}
           autoCapitalize="off"
-          placeholder="Email address"
+          placeholder={t('emailAddress')}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (isSubmitEnter(e)) {
               e.preventDefault()
               e.currentTarget.blur()
             }
@@ -641,10 +641,10 @@ export function UserEmail({
         {held && !draft.conflict && (
           <p id={hintId} className="mt-1 text-xs text-text-2">
             {checking
-              ? 'Checking invitation access…'
+              ? t('checkingAccess')
               : sending || !draft.unsaved
-                ? 'Saving address…'
-                : 'Save the address or clear the field to restore the saved address.'}
+                ? t('savingAddress')
+                : t('saveAddress')}
           </p>
         )}
       </div>
@@ -653,8 +653,7 @@ export function UserEmail({
 }
 
 /** What a plannable hours field's tooltip says to someone who may edit it. */
-export const PLANNABLE_HOURS_HINT =
-  'Weekly time for project work, excluding meetings and other commitments. Shared across projects.'
+export const PLANNABLE_HOURS_HINT = 'hoursHint'
 
 /** How the plannable hours field shows and compares hours: a seat that
     stores none plans the default week. */
@@ -687,6 +686,7 @@ export function PlannableHoursInput({
   onUnsaved?: (id: string, unsaved: boolean, saving: boolean) => void
   onAccepted?: OnAccepted
 }) {
+  const t = useText('people')
   const draft = useSavedDraft(
     `${user.id}:plannable_hours`,
     user.plannableHours,
@@ -705,7 +705,7 @@ export function PlannableHoursInput({
         data-plannable-unbounded={user.id}
         className="[flex-shrink:0] [font-size:var(--fs-xs)] [color:var(--text-2)] [font-style:italic]"
       >
-        no weekly limit
+        {t('noWeeklyLimit')}
       </span>
     )
   }
@@ -730,18 +730,12 @@ export function PlannableHoursInput({
         user,
       ),
     )
-    window.showToast?.(`${user.name} plans ${h} h per week`)
+    window.showToast?.(t('hoursPlanned', { name: user.name, count: h }))
   }
   return (
     <div className="flex max-w-[180px] shrink-0 flex-col items-end">
       <HoverTooltip
-        content={
-          waiting
-            ? WAITING
-            : canEdit
-              ? PLANNABLE_HOURS_HINT
-              : 'Only an organization admin or one of this person’s team leaders can change these hours.'
-        }
+        content={waiting ? t(WAITING) : canEdit ? t(PLANNABLE_HOURS_HINT) : t('hoursPermission')}
       >
         <label
           htmlFor={inputId}
@@ -755,7 +749,7 @@ export function PlannableHoursInput({
             max={LIMITS.plannableHours.max}
             step={1}
             data-plannable-for={user.id}
-            aria-label={`Plannable hours per week for ${user.name}`}
+            aria-label={t('hoursFor', { name: user.name })}
             aria-invalid={(refused && draft.unsaved) || undefined}
             aria-describedby={draft.conflict ? draft.conflictId : undefined}
             value={draft.text}
@@ -772,7 +766,7 @@ export function PlannableHoursInput({
             style={{ opacity: canEdit ? 1 : 0.55 }}
             className="h-control-sm w-[48px] bg-surface-1 px-1.5 text-right text-sm font-sans text-text-1"
           />
-          h/wk
+          {t('hoursUnit')}
         </label>
       </HoverTooltip>
       <DraftConflictLine draft={draft} text={HOURS.text} compact end />
@@ -808,6 +802,7 @@ export function ProjectRightCell({
   waiting?: boolean
   onAccepted?: OnAccepted
 }) {
+  const t = useText('people')
   const box = projectRightBox(user, P.org.projectCreators)
   const inputId = `can-create-projects-${user.id}`
   const checked = box === 'locked' || !!user.canCreateProjects
@@ -834,10 +829,10 @@ export function ProjectRightCell({
             id={inputId}
             {...focus}
             data-can-create-projects={user.id}
-            aria-label={`${user.name} can create projects`}
+            aria-label={t('canCreate', { name: user.name })}
             checked={checked}
             disabled={locked}
-            title={waiting ? WAITING : undefined}
+            title={waiting ? t(WAITING) : undefined}
             onCheckedChange={(next) => {
               const on = next === true
               if (waiting || (on && grantBlocked) || P.refusePausedEdit()) return
@@ -847,14 +842,12 @@ export function ProjectRightCell({
               const required = on && user.pending ? domains.required : undefined
               if (!P.updateUser(user.id, { canCreateProjects: on }, save, user, required)) settle()
               window.showToast?.(
-                on
-                  ? `${user.name} can create projects`
-                  : `${user.name} can no longer create projects`,
+                on ? t('canCreate', { name: user.name }) : t('cannotCreate', { name: user.name }),
               )
             }}
             className="enabled:cursor-pointer"
           />
-          {labelled && 'Can create projects'}
+          {labelled && t('createProjects')}
         </label>
       )}
     </div>
@@ -866,6 +859,7 @@ export function ProjectRightCell({
    and the remove button), so the label sits over every row's cell. Each
    checkbox names itself, so the label is hidden from assistive tech. */
 export function ProjectRightHeader() {
+  const t = useText('people')
   return (
     <div
       data-project-creators-header
@@ -874,7 +868,7 @@ export function ProjectRightHeader() {
     >
       <div className="min-w-0 flex-1" />
       <div className="w-[112px] shrink-0 text-center text-xs leading-none font-semibold text-text-2">
-        Can create projects
+        {t('createProjects')}
       </div>
       <div className="w-[132px] shrink-0" />
       <div className="w-control-sm shrink-0" />
@@ -907,6 +901,7 @@ export function UserRoleSelect({
   waiting?: boolean
   onAccepted?: OnAccepted
 }) {
+  const t = useText('people')
   const invitation = useInvitationCheck(user, domains)
   const deactivating = useRefS<{ user: ShownPerson; count: number } | null>(null)
   const value = !user.active
@@ -922,18 +917,18 @@ export function UserRoleSelect({
   const disabled = lastAdmin || waiting || (addressHeld && !user.active)
   const focus = useAccessFocus(addressHeld && !user.active)
   const title = waiting
-    ? WAITING
+    ? t(WAITING)
     : lastAdmin
-      ? 'Add another organization admin before changing this role.'
+      ? t('lastAdmin')
       : isSelf
-        ? 'You cannot deactivate your own account.'
+        ? t('cannotDeactivateSelf')
         : user.isAgent
-          ? 'Agents cannot be organization admins.'
+          ? t('agentNotAdmin')
           : undefined
   return (
     <NativeSelect
       data-user-role={user.id}
-      aria-label={`Organization role for ${user.name}`}
+      aria-label={t('roleFor', { name: user.name })}
       value={value}
       disabled={disabled}
       title={title}
@@ -998,7 +993,7 @@ export function UserRoleSelect({
       </option>
       {/* never offered on your own row: it takes effect at once and there is
           nobody left signed in to undo it */}
-      {!isSelf && <option value="inactive">Inactive</option>}
+      {!isSelf && <option value="inactive">{t('inactive')}</option>}
     </NativeSelect>
   )
 }

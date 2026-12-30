@@ -124,6 +124,7 @@ type AdminOrgRow = {
   name: string
   created_at: string
   plan: string | null
+  is_free: boolean
   seats: number | null
   renewal_date: string | null
   member_count: number
@@ -157,7 +158,7 @@ export const orgPage = internalQuery({
 
 type OrgHead = Pick<
   AdminOrgRow,
-  'id' | 'name' | 'created_at' | 'plan' | 'seats' | 'renewal_date' | 'last_activity'
+  'id' | 'name' | 'created_at' | 'plan' | 'is_free' | 'seats' | 'renewal_date' | 'last_activity'
 > & { bytes: number }
 
 /** An organization's own fields, billing and newest activity, or null once
@@ -168,6 +169,7 @@ export const orgHead = internalQuery({
     const org = await byId(ctx, 'organizations', org_id)
     if (org === null) return null
     const subscription = await subscriptionFor(ctx, org.id)
+    const free = subscription?.plan_id === FREE_PLAN_ID
     const plan = subscription ? await byId(ctx, 'billing_plans', subscription.plan_id) : null
     const counters = await countersRow(ctx, org.id)
     const newest = await ctx.db
@@ -180,11 +182,11 @@ export const orgHead = internalQuery({
       name: org.name,
       created_at: org.created_at,
       plan: plan?.name ?? org.billing?.plan ?? null,
+      is_free: free,
       seats: subscription?.billed_seats ?? org.billing?.seats ?? null,
-      renewal_date:
-        subscription?.plan_id === FREE_PLAN_ID
-          ? null
-          : (subscription?.current_period_end?.slice(0, 10) ?? org.billing?.renewal_date ?? null),
+      renewal_date: free
+        ? null
+        : (subscription?.current_period_end?.slice(0, 10) ?? org.billing?.renewal_date ?? null),
       last_activity: newest?.ts ?? null,
       bytes: sizeOf(org) + (counters === null ? 0 : sizeOf(counters)),
     }
@@ -422,6 +424,7 @@ async function orgRow(ctx: Runner, org_id: string): Promise<AdminOrgRow | null> 
     name: head.name,
     created_at: head.created_at,
     plan: head.plan,
+    is_free: head.is_free,
     seats: head.seats,
     renewal_date: head.renewal_date,
     member_count: profiles.members,

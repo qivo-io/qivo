@@ -1,17 +1,18 @@
 import { ImageIcon, MailIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Wordmark } from '@/components/Wordmark'
+import { useText } from '@/i18n/text'
 import { decodeCanvasImage } from '@/lib/appearance'
 
 const columns = [
-  { title: 'To do', tasks: ['Review enclosure design', 'Prepare release notes'] },
+  { title: 'toDo', tasks: ['Review enclosure design', 'Prepare release notes'] },
   {
-    title: 'In progress',
+    title: 'inProgress',
     tasks: ['Add signed firmware updates and rollback', 'Test power consumption'],
   },
-  { title: 'In review', tasks: ['Validate the first prototype'] },
-  { title: 'Done', tasks: ['Define product requirements'] },
-]
+  { title: 'inReview', tasks: ['Validate the first prototype'] },
+  { title: 'doneStatus', tasks: ['Define product requirements'] },
+] as const
 
 /** Sample content uses the live Canvas material tokens and centered cover crop.
  * It stays isolated from the operator's theme and never changes an assignment. */
@@ -20,6 +21,7 @@ export function BackgroundBoardPreview({
 }: {
   image: { preview_url: string | null; title: string }
 }) {
+  const t = useText('adminBackgrounds')
   const [readyUrl, setReadyUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -45,7 +47,7 @@ export function BackgroundBoardPreview({
     <div
       data-canvas-preview
       role="img"
-      aria-label={`Sample Canvas board with ${image.title}`}
+      aria-label={t('sampleBoard', { title: image.title })}
       className="relative isolate h-[min(60dvh,650px)] min-h-80 overflow-hidden rounded-lg bg-[var(--bg)] text-[var(--text-1)]"
     >
       {ready && (
@@ -60,8 +62,8 @@ export function BackgroundBoardPreview({
           <div className="mb-7 text-base">
             <Wordmark />
           </div>
-          <div className="mb-5 text-[var(--text-2)]">My view</div>
-          <div className="mb-3 font-semibold text-[var(--text-3)]">Projects</div>
+          <div className="mb-5 text-[var(--text-2)]">{t('myView')}</div>
+          <div className="mb-3 font-semibold text-[var(--text-3)]">{t('projects')}</div>
           <div className="mb-3 font-semibold">Product launch</div>
           <div className="space-y-3 pl-3 text-[var(--text-2)]">
             <p>Hardware</p>
@@ -73,9 +75,9 @@ export function BackgroundBoardPreview({
           <div className="mb-4 flex w-fit items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--workspace-panel)] px-4 py-3 [backdrop-filter:var(--workspace-panel-blur)]">
             <MailIcon className="size-4 text-[var(--text-2)]" />
             <span className="h-4 border-l border-[var(--border)]" />
-            <span className="border-b border-white font-semibold">Board</span>
-            <span>Roadmap</span>
-            <span>Overview</span>
+            <span className="border-b border-white font-semibold">{t('board')}</span>
+            <span>{t('roadmap')}</span>
+            <span>{t('overview')}</span>
           </div>
           <div className="grid h-[calc(100%-60px)] min-h-[360px] grid-cols-4 gap-2">
             {columns.map((column) => (
@@ -84,7 +86,7 @@ export function BackgroundBoardPreview({
                 className="rounded-xl border border-[var(--border)] bg-[var(--workspace-panel)] p-3 shadow-[var(--workspace-panel-shadow)] [backdrop-filter:var(--workspace-panel-blur)]"
               >
                 <div className="mb-4 flex justify-between gap-2 font-semibold">
-                  <span>{column.title}</span>
+                  <span>{t(column.title)}</span>
                   <span className="text-[var(--text-2)]">{column.tasks.length}</span>
                 </div>
                 <div className="space-y-2">
@@ -98,7 +100,7 @@ export function BackgroundBoardPreview({
                       </div>
                       <div className="leading-relaxed font-medium">{title}</div>
                       <div className="mt-4 flex justify-between text-[var(--text-2)]">
-                        <span>4h</span>
+                        <span>{t('hours', { hours: 4 })}</span>
                         <span className="grid size-5 place-items-center rounded-full bg-[var(--surface-3)] text-[10px]">
                           NB
                         </span>
@@ -117,7 +119,7 @@ export function BackgroundBoardPreview({
           className="absolute right-3 bottom-3 flex items-center gap-2 rounded-md bg-[var(--surface-1)] px-3 py-2 text-xs"
         >
           <ImageIcon className="size-4" />
-          {failed || !image.preview_url ? 'Preview unavailable' : 'Loading image…'}
+          {failed || !image.preview_url ? t('previewUnavailable') : t('loadingImage')}
         </div>
       )}
     </div>

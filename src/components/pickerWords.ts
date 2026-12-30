@@ -1,9 +1,19 @@
 /* What the server-read pickers say at the end of their lists, and their
    Escape rule, beside the parts that show them (pickerParts.tsx). */
+import { currentLocale, messages, type TextKey } from '../i18n/text'
 import { sentence } from '../lib/fieldLimits'
 
+const t = messages('projects')
+
 /** The answer of a picker's read with no rows, or of one that failed it. */
-export type HeldPick = { state: string; message?: string }
+export type HeldPick = { state: string; message?: string; reason?: string }
+
+const projectSettings = messages('projectSettings')
+
+export function uncheckedAccess(message: string | undefined) {
+  if (!message) return t('accessUnchecked')
+  return currentLocale() === 'en' ? message : projectSettings('uncheckedProject')
+}
 
 /** What a picker's list says at its end, in its own words. */
 export type ChoiceWords = {
@@ -20,84 +30,118 @@ export type ChoiceWords = {
   none: string
 }
 
+function choiceWords(
+  held: ChoiceWords['held'],
+  keys: Record<Exclude<keyof ChoiceWords, 'held'>, TextKey<'projects'>>,
+): ChoiceWords {
+  return {
+    held,
+    get failed() {
+      return t(keys.failed)
+    },
+    get stopped() {
+      return t(keys.stopped)
+    },
+    get empty() {
+      return t(keys.empty)
+    },
+    get none() {
+      return t(keys.none)
+    },
+  }
+}
+
 /** What a people or access picker says of `held`, a read with no rows:
     the server's sentence for a refusal, and its other states in the
     picker's words. */
 export function heldLine(held: HeldPick | undefined, people: boolean) {
   if (held?.state === 'refused' && held.message) return sentence(held.message)
-  if (held?.state === 'unavailable' || held?.state === 'archived')
-    return 'This project is no longer available.'
-  return people ? "People can't be listed yet." : "Teams and people can't be listed yet."
+  if (held?.state === 'unavailable' || held?.state === 'archived') return t('projectUnavailable')
+  return people ? t('peopleNotReady') : t('accessNotReady')
 }
 
 /** The Add team or user picker's words, which the New project dialog's
     Project access shares. */
-export const ACCESS_WORDS: ChoiceWords = {
-  held: (held) => heldLine(held, false),
-  failed: "Couldn't load teams and people.",
-  stopped: 'Showing the teams and people found so far.',
-  empty: 'No teams or people to add.',
-  none: 'Nothing matches.',
-}
+export const ACCESS_WORDS = choiceWords((held) => heldLine(held, false), {
+  failed: 'accessFailed',
+  stopped: 'accessStopped',
+  empty: 'accessEmpty',
+  none: 'nothingMatches',
+})
 
 /** The words of a list of the organization's teams (teams.picker): Team
     sync's scope menu and the Users page's add form. */
-export const TEAM_WORDS: ChoiceWords = {
-  held: (held) =>
-    held?.state === 'refused' && held.message ? held.message : "Teams can't be listed yet.",
-  failed: "Couldn't load teams.",
-  stopped: 'Showing the teams found so far.',
-  empty: 'No teams yet.',
-  none: 'No matching teams.',
-}
+export const TEAM_WORDS = choiceWords(
+  (held) => (held?.state === 'refused' && held.message ? held.message : t('teamsNotReady')),
+  {
+    failed: 'teamsFailed',
+    stopped: 'teamsStopped',
+    empty: 'teamsEmpty',
+    none: 'noMatchingTeams',
+  },
+)
 
 /** The Add member picker's words on a team's page. A team that is gone
     says so in its own words, since heldLine speaks of a project. */
-export const MEMBER_WORDS: ChoiceWords = {
-  held: (held) =>
-    held?.state === 'unavailable' ? 'This team is no longer available.' : heldLine(held, true),
-  failed: "Couldn't load people.",
-  stopped: 'Showing the people found so far.',
-  empty: 'Nobody else can join this team.',
-  none: 'No people match.',
-}
+export const MEMBER_WORDS = choiceWords(
+  (held) => (held?.state === 'unavailable' ? t('teamUnavailable') : heldLine(held, true)),
+  {
+    failed: 'peopleFailed',
+    stopped: 'peopleStopped',
+    empty: 'membersEmpty',
+    none: 'noMatchingPeople',
+  },
+)
 
 /** A Lead field's words. */
-export const LEAD_WORDS: ChoiceWords = {
-  held: (held) => heldLine(held, true),
-  failed: "Couldn't load people.",
-  stopped: 'Showing the people found so far.',
-  empty: 'No one can lead it.',
-  none: 'Nothing matches.',
-}
+export const LEAD_WORDS = choiceWords((held) => heldLine(held, true), {
+  failed: 'peopleFailed',
+  stopped: 'peopleStopped',
+  empty: 'leadsEmpty',
+  none: 'nothingMatches',
+})
 
 /** The task label picker's words (panels/LabelPicker.tsx). Its read
     answers no state of its own with no rows, so `held` is a refusal, as of
     a search past its limit, with the server's sentence. */
-export const LABEL_WORDS: ChoiceWords = {
-  held: (held) =>
-    held?.state === 'refused' && held.message
-      ? sentence(held.message)
-      : "Labels can't be listed now.",
-  failed: "Couldn't load labels.",
-  stopped: 'Showing the labels found so far.',
-  empty: 'No labels yet.',
-  none: 'No matching labels.',
-}
+export const LABEL_WORDS = choiceWords(
+  (held) =>
+    held?.state === 'refused' && held.message ? sentence(held.message) : t('labelsNotReady'),
+  {
+    failed: 'labelsFailed',
+    stopped: 'labelsStopped',
+    empty: 'labelsEmpty',
+    none: 'noMatchingLabels',
+  },
+)
 
 /** The editor's @ mention popup's words (components/mentionSuggestion.ts),
     with the lines a list of people needs beside ChoiceWords': a search on
     its way, a failed Load more under the kept rows, and the cap. */
 export const MENTION_WORDS: ChoiceWords & { searching: string; failedMore: string; full: string } =
   {
-    held: (held) => taskHeldLine(held, "Qivo couldn't check who can be mentioned on this task."),
-    searching: 'Searching…',
-    failed: "Couldn't load people.",
-    failedMore: "Couldn't load more people.",
-    stopped: 'Showing the people found so far.',
-    full: 'Keep typing to find more people.',
-    empty: 'No matching members',
-    none: 'No matching members',
+    held: (held) => taskHeldLine(held, t('mentionUnchecked')),
+    get searching() {
+      return t('searching')
+    },
+    get failed() {
+      return t('peopleFailed')
+    },
+    get failedMore() {
+      return t('morePeopleFailed')
+    },
+    get stopped() {
+      return t('peopleStopped')
+    },
+    get full() {
+      return t('morePeopleHint')
+    },
+    get empty() {
+      return t('noMatchingMembers')
+    },
+    get none() {
+      return t('noMatchingMembers')
+    },
   }
 
 /** What a task's people picker says of `held`, a read with no rows: the
@@ -106,50 +150,53 @@ export const MENTION_WORDS: ChoiceWords & { searching: string; failedMore: strin
     not keyed yet for `not_ready`. */
 const taskHeldLine = (held: HeldPick | undefined, unchecked: string) => {
   if (held?.state === 'refused' && held.message) return sentence(held.message)
-  if (held?.state === 'unavailable') return 'This task is no longer available.'
+  if (held?.state === 'unavailable') return t('taskUnavailable')
   if (held?.state === 'over_budget') return unchecked
-  return "People can't be listed yet."
+  return t('peopleNotReady')
 }
 
 /** The words of a task's Assignee list (components/AssigneeAvatar.tsx
     OwnerPickList). */
-export const OWNER_WORDS: ChoiceWords = {
-  held: (held) => taskHeldLine(held, "Qivo couldn't check who can take this task."),
-  failed: "Couldn't load people.",
-  stopped: 'Showing the people found so far.',
-  empty: 'No one can be assigned to this task.',
-  none: 'No matching assignees.',
-}
+export const OWNER_WORDS = choiceWords((held) => taskHeldLine(held, t('ownerUnchecked')), {
+  failed: 'peopleFailed',
+  stopped: 'peopleStopped',
+  empty: 'ownersEmpty',
+  none: 'noMatchingAssignees',
+})
 
 /** The words of a task's Reviewer list, as OWNER_WORDS. */
-export const REVIEWER_WORDS: ChoiceWords = {
-  ...OWNER_WORDS,
-  empty: 'No one can review this task.',
-  none: 'No matching reviewers.',
-}
+export const REVIEWER_WORDS = choiceWords(OWNER_WORDS.held, {
+  failed: 'peopleFailed',
+  stopped: 'peopleStopped',
+  empty: 'reviewersEmpty',
+  none: 'noMatchingReviewers',
+})
 
 /** The words of Team sync's Mention window (views/teamSync/SyncCard.tsx
     MentionCtl). */
-export const RECIPIENT_WORDS: ChoiceWords = {
-  held: (held) => taskHeldLine(held, "Qivo couldn't check who can be mentioned on this task."),
-  failed: "Couldn't load people.",
-  stopped: 'Showing the people found so far.',
-  empty: 'No one else can be mentioned on this task.',
-  none: 'No people match.',
-}
+export const RECIPIENT_WORDS = choiceWords((held) => taskHeldLine(held, t('mentionUnchecked')), {
+  failed: 'peopleFailed',
+  stopped: 'peopleStopped',
+  empty: 'recipientsEmpty',
+  none: 'noMatchingPeople',
+})
 
 /** What the sub-project picker (components/TargetPicker.tsx) says at its
     end and while it cannot list. */
-export const TARGET_WORDS: ChoiceWords = {
-  held: (held) =>
+export const TARGET_WORDS = choiceWords(
+  (held) =>
     held?.state === 'unavailable' && held.message
-      ? held.message
-      : "Sub-projects can't be listed yet.",
-  failed: "Couldn't load the sub-projects you can add tasks to.",
-  stopped: 'Showing the sub-projects found so far.',
-  empty: 'No sub-project you can add tasks to.',
-  none: 'No matching sub-project you can add tasks to.',
-}
+      ? held.reason === 'access_unchecked'
+        ? uncheckedAccess(held.message)
+        : held.message
+      : t('targetsNotReady'),
+  {
+    failed: 'targetsFailed',
+    stopped: 'targetsStopped',
+    empty: 'targetsEmpty',
+    none: 'noMatchingTargets',
+  },
+)
 
 /** The data attribute of a search box that clears its text on Escape
     before its picker closes. An anchored pop (components/qivo AnchoredPop)

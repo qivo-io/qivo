@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../convex/lib/limits'
+import { useText } from '../i18n/text'
 import { type Ground, groundRadius } from './ground'
 import { LimitedInput } from './LimitedField'
 import { Icon } from './qivo/icon'
@@ -27,14 +28,15 @@ export function ClearSearch({
   field: RefObject<HTMLInputElement | null>
   onValue: (value: string) => void
 }) {
+  const t = useText('projects')
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon"
       className="h-6 w-6 shrink-0 [[data-phone]_&]:size-control"
-      title="Clear search"
-      aria-label="Clear search"
+      title={t('clearSearch')}
+      aria-label={t('clearSearch')}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.stopPropagation()
       }}

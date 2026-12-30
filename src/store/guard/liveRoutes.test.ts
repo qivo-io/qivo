@@ -19,6 +19,7 @@ import { type AstNode, textOf, walk } from './sourceScan.setup'
 const ON_UPDATE = new Map([
   ['appearance:dailyImage', "the library image, the appearance provider's"],
   ['demo:current', "the demo's lifecycle"],
+  ['preferences:language', "the operator's saved language in Admin Users"],
   ['teamSync:lastComments', "Team sync's last comments, the store's"],
   ['panoramaImages:library', 'the admin console'],
   ['panoramaImages:calendar', 'the admin console'],

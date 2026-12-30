@@ -4,6 +4,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { LIMITS } from '../../convex/lib/limits'
+import { useText } from '../i18n/text'
 import { ACCESS_CAPS } from '../lib/accessCaps'
 import { restoreFocus } from '../lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
@@ -20,15 +21,6 @@ import { ChoiceEnd, PickerList, PickerSearch } from './pickerParts'
 import { ACCESS_WORDS, escapeClearsFirst } from './pickerWords'
 import { Avatar } from './qivo'
 import { usePeople } from './usePeople'
-
-/* "2 teams, 1 user": how many of each are selected. */
-const countOf = (teams: number, users: number) =>
-  [
-    teams ? `${teams} team${teams === 1 ? '' : 's'}` : '',
-    users ? `${users} user${users === 1 ? '' : 's'}` : '',
-  ]
-    .filter(Boolean)
-    .join(', ')
 
 /** A choice of the New project dialog's Project access. */
 type Choice = Extract<AccessChoices, { state: 'ready' }>['rows'][number]
@@ -103,6 +95,7 @@ export function ProjectAccessSelect({
   onTeamChange: (id: string, level: TeamAccessLevel | null) => void
   onUserChange: (id: string, level: AccessLevel | null, picked?: PickedPerson) => void
 }) {
+  const t = useText('projects')
   const [open, setOpen] = useState(false)
   const placement = usePickerPlacement(open, 12, MAX_LIST_HEIGHT)
   const [search, setSearch] = useState('')
@@ -115,15 +108,24 @@ export function ProjectAccessSelect({
   const selectionCount = teamIds.length + userIds.length
   const nameOf = (kind: 'team' | 'user', id: string) =>
     kind === 'team' ? teams.get(id) : id === you ? youName : people.get(id)?.name
+  const countOf = (teams: number, users: number) => {
+    if (!teams) return t('userCount', { count: users })
+    if (!users) return t('teamCount', { count: teams })
+    return t('selectionCounts', {
+      teams: t('teamCount', { count: teams }),
+      users: t('userCount', { count: users }),
+    })
+  }
   const summary =
     you && access[you]
       ? selectionCount === 1
-        ? `${youName} (you)`
-        : `You, ${countOf(teamIds.length, userIds.length - 1)}`
+        ? t('yourName', { name: youName })
+        : t('youAndSelection', { selection: countOf(teamIds.length, userIds.length - 1) })
       : selectionCount === 0
-        ? 'Select teams and users…'
+        ? t('selectAccess')
         : selectionCount === 1
-          ? ((teamIds[0] ? nameOf('team', teamIds[0]) : nameOf('user', userIds[0])) ?? '1 selected')
+          ? ((teamIds[0] ? nameOf('team', teamIds[0]) : nameOf('user', userIds[0])) ??
+            t('oneSelected'))
           : countOf(teamIds.length, userIds.length)
   const changeSearch = (text: string) => {
     setSearch(text)
@@ -158,7 +160,7 @@ export function ProjectAccessSelect({
         <FieldTrigger
           ref={placement.trigger}
           data-new-project-access
-          aria-label={`Project users: ${summary}`}
+          aria-label={t('projectUsers', { selection: summary })}
           className="w-full"
         >
           <span className={selectionCount ? 'min-w-0 truncate' : 'min-w-0 truncate text-text-2'}>
@@ -168,7 +170,7 @@ export function ProjectAccessSelect({
       </PopoverTrigger>
       <PopoverContent
         data-new-project-access-popup
-        aria-label="Select project teams and users"
+        aria-label={t('selectProjectAccess')}
         align="start"
         side={placement.side}
         sideOffset={placement.sideOffset}
@@ -248,6 +250,7 @@ function AccessChoiceList({
   onTeamLevel: (id: string, level: TeamAccessLevel) => void
   onPersonLevel: (id: string, level: AccessLevel) => void
 }) {
+  const t = useText('projects')
   const inputId = useId()
   const { typed, tooLong, settled: query } = useSettledSearch(search, LIMITS.search)
   const list = usePagedList({
@@ -311,7 +314,7 @@ function AccessChoiceList({
           <Checkbox
             id={box}
             {...hook}
-            aria-label={`${name} team`}
+            aria-label={t('teamName', { name })}
             checked={!!level}
             onCheckedChange={(checked) => onTeam(id, name, checked === true)}
           />
@@ -320,13 +323,13 @@ function AccessChoiceList({
         {level && (
           <NativeSelect
             {...{ [roleHook]: hook['data-project-access-selected-option'] ?? id }}
-            aria-label={`Project role for ${name}`}
+            aria-label={t('projectRole', { name })}
             value={level}
             onChange={(event) => onTeamLevel(id, event.target.value as TeamAccessLevel)}
-            className="h-control-sm w-24 shrink-0 bg-surface-1 text-sm"
+            className="h-control-sm min-w-24 max-w-[50%] shrink-0 bg-surface-1 text-sm"
           >
-            <option value="user">User</option>
-            <option value="viewer">Viewer</option>
+            <option value="user">{t('user')}</option>
+            <option value="viewer">{t('viewer')}</option>
           </NativeSelect>
         )}
       </div>
@@ -342,10 +345,10 @@ function AccessChoiceList({
     const fresh = !!hook['data-project-access-user-option']
     const warning = changedRecipient?.unavailable
       ? changedRecipient.recipientChanged
-        ? 'Recipient changed, role unavailable'
-        : 'Role unavailable'
-      : 'Recipient changed'
-    const label = id === you ? `${name} (you)` : name
+        ? 'changedUnavailable'
+        : 'unavailableRole'
+      : 'changedRecipient'
+    const label = id === you ? t('yourName', { name }) : name
     const level = changed && fresh ? undefined : access[id]
     const viewerOnly = !levels.includes('user')
     const box = `${inputId}-${hook['data-project-access-selected-option'] ? 'selected-' : ''}user-${id}`
@@ -355,7 +358,7 @@ function AccessChoiceList({
           <Checkbox
             id={box}
             {...hook}
-            aria-label={changed && !fresh ? `${label}, ${warning.toLowerCase()}` : label}
+            aria-label={changed && !fresh ? t(`${warning}Label`, { name: label }) : label}
             checked={!!level}
             onCheckedChange={(checked) =>
               onPerson(id, { name, levels, invitation_revision }, checked === true, fresh)
@@ -365,24 +368,24 @@ function AccessChoiceList({
           <span className="min-w-0 text-sm">
             <span className="block truncate">
               {name}
-              {id === you && <span className="text-text-2"> (you)</span>}
+              {id === you && <span className="text-text-2"> {t('youMark')}</span>}
             </span>
-            {changed && !fresh && <span className="block text-xs text-danger">{warning}</span>}
+            {changed && !fresh && <span className="block text-xs text-danger">{t(warning)}</span>}
           </span>
           {person.mark && <span className="ml-auto text-xs text-text-2">{person.mark}</span>}
         </label>
         {level && (
           <NativeSelect
             {...{ [roleHook]: hook['data-project-access-selected-option'] ?? id }}
-            aria-label={`Project role for ${name}`}
+            aria-label={t('projectRole', { name })}
             value={level}
             disabled={viewerOnly || changed}
-            title={viewerOnly ? 'Organization Viewers can only have Viewer access' : undefined}
+            title={viewerOnly ? t('viewerOnly') : undefined}
             onChange={(event) => onPersonLevel(id, event.target.value as AccessLevel)}
-            className="h-control-sm w-24 shrink-0 bg-surface-1 text-sm"
+            className="h-control-sm min-w-24 max-w-[50%] shrink-0 bg-surface-1 text-sm"
           >
-            {!viewerOnly && <option value="user">User</option>}
-            <option value="viewer">Viewer</option>
+            {!viewerOnly && <option value="user">{t('user')}</option>}
+            <option value="viewer">{t('viewer')}</option>
           </NativeSelect>
         )}
       </div>
@@ -392,15 +395,19 @@ function AccessChoiceList({
     <legend className="w-full px-2 pt-2 pb-1 text-xs font-semibold text-text-2">{text}</legend>
   )
   const markOf = (row: PersonChoice) =>
-    row.kind === 'agent' ? 'Agent' : row.org_role === 'viewer' ? ORG_ROLE_LABELS.viewer : undefined
+    row.kind === 'agent'
+      ? t('agent')
+      : row.org_role === 'viewer'
+        ? ORG_ROLE_LABELS.viewer
+        : undefined
   return (
     <>
       <div className="shrink-0 border-b border-border p-2">
         <PickerSearch
           text={search}
           onText={onSearch}
-          label="Search teams and users"
-          placeholder="Search teams and users…"
+          label={t('searchTeamsAndUsers')}
+          placeholder={t('searchAccessPlaceholder')}
           probe="data-project-access-search"
         />
       </div>
@@ -410,11 +417,11 @@ function AccessChoiceList({
             className="mb-1 min-w-0 border-0 border-b border-solid border-b-border p-0 pb-1"
             data-project-access-selected
           >
-            {legend('Selected')}
+            {legend(t('selected'))}
             {members.teams.map((id) =>
               teamRow(
                 id,
-                names.teams.get(id) ?? 'Team',
+                names.teams.get(id) ?? t('team'),
                 { 'data-project-access-selected-option': `team:${id}` },
                 'data-project-access-selected-role',
               ),
@@ -423,7 +430,7 @@ function AccessChoiceList({
               personRow(
                 {
                   id,
-                  name: (id === you ? youName : names.people.get(id)?.name) ?? 'Someone',
+                  name: (id === you ? youName : names.people.get(id)?.name) ?? t('someone'),
                   levels:
                     id === you ? CREATOR_LEVELS : (names.people.get(id)?.levels ?? ['viewer']),
                   invitation_revision: names.people.get(id)?.invitation_revision,
@@ -436,7 +443,7 @@ function AccessChoiceList({
         )}
         {(teamRows.length > 0 || noTeams) && (
           <fieldset className="min-w-0 border-0 p-0" data-project-access-teams>
-            {legend('Teams')}
+            {legend(t('teams'))}
             {teamRows.map((row) =>
               teamRow(
                 row.id,
@@ -447,7 +454,7 @@ function AccessChoiceList({
             )}
             {noTeams && (
               <p data-picker-group-none="team" className="px-2 py-2 text-sm text-text-2">
-                {query ? 'No teams match.' : 'No teams to add.'}
+                {query ? t('noTeamsMatch') : t('noTeamsToAdd')}
               </p>
             )}
           </fieldset>
@@ -457,7 +464,7 @@ function AccessChoiceList({
             className="mt-1 min-w-0 border-0 border-t border-solid border-t-border p-0"
             data-project-access-users
           >
-            {legend('Users')}
+            {legend(t('users'))}
             {people.map((row) =>
               personRow(
                 { ...row, mark: markOf(row) },
@@ -467,7 +474,7 @@ function AccessChoiceList({
             )}
             {noPeople && (
               <p data-picker-group-none="user" className="px-2 py-2 text-sm text-text-2">
-                {query ? 'No one matches.' : 'No one to add.'}
+                {query ? t('noOneMatches') : t('noOneToAdd')}
               </p>
             )}
           </fieldset>

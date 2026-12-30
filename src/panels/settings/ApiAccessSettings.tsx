@@ -20,10 +20,12 @@
    Settings.tsx): its period and account apply to the very first read, with
    every kind and state and no search. Without an entry the page opens on
    everyone's active credentials of every kind in the current period. */
+
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Progress } from '@/components/ui/progress'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../../convex/lib/limits'
 import { FieldTrigger } from '../../components/FieldTrigger'
@@ -73,19 +75,8 @@ const PERSON_COL = 'w-[140px]'
 const ACCESS_COL = 'w-[120px]'
 const CALLS_COL = 'w-[84px]'
 const ACTION_COL = 'w-[72px]'
-const HEADING = 'shrink-0 text-xs font-semibold text-text-2'
-const CELL = 'shrink-0 text-sm'
-
-const KIND_OPTIONS = [
-  { value: 'all', label: 'All' },
-  { value: 'mcp_tokens', label: 'Personal tokens' },
-  { value: 'oauth_connections', label: 'Connected apps' },
-  { value: 'agent_keys', label: 'Agent keys' },
-]
-const STATE_OPTIONS = [
-  { value: 'active', label: 'Active' },
-  { value: 'all', label: 'All' },
-]
+const HEADING = 'wrap-anywhere shrink-0 text-xs font-semibold text-text-2'
+const CELL = 'wrap-anywhere shrink-0 text-sm'
 
 /** The most page starts Previous can step back through. Past it the
     oldest one after the first page's is dropped, so a long walk with Next
@@ -142,11 +133,12 @@ export function OrgApiAccessPage({
   entry?: ApiAccessEntry | null
   onEntryUsed?: () => void
 }) {
+  const t = useText('access')
   if (DEMO_MODE)
     return (
       <>
-        <PageTitle>API access</PageTitle>
-        <DemoCapabilityNotice>The demo has no API credentials to manage.</DemoCapabilityNotice>
+        <PageTitle>{t('apiAccess')}</PageTitle>
+        <DemoCapabilityNotice>{t('demo')}</DemoCapabilityNotice>
       </>
     )
   return <ApiAccessPage entry={entry} onEntryUsed={onEntryUsed} />
@@ -159,6 +151,19 @@ function ApiAccessPage({
   entry: ApiAccessEntry | null
   onEntryUsed?: () => void
 }) {
+  const t = useText('access')
+  const locale = useCurrentLocale()
+  const kindOptions = [
+    { value: 'all', label: t('all') },
+    { value: 'mcp_tokens', label: t('personalTokens') },
+    { value: 'oauth_connections', label: t('connectedApps') },
+    { value: 'agent_keys', label: t('agentKeys') },
+  ]
+  const stateOptions = [
+    { value: 'active', label: t('active') },
+    { value: 'all', label: t('all') },
+  ]
+
   // the entry as the page opened with it; Settings forgets it at once
   const [opened] = useState(entry)
   // an entry from another organization's Billing shows no list until asked
@@ -238,7 +243,10 @@ function ApiAccessPage({
     }
     // the person as the server resolved them, so the filter names them
     if (page.state === 'ready' && page.person && settled.person)
-      settled = { ...settled, person: { id: page.person.id, name: page.person.name } }
+      settled = {
+        ...settled,
+        person: { id: page.person.id, name: page.person.name, removed: page.person.removed },
+      }
     setFailed(false)
     askRef.current = settled
     setAsk(settled)
@@ -308,47 +316,47 @@ function ApiAccessPage({
   const currentPeriod = () =>
     void load(withQuery({ ...askRef.current, period: undefined, pages: [FIRST_PAGE] }), true)
 
-  const personName = ask.person ? (ask.person.name ?? 'Chosen account') : null
+  const personName = ask.person
+    ? ask.person.removed
+      ? t('removedUser')
+      : (ask.person.name ?? t('chosenAccount'))
+    : null
 
   let body: ReactNode = null
   if (tooLong) body = <Note>{limitSentence(LIMITS.search)}</Note>
   else if (page?.state === 'period_unavailable' || figures?.state === 'period_unavailable')
     body = (
       <Note data="period-unavailable">
-        This usage period is no longer available, so no credentials are listed for it.
+        {t('periodUnavailable')}
         <Button
           type="button"
           variant="outline"
-          className="ml-3 h-control-sm"
+          className="ml-3 h-auto min-h-control-sm max-w-[calc(100%-0.75rem)] whitespace-normal wrap-anywhere"
           onClick={currentPeriod}
         >
-          Show the current period
+          {t('currentPeriod')}
         </Button>
       </Note>
     )
   else if (page?.state === 'unknown_person')
     body = (
       <Note data="unknown-person">
-        This account is not in the organization, and no usage names it.
+        {t('unknownPerson')}
         <Button
           type="button"
           variant="outline"
-          className="ml-3 h-control-sm"
+          className="ml-3 h-auto min-h-control-sm max-w-[calc(100%-0.75rem)] whitespace-normal wrap-anywhere"
           onClick={() => filter({ person: null })}
         >
-          Show everyone
+          {t('showEveryone')}
         </Button>
       </Note>
     )
-  else if (page?.state === 'not_ready')
-    body = (
-      <Note data="not-ready">
-        API access is not ready yet. Qivo is still preparing the organization's credentials and
-        usage after an update. Refresh in a few minutes.
-      </Note>
-    )
+  else if (page?.state === 'not_ready') body = <Note data="not-ready">{t('notReady')}</Note>
   else if (shown && page?.state === 'ready' && rows.length === 0 && !page.stopped) {
-    const name = page.person?.name ?? personName
+    const name = page.person?.removed
+      ? t('removedUser')
+      : (page.person?.name ?? personName ?? t('chosenAccount'))
     const { kind, state, person, search } = shown.ask
     const showAllHint =
       start.first === 0 &&
@@ -358,38 +366,35 @@ function ApiAccessPage({
       search === '' &&
       figures?.state === 'ready' &&
       (figures.summary.calls ?? 0) > 0
-        ? ' Choose All to see which credentials made these calls.'
+        ? ` ${t('chooseAll')}`
         : null
     body = hasPrevious ? (
       <Note data="none" focusable>
-        No more credentials match.{showAllHint}
+        {t('noMore')}
+        {showAllHint}
       </Note>
     ) : kind !== 'all' || search !== '' ? (
       <Note data="none" focusable>
-        No credentials match the filters.
+        {t('noMatch')}
       </Note>
     ) : state === 'active' ? (
       <Note data={person ? 'none' : 'empty'} focusable>
-        {person
-          ? `${name} has no credentials from this period that are still active.`
-          : 'No API credentials from this period are active now.'}
+        {person ? t('noActivePerson', { name }) : t('noActive')}
         {showAllHint}
       </Note>
     ) : person ? (
       <Note data="none" focusable>
-        No credentials for {name} in this period.
+        {t('noCredentials', { name })}
       </Note>
     ) : (
-      <Note data="empty">No API credentials yet.</Note>
+      <Note data="empty">{t('noneYet')}</Note>
     )
   } else if (page?.state === 'ready' && rows.length === 0)
     // without a filter nothing was a miss: the part it checked holds only
     // credentials it does not list here, such as those listed with their calls
     body = (
       <Note data="none" focusable>
-        {shown && filteredOf(shown.ask)
-          ? 'Qivo checked part of the list and found no matches there. Next continues with the rest.'
-          : 'Qivo checked part of the list. Next continues with the rest.'}
+        {shown && filteredOf(shown.ask) ? t('partialFiltered') : t('partial')}
       </Note>
     )
 
@@ -404,39 +409,36 @@ function ApiAccessPage({
             disabled={loading || foreign}
             onClick={refresh}
           >
-            {loading && shown !== null ? 'Refreshing…' : 'Refresh'}
+            {loading && shown !== null ? t('refreshing') : t('refresh')}
           </Button>
         }
       >
-        API access
+        {t('apiAccess')}
       </PageTitle>
       {foreign && (
         <div data-api-access-foreign="" className="text-sm text-text-2">
-          <p>
-            This link came from another organization's Billing page, so it does not apply to this
-            organization's credentials.
-          </p>
+          <p>{t('foreign')}</p>
           <Button
             type="button"
             variant="outline"
-            className="mt-3 h-control-sm"
+            className="mt-3 h-auto min-h-control-sm max-w-full whitespace-normal wrap-anywhere"
             onClick={() => {
               setForeign(false)
               void load(withQuery(firstAsk(null)), true)
             }}
           >
-            Show this organization's credentials
+            {t('showCredentials')}
           </Button>
         </div>
       )}
       {!foreign && shown === null && loading && (
         <p role="status" className="text-sm text-text-2">
-          Loading…
+          {t('loading')}
         </p>
       )}
       {failed && !loading && (
         <div role="alert" className="mb-4 flex items-center gap-2 text-sm text-danger">
-          {shown ? "Couldn't refresh API access." : "Couldn't load API access."}
+          {shown ? t('refreshFailed') : t('loadFailed')}
           <Button
             type="button"
             variant="ghost"
@@ -448,7 +450,7 @@ function ApiAccessPage({
             }}
           >
             <Icon name="rotateCcw" size={16} />
-            Retry
+            {t('retry')}
           </Button>
         </div>
       )}
@@ -458,23 +460,16 @@ function ApiAccessPage({
             <div className="flex items-center gap-4">
               <p className="min-w-0 flex-1 text-base text-text-2">
                 {figures.state !== 'ready' ? null : figures.summary.calls === null ? (
-                  <span data-api-access-total-pending="">
-                    This period's total is not available yet. Qivo is still counting its calls after
-                    an update.
-                  </span>
+                  <span data-api-access-total-pending="">{t('totalPending')}</span>
                 ) : (
-                  <>
-                    <strong className="font-semibold text-text-1 tabular-nums">
-                      {figures.summary.calls.toLocaleString()}
-                    </strong>
-                    {figures.summary.included_calls === null
-                      ? ' API calls'
-                      : ` of ${figures.summary.included_calls.toLocaleString()} included API calls`}
-                  </>
+                  <ApiCallTotal
+                    calls={figures.summary.calls.toLocaleString(locale)}
+                    included={figures.summary.included_calls?.toLocaleString(locale)}
+                  />
                 )}
               </p>
               <NativeSelect
-                aria-label="Billing period"
+                aria-label={t('billingPeriod')}
                 data-api-access-period=""
                 value={ask.period ?? (figures.state === 'ready' ? figures.period : '')}
                 onChange={(e) =>
@@ -483,11 +478,11 @@ function ApiAccessPage({
                     true,
                   )
                 }
-                className="h-control min-w-[150px] shrink-0 bg-surface-1 font-sans text-sm"
+                className="h-control min-w-[150px] max-w-[65%] shrink-0 bg-surface-1 font-sans text-sm"
               >
                 {ask.period !== undefined && !figures.periods.some((p) => p.key === ask.period) && (
                   <option value={ask.period} disabled>
-                    Period no longer available
+                    {t('periodGone')}
                   </option>
                 )}
                 {figures.periods.map((p) => (
@@ -501,7 +496,7 @@ function ApiAccessPage({
               figures.summary.calls !== null &&
               figures.summary.included_calls !== null && (
                 <Progress
-                  aria-label="Included API calls used"
+                  aria-label={t('callsUsed')}
                   value={Math.min(
                     100,
                     (figures.summary.calls / Math.max(1, figures.summary.included_calls)) * 100,
@@ -517,16 +512,16 @@ function ApiAccessPage({
           <div data-api-access-filters="" className="mb-3 flex flex-wrap items-center gap-2">
             <Seg
               menu
-              label="Kind"
+              label={t('kind')}
               value={ask.kind}
-              options={KIND_OPTIONS}
+              options={kindOptions}
               onChange={(kind) => filter({ kind })}
             />
             <Seg
               menu
-              label="State"
+              label={t('state')}
               value={ask.state}
-              options={STATE_OPTIONS}
+              options={stateOptions}
               onChange={(state) => filter({ state })}
             />
             <PersonFilter
@@ -537,9 +532,9 @@ function ApiAccessPage({
             />
             <FilterSearch
               limited
-              aria-label="Filter credentials"
+              aria-label={t('filterCredentials')}
               data-api-access-search=""
-              placeholder="Filter credentials"
+              placeholder={t('filterCredentials')}
               value={text}
               onValue={setText}
               className="w-[200px]"
@@ -562,15 +557,15 @@ function ApiAccessPage({
                   data-api-access-columns=""
                   className="flex min-h-8 items-center gap-3 border-b border-border px-3 py-1"
                 >
-                  <div className={cn(HEADING, 'min-w-0 flex-1')}>Credential</div>
-                  <div className={cn(HEADING, PERSON_COL)}>Person</div>
-                  <div className={cn(HEADING, ACCESS_COL)}>Access</div>
+                  <div className={cn(HEADING, 'min-w-0 flex-1')}>{t('credential')}</div>
+                  <div className={cn(HEADING, PERSON_COL)}>{t('person')}</div>
+                  <div className={cn(HEADING, ACCESS_COL)}>{t('access')}</div>
                   <div className={cn(HEADING, CALLS_COL, 'text-right')}>
                     <div className="flex items-center justify-end gap-1 text-text-1">
-                      Calls
+                      {t('calls')}
                       <Icon name="child" size={12} />
                     </div>
-                    <div>Last used</div>
+                    <div>{t('lastUsed')}</div>
                   </div>
                   <div className={cn('shrink-0', ACTION_COL)} />
                 </div>
@@ -603,13 +598,10 @@ function ApiAccessPage({
               </div>
               {page?.state === 'ready' && page.stopped && (
                 <p data-api-access-stopped="" className="mt-3 text-sm text-text-2">
-                  Qivo checked part of the list for this page. Next continues with the rest.
+                  {t('partialPage')}
                 </p>
               )}
-              <p className="mt-3 text-sm text-text-2">
-                The total includes calls from inactive accounts and from revoked, expired and
-                deleted credentials.
-              </p>
+              <p className="mt-3 text-sm text-text-2">{t('totalIncludes')}</p>
             </>
           )}
           {!tooLong && page?.state === 'ready' && (hasPrevious || page.next !== null) && (
@@ -622,7 +614,7 @@ function ApiAccessPage({
                 onClick={previous}
               >
                 <Icon name="chevronLeft" size={16} />
-                Previous
+                {t('previous')}
               </Button>
               <Button
                 type="button"
@@ -631,7 +623,7 @@ function ApiAccessPage({
                 disabled={loading || behind || page.next === null}
                 onClick={next}
               >
-                Next
+                {t('next')}
                 <Icon name="chevronRight" size={16} />
               </Button>
             </div>
@@ -653,6 +645,21 @@ function ApiAccessPage({
           }}
         />
       )}
+    </>
+  )
+}
+
+function ApiCallTotal({ calls, included }: { calls: string; included?: string }) {
+  const t = useText('access')
+  const number = '\uFFFC'
+  const [before, after] = (
+    included === undefined ? t('apiCalls', { number }) : t('includedCalls', { number, included })
+  ).split(number)
+  return (
+    <>
+      {before}
+      <strong className="font-semibold text-text-1 tabular-nums">{calls}</strong>
+      {after}
     </>
   )
 }
@@ -707,8 +714,11 @@ function PersonFilter({
   me: string
   onChange: (person: ApiAccessFilters['person']) => void
 }) {
+  const t = useText('access')
   const label =
-    chosen === null ? 'Everyone' : `${name ?? 'Chosen account'}${chosen.id === me ? ' (you)' : ''}`
+    chosen === null
+      ? t('everyone')
+      : `${name ?? t('chosenAccount')}${chosen.id === me ? ` ${t('youSuffix')}` : ''}`
   return (
     <Popover
       picker
@@ -723,7 +733,7 @@ function PersonFilter({
       button={(toggle) => (
         <FieldTrigger
           data-api-access-person=""
-          aria-label={`Person: ${label}`}
+          aria-label={t('personFilter', { label })}
           onClick={toggle}
           className="w-[160px] text-sm"
         >
@@ -764,6 +774,7 @@ function PersonChoices({
   me: string
   onPick: (person: ApiAccessFilters['person']) => void
 }) {
+  const t = useText('access')
   const [text, setText] = useState('')
   const { tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
   const list = usePagedList({
@@ -774,22 +785,22 @@ function PersonChoices({
     most: PEOPLE_MOST,
   })
   const end = listEnd(list, query !== '')
-  const myName = P.user(me)?.name ?? 'You'
+  const myName = P.user(me)?.name ?? t('you')
   // the viewer leads the list without a search, and keeps their place in one
   const matches = query === '' ? list.rows.filter((person) => person.id !== me) : list.rows
   return (
     <div data-api-access-people="" className="flex flex-col gap-1">
       <FilterSearch
         limited
-        aria-label="Search people"
+        aria-label={t('searchPeople')}
         data-api-access-people-search=""
-        placeholder="Search people"
+        placeholder={t('searchPeople')}
         value={text}
         onValue={setText}
       />
       <PickerList className="max-h-[280px] overflow-y-auto">
         <MenuItem active={chosen === null} onClick={() => onPick(null)}>
-          Everyone
+          {t('everyone')}
         </MenuItem>
         {query === '' && (
           <MenuItem
@@ -797,7 +808,7 @@ function PersonChoices({
             onClick={() => onPick({ id: me, name: myName })}
             data-api-access-person-choice={me}
           >
-            {myName} (you)
+            {myName} {t('youSuffix')}
           </MenuItem>
         )}
         {matches.map((person) => (
@@ -809,24 +820,22 @@ function PersonChoices({
           >
             <span className="min-w-0 truncate">
               {person.name}
-              {person.id === me ? ' (you)' : ''}
+              {person.id === me ? ` ${t('youSuffix')}` : ''}
             </span>
-            {person.agent && <span className="ml-auto text-xs text-text-2">Agent</span>}
+            {person.agent && <span className="ml-auto text-xs text-text-2">{t('agent')}</span>}
           </MenuItem>
         ))}
         {tooLong ? (
           <p className="px-2 py-1 text-sm text-text-2">{limitSentence(LIMITS.search)}</p>
         ) : end === 'loading' ? (
           <p role="status" className="px-2 py-1 text-sm text-text-2">
-            Loading people…
+            {t('peopleLoading')}
           </p>
         ) : end === 'held' ? (
-          <p className="px-2 py-1 text-sm text-text-2">
-            The people list is not ready yet. Try again in a few minutes.
-          </p>
+          <p className="px-2 py-1 text-sm text-text-2">{t('peopleNotReady')}</p>
         ) : end === 'failed' ? (
           <div role="alert" className="flex items-center gap-2 px-2 py-1 text-sm text-danger">
-            Couldn't load people.
+            {t('peopleFailed')}
             <Button
               type="button"
               variant="ghost"
@@ -835,28 +844,24 @@ function PersonChoices({
               // match before it has too; a failed first batch starts again
               onClick={() => list.retry()}
             >
-              Retry
+              {t('retry')}
             </Button>
           </div>
         ) : end === 'full' ? (
-          <p className="px-2 py-1 text-sm text-text-2">Search to find more people.</p>
+          <p className="px-2 py-1 text-sm text-text-2">{t('findPeople')}</p>
         ) : end === 'more' ? (
           <>
-            {list.stopped && (
-              <p className="px-2 py-1 text-sm text-text-2">
-                Qivo checked part of the list. Load more continues.
-              </p>
-            )}
+            {list.stopped && <p className="px-2 py-1 text-sm text-text-2">{t('checkedPart')}</p>}
             <MenuItem
               data-api-access-people-more=""
               disabled={list.phase === 'more'}
               onClick={list.more}
             >
-              {list.phase === 'more' ? 'Loading…' : 'Load more'}
+              {list.phase === 'more' ? t('loading') : t('loadMore')}
             </MenuItem>
           </>
         ) : end === 'none' ? (
-          <p className="px-2 py-1 text-sm text-text-2">No people match.</p>
+          <p className="px-2 py-1 text-sm text-text-2">{t('noPeople')}</p>
         ) : null}
       </PickerList>
     </div>
@@ -876,6 +881,9 @@ function CredentialRow({
   now: Date
   onRevoke: () => void
 }) {
+  const t = useText('access')
+  const locale = useCurrentLocale()
+  const person = row.removed ? t('removedUser') : row.person
   const ended = credentialEnded(row)
   const tag = stateTag(row, now)
   const prefix = credentialPrefix(row)
@@ -883,11 +891,11 @@ function CredentialRow({
   const expiry = expiryNote(row, now)
   const used = lastUsedLabel(row.last_used_at, now)
   const summary = [
-    `${row.person}${row.profile_id === me ? ' (you)' : ''}`,
+    `${person}${row.profile_id === me ? ` ${t('youSuffix')}` : ''}`,
     ...(access ? [access] : []),
     ...(expiry ? [expiry] : []),
-    used === 'Never' ? 'never used' : `last used ${used.charAt(0).toLowerCase()}${used.slice(1)}`,
-    `${row.calls.toLocaleString()} ${row.calls === 1 ? 'call' : 'calls'}`,
+    lastUsedLabel(row.last_used_at, now, true),
+    t('callCount', { count: row.calls }),
   ]
   return (
     <div
@@ -949,8 +957,10 @@ function CredentialRow({
             <Avatar id={row.profile_id} size={20} />
           )}
           <span className="min-w-0 truncate">
-            {row.person}
-            {row.profile_id === me && <span className="font-medium text-text-2"> (you)</span>}
+            {person}
+            {row.profile_id === me && (
+              <span className="font-medium text-text-2"> {t('youSuffix')}</span>
+            )}
           </span>
         </div>
         <div data-api-credential-cell="access" className={cn(CELL, ACCESS_COL, 'text-text-1')}>
@@ -959,11 +969,11 @@ function CredentialRow({
         </div>
         <div data-api-credential-cell="calls" className={cn(CELL, CALLS_COL, 'text-right')}>
           <div data-api-credential-calls="" className="text-text-1 tabular-nums">
-            <span className="sr-only">Calls </span>
-            {row.calls.toLocaleString()}
+            <span className="sr-only">{t('calls')} </span>
+            {row.calls.toLocaleString(locale)}
           </div>
           <div data-api-credential-used="" className="text-xs text-text-2">
-            <span className="sr-only">Last used </span>
+            <span className="sr-only">{t('lastUsed')} </span>
             {used}
           </div>
         </div>
@@ -973,10 +983,11 @@ function CredentialRow({
               type="button"
               variant="ghost"
               data-api-credential-revoke=""
-              aria-label={`Revoke ${row.name}`}
+              className="h-auto min-h-control max-w-full [&:not(:lang(en))]:px-1 whitespace-normal wrap-anywhere"
+              aria-label={t('revokeNamed', { name: row.name })}
               onClick={onRevoke}
             >
-              Revoke
+              {t('revoke')}
             </Button>
           )}
         </div>

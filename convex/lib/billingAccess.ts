@@ -74,7 +74,9 @@ export async function orgRemovalFor(ctx: QueryCtx, orgId: string) {
     .unique()
 }
 
-type WriteBlock = { reason: 'billing_required' | 'deletion_scheduled'; message: string }
+export type WriteBlock =
+  | { reason: 'billing_required'; message: string }
+  | { reason: 'deletion_scheduled'; message: string; delete_after: string }
 
 /** Why writes to the organization are refused, or null while they are
  * allowed. A pending deletion wins over billing: a deletion an admin asked
@@ -82,7 +84,11 @@ type WriteBlock = { reason: 'billing_required' | 'deletion_scheduled'; message: 
 export async function orgWriteBlock(ctx: QueryCtx, orgId: string): Promise<WriteBlock | null> {
   const removal = await orgRemovalFor(ctx, orgId)
   if (removal)
-    return { reason: 'deletion_scheduled', message: deletionReadOnly(removal.delete_after) }
+    return {
+      reason: 'deletion_scheduled',
+      message: deletionReadOnly(removal.delete_after),
+      delete_after: removal.delete_after,
+    }
   if (billingEnabled() && !subscriptionWritable(await subscriptionFor(ctx, orgId)))
     return { reason: 'billing_required', message: BILLING_READ_ONLY }
   return null

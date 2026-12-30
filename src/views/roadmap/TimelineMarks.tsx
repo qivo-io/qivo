@@ -2,6 +2,7 @@ import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode 
 import { useContext, useLayoutEffect, useRef as useRefR } from 'react'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import type { useText } from '@/i18n/text'
 import { appScale } from '@/lib/appScale'
 import { LandscapeContext, type LandscapeViewport } from '@/lib/landscape'
 import { cn } from '@/lib/utils'
@@ -41,12 +42,14 @@ const timelineX = (event: PointerEvent, landscape: LandscapeViewport | null) =>
 
 export function WeekCountEdge({
   bar,
+  t,
   side,
   fade,
   ring,
   onReveal,
 }: {
   bar: TaskBar
+  t: ReturnType<typeof useText<'roadmap'>>
   side: 'before' | 'after'
   fade: number
   ring?: string
@@ -65,16 +68,13 @@ export function WeekCountEdge({
   const revealStart = outside ? !before : before
   const endpoint = (label: string) =>
     revealStart
-      ? `Planned start ${label}`
+      ? t('plannedStart', { label })
       : shape.stripesTo !== null
-        ? `Projected finish ${label}`
+        ? t('projectedFinish', { label })
         : shape.solidEnd > end
-          ? `Extends through this week (${label})`
-          : `Planned end ${label}`
-  const count = `${edge.weeks} ${edge.weeks === 1 ? 'week' : 'weeks'}`
-  const explanation = outside
-    ? `${count} between the bar and this window`
-    : `${count} of the bar ${before ? 'before' : 'after'} this window`
+          ? t('extendsThrough', { label })
+          : t('plannedEnd', { label })
+  const explanation = t(outside ? 'between' : before ? 'before' : 'after', { count: edge.weeks })
   return (
     <Button
       type="button"
@@ -103,7 +103,12 @@ export function WeekCountEdge({
               : undefined,
         } as CSSProperties
       }
-      aria-label={`${it.title}, ${notes}. ${endpoint(P.weekLabel(edge.endpoint))}. ${explanation}. Show ${before ? 'earlier' : 'later'} weeks`}
+      aria-label={t(before ? 'showEarlier' : 'showLater', {
+        title: it.title,
+        notes,
+        endpoint: endpoint(P.weekLabel(edge.endpoint)),
+        explanation,
+      })}
       title={endpoint(P.weekNumLabel(edge.endpoint))}
       onClick={(event) => onReveal(side, edge.endpoint, event.currentTarget)}
     >
@@ -117,12 +122,14 @@ export function WeekCountEdge({
 
 export function Bar({
   bar,
+  t,
   onSched,
   onCommit,
   onOpen,
   ring,
 }: {
   bar: TaskBar
+  t: ReturnType<typeof useText<'roadmap'>>
   onSched: (id: string, start: number, end: number) => void
   onCommit: (id: string, epoch: number) => void
   onOpen: (id: string) => void
@@ -142,12 +149,25 @@ export function Bar({
   // Keep pointer handlers for read-only clicks, but gate all plan drags. A
   // group's dates come from its subtasks, so its bar is never dragged either.
   const movable = P.canWrite(it.project) && !group
-  const runNote = shape.solidEnd > end ? ', extends through this week' : ''
+  const runNote = shape.solidEnd > end ? t('extendsThisWeek') : ''
   const finishNote =
     shape.stripesTo === null
       ? ''
-      : `, projected to finish in the week of ${P.fmtDate(P.weekToDate(shape.stripesTo))}`
-  const label = `${it.title}, planned ${P.fmtRange(start, end)}, ${notes}${runNote}${finishNote}${group ? ', dates from subtasks' : movable ? '' : projectKnown(it.project) ? ', read-only' : ', loading'}`
+      : t('finishWeek', { date: P.fmtDate(P.weekToDate(shape.stripesTo)) })
+  const label = t('barLabel', {
+    title: it.title,
+    range: P.fmtRange(start, end),
+    notes,
+    run: runNote,
+    finish: finishNote,
+    access: group
+      ? t('datesFromSubtasks')
+      : movable
+        ? ''
+        : projectKnown(it.project)
+          ? t('readOnly')
+          : t('loadingSuffix'),
+  })
   const { plan, runOn, projection } = shape
   const tail = runOn ?? projection
   const tailEnd = projection ?? runOn

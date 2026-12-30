@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils'
 import { type IssueVM, P } from '@/store/planner'
+import { useText } from '../i18n/text'
 import { FieldSelect, Icon, StatusDot } from './qivo'
 
 export function StatusSelect({
@@ -27,9 +28,10 @@ export function StatusSelect({
   /** whether the server saved the change, once it answered */
   onSaved?: (saved: boolean) => void
 }) {
+  const t = useText('board')
   return (
     <FieldSelect
-      aria-label={`Status of ${it.title}`}
+      aria-label={t('statusOf', { title: it.title })}
       value={it.status}
       menuWidth={180}
       backLayer
@@ -47,7 +49,7 @@ export function StatusSelect({
         void P.updateIssue(it.id, { status: v }).then((saved) => onSaved?.(saved))
       }}
       action={{
-        label: it.paused ? 'Resume' : 'Pause',
+        label: it.paused ? t('resume') : t('pause'),
         icon: (
           <Icon
             name={it.paused ? 'play' : 'pause'}

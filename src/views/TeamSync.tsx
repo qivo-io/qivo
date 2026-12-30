@@ -29,6 +29,7 @@
    · Where the page is (scope and step) lives in App and the URL; the page
      reports moves through `onPlace` and corrects a step it cannot show once
      its meeting has answered. It never corrects a scope. */
+
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NoProjects } from '@/components/NoProjects'
 import { type NavOpening, openResolved } from '@/components/projectNavRows'
@@ -40,6 +41,7 @@ import { useWorkspaceBar } from '@/components/useWorkspaceBar'
 import { WorkspaceBar } from '@/components/WorkspaceShell'
 import { WalkNavigation, WalkRail } from '@/components/walk'
 import { flushWalkInput, useReviewed } from '@/components/walkRows'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { type UnsentScope, useUnsentScope } from '@/lib/leaveGuard'
 import { syncNoProjectsHint } from '@/lib/noProjects'
@@ -56,7 +58,9 @@ import {
   type SyncPerson,
   type SyncVerdict,
   stampLabel,
+  syncDate,
   syncDay,
+  syncNumber,
   syncProjectNumber,
   waitingOnReview,
 } from '@/lib/teamSync'
@@ -125,7 +129,10 @@ function SyncCol({
       className={cn('flex min-w-0 flex-col rounded-lg border border-border', className)}
     >
       <h3 className="m-0 flex items-baseline gap-2 border-b border-border px-3 py-2 text-base font-semibold text-text-1">
-        {title} <span className="text-sm font-normal text-text-3">{count ?? '…'}</span>
+        {title}{' '}
+        <span className="text-sm font-normal text-text-3">
+          {count == null ? '…' : syncNumber(count)}
+        </span>
       </h3>
       <div className={cn('flex flex-col gap-2 p-2', bodyClassName)}>{children}</div>
     </div>
@@ -160,6 +167,7 @@ function PersonColumns({
   laterOpen: boolean
   onToggleLater: () => void
 }) {
+  const t = useText('sync')
   /* A card with what its memo compares (SyncCard). */
   const card = (it: IssueVM, later?: boolean) => (
     <SyncCard
@@ -195,7 +203,7 @@ function PersonColumns({
       >
         <SyncCol
           id="done"
-          title={`Done since ${sinceLabel}`}
+          title={t('doneSince', { when: sinceLabel })}
           count={count(done.length)}
           className={cn(!ctx.mobile && '@min-[560px]:col-span-2 @min-[820px]:col-span-1')}
           bodyClassName={cn(
@@ -212,16 +220,18 @@ function PersonColumns({
               ctx={ctx}
             />
           ))}
-          {!done.length && <Empty>Nothing finished since {sinceLabel}</Empty>}
+          {!done.length && <Empty>{t('nothingDone', { when: sinceLabel })}</Empty>}
         </SyncCol>
-        <SyncCol id="onit" title="On it" count={count(onIt.length)}>
+        <SyncCol id="onit" title={t('onIt')} count={count(onIt.length)}>
           {onIt.map((it) => card(it))}
-          {!onIt.length && <Empty>Nothing under way</Empty>}
+          {!onIt.length && <Empty>{t('nothingUnderWay')}</Empty>}
           {waiting.length > 0 && (
             <div data-sync-waiting-foot className="mt-1 flex flex-col gap-1.5">
               <div className="px-1 text-sm font-semibold text-text-2">
-                Waiting on review{' '}
-                <span className="font-normal text-text-3">{count(waiting.length) ?? '…'}</span>
+                {t('waitingOnReview')}{' '}
+                <span className="font-normal text-text-3">
+                  {meeting.counted ? syncNumber(waiting.length) : '…'}
+                </span>
               </div>
               {waiting.map((w) => (
                 <WaitingItem
@@ -236,9 +246,9 @@ function PersonColumns({
             </div>
           )}
         </SyncCol>
-        <SyncCol id="next" title="Next" count={count(week.length + later.length)}>
+        <SyncCol id="next" title={t('next')} count={count(week.length + later.length)}>
           {week.map((it) => card(it))}
-          {!week.length && !later.length && <Empty>Nothing planned</Empty>}
+          {!week.length && !later.length && <Empty>{t('nothingPlanned')}</Empty>}
           {later.length > 0 && (
             <Button
               type="button"
@@ -250,7 +260,10 @@ function PersonColumns({
               className="gap-1.5 self-start px-1.5 text-sm font-semibold"
             >
               <Icon name={laterOpen ? 'chevronDown' : 'chevronRight'} size={14} />
-              Later <span className="font-normal text-text-3">{count(later.length) ?? '…'}</span>
+              {t('later')}{' '}
+              <span className="font-normal text-text-3">
+                {meeting.counted ? syncNumber(later.length) : '…'}
+              </span>
             </Button>
           )}
           {laterOpen && later.map((it) => card(it, true))}
@@ -272,6 +285,7 @@ function PersonJumps({
   person: SyncPerson
   onShowPerson: (view: 'kanban' | 'roadmap', profileId: string, first: string) => void
 }) {
+  const t = useText('sync')
   const first = person.name.split(' ')[0]
   return (
     <span className="inline-flex shrink-0 items-center gap-1">
@@ -280,8 +294,8 @@ function PersonJumps({
         variant="default"
         size="icon-sm"
         data-sync-person-board={person.id}
-        title={`${first}'s tasks on the Board`}
-        aria-label={`${first}'s tasks on the Board`}
+        title={t('personBoard', { name: first })}
+        aria-label={t('personBoard', { name: first })}
         onClick={() => onShowPerson('kanban', person.id, first)}
       >
         <Icon name="board" size={15} color="var(--text-2)" />
@@ -291,8 +305,8 @@ function PersonJumps({
         variant="default"
         size="icon-sm"
         data-sync-person-roadmap={person.id}
-        title={`${first}'s tasks on the Roadmap`}
-        aria-label={`${first}'s tasks on the Roadmap`}
+        title={t('personRoadmap', { name: first })}
+        aria-label={t('personRoadmap', { name: first })}
         onClick={() => onShowPerson('roadmap', person.id, first)}
       >
         <Icon name="timeline" size={15} color="var(--text-2)" />
@@ -325,10 +339,12 @@ function AgentsPage({
   laterOpen: Set<string>
   onToggleLater: (id: string) => void
 }) {
+  const t = useText('sync')
   return (
     <div data-sync-agents className="flex flex-col gap-3">
       <h2 className="m-0 text-base font-semibold text-text-1">
-        Agents <span className="text-sm font-normal text-text-3">{agents.length}</span>
+        {t('agents')}{' '}
+        <span className="text-sm font-normal text-text-3">{syncNumber(agents.length)}</span>
       </h2>
       {agents.map((a) => {
         const ctx = ctxFor(a)
@@ -358,20 +374,27 @@ function AgentsPage({
               <LoadChip load={figures.load(a)} />
               <span className="text-sm text-text-3">
                 {meeting.counted
-                  ? `${count(['progress', 'review'])} on it, ${count(['week', 'later'])} next`
+                  ? t('agentSummary', {
+                      active: syncNumber(count(['progress', 'review'])),
+                      next: syncNumber(count(['week', 'later'])),
+                    })
                   : '…'}
               </span>
               {!meeting.counted ? null : unknown ? (
                 <span data-sync-agent-delays="unknown" className="text-sm text-text-3">
-                  Delays unknown
+                  {t('delaysUnknown')}
                 </span>
               ) : (
                 <>
                   {late > 0 && (
-                    <span className="text-sm font-semibold text-danger">{late} Late</span>
+                    <span className="text-sm font-semibold text-danger">
+                      {t('late', { number: syncNumber(late) })}
+                    </span>
                   )}
                   {behind > 0 && (
-                    <span className="text-sm font-semibold text-warning">{behind} Behind plan</span>
+                    <span className="text-sm font-semibold text-warning">
+                      {t('behind', { number: syncNumber(behind) })}
+                    </span>
                   )}
                 </>
               )}
@@ -407,11 +430,12 @@ function flipped(set: Set<string>, id: string): Set<string> {
     latest-comment read of `names` came back cut short. It names no cause,
     as a read is cut short for more than one reason (convex/teamSync.ts
     lastComments). */
-const marksCutLine = (names: string[]) => {
-  const own = names.map((name) => `${name}'s`)
-  const whose =
-    own.length === 1 ? own[0] : `${own.slice(0, -1).join(', ')} and ${own.at(-1) as string}`
-  return `Some cards show no mark for what changed since the last sync, because Qivo could not check all of ${whose} open tasks at once.`
+function MarksCutLine({ names }: { names: string[] }) {
+  const t = useText('sync')
+  const locale = useCurrentLocale()
+  const own = names.map((name) => t('possessive', { name }))
+  const whose = new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale).format(own)
+  return t('marksCut', { names: whose })
 }
 
 export function TeamSync({
@@ -442,6 +466,7 @@ export function TeamSync({
   /** a sub-project's Board, for one past Team sync's limits */
   onShowBoard: (projectId: string) => void
 }) {
+  const t = useText('sync')
   usePlannerVersion('teamSync')
   // App makes these again every render; the memoized rows keep one identity
   const onOpenTask = useLatest((handle: string) => openTask(P.openTarget(handle)))
@@ -626,7 +651,7 @@ export function TeamSync({
   // so some of their cards lack a mark (P.watchTeamSync)
   const marksCut = cardOwners(step)
     .filter((id) => P.lastCommentsCut.includes(id))
-    .map((id) => [...humans, ...agents].find((u) => u.id === id)?.name ?? 'Someone')
+    .map((id) => [...humans, ...agents].find((u) => u.id === id)?.name ?? t('someone'))
   // on the hidden-tab gate: hidden, or a kept page behind another
   // (components/KeptView), the parts stop and the marks stay; App's
   // P.releaseSync empties them when the page leaves the kept pages
@@ -690,7 +715,7 @@ export function TeamSync({
     meeting.state === 'stale'
       ? stoppedTitle(meeting.note)
       : meeting.state === 'refreshing'
-        ? 'Team sync is refreshing. You can edit when it finishes.'
+        ? t('refreshing')
         : null
   useEffect(() => {
     if (frozen !== null) setPrompt(null)
@@ -750,7 +775,7 @@ export function TeamSync({
           inBar ? 'pr-1.5 pl-[3px] text-text-2' : 'text-text-3',
         )}
       >
-        {P.WEEKDAYS[today.getDay()].slice(0, 3)} {P.fmtDate(today)}
+        {syncDate(today)}
       </span>
       {meeting.shows && (
         <>
@@ -788,7 +813,7 @@ export function TeamSync({
   // to show, which the server's answer says (useHolds), read only while no
   // meeting shows and never taken as none before it confirmed it
   if (noProject)
-    body = <NoProjects icon="people" title="Nothing to review yet" hint={syncNoProjectsHint()} />
+    body = <NoProjects icon="people" title={t('nothingToReview')} hint={syncNoProjectsHint()} />
   else if (!meeting.shows)
     body = resolving ? (
       <ResolveNote resolving={resolving} />
@@ -811,7 +836,7 @@ export function TeamSync({
             <div className="text-base font-semibold text-text-1">
               {person.name}
               <span className="ml-2 text-sm font-normal text-text-3">
-                ({idx} of {humans.length})
+                {t('position', { index: syncNumber(idx), total: syncNumber(humans.length) })}
               </span>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -886,7 +911,7 @@ export function TeamSync({
       data-sync-stale={meeting.state === 'stale' ? '' : undefined}
       aria-busy={meeting.busy || undefined}
       data-scroll
-      data-screen-label="Team sync"
+      data-screen-label={t('teamSync')}
       className="overview-view [flex:1] [overflow:auto]"
     >
       <div className="[padding:0_20px_40px] [display:flex] [flex-direction:column]">
@@ -922,7 +947,7 @@ export function TeamSync({
             {body}
             {meeting.shows && marksCut.length > 0 && (
               <p data-sync-marks-cut className="mt-4 text-sm text-text-3">
-                {marksCutLine(marksCut)}
+                <MarksCutLine names={marksCut} />
               </p>
             )}
             {!inBar && meeting.shows && (

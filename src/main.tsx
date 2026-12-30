@@ -8,6 +8,7 @@ import { DiscardPrompt } from './components/DiscardPrompt'
 import { SnapshotNotice } from './components/SnapshotNotice'
 import { DemoGate } from './DemoGate'
 import { AppLanguage } from './i18n/AppLanguage'
+import { LanguageAccount } from './i18n/LanguageAccount'
 import { installAnnouncer } from './lib/announce'
 import { installAppScale } from './lib/appScale'
 import { type AuthLanding, watchAuthLanding } from './lib/authLanding'
@@ -57,16 +58,18 @@ function render(landing?: AuthLanding) {
   root.render(
     <AppLanguage preserveLanding={landing?.scrubbed}>
       <TooltipProvider>
-        {DEMO_MODE ? (
-          <DemoGate />
-        ) : (
-          <>
-            <AuthGate landing={landing!} />
-            <AppUpdates />
-          </>
-        )}
-        <SnapshotNotice />
-        <DiscardPrompt />
+        <LanguageAccount client={convex} saveLanguage={P.setLanguage}>
+          {DEMO_MODE ? (
+            <DemoGate />
+          ) : (
+            <>
+              <AuthGate landing={landing!} />
+              <AppUpdates />
+            </>
+          )}
+          <SnapshotNotice />
+          <DiscardPrompt />
+        </LanguageAccount>
       </TooltipProvider>
     </AppLanguage>,
   )

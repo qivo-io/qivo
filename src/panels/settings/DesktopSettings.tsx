@@ -1,35 +1,14 @@
 import { useEffect, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { PageTitle, SettingsSection } from '../../components/settingsPage'
+import { useText } from '../../i18n/text'
 import { useFocusWhenGone } from '../../lib/focusWhenGone'
 import { noteCapabilityChange } from '../../lib/notify'
 import { useUpdateBlocker } from '../../lib/updateSafety'
 import { SettingsSwitch } from './controls'
 
-const fields = [
-  {
-    key: 'startAtLogin',
-    label: 'Start Qivo at logon',
-    hint: 'Start in the system tray when you sign in to your computer.',
-  },
-  {
-    key: 'closeToTray',
-    label: 'Close to tray',
-    hint: 'Keep Qivo running in the system tray when you close the window.',
-  },
-  {
-    key: 'minimizeToTray',
-    label: 'Minimize to tray',
-    hint: 'Hide Qivo in the system tray when you minimize the window.',
-  },
-  {
-    key: 'showNotifications',
-    label: 'Show notifications',
-    hint: 'Show desktop alerts for Inbox messages and app updates.',
-  },
-] satisfies { key: keyof QivoDesktopSettings; label: string; hint: string }[]
-
 function Retry({ busy, onClick }: { busy: boolean; onClick: () => void }) {
+  const t = useText('settings')
   return (
     <Button
       type="button"
@@ -37,7 +16,7 @@ function Retry({ busy, onClick }: { busy: boolean; onClick: () => void }) {
       aria-disabled={busy || undefined}
       onClick={busy ? undefined : onClick}
     >
-      Retry
+      {t('retry')}
     </Button>
   )
 }
@@ -48,13 +27,36 @@ export function DesktopSettingsPage({
 }: {
   settings: NonNullable<QivoDesktopBridge['settings']>
 }) {
+  const t = useText('settings')
+  const fields = [
+    {
+      key: 'startAtLogin',
+      label: t('startAtLogin'),
+      hint: t('startAtLoginHint'),
+    },
+    {
+      key: 'closeToTray',
+      label: t('closeToTray'),
+      hint: t('closeToTrayHint'),
+    },
+    {
+      key: 'minimizeToTray',
+      label: t('minimizeToTray'),
+      hint: t('minimizeToTrayHint'),
+    },
+    {
+      key: 'showNotifications',
+      label: t('showNotifications'),
+      hint: t('showNotificationsHint'),
+    },
+  ] satisfies { key: keyof QivoDesktopSettings; label: string; hint: string }[]
   const id = useId()
   const [values, setValues] = useState<QivoDesktopSettingsSnapshot | null>(null)
   const [saving, setSaving] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   useUpdateBlocker(saving)
-  const showLoadRetry = !values && (loadError !== null || loadAttempt > 0)
+  const showLoadRetry = !values && (loadError || loadAttempt > 0)
   const startupSwitch = () => document.getElementById(`${id}-startAtLogin`)
   useFocusWhenGone(showLoadRetry, startupSwitch)
   useFocusWhenGone(!!values?.startAtLoginError, startupSwitch)
@@ -62,13 +64,13 @@ export function DesktopSettingsPage({
   useEffect(() => {
     let active = true
     setValues(null)
-    setLoadError(null)
+    setLoadError(false)
     void settings.get().then(
       (next) => {
         if (active) setValues(next)
       },
       () => {
-        if (active) setLoadError("Couldn't load desktop settings.")
+        if (active) setLoadError(true)
       },
     )
     return () => {
@@ -86,7 +88,7 @@ export function DesktopSettingsPage({
       // the notification leader reports to the server at once
       noteCapabilityChange(saved)
     } catch {
-      window.showToast?.("Couldn't save desktop settings. Try again.", 'error')
+      window.showToast?.(t('desktopSaveFailed'), 'error')
       try {
         // A rejected startup change can add a warning without changing the saved values.
         setValues(await settings.get())
@@ -100,8 +102,8 @@ export function DesktopSettingsPage({
 
   return (
     <>
-      <PageTitle>Desktop app</PageTitle>
-      <SettingsSection title="This computer" aria-busy={saving || (!values && !loadError)}>
+      <PageTitle>{t('desktopApp')}</PageTitle>
+      <SettingsSection title={t('thisComputer')} aria-busy={saving || (!values && !loadError)}>
         {values ? (
           <div className="space-y-6">
             {fields.map((field) => {
@@ -139,11 +141,11 @@ export function DesktopSettingsPage({
           <div>
             {loadError ? (
               <p role="alert" className="text-sm text-danger">
-                {loadError}
+                {t('desktopLoadFailed')}
               </p>
             ) : (
               <p role="status" className="text-sm text-text-2">
-                Loading desktop settings…
+                {t('loadingDesktop')}
               </p>
             )}
             {showLoadRetry && (

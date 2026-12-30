@@ -12,12 +12,12 @@
 /// <reference types="vite/client" />
 
 import { ConvexError } from 'convex/values'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { ACCESS_NEEDS_A_PERSON, NO_USER_MANAGEMENT } from '../lib/access'
-import { deletionReadOnly } from '../lib/billingAccess'
+import { BILLING_READ_ONLY, deletionReadOnly } from '../lib/billingAccess'
 import { byId } from '../lib/db'
 import type { GrantLevel } from '../lib/enums'
 import type { Refusal } from '../lib/functions'
@@ -615,9 +615,29 @@ describe("the Reassign picker's gate", () => {
       keep: { allowed: false, refusal: sentence, permitted: true, offered: true },
       reassign: { allowed: false, refusal: sentence, permitted: true },
     })
-    expect(await choices(b.t, b.f.admin, b.change)).toEqual({ state: 'refused', message: sentence })
+    const refused = {
+      state: 'refused',
+      message: sentence,
+      reason: 'deletion_scheduled',
+      delete_after: '2026-02-01T00:00:00.000Z',
+    }
+    expect(await choices(b.t, b.f.admin, b.change)).toEqual(refused)
     const member = { kind: 'team_member', team_id: b.f.team.id, user_id: b.f.admin.id } as const
-    expect(await choices(b.t, b.f.user, member)).toEqual({ state: 'refused', message: sentence })
+    expect(await choices(b.t, b.f.user, member)).toEqual(refused)
+    expect(await choices(b.t, b.f.admin, member)).toEqual(refused)
+  })
+
+  it('identifies billing refusals without a deletion deadline in both removal reads', async () => {
+    const b = await holding(1)
+    vi.stubEnv('BILLING_ENABLED', 'true')
+    try {
+      const refused = { state: 'refused', message: BILLING_READ_ONLY, reason: 'billing_required' }
+      const deletion = { kind: 'delete_team', team_id: b.f.team.id } as const
+      expect(await preview(b.t, b.f.admin, deletion)).toEqual(refused)
+      expect(await choices(b.t, b.f.admin, b.change)).toEqual(refused)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it("refuses an agent with the write's sentence", async () => {

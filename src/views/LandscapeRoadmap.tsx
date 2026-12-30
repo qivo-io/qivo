@@ -1,6 +1,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
+import { useText } from '@/i18n/text'
 import { appScale } from '@/lib/appScale'
 import { LandscapeContext } from '@/lib/landscape'
 import { useRootMark } from '@/lib/rootMark'
@@ -27,6 +28,7 @@ export function LandscapeRoadmap(props: LandscapeProps) {
 }
 
 function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) {
+  const t = useText('roadmap')
   const appearance = useAppearance()
   const [narrow] = useState(() => window.matchMedia('(max-width: 760px)'))
   const [size, setSize] = useState(() => ({ width: innerWidth, height: innerHeight }))
@@ -72,7 +74,7 @@ function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) 
       <div
         ref={frameRef}
         role="dialog"
-        aria-label="Timeline &amp; team"
+        aria-label={t('timelineTeam')}
         data-roadmap-landscape={rotated ? 'rotated' : 'natural'}
         className="mobile-roadmap-landscape"
         style={
@@ -119,13 +121,13 @@ function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) 
             variant="ghost"
             data-landscape-back
             onClick={closeLayer}
-            title={planning ? 'Cancel the current plan and return to the agenda' : undefined}
+            title={planning ? t('cancelAndReturn') : undefined}
           >
             <Icon name="chevronLeft" size={16} />
-            Back to agenda
+            {t('backToAgenda')}
           </Button>
           <h1>{title}</h1>
-          <span>Timeline &amp; team</span>
+          <span>{t('timelineTeam')}</span>
         </header>
         {children}
         <div ref={setHost} className="mobile-roadmap-landscape-portals" />

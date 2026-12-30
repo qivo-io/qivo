@@ -19,7 +19,7 @@ describes, and expires 180 days after the build, so each release renews it.
 | `site/legal-pages.mjs`, `site/legal.mjs` | The legal pages' paths, titles and descriptions, and their rendering and link checks |
 | `site/theme.mjs` | The shared stylesheet, header, footer and fonts |
 | `site/home.mjs` | The homepage screenshot lightbox, published as `/marketing/home.js` |
-| `site/nav.mjs` | The line under the sticky header once a page scrolls, and the docs sidebar opening at the current page, published as `/marketing/nav.js` |
+| `site/nav.mjs` | Sign-in and signup links, the line under the sticky header on scroll and the docs sidebar opening at the current page, published as `/marketing/nav.js` |
 | `public/` | Images, the Manrope font, `robots.txt` and the Microsoft publisher-domain file |
 
 ## Work on it
@@ -33,6 +33,15 @@ Then open the address `vite preview` prints. `/` shows the homepage, and
 `/app` and `/admin` work as in production. `npm run dev` has no website and
 sends `/` to the app. The tests run with the rest of the suite:
 `npx vitest run website`.
+
+## Sign-in, signup and demo links
+
+The navigation script reads the page language from `<html lang>`. English
+is the app's default, so English pages keep `/app` and `/app#signup`.
+On a page with `lang="de"`, those links on the same origin become
+`/app?lang=de` and `/app?lang=de#signup`. The demo link opens
+`https://demo.qivo.io/app?lang=de`. The app uses this hint when
+there is no saved language.
 
 ## Rules the build enforces
 

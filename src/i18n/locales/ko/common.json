@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "안내 숨기기",
+    "tryAgain": "다시 시도"
+  },
+  "settings": {
+    "title": "설정",
+    "open": "설정 열기",
+    "navigation": "설정 메뉴",
+    "mine": "내 설정",
+    "preferences": "환경설정"
+  },
+  "language": {
+    "label": "언어",
+    "loadFailed": "이 언어를 불러오지 못했습니다.",
+    "readFailed": "저장된 언어 설정을 확인하지 못했습니다.",
+    "saveFailed": "언어 설정을 저장하지 못했습니다.",
+    "unsupported": "이 언어는 사용할 수 없습니다.",
+    "unchanged": "저장된 언어 설정은 그대로입니다.",
+    "usingEnglish": "Qivo가 일시적으로 영어로 표시됩니다."
+  },
+  "legal": {
+    "terms": "이용약관",
+    "privacy": "개인정보 처리방침"
+  },
+  "desktopSignIn": {
+    "continue": "데스크톱 앱 로그인을 계속하세요.",
+    "open": "Qivo 열기"
+  },
+  "appUpdates": {
+    "title": "새 버전의 Qivo를 사용할 수 있습니다",
+    "updateNow": "지금 업데이트",
+    "messages": {
+      "updating": "Qivo 업데이트 중…",
+      "offline": "연결이 복구될 때까지 업데이트를 보류합니다.",
+      "edits": "편집을 마치거나 변경 사항을 취소하세요. 그러면 Qivo가 업데이트됩니다.",
+      "updateNow": "‘지금 업데이트’를 선택해 Qivo를 업데이트하세요.",
+      "soon": "잠시 후 Qivo가 자동으로 업데이트됩니다."
+    }
+  }
+}

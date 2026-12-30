@@ -1,8 +1,11 @@
 import { type RefObject, useEffect, useRef } from 'react'
+import { messages } from '../i18n/text'
 import { appRect } from './appScale'
 import { useLatest } from './useLatest'
 
-export const OPEN_TASK_ON_BOARD = 'Open task on Board'
+const t = messages('helpers')
+
+export const OPEN_TASK_ON_BOARD = () => t('openTaskOnBoard')
 
 /** How long a revealed task keeps its ring, on the Roadmap and the Board. */
 export const REVEAL_MS = 2400

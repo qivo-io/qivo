@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
+import { confirmCandidate, pressEnter } from '../lib/composition.setup'
 import { type BoardArgs, boardStandIn } from '../store/boardStandIn.setup'
 import { answerOverview } from '../store/overviewStandIn.setup'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
@@ -176,9 +177,10 @@ async function windowOn(snap: Snapshot, project: string) {
   await boot(snap)
   const { NewIssueModal } = await import('./Modals')
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
+  const onCreate = vi.fn(() => true)
   function Host() {
     usePlannerVersion()
-    return <NewIssueModal init={{ project }} onClose={vi.fn()} onCreate={vi.fn(() => true)} />
+    return <NewIssueModal init={{ project }} onClose={vi.fn()} onCreate={onCreate} />
   }
   await act(async () =>
     root.render(
@@ -187,6 +189,7 @@ async function windowOn(snap: Snapshot, project: string) {
       </TooltipProvider>,
     ),
   )
+  return onCreate
 }
 
 /** Waits for `find` to answer, inside act, so a repaint the store made in
@@ -219,6 +222,18 @@ async function typeTitle(text: string) {
 }
 
 describe('the New task window', { timeout: 30_000 }, () => {
+  it('waits for Enter after IME confirmation to create a task', async () => {
+    const onCreate = await windowOn(world(), 'beta')
+    await typeTitle('けんさ')
+    await waitFor(() => buttonNamed('Create')?.disabled === false || null, 'Create turned on')
+    const field = await waitFor(titleField, 'the Title field')
+    await confirmCandidate(field)
+    expect(onCreate).not.toHaveBeenCalled()
+    await typeTitle('検査する')
+    await pressEnter(field)
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: '検査する' }))
+  })
+
   it("names the sub-project of the heading's + under its project, offers no other, and creates the task there", async () => {
     await app(world())
     // Plan's empty Board heads each of its sub-projects with a +

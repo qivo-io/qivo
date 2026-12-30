@@ -1,11 +1,7 @@
 import { useState } from 'react'
+import { useText } from '@/i18n/text'
 import { Icon } from '../../components/qivo'
-import {
-  type ApiCredentialRow,
-  KIND_ICON,
-  KIND_LABEL,
-  SUBSCRIPTION_WARNING,
-} from '../../lib/apiAccess'
+import { type ApiCredentialRow, KIND_ICON, KIND_LABEL } from '../../lib/apiAccess'
 import { useFocusAfterRender } from '../../lib/focusWhenGone'
 import { P } from '../../store/planner'
 import { ModalShell } from '../Modals'
@@ -29,33 +25,36 @@ export function RevokeWindow({
   onClose: (attempted: boolean) => void
   focusAfterClose?: () => HTMLElement | null
 }) {
+  const t = useText('access')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [failure, setFailure] = useState<'failed' | { reason: unknown } | null>(null)
+  const error =
+    failure === 'failed' ? t('revokeFailed') : failure ? P.refusalSentence(failure.reason) : ''
   const focusAfterRender = useFocusAfterRender()
   const submit = async () => {
     if (busy) return
     const focused = document.activeElement
     setBusy(true)
-    setError('')
-    let failure = ''
+    setFailure(null)
+    let problem: typeof failure = null
     try {
-      if (!(await revoke())) failure = "That didn't go through. Try again."
+      if (!(await revoke())) problem = 'failed'
     } catch (e) {
-      failure = P.refusalSentence(e)
+      problem = { reason: e }
     }
     setBusy(false)
-    if (failure) {
-      setError(failure)
+    if (problem) {
+      setFailure(problem)
       if (focused instanceof HTMLButtonElement) focusAfterRender(() => focused)
       return
     }
-    window.showToast?.(`“${name}” revoked`)
+    window.showToast?.(t('revokedToast', { name }))
     onClose(true)
   }
   return (
     <ModalShell
       icon="warning"
-      title={<span className="[overflow-wrap:anywhere]">Revoke {name}?</span>}
+      title={<span className="[overflow-wrap:anywhere]">{t('revokeTitle', { name })}</span>}
       danger
       width={440}
       busy={busy}
@@ -63,12 +62,12 @@ export function RevokeWindow({
       focusAfterClose={focusAfterClose}
       onSubmit={() => void submit()}
       canSubmit={!busy}
-      submitLabel={busy ? 'Revoking…' : 'Revoke'}
+      submitLabel={busy ? t('revoking') : t('revoke')}
       footerLeft={error ? <span className="text-sm text-danger wrap-anywhere">{error}</span> : null}
     >
-      <div data-api-access-revoke={credentialKey}>
+      <div data-api-access-revoke={credentialKey} data-revoke-credential={kind}>
         <p className="text-base leading-normal wrap-anywhere text-text-2">
-          {message} {SUBSCRIPTION_WARNING}
+          {message} {t('subscriptionsEnd')}
         </p>
         <div className="mt-3 flex items-center gap-2.5 rounded-md border border-border px-3 py-2">
           <Icon name={KIND_ICON[kind]} size={16} color="var(--text-2)" />

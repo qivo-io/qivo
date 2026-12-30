@@ -6,7 +6,16 @@
    and blockers; its controls write through the store either way. Every
    change made from a card stamps the page owner and ticks the row
    (deviation #316). */
-import { memo, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
+
+import {
+  memo,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { AssigneeAvatar, OwnerPickList } from '@/components/AssigneeAvatar'
 import { LimitedTextarea } from '@/components/LimitedField'
 import { ChoiceEnd, PickerSearch } from '@/components/pickerParts'
@@ -28,6 +37,7 @@ import { HoverTooltip } from '@/components/ui/tooltip'
 import { personLabel, usePeople } from '@/components/usePeople'
 import { RemainingInput, ReviewTick } from '@/components/walk'
 import { planHint, type Reviewed } from '@/components/walkRows'
+import { useText } from '@/i18n/text'
 import { clampedTitleTip } from '@/lib/clampedTitle'
 import { useClosingWords } from '@/lib/closingWords'
 import { closeOrAsk, closeQuestion, currentQuestion, questionOpen } from '@/lib/discardQuestion'
@@ -54,7 +64,7 @@ import { useLatest } from '@/lib/useLatest'
 import { useMenuBackLayer, useMobileBackLayer } from '@/lib/useMobile'
 import { usePopoverShown } from '@/lib/usePopoverShown'
 import { cn } from '@/lib/utils'
-import { fmtHours } from '@/lib/workload'
+import { fmtHours, fmtLoadPercent } from '@/lib/workload'
 import {
   type IssueVM,
   NEEDS_EDIT_ACCESS,
@@ -150,6 +160,18 @@ function useCardScope(ctx: PageCtx, uuid: string) {
   }
 }
 
+const marker = '\uFFFC'
+function withValue(message: string, value: ReactNode) {
+  const [before, after] = message.split(marker)
+  return (
+    <>
+      {before}
+      {value}
+      {after}
+    </>
+  )
+}
+
 const firstName = (name: string) => name.split(' ')[0]
 
 const LOAD_FILL: Record<LoadFigure['tone'], string> = {
@@ -163,9 +185,10 @@ const LOAD_FILL: Record<LoadFigure['tone'], string> = {
     muted "…" while an organization Viewer's read of the week is on its
     way, and a muted "unknown" where it could not be read, never a 0. */
 export function LoadChip({ load }: { load: SyncLoad }) {
+  const t = useText('sync')
   if (load.state === 'waiting')
     return (
-      <HoverTooltip content="Loading this week's load">
+      <HoverTooltip content={t('loadingWeek')}>
         <span
           data-sync-load="waiting"
           className="inline-flex items-baseline gap-1.5 whitespace-nowrap text-sm text-text-3"
@@ -173,7 +196,7 @@ export function LoadChip({ load }: { load: SyncLoad }) {
           <span aria-hidden="true" className="rounded-sm px-1.5 py-px !font-mono font-medium">
             …
           </span>
-          <span className="sr-only">Loading this week's load</span>
+          <span className="sr-only">{t('loadingWeek')}</span>
         </span>
       </HoverTooltip>
     )
@@ -183,25 +206,33 @@ export function LoadChip({ load }: { load: SyncLoad }) {
         data-sync-load="unknown"
         className="inline-flex items-baseline gap-1.5 whitespace-nowrap text-sm text-text-3"
       >
-        <span className="rounded-sm px-1.5 py-px font-medium">unknown</span>
-        this week
+        {withValue(
+          t('unknownWeek', { value: marker }),
+          <span className="rounded-sm px-1.5 py-px font-medium">{t('unknown')}</span>,
+        )}
       </span>
     )
   const f = load.figure
+  const label =
+    f.capacity == null
+      ? t('scheduledWeek', { value: marker })
+      : t('capacityWeek', { value: marker, hours: fmtHours(f.capacity) })
   return (
     <span
       data-sync-load={f.tone}
       className="inline-flex items-baseline gap-1.5 whitespace-nowrap text-sm text-text-2"
     >
-      <span
-        className={cn(
-          'rounded-sm px-1.5 py-px !font-mono font-medium text-text-1',
-          LOAD_FILL[f.tone],
-        )}
-      >
-        {f.pct == null ? `${fmtHours(f.hours)} h` : `${f.pct}%`}
-      </span>
-      {f.capacity == null ? 'scheduled this week' : `of ${fmtHours(f.capacity)} h this week`}
+      {withValue(
+        label,
+        <span
+          className={cn(
+            'rounded-sm px-1.5 py-px !font-mono font-medium text-text-1',
+            LOAD_FILL[f.tone],
+          )}
+        >
+          {f.pct == null ? t('hours', { hours: fmtHours(f.hours) }) : fmtLoadPercent(f.pct)}
+        </span>,
+      )}
     </span>
   )
 }
@@ -241,18 +272,19 @@ export function TitleButton({
 
 /* The one "since the last sync" mark. */
 function SinceText({ mark, now }: { mark: SinceMark; now: number }) {
+  const t = useText('sync')
   const when = dayLabel(mark.at, now)
   if (mark.kind === 'untouched' || mark.kind === 'waiting')
     return (
       <span data-sync-since={mark.kind} className="inline-flex items-center gap-1 text-warning">
         {mark.kind === 'untouched' && <Icon name="history" size={12} strokeWidth={2} />}
-        {mark.kind === 'untouched' ? 'untouched' : 'waiting'} since {when}
+        {t(mark.kind === 'untouched' ? 'untouchedSince' : 'waitingSince', { when })}
       </span>
     )
   return (
     <span data-sync-since={mark.kind} className="inline-flex items-center gap-1.5">
       <span aria-hidden="true" className="inline-block size-1.5 rounded-full bg-primary" />
-      {mark.kind === 'handed' ? 'handed to you' : mark.what} {when}
+      {mark.kind === 'handed' ? t('handed', { when }) : t('changed', { change: mark.what, when })}
     </span>
   )
 }
@@ -416,6 +448,7 @@ function MentionPeople({
   onWho: (person: Recipient | null, pressed: boolean) => void
   onGone: (person: Recipient) => void
 }) {
+  const t = useText('sync')
   const task = { uuid: it.uuid, org: it.org }
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
@@ -498,7 +531,7 @@ function MentionPeople({
   )
   return (
     <div className="mb-2 flex flex-col gap-1" data-sync-mention-people="">
-      <PickerSearch text={text} onText={setText} label="Search people" probe={MENTION_SEARCH} />
+      <PickerSearch text={text} onText={setText} label={t('searchPeople')} probe={MENTION_SEARCH} />
       <div
         data-sync-mention-list=""
         data-picker-state={list.phase}
@@ -521,10 +554,10 @@ function MentionPeople({
   )
 }
 
-/* The line for a chosen person the server says can no longer be
-   mentioned. */
-const goneLine = (name: string) =>
-  `${firstName(name)} can no longer be mentioned on this task. Pick someone else.`
+type MentionNotice =
+  | { kind: 'mentionGone' | 'mentionCheckFailed'; name: string }
+  | { kind: 'taskGone' }
+  | { kind: 'refused'; message: string }
 
 /** The @ glyph and its window: pick a person, write a line, Send. It posts
     an ordinary comment carrying the @mention. `initial` is the task's other
@@ -550,6 +583,7 @@ export function MentionCtl({
       (PageCtx editable) */
   editable: boolean
 }) {
+  const t = useText('sync')
   const [open, setOpen] = useState(false)
   const shown = usePopoverShown()
   const [who, setWho] = useState<Recipient | null>(null)
@@ -559,14 +593,21 @@ export function MentionCtl({
   const [picked, setPicked] = useState(false)
   // why the last Send or the opening check posted nothing, which a kept
   // note keeps
-  const [line, setLine] = useState<string | null>(null)
+  const [notice, setNotice] = useState<MentionNotice | null>(null)
+  const line = !notice
+    ? null
+    : notice.kind === 'refused'
+      ? sentence(notice.message)
+      : notice.kind === 'taskGone'
+        ? t('taskGone')
+        : t(notice.kind, { name: notice.name })
   // Clears a chosen person the server says can no longer be mentioned,
   // with the line that says why. The choice is then the person's to make
   // again, never `initial`'s, though no row was pressed.
   const drop = (gone: Recipient) => {
     setWho(null)
     setPicked(true)
-    setLine(goneLine(gone.name))
+    setNotice({ kind: 'mentionGone', name: firstName(gone.name) })
   }
   const [text, setText] = useState('')
   const note = useRef<HTMLTextAreaElement>(null)
@@ -616,7 +657,7 @@ export function MentionCtl({
     // the window open, so the note is not lost.
     setKept(true)
     setSending(true)
-    setLine(null)
+    setNotice(null)
     const body = mentionBody(person, text)
     const pending = P.ownerChecks({
       task: { uuid: it.uuid, org: it.org },
@@ -628,9 +669,10 @@ export function MentionCtl({
       if (!row?.eligible) {
         setSending(false)
         if (row) drop(person)
-        else if (answer?.state === 'refused') setLine(sentence(answer.message))
-        else if (answer?.state === 'unavailable') setLine('This task is no longer available.')
-        else setLine(`Couldn't check ${firstName(person.name)}. Press Send to try again.`)
+        else if (answer?.state === 'refused')
+          setNotice({ kind: 'refused', message: answer.message })
+        else if (answer?.state === 'unavailable') setNotice({ kind: 'taskGone' })
+        else setNotice({ kind: 'mentionCheckFailed', name: firstName(person.name) })
         return false
       }
       return P.addComment(it.uuid, body).then((saved) => {
@@ -685,7 +727,7 @@ export function MentionCtl({
           setWho(null)
           setText('')
           setPicked(false)
-          setLine(null)
+          setNotice(null)
         }
         setOpen(true)
       }}
@@ -698,8 +740,8 @@ export function MentionCtl({
           data-sync-mention={it.id}
           data-popover-shown={shown.shown || undefined}
           disabled={!canWrite}
-          title={canWrite ? 'Mention someone on this task' : NEEDS_EDIT_ACCESS}
-          aria-label="Mention someone on this task"
+          title={canWrite ? t('mentionSomeone') : NEEDS_EDIT_ACCESS()}
+          aria-label={t('mentionSomeone')}
           className={cn(
             'w-control-sm h-control-sm shrink-0 text-text-3 hover:text-text-1',
             open && 'bg-hover text-text-1',
@@ -722,9 +764,8 @@ export function MentionCtl({
         data-sync-mention-window={it.id}
         className="z-[120] w-[min(340px,calc(100vw-32px))] rounded-lg p-3 shadow-pop"
       >
-        <div className="mb-2 flex items-center gap-2">
-          <span className="text-sm font-semibold text-text-1">Mention on</span>
-          <IssueKey id={it.key} />
+        <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-text-1">
+          {withValue(t('mentionOn', { task: marker }), <IssueKey id={it.key} />)}
         </div>
         <MentionPeople
           it={it}
@@ -735,7 +776,7 @@ export function MentionCtl({
           onWho={(next, pressed) => {
             if (pressed) {
               setPicked(true)
-              setLine(null)
+              setNotice(null)
             }
             setWho(next)
           }}
@@ -743,10 +784,11 @@ export function MentionCtl({
         />
         <LimitedTextarea
           ref={note}
+          data-sync-mention-note
           limit={LIMITS.comment}
           rows={2}
-          aria-label="Note"
-          placeholder="A short note…"
+          aria-label={t('note')}
+          placeholder={t('notePlaceholder')}
           readOnly={locked}
           value={text}
           onChange={(e) => {
@@ -762,18 +804,23 @@ export function MentionCtl({
           </p>
         )}
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-xs text-text-3">
-            {person ? (
-              <>
-                Posts a comment mentioning{' '}
-                <b className="font-medium text-text-2">@{firstName(person.name)}</b>
-              </>
-            ) : (
-              'Pick who gets it'
-            )}
+          <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere text-xs text-text-3">
+            {person
+              ? withValue(
+                  t('mentionComment', { person: marker }),
+                  <b className="font-medium text-text-2">@{firstName(person.name)}</b>,
+                )
+              : t('pickRecipient')}
           </span>
-          <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={cancel}>
-            Cancel
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-sync-mention-cancel
+            disabled={locked}
+            onClick={cancel}
+          >
+            {t('cancel')}
           </Button>
           <Button
             type="button"
@@ -787,7 +834,7 @@ export function MentionCtl({
             }}
             className="font-semibold"
           >
-            Send
+            {t('send')}
           </Button>
         </div>
       </PopoverContent>
@@ -802,6 +849,7 @@ const JUMP_GLYPH = 'w-control-sm h-control-sm shrink-0 text-text-3 hover:text-te
    jump first consumes that layer, then leaves, so Back from the Board or
    the Roadmap returns to the sync (the Palette's order). */
 function PhoneJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
+  const t = useText('sync')
   const [open, setOpen] = useState(false)
   const shown = usePopoverShown()
   const close = useMenuBackLayer(open, () => setOpen(false))
@@ -815,7 +863,7 @@ function PhoneJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
           size="icon"
           data-sync-jumps={it.id}
           data-popover-shown={shown.shown || undefined}
-          aria-label="Show elsewhere"
+          aria-label={t('showElsewhere')}
           className={JUMP_GLYPH}
         >
           <Icon name="more" size={15} />
@@ -830,11 +878,11 @@ function PhoneJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
       >
         <MenuItem data-sync-board={it.id} onClick={() => jump('kanban')}>
           <Icon name="board" size={15} />
-          {OPEN_TASK_ON_BOARD}
+          <span className="whitespace-normal">{OPEN_TASK_ON_BOARD()}</span>
         </MenuItem>
         <MenuItem data-sync-roadmap={it.id} onClick={() => jump('roadmap')}>
           <Icon name="timeline" size={15} />
-          Show on the Roadmap
+          <span className="whitespace-normal">{t('showRoadmap')}</span>
         </MenuItem>
       </PopoverContent>
     </PopoverRoot>
@@ -844,6 +892,7 @@ function PhoneJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
 /* The two quiet ways out to where re-planning happens. On a phone they fold
    into one menu so the controls row stays one line. */
 function RowJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
+  const t = useText('sync')
   if (ctx.mobile) return <PhoneJumps it={it} ctx={ctx} />
   return (
     <>
@@ -852,8 +901,8 @@ function RowJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
         variant="ghost"
         size="icon"
         data-sync-board={it.id}
-        title={OPEN_TASK_ON_BOARD}
-        aria-label={OPEN_TASK_ON_BOARD}
+        title={OPEN_TASK_ON_BOARD()}
+        aria-label={OPEN_TASK_ON_BOARD()}
         onClick={() => ctx.onShowTask('kanban', it.id)}
         className={JUMP_GLYPH}
       >
@@ -864,8 +913,8 @@ function RowJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
         variant="ghost"
         size="icon"
         data-sync-roadmap={it.id}
-        title="Show on the Roadmap"
-        aria-label="Show on the Roadmap"
+        title={t('showRoadmap')}
+        aria-label={t('showRoadmap')}
         onClick={() => ctx.onShowTask('roadmap', it.id)}
         className={JUMP_GLYPH}
       >
@@ -898,11 +947,12 @@ type SyncCardProps = {
     focus or has a menu or window of its own open or still fading out,
     which takes the pointer and focus from the row (data-popover-shown). */
 function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
+  const t = useText('sync')
   const ownerRef = useRef<HTMLSpanElement>(null)
   const [pendingStatus, setPendingStatus] = useState(0)
   const canWrite = ctx.editable(it.project)
   const editable = canWrite && ctx.frozen === null
-  const offTitle = canWrite ? (ctx.frozen ?? NEEDS_EDIT_ACCESS) : NEEDS_EDIT_ACCESS
+  const offTitle = canWrite ? (ctx.frozen ?? NEEDS_EDIT_ACCESS()) : NEEDS_EDIT_ACCESS()
   const prompting = ctx.prompt === it.id && ctx.frozen === null
   const marks = rowMarks(it, {
     person: ctx.owner,
@@ -952,7 +1002,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
               className="flex-1 break-words text-base font-medium leading-[1.35]"
             />
             {it.paused && (
-              <HoverTooltip content="Paused">
+              <HoverTooltip content={t('paused')}>
                 {/* named Paused already, so a description of its own, though
                     empty, keeps the tooltip from saying the same word again */}
                 <PausedMark className="mt-0.5" aria-describedby={undefined} />
@@ -965,11 +1015,11 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
             <span className="truncate">
               <ProjectNameOf id={it.project} />
             </span>
-            {pendingStatus > 0 && <span role="status">Saving…</span>}
+            {pendingStatus > 0 && <span role="status">{t('saving')}</span>}
             {hint && <span className="!font-mono">{hint}</span>}
             {it.start != null && it.due && (
               <span className={cn('!font-mono', dueLate && 'font-semibold text-danger')}>
-                due {P.fmtISO(it.due)}
+                {t('due', { date: P.fmtISO(it.due) })}
               </span>
             )}
           </div>
@@ -978,22 +1028,27 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
               data-sync-marks
               className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-3"
             >
-              {marks.noEstimate && <span className="text-warning">no estimate</span>}
-              {marks.noReviewer && <span className="text-warning">no reviewer</span>}
+              {marks.noEstimate && <span className="text-warning">{t('noEstimate')}</span>}
+              {marks.noReviewer && <span className="text-warning">{t('noReviewer')}</span>}
               {marks.blockedBy.length > 0 && (
                 <span data-sync-blocked className="inline-flex items-center gap-1 text-text-2">
                   <Icon name="blocked" size={12} color="var(--danger)" strokeWidth={2.2} />
-                  blocked by <span className="!font-mono">{marks.blockedBy.join(', ')}</span>
+                  {withValue(
+                    t('blockedBy', { tasks: marker }),
+                    <span className="!font-mono">{marks.blockedBy.join(', ')}</span>,
+                  )}
                 </span>
               )}
               {marks.since && <SinceText mark={marks.since} now={ctx.now} />}
               {reviewFor && (
                 <span className="inline-flex items-center gap-1.5 text-text-2">
                   <Avatar id={reviewFor.id} size={20} />
-                  for{' '}
-                  {reviewFor.state === 'ok'
-                    ? firstName(reviewFor.name)
-                    : personLabel(reviewFor, 'Unknown person')}
+                  {t('reviewFor', {
+                    name:
+                      reviewFor.state === 'ok'
+                        ? firstName(reviewFor.name)
+                        : personLabel(reviewFor, t('unknownPerson')),
+                  })}
                 </span>
               )}
             </div>
@@ -1016,11 +1071,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
             >
               <RemainingInput
                 it={it}
-                title={
-                  canWrite
-                    ? (ctx.frozen ?? 'Remaining hours. Leave empty for no estimate')
-                    : NEEDS_EDIT_ACCESS
-                }
+                title={canWrite ? (ctx.frozen ?? t('remainingHours')) : NEEDS_EDIT_ACCESS()}
                 disabled={!canWrite}
                 readOnly={ctx.frozen !== null}
                 onDraft={card.onHours}
@@ -1028,7 +1079,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
                 onCommit={ctx.touched}
                 className={cn(ctx.mobile && 'w-12', it.remaining == null && 'border-warning')}
               />
-              <span className="text-sm text-text-3">h</span>
+              <span className="text-sm text-text-3">{t('hourUnit')}</span>
               <StatusCtl
                 it={it}
                 ctx={ctx}
@@ -1113,6 +1164,7 @@ function DoneItemView({
   context: StoreVersion
   ctx: PageCtx
 }) {
+  const t = useText('sync')
   return (
     <div data-sync-done-row={it.id} className="rounded-md border border-border p-2 opacity-80">
       <div className="flex items-start gap-2">
@@ -1129,8 +1181,13 @@ function DoneItemView({
       <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-text-3">
         <IssueKey id={it.key} dim />
         <span className="truncate">
-          <ProjectNameOf id={it.project} />, {dayLabel(it.doneAt ?? ctx.now, ctx.now)}
-          {kind === 'reviewed' && ', reviewed'}
+          {withValue(
+            t(kind === 'reviewed' ? 'reviewedItem' : 'doneItem', {
+              project: marker,
+              when: dayLabel(it.doneAt ?? ctx.now, ctx.now),
+            }),
+            <ProjectNameOf id={it.project} />,
+          )}
         </span>
       </div>
     </div>
@@ -1167,6 +1224,7 @@ function WaitingItemView({
   context: StoreVersion
   ctx: PageCtx
 }) {
+  const t = useText('sync')
   const card = useCardScope(ctx, it.uuid)
   return (
     <UnsentScopeContext.Provider value={card.scope}>
@@ -1178,7 +1236,7 @@ function WaitingItemView({
         <Avatar id={reviewer} size={20} />
         {since != null && (
           <span className="whitespace-nowrap text-xs text-text-3">
-            {waitingLabel(since, ctx.now)}
+            {waitingLabel(since, ctx.now, t)}
           </span>
         )}
         <MentionCtl
