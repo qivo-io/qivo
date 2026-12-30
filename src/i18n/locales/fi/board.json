@@ -18,7 +18,7 @@
   "delayUnknown": "Viive ei tiedossa",
   "paused": "Keskeytetty",
   "due": "Määräpäivä {{date}}",
-  "overdue": "Määräpäivä {{date}}, myöhässä",
+  "overdue": "Määräpäivä ylittynyt, {{date}}",
   "dueMiss": "Määräpäivä {{date}}, ennusteen mukaan myöhästyy",
   "parent": "Päätehtävä: {{title}}",
   "parentSummary": "{{owner}}, prioriteetti {{priority}}",

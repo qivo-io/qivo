@@ -103,7 +103,7 @@
   "lead": "Líder",
   "user": "Utilizador",
   "viewer": "Leitor",
-  "invited": "Convidado",
+  "invited": "Convite pendente",
   "batchTeamsFailed": "Não foi possível carregar estas equipas.",
   "batchPeopleFailed": "Não foi possível carregar os dados destas pessoas.",
   "batchUnchecked": "O Qivo não conseguiu verificar parte da lista.",

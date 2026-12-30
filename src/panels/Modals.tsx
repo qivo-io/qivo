@@ -356,7 +356,7 @@ function ModalShell({
                 disabled={!canSubmit}
                 data-modal-submit
                 onClick={onSubmit}
-                className="h-auto min-h-control max-w-full font-semibold whitespace-normal wrap-anywhere"
+                className="h-auto! min-h-control max-w-full font-semibold whitespace-normal wrap-anywhere"
               >
                 {submitLabel}
               </Button>

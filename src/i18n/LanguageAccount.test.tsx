@@ -139,7 +139,7 @@ it('lists languages alphabetically by their native names', async () => {
     ['nl', 'Nederlands'],
     ['nb', 'Norsk bokmål'],
     ['pl', 'Polski'],
-    ['pt', 'Português'],
+    ['pt-PT', 'Português'],
     ['ro', 'Română'],
     ['fi', 'Suomi'],
     ['sv', 'Svenska'],

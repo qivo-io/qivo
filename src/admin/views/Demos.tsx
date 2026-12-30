@@ -784,7 +784,7 @@ function CostEstimate({ report }: { report: DemoMetricsReport }) {
         <Button
           type="button"
           variant="outline"
-          className="h-auto min-h-control max-w-full whitespace-normal"
+          className="h-auto! min-h-control max-w-full whitespace-normal"
           onClick={() =>
             save({
               ...DEFAULT_DEMO_COST_SETTINGS,

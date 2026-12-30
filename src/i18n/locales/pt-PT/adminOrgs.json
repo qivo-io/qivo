@@ -99,7 +99,7 @@
   "role": "Função",
   "status": "Estado",
   "noPeople": "Ainda não há ninguém nesta organização.",
-  "invited": "Convidado",
+  "invited": "Convite pendente",
   "agentInactive": "Agente · Inativo",
   "agent": "Agente",
   "signedIn": "Sessão iniciada",

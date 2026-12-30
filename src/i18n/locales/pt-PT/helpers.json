@@ -105,7 +105,7 @@
   "held": "Convite não enviado devido ao limite de {{max}} convites por e-mail por hora. O destinatário pode aderir criando uma conta com este endereço.",
   "uncertain": "o convite pode não ter chegado",
   "uncertainInvite": "O serviço de e-mail não confirmou o envio do convite. Se não chegar, o destinatário pode aderir criando uma conta com este endereço.",
-  "invited": "Convidado",
+  "invited": "Convite pendente",
   "unchecked": "não foi possível verificar o convite",
   "uncheckedInvite": "O Qivo não conseguiu verificar se o convite foi enviado por e-mail. Selecione Tentar novamente nesta página.",
   "noSubtasks": "Uma subtarefa não pode ter subtarefas",

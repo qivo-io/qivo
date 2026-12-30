@@ -141,7 +141,7 @@ export function AdminGate() {
         </h1>
         <p className="mb-6 text-base leading-normal text-text-2">{t('admin.notAdmin')}</p>
         <Button
-          className="h-auto min-h-control max-w-full whitespace-normal py-1"
+          className="h-auto! min-h-control max-w-full whitespace-normal py-1"
           type="button"
           disabled={busy}
           onClick={() => {
@@ -203,7 +203,7 @@ export function AdminGate() {
         )}
         <Button
           variant="primary"
-          className="h-auto min-h-control w-full whitespace-normal py-1"
+          className="h-auto! min-h-control w-full whitespace-normal py-1"
           disabled={busy || !email.trim() || !password}
           type="submit"
         >

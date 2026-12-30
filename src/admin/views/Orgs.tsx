@@ -33,6 +33,7 @@ import { NewOrganizationDialog } from '../components/InviteDialogs'
 import { OrgBilling } from '../components/OrgBilling'
 import { OrgPeople } from '../components/OrgPeople'
 import { useRecoveryLink } from '../recoveryLink'
+import { adminSearch } from '../search'
 import {
   AdminEmptyState,
   AdminPageHeader,
@@ -146,13 +147,10 @@ export function Orgs() {
   }
 
   plans.sort((a, b) => planLabel(a).localeCompare(planLabel(b), locale))
+  const matches = adminSearch(search, locale)
   const visible = (orgs ?? [])
     .filter((org) => plan === 'all' || planKey(org) === plan)
-    .filter(
-      (org) =>
-        !search.trim() ||
-        `${org.name} ${orgPlan(org) ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()),
-    )
+    .filter((org) => !matches || matches(`${org.name} ${orgPlan(org) ?? ''}`))
     .sort((a, b) => {
       if (sort === 'recent') return (b.last_activity ?? '').localeCompare(a.last_activity ?? '')
       if (sort === 'members') return b.member_count - a.member_count || a.name.localeCompare(b.name)

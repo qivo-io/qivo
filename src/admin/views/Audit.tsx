@@ -20,6 +20,7 @@ import {
 import { useCurrentLocale, useText } from '@/i18n/text'
 import type { AuditAction } from '../../../convex/lib/auditActions'
 import { type AuditRow, auditLog, listOrgNames } from '../api'
+import { adminSearch } from '../search'
 import { adminTimestamp } from '../timestamp'
 import {
   AdminEmptyState,
@@ -185,28 +186,26 @@ export function Audit() {
     )
   }, [rows, t, locale])
   const filtered = useMemo(() => {
-    const needle = search.trim().toLowerCase()
+    const matches = adminSearch(search, locale)
     return (rows ?? [])
       .filter((row) => action === 'all' || row.action === action)
       .filter((row) => organization === 'all' || row.target_org_id === organization)
       .filter((row) => {
-        if (!needle) return true
+        if (!matches) return true
         const detail =
           row.detail && Object.keys(row.detail as object).length > 0
             ? JSON.stringify(row.detail)
             : ''
-        return [
+        const text = [
           actorLabel(row.actor_email),
           actionOptions.get(row.action),
           orgNames[row.target_org_id ?? ''] ?? '',
           detail,
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(needle)
+        ].join(' ')
+        return matches(text)
       })
       .sort((a, b) => (sort === 'newest' ? b.ts.localeCompare(a.ts) : a.ts.localeCompare(b.ts)))
-  }, [action, organization, orgNames, rows, search, sort, actorLabel, actionOptions])
+  }, [action, organization, orgNames, rows, search, sort, actorLabel, actionOptions, locale])
   const hasFilters = !!search || action !== 'all' || organization !== 'all'
   const entries = t(hasFilters ? 'matchingEntries' : 'entries', { count: filtered.length })
   const loadOlder = () => {

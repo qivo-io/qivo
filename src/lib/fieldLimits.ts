@@ -29,10 +29,10 @@ export const wholeIn = (limit: Limit, raw: string): number | null => {
   return raw.trim() === '' || outsideWhole(limit, n) ? null : n
 }
 
-/** A server message as a sentence the app shows: capitalized and ending with
-    a period. Registry refusals and `rule` refusals start lowercase. */
+/** Capitalize a server refusal and add a period only if the message
+    lacks final punctuation. */
 export const sentence = (message: string): string =>
-  message.charAt(0).toUpperCase() + message.slice(1) + (/[.!?。！？]$/.test(message) ? '' : '.')
+  message.charAt(0).toUpperCase() + message.slice(1) + (/[.!?。！？।]$/.test(message) ? '' : '.')
 
 const limitKeys = new Map<Limit, TextKey<'helpers'>>([
   [LIMITS.title, 'limitTitle'],

@@ -19,7 +19,7 @@
   "delayUnknown": "Ritardo non determinato",
   "paused": "In pausa",
   "due": "Scadenza {{date}}",
-  "overdue": "Scadenza {{date}}, già superata",
+  "overdue": "Scaduta il {{date}}",
   "dueMiss": "Scadenza {{date}}, si prevede un ritardo",
   "parent": "Attività principale: {{title}}",
   "parentSummary": "{{owner}}, priorità {{priority}}",

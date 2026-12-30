@@ -173,6 +173,29 @@ async function submitBreakGlass(email: string) {
   await act(async () => button(breakGlass(), 'Create').click())
 }
 
+it('finds the Turkish plan label and still ignores ASCII case in organization names', async () => {
+  const url = location.href
+  try {
+    history.replaceState(null, '', '/admin')
+    setAppI18n(await createAppI18n(['tr']))
+    await act(async () => button(host, '← All organizations').click())
+    const input = host.querySelector('input')!
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    const namesFor = async (query: string) => {
+      await act(async () => {
+        set?.call(input, query)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      return [...host.querySelectorAll('tbody tr')].map((row) => row.children[0].textContent)
+    }
+    expect(await namesFor('PINE')).toEqual(['Pine Studio'])
+    expect(await namesFor('ÜCRETSİZ')).toEqual(['Oak'])
+  } finally {
+    setAppI18n(undefined)
+    history.replaceState(null, '', url)
+  }
+})
+
 it('keeps Free selected and distinguishes a paid plan with its translated name', async () => {
   const url = location.href
   try {

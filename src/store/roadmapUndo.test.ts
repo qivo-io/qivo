@@ -270,6 +270,26 @@ describe('roadmap undo through the client store', () => {
     await settled()
   }
 
+  it('ends the Hindi reason for a refused undo with a single full stop', async () => {
+    await savePlan()
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['hi']))
+    P.undoRoadmap()
+    latest().reject(
+      new ConvexError({
+        code: 'forbidden',
+        reason: 'billing_required',
+        message: 'This organization is read-only.',
+      }),
+    )
+    await settled()
+    expect(showToast).toHaveBeenCalledWith(
+      'बदलाव वापस नहीं लिया जा सका। वजह: इस संगठन में आप सिर्फ़ पढ़ सकते हैं। संगठन के ऐडमिन, बिलिंग में सदस्यता ले सकते हैं या भुगतान की जानकारी अपडेट कर सकते हैं। कोई बदलाव वापस नहीं लिया गया।',
+      'error',
+    )
+  })
+
   it('ends the history after an undo refused because a milestone took the week since', async () => {
     await savePlan()
     // the server's refusal of an undo into a week another milestone took

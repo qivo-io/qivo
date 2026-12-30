@@ -19,7 +19,7 @@
   "delayUnknown": "Atraso desconhecido",
   "paused": "Em pausa",
   "due": "Prazo: {{date}}",
-  "overdue": "Prazo: {{date}}, já ultrapassado",
+  "overdue": "Fora do prazo, {{date}}",
   "dueMiss": "Prazo: {{date}}, prevê-se que seja ultrapassado",
   "parent": "Tarefa principal: {{title}}",
   "parentSummary": "{{owner}}, prioridade {{priority}}",

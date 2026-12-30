@@ -2815,7 +2815,7 @@ function App() {
             <Button
               type="button"
               variant="primary"
-              className="[width:100%] [justify-content:center] h-auto min-h-control wrap-anywhere whitespace-normal"
+              className="[width:100%] [justify-content:center] h-auto! min-h-control wrap-anywhere whitespace-normal"
               data-address-continue
               onClick={() => {
                 rememberAddress(P.CURRENT_USER, addrMoved.slug, addrMoved.org.id)

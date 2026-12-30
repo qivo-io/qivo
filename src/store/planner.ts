@@ -11242,7 +11242,7 @@ const PLANNER = {
             d.message
               ? // a refusal that is whole sentences, such as an occupied
                 // milestone week, ends with its own period
-                tr('undoReason', { reason: String(refusalMessage(d)).replace(/[.。]$/, '') })
+                tr('undoReason', { reason: String(refusalMessage(d)).replace(/[.。।]$/, '') })
               : tr('undoFailed'),
           )
       },

@@ -9,7 +9,7 @@ export const catalogLocales = [
   'zh-Hant',
   'ja',
   'ko',
-  'pt',
+  'pt-PT',
   'it',
   'pl',
   'nl',

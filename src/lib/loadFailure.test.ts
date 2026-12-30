@@ -22,4 +22,11 @@ describe('loadFailureText', () => {
     const sentence = new ConvexError({ code: 'rule', message: 'Confirm your email first.' })
     expect(loadFailureText(sentence)).toBe('Confirm your email first.')
   })
+
+  it.each([
+    'वर्कस्पेस का कुछ हिस्सा समय पर नहीं पहुँचा। कुछ देर बाद फिर कोशिश करें।',
+    '工作区的部分内容未能及时加载。请稍后重试。',
+  ])('preserves the punctuation of the workspace timeout “%s”', (message) => {
+    expect(loadFailureText(new ConvexError({ code: 'rule', message }))).toBe(message)
+  })
 })

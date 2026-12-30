@@ -475,7 +475,7 @@ function SendFooter({
       <Button
         type="submit"
         variant="primary"
-        className="h-auto min-h-control max-w-full whitespace-normal"
+        className="h-auto! min-h-control max-w-full whitespace-normal"
         disabled={!canSubmit}
       >
         {label}

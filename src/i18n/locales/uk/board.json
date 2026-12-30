@@ -20,7 +20,7 @@
   "delayUnknown": "Затримка невідома",
   "paused": "Призупинено",
   "due": "До {{date}}",
-  "overdue": "До {{date}}, термін минув",
+  "overdue": "Прострочено, {{date}}",
   "dueMiss": "До {{date}}, очікується порушення терміну",
   "parent": "Батьківське завдання: {{title}}",
   "parentSummary": "{{owner}}, пріоритет: {{priority}}",

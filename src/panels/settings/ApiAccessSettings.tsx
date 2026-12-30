@@ -331,7 +331,7 @@ function ApiAccessPage({
         <Button
           type="button"
           variant="outline"
-          className="ml-3 h-auto min-h-control-sm max-w-[calc(100%-0.75rem)] whitespace-normal wrap-anywhere"
+          className="ml-3 h-auto! min-h-control-sm max-w-[calc(100%-0.75rem)] whitespace-normal wrap-anywhere"
           onClick={currentPeriod}
         >
           {t('currentPeriod')}
@@ -345,7 +345,7 @@ function ApiAccessPage({
         <Button
           type="button"
           variant="outline"
-          className="ml-3 h-auto min-h-control-sm max-w-[calc(100%-0.75rem)] whitespace-normal wrap-anywhere"
+          className="ml-3 h-auto! min-h-control-sm max-w-[calc(100%-0.75rem)] whitespace-normal wrap-anywhere"
           onClick={() => filter({ person: null })}
         >
           {t('showEveryone')}
@@ -421,7 +421,7 @@ function ApiAccessPage({
           <Button
             type="button"
             variant="outline"
-            className="mt-3 h-auto min-h-control-sm max-w-full whitespace-normal wrap-anywhere"
+            className="mt-3 h-auto! min-h-control-sm max-w-full whitespace-normal wrap-anywhere"
             onClick={() => {
               setForeign(false)
               void load(withQuery(firstAsk(null)), true)
@@ -983,7 +983,7 @@ function CredentialRow({
               type="button"
               variant="ghost"
               data-api-credential-revoke=""
-              className="h-auto min-h-control max-w-full [&:not(:lang(en))]:px-1 whitespace-normal wrap-anywhere"
+              className="h-auto! min-h-control max-w-full [&:not(:lang(en))]:px-1 whitespace-normal wrap-anywhere"
               aria-label={t('revokeNamed', { name: row.name })}
               onClick={onRevoke}
             >

@@ -91,7 +91,7 @@
   "add": "Adicionar",
   "searchPeople": "Pesquisar pessoas",
   "inactive": "Inativo",
-  "invited": "Convidado",
+  "invited": "Convite pendente",
   "agent": "Agente",
   "teamCreated": "Equipa «{{name}}» criada",
   "leadTeams": "Equipas que lidera. Só os administradores da organização podem criar ou eliminar equipas.",
