@@ -212,8 +212,11 @@ export function fmtTime(d: Date): string {
   return `${padded.format(d.getHours())}:${padded.format(d.getMinutes())}`
 }
 /** An exact moment for hover help: the org's date format, then the time. */
-export function fmtDateTime(d: Date): string {
-  return `${fmtFull(d)} ${fmtTime(d)}`
+export function fmtDateTime(d: Date, precision: 'minutes' | 'seconds' = 'minutes'): string {
+  const dateTime = `${fmtFull(d)} ${fmtTime(d)}`
+  return precision === 'seconds'
+    ? `${dateTime}:${calendar().padded.format(d.getSeconds())}`
+    : dateTime
 }
 
 /* Whether the org's date format puts the month before the day. */

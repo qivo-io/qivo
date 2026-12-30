@@ -189,7 +189,7 @@ import {
   releaseThread,
   THREAD_KEEP,
 } from '../lib/threadBudget'
-import type { ToastTone } from '../lib/toasts'
+import type { Toast, ToastTone } from '../lib/toasts'
 import { type UnconfirmedChange, unconfirmedNote, unconfirmedText } from '../lib/unconfirmedNote'
 import { beginUpdateBlock } from '../lib/updateSafety'
 import { watchVisibility } from '../lib/viewVisibility'
@@ -3389,7 +3389,7 @@ declare global {
       | ((
           msg: string,
           tone?: ToastTone,
-          opts?: { sticky?: boolean; key?: string; onDismiss?: () => void },
+          opts?: Pick<Toast, 'sticky' | 'key' | 'onDismiss' | 'getText'>,
         ) => void)
       | null
     /** Takes away the toast shown with `key`, if one shows. */
@@ -6216,7 +6216,7 @@ function refusalMessage(d: ErrData) {
    that only take access away (UNPAUSED_WRITES). Each keeps its layer once
    accepted, until a good delivery holds it, so another write's refusal
    cannot take it off the stale snapshot. Without a seat most of those need
-   one too, so only the login's appearance and connected apps still save,
+   one too, so only the login's appearance, language and connected apps still save,
    and signed out nothing saves. Those mutators check the pause before
    their paint as well (refusePausedWrite). Panels that
    call Convex directly (organization deletion and its export record,
@@ -6302,7 +6302,6 @@ const UNPAUSED_WRITES = new Set([
   'profiles:setMessageRetention',
   'projectNav:setFavorite',
   'oauthConnections:getContext',
-  'oauthConnections:revoke',
   'personalAgents:retire',
   'personalAgents:revokeKey',
   'tokens:revokeAgentKey',
@@ -6315,15 +6314,19 @@ const UNPAUSED_WRITES = new Set([
 ])
 /* Whether `name` still goes out during `trouble`. Signed out, nothing goes
    out, since the server refuses every write without a sign-in. Without a
-   seat only the login's own settings go out: its appearance and deleting a
-   connected app, which need no seat. The rest act on seats the person can no
+   seat only the login's own settings go out: its appearance, language and
+   deleting a connected app. The rest act on seats the person can no
    longer use, and the server refuses them, so they pause. */
-const isUnpausedWrite = (name: string, trouble: SnapshotTrouble) =>
-  trouble.kind === 'signed_out'
-    ? false
-    : trouble.kind === 'no_access'
-      ? name.startsWith('appearance:') || name === 'oauthConnections:revoke'
-      : /^(messages|appearance):/.test(name) || UNPAUSED_WRITES.has(name)
+function isUnpausedWrite(name: string, trouble: SnapshotTrouble) {
+  if (trouble.kind === 'signed_out') return false
+  if (
+    name.startsWith('appearance:') ||
+    name === 'preferences:setLanguage' ||
+    name === 'oauthConnections:revoke'
+  )
+    return true
+  return trouble.kind !== 'no_access' && (name.startsWith('messages:') || UNPAUSED_WRITES.has(name))
+}
 
 /** Why Qivo cannot save now, or null (lib/syncStatus). */
 const savePause = (): SavePause | null => syncStatus.pause()
@@ -6655,7 +6658,12 @@ const OFFLINE_SLACK_MS = 5_000
 /** How many refused layers the store remembers for chained refusals. */
 const REFUSED_LAYERS_KEPT = 200
 
-type FieldNoticeLine = { refusal: FieldRefusal; box: FieldNoticeBox }
+type FieldNoticeLine = {
+  refusal: FieldRefusal
+  box: FieldNoticeBox
+  record: () => string
+  writer: () => Writer
+}
 type FieldNoticeBox = { key: string; lines: FieldNoticeLine[] }
 let fieldNoticeBox: FieldNoticeBox | null = null
 let fieldNoticeSeq = 0
@@ -6674,46 +6682,54 @@ const knownName = (id: string | null | undefined): string | undefined => {
    screen, and who wrote it. */
 const fieldLookup = {
   record(change: FieldChange, seenName?: string): string {
+    return fieldLookup.recordLabel(change, seenName)()
+  },
+  recordLabel(change: FieldChange, seenName?: string): () => string {
     // a task by its key as the screen shows it: the window's answer, else
     // the number a view's answer brought, else 'a task'
     const task = (id: string | undefined) => {
-      if (!id) return tr('task')
-      const shown = PLANNER.taskShown(id)?.key
-      if (shown) return shown
-      const num = viewRows.numberOf(id)
-      return num === undefined ? tr('task') : `${ISSUE_PREFIX}-${num}`
+      const shown = id && PLANNER.taskShown(id)?.key
+      const num = id && !shown ? viewRows.numberOf(id) : undefined
+      const key = shown || (num === undefined ? null : `${ISSUE_PREFIX}-${num}`)
+      return () => key ?? tr('task')
     }
-    const named = (name: string | undefined, fallback: string) => seenName ?? name ?? fallback
+    const named = (name: string | undefined, fallback: TextKey<'planner'>) => () =>
+      seenName ?? name ?? tr(fallback)
     switch (change.record) {
       case 'task':
         return task(change.id)
       case 'comment': {
         const comment = rows.comments.get(change.id)
-        return comment ? tr('commentOn', { task: task(comment.issue_id) }) : tr('comment')
+        if (!comment) return () => tr('comment')
+        const key = task(comment.issue_id)
+        return () => tr('commentOn', { task: key() })
       }
       case 'milestone': {
         const name = seenName ?? milestoneOnScreen(change.id)?.name
-        return name ? tr('milestoneNamed', { name }) : tr('milestone')
+        return () => (name ? tr('milestoneNamed', { name }) : tr('milestone'))
       }
       case 'project':
-        return named(PLANNER.project(change.id)?.name, tr('project'))
+        return named(PLANNER.project(change.id)?.name, 'project')
       case 'grant': {
         const who = knownName(change.of) ?? rows.teams.get(change.of ?? '')?.name
         const where = PLANNER.project(change.id)?.name
-        return who && where ? tr('userAccess', { who, where }) : tr('accessLevel')
+        return () => (who && where ? tr('userAccess', { who, where }) : tr('accessLevel'))
       }
       case 'team':
-        return named(rows.teams.get(change.id)?.name, tr('team'))
+        return named(rows.teams.get(change.id)?.name, 'team')
       case 'label':
         // the store holds no label, so a notice names one by what the page
         // showed
-        return seenName ? tr('labelNamed', { name: seenName }) : tr('label')
+        return () => (seenName ? tr('labelNamed', { name: seenName }) : tr('label'))
       case 'profile':
-        return named(knownName(change.id), tr('person'))
+        return named(knownName(change.id), 'person')
       case 'organization':
-        return tr('theOrganization')
-      case 'link':
-        return tr('taskLink', { from: task(change.id), to: task(change.of) })
+        return () => tr('theOrganization')
+      case 'link': {
+        const from = task(change.id)
+        const to = task(change.of)
+        return () => tr('taskLink', { from: from(), to: to() })
+      }
     }
   },
   writer(profileId: string): Writer {
@@ -6770,7 +6786,10 @@ function noticeFieldChanged(e: unknown) {
     over && over.id === changes[0]?.id && typeof over.fields.name === 'string'
       ? over.fields.name
       : undefined
+  const writer = refusalWriter(changes, fieldLookup)
   const line: FieldNoticeLine = {
+    record: changes[0] ? fieldLookup.recordLabel(changes[0], seenName) : () => '',
+    writer: () => writer,
     refusal: {
       changes,
       count: 1,
@@ -6817,12 +6836,12 @@ function rememberRefused(layerId: number, line: FieldNoticeLine) {
 }
 
 function showFieldNotice(box: FieldNoticeBox) {
-  const text = noticeText(box.lines.map((line) => refusalLine(line.refusal, fieldLookup)))
+  const getText = () => noticeText(box.lines.map((line) => refusalLine(line.refusal, line)))
   // a closed notice takes no more lines; a later refusal opens a new one
   const onDismiss = () => {
     if (fieldNoticeBox === box) fieldNoticeBox = null
   }
-  window.showToast?.(text, 'error', { sticky: true, key: box.key, onDismiss })
+  window.showToast?.(getText(), 'error', { sticky: true, key: box.key, onDismiss, getText })
 }
 
 /* The two awaited restores share one refusal voice: a `rule` (or not_found)
@@ -7617,6 +7636,21 @@ const OTHER_CHANGE: Record<string, TextKey<'planner'>> = {
   projectNav: 'noteFavoriteChange',
 }
 
+const NOTE_KEYS = new Set<string>([
+  ...Object.values(TASK_CHANGE),
+  ...Object.values(TASK_FIELD),
+  ...Object.values(OTHER_CHANGE),
+  'newTask',
+  'change',
+])
+
+function changeDescription(what: UnconfirmedChange['what']) {
+  if (typeof what === 'string') return what
+  const known = (key: string): key is TextKey<'planner'> => NOTE_KEYS.has(key)
+  const labels = what.map((key) => tr(known(key) ? key : 'change'))
+  return new Intl.ListFormat(currentLocale(), { type: 'unit' }).format(labels)
+}
+
 /** What the crash note says about write `name` with `args`: the key of the
     task it changes, when the store knows it, and what kind of change it is.
     `taskId` names the task when the args do not, such as for a removal
@@ -7624,7 +7658,7 @@ const OTHER_CHANGE: Record<string, TextKey<'planner'>> = {
     one on screen is a preview the server can change. The note never holds
     the text or any other content of the change. */
 function describeWrite(name: string, args: unknown, taskId = ''): UnconfirmedChange {
-  if (name === 'issues:create') return { task: null, what: tr('newTask') }
+  if (name === 'issues:create') return { task: null, what: ['newTask'] }
   const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
   const text = (value: unknown) => (typeof value === 'string' ? value : '')
   const issueId =
@@ -7643,11 +7677,9 @@ function describeWrite(name: string, args: unknown, taskId = ''): UnconfirmedCha
     name === 'issues:update' && a.patch && typeof a.patch === 'object'
       ? [...new Set(Object.keys(a.patch).map((key) => TASK_FIELD[key] ?? 'change'))]
       : []
-  const what = fields.length
-    ? fields.map((field) => tr(field)).join(', ')
-    : TASK_CHANGE[name] && tr(TASK_CHANGE[name])
-  if (task && what) return { task, what }
-  return { task: null, what: tr(OTHER_CHANGE[name.split(':')[0]] ?? 'change') }
+  if (task && fields.length) return { task, what: fields }
+  if (task && TASK_CHANGE[name]) return { task, what: [TASK_CHANGE[name]] }
+  return { task: null, what: [OTHER_CHANGE[name.split(':')[0]] ?? 'change'] }
 }
 
 /** The crash note's scope for a write: the organization it names, else the
@@ -15631,6 +15663,8 @@ const PLANNER = {
     seen?: (connection: number) => void,
     sharing?: WatchSharing,
   ) => watchLive<AppearancePreferences>(api.appearance.get, {}, take, seen, sharing),
+  setLanguage: (choice: FunctionArgs<typeof api.preferences.setLanguage>) =>
+    sendAwaited(api.preferences.setLanguage, choice, 'none'),
   setAppearance: (preferences: Pick<AppearancePreferences, 'mode' | 'image_source'>) =>
     sendAwaited(api.appearance.save, preferences, 'none', {
       onError: (e) => toastWriteError(e, false),
@@ -18147,11 +18181,12 @@ export async function initStore(
     }))
     unconfirmedReport = () =>
       unconfirmedText(
-        report.map(({ change, org }) => {
-          if (!org) return change
-          return change.task
-            ? { ...change, task: tr('inOrganization', { item: change.task, org }) }
-            : { ...change, what: tr('inOrganization', { item: change.what, org }) }
+        report.map(({ change: { task, what }, org }) => {
+          const description = changeDescription(what)
+          if (!org) return { task, what: description }
+          return task
+            ? { task: tr('inOrganization', { item: task, org }), what: description }
+            : { task, what: tr('inOrganization', { item: description, org }) }
         }),
       )
     emit('health')

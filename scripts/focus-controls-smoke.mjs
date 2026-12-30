@@ -331,11 +331,11 @@ try {
   await task.click()
   await page.locator('[data-task-chrome]').waitFor()
   await sweep(
-    page.getByRole('dialog', { name: 'Task', exact: true }),
+    page.locator('[data-task-scrim] [role="dialog"][data-issue-layout]'),
     'Task details and description toolbar',
   )
 
-  const status = page.locator('.task-status-control [data-fieldselect][role="combobox"]')
+  const status = page.locator('[data-task-field="status"][role="combobox"]')
   await status.click()
   await page.locator('[data-fieldselect-menu]').waitFor()
   await activeField(status, 'Open task status selector')

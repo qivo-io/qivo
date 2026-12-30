@@ -48,7 +48,6 @@
   "edited": "Editado el {{time}}",
   "editedBy": "Editado el {{time}} por {{editor}}",
   "commentsEarlierLoading": "Cargando comentarios anteriores…",
-  "activityOnTask": "{{verb}} esta tarea",
   "activityEarlierLoading": "Cargando actividad anterior…",
   "commentsEarlierFailed": "No se pudieron cargar los comentarios anteriores.",
   "activityEarlierFailed": "No se pudo cargar la actividad anterior.",

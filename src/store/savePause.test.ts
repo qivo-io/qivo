@@ -301,8 +301,8 @@ describe('the pause while Qivo cannot save', () => {
     const stored = notes()
     expect(stored).toHaveLength(1)
     expect(JSON.parse(stored[0][1])).toEqual([
-      { task: 'QN-12', what: 'description', id: '1', at: expect.any(Number) },
-      { task: 'QN-12', what: 'comment', id: '2', at: expect.any(Number) },
+      { task: 'QN-12', what: ['fieldDescription'], id: '1', at: expect.any(Number) },
+      { task: 'QN-12', what: ['noteComment'], id: '2', at: expect.any(Number) },
     ])
     expect(stored[0][1]).not.toMatch(/Secret|Private/)
     sent[0].resolve(null)
@@ -318,18 +318,18 @@ describe('the pause while Qivo cannot save', () => {
     store.P.removeAttachment('file-a')
     await settle()
     expect(JSON.parse(notes()[0][1])).toEqual([
-      { task: 'QN-12', what: 'attachment removal', id: '3', at: expect.any(Number) },
+      { task: 'QN-12', what: ['noteRemoveAttachment'], id: '3', at: expect.any(Number) },
     ])
     // a new task has no key until the server numbers it
     void P.addIssue({ title: 'Fresh task', project: snapshot.projects[0].id })
     await settle()
-    expect(JSON.parse(notes()[0][1]).at(-1)).toMatchObject({ task: null, what: 'a new task' })
+    expect(JSON.parse(notes()[0][1]).at(-1)).toMatchObject({ task: null, what: ['newTask'] })
     // a star names no task and says what kind of change it is
     void P.setFavorite({ id: snapshot.projects[0].id, org_id: snapshot.orgs[0].id }, true)
     await settle()
     expect(JSON.parse(notes()[0][1]).at(-1)).toMatchObject({
       task: null,
-      what: 'a favorite change',
+      what: ['noteFavoriteChange'],
     })
   })
 
@@ -450,6 +450,10 @@ describe('the pause while Qivo cannot save', () => {
     expect(store.P.unconfirmedReport()).toBe(
       'Qivo closed before it could confirm 1 change to QN-12 (description). Check the task.',
     )
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['de']))
+    expect(store.P.unconfirmedReport()).toContain('(Beschreibung)')
     expect(notes()).toEqual([])
     store.P.dismissUnconfirmedReport()
     await boot()

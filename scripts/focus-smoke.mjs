@@ -195,33 +195,39 @@ try {
   await task.click()
   await page.locator('[data-task-scrim]').waitFor()
   await pickerFocus(
-    page.locator('[data-task-scrim] .task-status-control [data-fieldselect][role="combobox"]'),
+    page.locator('[data-task-scrim] [data-task-field="status"][role="combobox"]'),
     page.locator('[data-fieldselect-menu]'),
     'Task status select',
   )
-  const priority = page.locator('[data-task-scrim] [role="combobox"][aria-label="Priority"]')
+  const priority = page.locator('[data-task-scrim] [data-task-field="priority"][role="combobox"]')
   const priorityRest = await paint(priority)
   const priorityLabel = (await priority.innerText()).trim()
   await priority.click()
-  await page.locator('[data-fieldselect-menu]').waitFor()
+  const priorityMenu = page.locator('[data-fieldselect-menu]')
+  await priorityMenu.waitFor()
+  const others = await priorityMenu
+    .locator('[data-field-option][data-state="unchecked"]')
+    .allTextContents()
   await page.keyboard.press('Escape')
-  await page.locator('[data-fieldselect-menu]').waitFor({ state: 'detached' })
+  await priorityMenu.waitFor({ state: 'detached' })
   await quiet(priority, priorityRest, 'Pointer-dismissed priority retains quiet focus', true)
-  // Priority initials are unique. Typing the current label exercises Radix's
-  // closed-trigger typeahead without changing the task's priority.
-  await page.keyboard.press(priorityLabel[0].toLowerCase())
+  // A shared initial can select another priority. Use a nonmatching key
+  // for it and for initials outside Playwright's keyboard layout.
+  const initial = priorityLabel[0].toLowerCase()
+  const unique = !others.some((label) => label.trim().toLowerCase().startsWith(initial))
+  await page.keyboard.press(unique && /^[a-z!]$/.test(initial) ? initial : '0')
   await activeField(priority, 'Select typeahead restores keyboard focus visibility')
   assert.equal((await priority.innerText()).trim(), priorityLabel, 'Typeahead changed priority')
 
   const calendarTrigger = page.locator(
-    '[data-task-scrim] fieldset[aria-label="Plan start"] .datectl',
+    '[data-task-scrim] fieldset[data-task-plan="start"] .datectl',
   )
   const calendar = page.locator('[data-calendar]')
   const calendarRest = await paint(calendarTrigger)
   await pickerFocus(calendarTrigger, calendar, 'Task calendar')
   await calendarTrigger.click()
   await calendar.waitFor()
-  await calendar.getByRole('button', { name: 'Next month', exact: true }).click()
+  await calendar.locator('[data-cal-next]').click()
   await page.keyboard.press('Escape')
   await calendar.waitFor({ state: 'detached' })
   await quiet(calendarTrigger, calendarRest, 'Calendar restores focus from its own controls', true)
@@ -230,7 +236,7 @@ try {
   await page.keyboard.press('Enter')
   await calendar.waitFor()
   await page.keyboard.press('Tab')
-  const endDate = page.locator('[data-task-scrim] fieldset[aria-label="Plan end"] .datectl')
+  const endDate = page.locator('[data-task-scrim] fieldset[data-task-plan="end"] .datectl')
   assert.equal((await paint(endDate)).focused, true, 'Tab did not reach the next date field')
   await page.locator('[data-task-scrim] .task-details-scroll').evaluate((element) => {
     element.scrollTop += 40
@@ -251,7 +257,7 @@ try {
   const dialog = page.locator('[data-modal-shell]')
   const name = dialog.locator('input[data-project-name]')
   await name.waitFor()
-  await dialog.getByRole('textbox', { name: 'Description', exact: true }).click()
+  await dialog.locator('[data-project-description]').click()
   await name.click()
   await activeField(name, 'Pointer-focused name field')
   const access = dialog.locator('[data-new-project-access]')

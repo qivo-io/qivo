@@ -204,6 +204,7 @@ function NewSubprojectItem({
   }
   return (
     <MenuItem
+      data-new-subproject={row.id}
       onClick={(e) => {
         const trigger = menuTrigger(e.currentTarget)
         close()

@@ -48,7 +48,6 @@
   "edited": "Edited {{time}}",
   "editedBy": "Edited {{time}} by {{editor}}",
   "commentsEarlierLoading": "Loading earlier comments…",
-  "activityOnTask": "{{verb}} this task",
   "activityEarlierLoading": "Loading earlier activity…",
   "commentsEarlierFailed": "Couldn't load earlier comments.",
   "activityEarlierFailed": "Couldn't load earlier activity.",

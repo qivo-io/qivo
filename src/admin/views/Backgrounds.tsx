@@ -54,6 +54,7 @@ import { fmtBytes } from '../api'
 import { BackgroundError, readBackgroundReviewQueue } from '../backgroundReview'
 import { BackgroundBoardPreview } from '../components/BackgroundBoardPreview'
 import { runAction, sendMutation } from '../convex'
+import { adminTimestamp } from '../timestamp'
 import { AdminPageHeader, Badge, Loading } from '../ui'
 
 type ImageStatus = 'pending' | 'approved' | 'removed'
@@ -334,7 +335,11 @@ function ImageFileDetails({ image }: { image: BackgroundImage }) {
           size: fmtBytes(image.byte_size),
         })}
       </span>
-      <span data-image-file-info="preview" className="block">
+      <span
+        data-image-file-info="preview"
+        data-loading={image.preview_url && !preview ? '' : undefined}
+        className="block"
+      >
         {preview?.width && preview.height && image.preview_byte_size
           ? t('previewDetails', {
               ...imageDimensions(preview, locale),
@@ -512,7 +517,7 @@ function ImagePreview({
             <BackgroundBoardPreview image={image} />
             <p className="mt-2 text-xs text-text-2">{t('boardHint')}</p>
           </TabsContent>
-          <TabsContent value="photo">
+          <TabsContent value="photo" data-image-preview-panel="photo">
             <div className="relative h-[min(60dvh,650px)] overflow-hidden rounded-lg bg-surface-2">
               <Photo image={image} className="object-contain" />
             </div>
@@ -1232,7 +1237,7 @@ function AgentPrecheck({
 }) {
   const t = useText('adminBackgrounds')
   const locale = useCurrentLocale()
-  const date = reviewedAt ? new Date(reviewedAt).toLocaleString(locale, { hourCycle: 'h23' }) : ''
+  const date = reviewedAt ? adminTimestamp(reviewedAt, locale) : ''
   if (!review) return <p className="text-sm text-text-2">{t('unreviewed')}</p>
   return (
     <details className="rounded-md border border-border px-2.5 py-2 text-sm">
@@ -1437,19 +1442,15 @@ function CurationKeyRow({ item }: { item: CurationKey }) {
       <dl className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
         <div>
           <dt className="text-text-2">{t('created')}</dt>
-          <dd>{new Date(item.created_at).toLocaleString(locale, { hourCycle: 'h23' })}</dd>
+          <dd>{adminTimestamp(item.created_at, locale)}</dd>
         </div>
         <div>
           <dt className="text-text-2">{t('lastUsed')}</dt>
-          <dd>
-            {item.last_used_at
-              ? new Date(item.last_used_at).toLocaleString(locale, { hourCycle: 'h23' })
-              : t('neverUsed')}
-          </dd>
+          <dd>{item.last_used_at ? adminTimestamp(item.last_used_at, locale) : t('neverUsed')}</dd>
         </div>
         <div>
           <dt className="text-text-2">{t('expires')}</dt>
-          <dd>{new Date(item.expires_at).toLocaleString(locale, { hourCycle: 'h23' })}</dd>
+          <dd>{adminTimestamp(item.expires_at, locale)}</dd>
         </div>
       </dl>
       {error && <Failure message={errorMessage(error.cause)} />}
@@ -1701,7 +1702,7 @@ function SubmissionCard({
           <p className="text-sm text-text-2">
             {t('proposedBy', {
               name: submission.submitted_by,
-              date: new Date(submission.submitted_at).toLocaleString(locale, { hourCycle: 'h23' }),
+              date: adminTimestamp(submission.submitted_at, locale),
             })}
           </p>
           {submission.creator && (
@@ -2291,7 +2292,12 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
         >
           {batchProgress ? t('adding') : busy ? t('savingImage') : t('saveImage')}
         </Button>
-        <Button type="button" disabled={busy || checking} onClick={cancel}>
+        <Button
+          type="button"
+          data-manual-image-clear={!submission ? '' : undefined}
+          disabled={busy || checking}
+          onClick={cancel}
+        >
           {submission ? t('cancel') : t('clear')}
         </Button>
       </div>
@@ -2393,7 +2399,12 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
     <section className="space-y-4 rounded-lg border border-border bg-surface-1 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-80">
-          <h2 ref={heading} tabIndex={-1} className="text-md font-semibold">
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            data-calendar-section="overrides"
+            className="text-md font-semibold"
+          >
             {t('imageOverrides')}
           </h2>
           <p className="mt-1 max-w-2xl text-sm text-text-2">{t('overridesHint')}</p>
@@ -2539,7 +2550,9 @@ function ImageCalendar() {
       {data && <ImageOverrides calendar={data} />}
       <div className="flex flex-wrap items-start justify-between gap-4 rounded-lg border border-border bg-surface-1 p-4">
         <div className="min-w-0">
-          <h2 className="text-md font-semibold">{t('monthlyImage')}</h2>
+          <h2 data-calendar-section="monthly" className="text-md font-semibold">
+            {t('monthlyImage')}
+          </h2>
           <p className="mt-1 max-w-2xl text-sm text-text-2">{t('scheduleHint')}</p>
         </div>
         <Badge kind="muted">

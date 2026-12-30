@@ -4,6 +4,7 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { getAppI18n } from '@/i18n/active'
 import { currentLocale, useText } from '@/i18n/text'
 import { formatMoney } from '@/lib/billingDisplay'
 import {
@@ -23,6 +24,7 @@ import {
 } from '@/lib/demoMetrics'
 import type { DemoMetricsReport, DemoMetricsResult } from '../../../convex/lib/demoMetricsReport'
 import { demoMetrics, fmtBytes } from '../api'
+import { adminTimestamp } from '../timestamp'
 import { AdminPageHeader, AdminRefresh, AdminStat, ErrorNote, Loading } from '../ui'
 
 const COST_KEY = 'qivo:admin:demo-cost-estimate:v1'
@@ -35,12 +37,19 @@ const dateLabel = (date: string, monthOnly = false) =>
     ...(monthOnly ? {} : { day: 'numeric' }),
   })
 const timestampLabel = (timestamp: number) =>
-  `${new Date(timestamp).toLocaleString(currentLocale(), { timeZone: 'UTC', hourCycle: 'h23' })} UTC`
+  `${adminTimestamp(timestamp, currentLocale(), 'UTC')} UTC`
 const periodLabel = (period: DemoCountPeriod) =>
   `${dateLabel(period.start)} – ${dateLabel(period.end)}`
 
 export function Demos() {
   const t = useText('adminOps')
+  function reportingNote(message: string) {
+    const language = getAppI18n()
+    for (const key of ['connectDemoReporting', 'waitingForDemoReport'] as const) {
+      if (message === language?.getResource('en', 'adminOps', key)) return t(key)
+    }
+    return message
+  }
   const [result, setResult] = useState<DemoMetricsResult | null>(null)
   const [error, setError] = useState<string | null>('')
   const [attempt, setAttempt] = useState(0)
@@ -83,9 +92,9 @@ export function Demos() {
         </div>
       )}
       {result?.status === 'not_configured' && (
-        <Card className="gap-2 p-5 shadow-card sm:p-6">
+        <Card data-demo-disconnected className="gap-2 p-5 shadow-card sm:p-6">
           <h2 className="text-md font-semibold">{t('demoDisconnected')}</h2>
-          <p className="text-sm text-text-2">{result.message}</p>
+          <p className="text-sm text-text-2">{reportingNote(result.message)}</p>
         </Card>
       )}
       {result?.status === 'ready' && <DemoReport report={result.report} />}
@@ -224,7 +233,7 @@ export function DemoCreationChart({
   }
   const stale = showFreshness && now - report.generatedAt > 30 * 60 * 1000
   return (
-    <Card className="gap-5 p-5 shadow-card sm:p-6">
+    <Card data-demo-creation-chart className="gap-5 p-5 shadow-card sm:p-6">
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2 p-2">
         <div>
           <h2 className="text-md font-semibold">{t('workspacesCreated')}</h2>
@@ -806,7 +815,7 @@ function CostEstimate({ report }: { report: DemoMetricsReport }) {
               : t('waitingForMonth')}
         </p>
       </div>
-      <p className="text-sm text-text-2">
+      <p data-demo-samples={basis.samples} className="text-sm text-text-2">
         {t('basis', {
           count: basis.samples,
           sampledDays: basis.sampledDays,

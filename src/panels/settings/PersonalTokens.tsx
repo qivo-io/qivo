@@ -422,7 +422,10 @@ function TokenRow({
           {token.signInChanged ? (
             <span className="block text-xs font-normal text-danger">{t('tokenSignIn')}</span>
           ) : ended ? (
-            <span className="[margin-left:7px] [font-size:var(--fs-xs)] [font-weight:700] [color:var(--danger)]">
+            <span
+              data-credential-revoked={revoked && !token.revokedByAdmin ? '' : undefined}
+              className="[margin-left:7px] [font-size:var(--fs-xs)] [font-weight:700] [color:var(--danger)]"
+            >
               {t(revoked ? (token.revokedByAdmin ? 'revokedByAdmin' : 'revoked') : 'expired')}
             </span>
           ) : null}
@@ -474,6 +477,7 @@ function TokenRow({
             armed && 'text-danger',
           )}
           aria-label={action}
+          data-credential-action={ended ? (armed ? 'confirm' : 'delete') : 'revoke'}
           title={ended ? action : undefined}
           onClick={ended ? onDelete : onRevoke}
         >
@@ -558,7 +562,13 @@ function NewTokenDialog({
         footer={
           <>
             <div className="min-w-0 flex-1" />
-            <Button type="button" variant="primary" className="font-semibold" onClick={close}>
+            <Button
+              type="button"
+              variant="primary"
+              data-credential-done
+              className="font-semibold"
+              onClick={close}
+            >
               {t('done')}
             </Button>
           </>

@@ -1,4 +1,5 @@
-import type { FunctionReturnType } from 'convex/server'
+import type { ConnectionState } from 'convex/browser'
+import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -9,36 +10,55 @@ import { NoticeCard } from '../components/NoticeCard'
 import { Button } from '../components/ui/button'
 import { withinRequestBudget } from '../lib/authSession'
 import { floatSlot } from '../lib/floatStack'
-import { PROVIDER_SIGN_IN_MS, SIGN_IN_PARAM } from '../lib/providerSignIn'
+import { PROVIDER_SIGN_IN_MS } from '../lib/providerSignIn'
+import { syncStatus } from '../lib/syncStatus'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { useLatest } from '../lib/useLatest'
 import { LanguageStartup } from './AppLanguage'
 import { useLanguage } from './languageContext'
-import { isLocale, type Locale, readLastLanguage, rememberLanguage } from './locales'
-import { Account, LanguageChoice, type LanguageSelection } from './useLanguageAccount'
+import {
+  clearLanguageHint,
+  isLocale,
+  type Locale,
+  readLastLanguage,
+  rememberLanguage,
+} from './locales'
+import {
+  Account,
+  type ConnectionSignIn,
+  LanguageChoice,
+  type LanguageSelection,
+} from './useLanguageAccount'
 
 type Preference = FunctionReturnType<typeof api.preferences.language>
+type SetLanguage = typeof api.preferences.setLanguage
 type Client = {
   query: (ref: typeof api.preferences.language, args: Record<string, never>) => Promise<Preference>
-  mutation: (
-    ref: typeof api.preferences.setLanguage,
-    args: { accountId: string; locale: Locale; onlyIfUnset?: boolean },
-  ) => Promise<FunctionReturnType<typeof api.preferences.setLanguage>>
+  connectionState: () => Pick<ConnectionState, 'isWebSocketConnected' | 'connectionCount'>
+}
+
+function savingConnection(client: Client, expected?: number) {
+  const { isWebSocketConnected, connectionCount } = client.connectionState()
+  if (!isWebSocketConnected || syncStatus.down() || syncStatus.pause())
+    throw new Error('Saving paused')
+  if (expected !== undefined && expected !== connectionCount) throw new Error('Connection changed')
+  return connectionCount
 }
 
 const PROVIDER_KEY = 'qivo:provider-language'
+const CONNECTION_KEY = 'qivo:connection-language'
 const VERIFY_KEY = 'qivo:verification-language'
 const VERIFY_MS = 60 * 60_000
 
-async function addressMatch(email: string, salt: string) {
-  const bytes = new TextEncoder().encode(`${salt}:${asciiEmail(email)}`)
+async function digest(value: string, salt: string) {
+  const bytes = new TextEncoder().encode(`${salt}:${value}`)
   const hash = await crypto.subtle.digest('SHA-256', bytes)
   return btoa(String.fromCharCode(...new Uint8Array(hash)))
 }
 
 function keepChoice(key: string, match: string, choice: LanguageSelection | null, salt = '') {
   try {
-    const storage = key === PROVIDER_KEY ? sessionStorage : localStorage
+    const storage = key === VERIFY_KEY ? localStorage : sessionStorage
     if (choice && match)
       storage.setItem(key, JSON.stringify({ match, ...choice, salt, at: Date.now() }))
     else storage.removeItem(key)
@@ -47,7 +67,7 @@ function keepChoice(key: string, match: string, choice: LanguageSelection | null
 
 function takeChoice(key: string) {
   try {
-    const storage = key === PROVIDER_KEY ? sessionStorage : localStorage
+    const storage = key === VERIFY_KEY ? localStorage : sessionStorage
     const raw = storage.getItem(key)
     if (!raw) return null
     storage.removeItem(key)
@@ -67,7 +87,7 @@ function takeChoice(key: string) {
       typeof entry.at === 'number'
     ) {
       const age = Date.now() - entry.at
-      if (age >= 0 && age <= (key === PROVIDER_KEY ? PROVIDER_SIGN_IN_MS : VERIFY_MS))
+      if (age >= 0 && age <= (key === VERIFY_KEY ? VERIFY_MS : PROVIDER_SIGN_IN_MS))
         return {
           match: entry.match,
           salt: entry.salt,
@@ -78,7 +98,31 @@ function takeChoice(key: string) {
   return null
 }
 
+async function keepBoundChoice(key: string, value: string, choice: LanguageSelection) {
+  keepChoice(key, '', null)
+  try {
+    const salt = crypto.randomUUID()
+    keepChoice(key, await digest(value, salt), choice, salt)
+  } catch {}
+}
+
+async function takeBoundChoice(key: string, value: string) {
+  const entry = takeChoice(key)
+  if (entry && value) {
+    try {
+      if (entry.match === (await digest(value, entry.salt))) return entry.choice
+    } catch {}
+  }
+  return null
+}
+
+function providerChoice(attempt: string) {
+  const entry = takeChoice(PROVIDER_KEY)
+  return entry?.match === attempt ? entry.choice : null
+}
+
 type Failure = {
+  request: number
   reason: 'loadFailed' | 'readFailed' | 'saveFailed' | 'unsupported'
   retry: () => void
 }
@@ -86,10 +130,12 @@ type Failure = {
 export function LanguageAccount({
   children,
   client,
+  saveLanguage,
   admin = false,
 }: {
   children: ReactNode
   client: Client
+  saveLanguage: (choice: FunctionArgs<SetLanguage>) => Promise<FunctionReturnType<SetLanguage>>
   admin?: boolean
 }) {
   const { t, i18n } = useTranslation('common')
@@ -121,6 +167,9 @@ export function LanguageAccount({
     const retry = () => {
       if (current()) void apply(id, choice)
     }
+    const fail = (reason: Failure['reason']) => {
+      if (current()) setFailure({ request, reason, retry })
+    }
     const change = async (target: Locale) => {
       const loaded = await choose(target, id ? 'workspace' : 'gate')
       if (current() && id) setReadyAccount(id)
@@ -130,16 +179,22 @@ export function LanguageAccount({
     setPending(true)
     try {
       let saved: Locale | null = null
+      let connection: number | undefined
       if (id) {
         try {
+          if (choice) connection = savingConnection(client)
           const value = await withinRequestBudget(() => client.query(api.preferences.language, {}))
           if (!current()) return
           if (value.accountId !== id) throw new Error('Account changed')
+          if (choice) savingConnection(client, connection)
           if (isLocale(value.locale)) saved = value.locale
         } catch {
           if (!current()) return
-          await change('en')
-          if (current()) setFailure({ reason: 'readFailed', retry })
+          if (choice && readyAccount === id) fail('saveFailed')
+          else {
+            await change('en')
+            fail('readFailed')
+          }
           return
         }
       }
@@ -150,7 +205,8 @@ export function LanguageAccount({
       if (loaded && selection && id && selection !== saved) {
         let result: Locale | null
         try {
-          result = await client.mutation(api.preferences.setLanguage, {
+          savingConnection(client, connection)
+          result = await saveLanguage({
             accountId: id,
             locale: selection,
             ...(choice?.onlyIfUnset && { onlyIfUnset: true }),
@@ -162,7 +218,7 @@ export function LanguageAccount({
           if (await change(saved ?? 'en')) {
             if (current() && saved) rememberLanguage(saved)
           }
-          if (current()) setFailure({ reason: unsupported ? 'unsupported' : 'saveFailed', retry })
+          fail(unsupported ? 'unsupported' : 'saveFailed')
           return
         }
         if (!current()) return
@@ -174,7 +230,7 @@ export function LanguageAccount({
       if (!current()) return
       if (!loaded) {
         draft.current = null
-        setFailure({ reason: 'loadFailed', retry })
+        fail('loadFailed')
         return
       }
       if (selection || saved) rememberLanguage(target)
@@ -200,6 +256,7 @@ export function LanguageAccount({
       void choose(readLastLanguage() ?? 'en')
       return
     }
+    clearLanguageHint()
     void apply(id, login?.id === id ? login.choice : null)
   })
 
@@ -219,37 +276,36 @@ export function LanguageAccount({
       if (admin) return
       draft.current = null
       confirmed.current = null
-      keepChoice(VERIFY_KEY, '', null)
-      if (!selected) return
-      try {
-        const salt = crypto.randomUUID()
-        keepChoice(VERIFY_KEY, await addressMatch(email, salt), selected, salt)
-      } catch {}
+      if (selected) await keepBoundChoice(VERIFY_KEY, asciiEmail(email), selected)
     },
   )
   const verified = useLatest(async (id: string, email: string) => {
     if (admin) return
-    const entry = takeChoice(VERIFY_KEY)
-    if (!entry || confirmed.current) return
-    try {
-      if (entry.match === (await addressMatch(email, entry.salt)))
-        confirmed.current = { id, choice: entry.choice }
-    } catch {}
+    const choice = await takeBoundChoice(VERIFY_KEY, asciiEmail(email))
+    if (choice && !confirmed.current) confirmed.current = { id, choice }
   })
   const providerStarted = useLatest(
-    (callbackURL: string, choice: LanguageSelection | null = draft.current) => {
-      if (admin) return
-      try {
-        const nonce = new URL(callbackURL).searchParams.get(SIGN_IN_PARAM)
-        keepChoice(PROVIDER_KEY, nonce?.slice(0, 32) ?? '', choice)
-      } catch {}
+    (attempt: string, choice: LanguageSelection | null = draft.current) => {
+      if (!admin) keepChoice(PROVIDER_KEY, attempt, choice)
     },
   )
-  const providerReturned = useLatest((params: URLSearchParams, id: string) => {
+  const providerReturned = useLatest((id: string, attempt: string) => {
+    if (!admin) signedIn(id, providerChoice(attempt))
+  })
+  const redirecting = useLatest(async (token: string, source?: ConnectionSignIn) => {
     if (admin) return
-    const nonce = params.get(SIGN_IN_PARAM)?.slice(0, 32)
-    const entry = takeChoice(PROVIDER_KEY)
-    confirmed.current = nonce && entry?.match === nonce ? { id, choice: entry.choice } : null
+    let choice = draft.current
+    if (source && 'attempt' in source) choice = providerChoice(source.attempt)
+    if (source && 'verifiedEmail' in source) {
+      const signup = await takeBoundChoice(VERIFY_KEY, asciiEmail(source.verifiedEmail))
+      choice ??= signup
+    }
+    if (choice) await keepBoundChoice(CONNECTION_KEY, token, choice)
+  })
+  const resumed = useLatest(async (id: string, token: string) => {
+    if (admin) return
+    const choice = await takeBoundChoice(CONNECTION_KEY, token)
+    if (choice && !confirmed.current) confirmed.current = { id, choice }
   })
   const select = (value: Locale) => {
     void apply(account.current, { locale: value, onlyIfUnset: false })
@@ -268,6 +324,8 @@ export function LanguageAccount({
           verified,
           providerStarted,
           providerReturned,
+          redirecting,
+          resumed,
         },
       }}
     >
@@ -285,7 +343,7 @@ export function LanguageAccount({
                   ? 'language.usingEnglish'
                   : 'language.unchanged',
               )}
-              about={failure.reason}
+              about={String(failure.request)}
               actions={
                 <Button type="button" onClick={failure.retry}>
                   {t('actions.tryAgain')}

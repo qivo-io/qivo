@@ -3,7 +3,7 @@ import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { Activity, act, useLayoutEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { AgendaAnswer } from '../../convex/lib/teamSyncAgenda'
 import type { UnsentScope } from '../lib/leaveGuard'
 import { ownerLoadsStandIn } from '../store/ownerLoadsStandIn.setup'
@@ -423,6 +423,33 @@ describe('the picker', () => {
         true,
       )
       expect(title()).not.toBe('Select a team or project')
+    },
+    BOARD_TEST_TIMEOUT,
+  )
+
+  it(
+    'translates an unchecked agenda without replacing other unavailable messages',
+    async () => {
+      const { board } = await open(
+        people({}),
+        (snap) => ({ scope: `project:${meta(snap)}`, step: 'team' }),
+        {},
+        async (b) => {
+          const { createAppI18n } = await import('../i18n')
+          const { setAppI18n } = await import('../i18n/active')
+          setAppI18n(await createAppI18n(['nb']))
+          onTestFinished(() => setAppI18n(undefined))
+          b.server.sync.force = { state: 'access_unchecked' }
+        },
+      )
+      expect(page()?.textContent).toContain(
+        'Qivo kunne ikke sjekke hvilke prosjekter du kan se i én forespørsel. Kontakt support@qivo.io, så hjelper vi deg.',
+      )
+      const message = 'This meeting is temporarily unavailable.'
+      board.server.sync.edit = () => ({ state: 'unavailable', message })
+      await board.answer()
+      await settle()
+      expect(page()?.textContent).toContain(message)
     },
     BOARD_TEST_TIMEOUT,
   )

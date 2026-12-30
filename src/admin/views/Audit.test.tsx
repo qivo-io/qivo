@@ -45,6 +45,20 @@ const button = (text: string) =>
   [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(text))
 
 describe('the audit log', () => {
+  it('names the month in English and includes local hours, minutes and seconds', async () => {
+    const ts = new Date(2026, 1, 3, 17, 5, 8).toISOString()
+    api.auditLog.mockResolvedValue({ rows: [{ ...entry(1), ts }], next: null })
+    const { Audit } = await import('./Audit')
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <Audit />
+        </TooltipProvider>,
+      ),
+    )
+    expect(host.querySelector('tbody td')?.textContent).toBe('Feb 3, 2026, 17:05:08')
+  })
+
   it('says it shows the newest entries, and a refresh drops an older page asked for before it', async () => {
     let older: (page: Page) => void = () => {}
     api.auditLog.mockImplementation(async (cursor) =>

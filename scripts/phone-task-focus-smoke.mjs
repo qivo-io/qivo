@@ -77,7 +77,7 @@ await page.addInitScript(() => {
 const back = page.locator('[data-mobile-task-back]')
 const comment = page.locator('[data-mobile-task] [data-composer] [role="textbox"]')
 const taskActions = page.locator('[data-task-actions]').first()
-const copyLink = page.locator('[data-slot="popover-content"] button:has-text("Copy link")').first()
+const copyLink = page.locator('[data-slot="popover-content"] [data-task-copy-link]').first()
 const newProject = page.locator('[data-modal-shell]')
 const firstRow = page.locator('.inbox-list-scroll [data-message]').first()
 
@@ -237,7 +237,7 @@ try {
     )
     await page.keyboard.type('Keyboard check')
     assert.equal(await comment.textContent(), 'Keyboard check')
-    await page.locator('[data-composer]').getByRole('button', { name: 'Discard changes' }).click()
+    await page.locator('[data-composer] [data-editor-discard]').click()
   })
 
   await check('The window switches to the parent from Details, and Back has focus', async () => {

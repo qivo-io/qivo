@@ -9,6 +9,7 @@ import { currentQuestion, discardAndClose } from '@/lib/discardQuestion'
 import { setAppI18n } from '../i18n/active'
 import german from '../i18n/locales/de/editor.json'
 import english from '../i18n/locales/en/editor.json'
+import { confirmCandidate, pressEnter } from '../lib/composition.setup'
 import DescEditor, { type DescEditorHandle, type DescriptionHistory } from './descEditor'
 import { Markdown, type MarkdownCaret } from './markdown'
 import { TooltipProvider } from './ui/tooltip'
@@ -301,6 +302,22 @@ it('keeps the clicked paragraph after a space formatted as inline code', async (
   const editor = await editAt('` `\n\nAlpha\n\nBeta', 'p:nth-child(2)', (p) => [p.firstChild!, 2])
   await act(async () => typeText(editor, '-'))
   expect(editorRef.current!.getText()).toBe('` `\n\nAl-pha\n\nBeta')
+})
+
+it('waits for Enter after IME confirmation to insert a link', async () => {
+  await open()
+  await click('Link (Ctrl+K)')
+  const url = document.querySelector<HTMLInputElement>('input[placeholder="https://…"]')
+  const label = document.querySelector<HTMLInputElement>('input[placeholder="Text"]')
+  if (!url || !label) throw new Error('missing link fields')
+  url.value = 'https://example.com'
+  await confirmCandidate(url)
+  label.value = 'しりょう'
+  await confirmCandidate(label)
+  expect(editorRef.current!.getText()).toBe('')
+  label.value = '資料'
+  await pressEnter(label)
+  expect(editorRef.current!.getText()).toBe('[資料](https://example.com)')
 })
 
 it('counts an empty link in Markdown separately from an empty section', async () => {

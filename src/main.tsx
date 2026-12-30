@@ -58,7 +58,7 @@ function render(landing?: AuthLanding) {
   root.render(
     <AppLanguage preserveLanding={landing?.scrubbed}>
       <TooltipProvider>
-        <LanguageAccount client={convex}>
+        <LanguageAccount client={convex} saveLanguage={P.setLanguage}>
           {DEMO_MODE ? (
             <DemoGate />
           ) : (

@@ -48,7 +48,6 @@
   "edited": "{{time}} 수정됨",
   "editedBy": "{{time}} 수정됨, 수정자: {{editor}}",
   "commentsEarlierLoading": "이전 댓글을 불러오는 중…",
-  "activityOnTask": "이 작업에 대한 활동: {{verb}}",
   "activityEarlierLoading": "이전 활동을 불러오는 중…",
   "commentsEarlierFailed": "이전 댓글을 불러오지 못했습니다.",
   "activityEarlierFailed": "이전 활동을 불러오지 못했습니다.",

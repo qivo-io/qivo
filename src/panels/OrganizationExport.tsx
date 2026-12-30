@@ -4,6 +4,7 @@ import { SettingsSection } from '@/components/settingsPage'
 import { Button } from '@/components/ui/button'
 import { billingDate } from '@/lib/billingDisplay'
 import { convex } from '@/lib/convex'
+import { fmtDateTime } from '@/lib/dates'
 import { useKeptLiveView } from '@/lib/liveView'
 import {
   autoAttempted,
@@ -48,12 +49,7 @@ import { P } from '../store/planner'
 
 type StatusAnswer = { latest: ExportSummary | null; ready: ExportSummary | null }
 
-const when = (iso: string, locale: string) =>
-  new Date(iso).toLocaleString(locale === 'en' ? undefined : locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    hourCycle: 'h23',
-  })
+const when = (iso: string) => fmtDateTime(new Date(iso))
 
 const megabytes = (bytes: number, locale: string) =>
   (bytes / 1_000_000).toLocaleString(locale, {
@@ -69,7 +65,7 @@ function availability(
   locale: string,
   t: ReturnType<typeof useText<'billing'>>,
 ) {
-  const time = when(job.expires_at ?? '', locale)
+  const time = job.expires_at ? when(job.expires_at) : '—'
   return job.archive_bytes === null
     ? time
     : t('timeAndSize', { time, size: megabytes(job.archive_bytes, locale) })
@@ -439,8 +435,8 @@ function JobLines(props: {
         <p>{reading}</p>
         <p className="text-text-2">
           {job.requested
-            ? t('requested', { starter, time: when(job.started_at, locale) })
-            : t('started', { starter, time: when(job.started_at, locale) })}
+            ? t('requested', { starter, time: when(job.started_at) })
+            : t('started', { starter, time: when(job.started_at) })}
           {job.requested && way === 'file' && props.heldFile ? <> {t('keepOpen')}</> : ''}
         </p>
       </div>
@@ -449,7 +445,7 @@ function JobLines(props: {
   if (state === 'ready') {
     const automatic =
       job.auto_download_at !== null && !autoAttempted(job.id)
-        ? t('automatic', { time: when(job.auto_download_at, locale) })
+        ? t('automatic', { time: when(job.auto_download_at) })
         : null
     return (
       <div className="space-y-1" data-export-bytes={job.archive_bytes ?? undefined}>
@@ -472,7 +468,7 @@ function JobLines(props: {
         )}
         {job.served_at !== null && (
           <p className="text-text-2" data-export-served="">
-            {t('sent', { time: when(job.served_at, locale) })}
+            {t('sent', { time: when(job.served_at) })}
           </p>
         )}
         {automatic && <p className="text-text-2">{automatic}</p>}
@@ -490,9 +486,7 @@ function JobLines(props: {
   }
   if (state === 'cancelled')
     return <p>{job.cancelled_by ? t('cancelledBy', { name: job.cancelled_by }) : t('cancelled')}</p>
-  return (
-    <p>{t('expired', { time: when(job.ended_at ?? job.expires_at ?? job.started_at, locale) })}</p>
-  )
+  return <p>{t('expired', { time: when(job.ended_at ?? job.expires_at ?? job.started_at) })}</p>
 }
 
 /* What the page's latest save of an archive says. */

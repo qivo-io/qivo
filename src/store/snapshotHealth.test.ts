@@ -295,6 +295,7 @@ describe('snapshot trouble', () => {
     expect(windowTask().subscribed).toBe(false)
     P.createParent(task.id, 'Sensor work')
     P.setAppearance({ mode: 'dark', image_source: 'none' }).catch(() => {})
+    P.setLanguage({ accountId: 'test-account', locale: 'de' }).catch(() => {})
     await expect(
       P.setFavorite({ id: snapshot.projects[0].id, org_id: snapshot.orgs[0].id }, true),
     ).resolves.toBe(false)
@@ -672,12 +673,15 @@ describe('snapshot trouble', () => {
     void P.revokeMcpToken('token-a')
     void P.setFavorite({ id: snapshot.projects[0].id, org_id: org.id }, true)
     P.setAppearance({ mode: 'dark', image_source: 'none' })
+    void P.setLanguage({ accountId: 'test-account', locale: 'de' })
     void P.revokeOAuthConnection('connection-a')
     vi.advanceTimersByTime(600)
     await settle()
-    // without a seat the server refuses the rest, so only the login's
-    // appearance and connected apps go out
-    expect(sentNames()).toEqual(['appearance:save', 'oauthConnections:revoke'])
+    expect(sentNames()).toEqual([
+      'appearance:save',
+      'preferences:setLanguage',
+      'oauthConnections:revoke',
+    ])
     expect(readMark()).toBeFalsy()
     // the store holds the login's own seat alone, kept from the last view
     expect(P.users.map((user) => user.id)).toEqual(snapshot.myProfileIds)

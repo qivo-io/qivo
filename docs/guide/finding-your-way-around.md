@@ -88,10 +88,11 @@ for these pages.
   and notification settings in supported Windows and Linux desktop builds.
 
 Under **My settings → Preferences**, choose **Language** above **UI theme**
-or, on a phone, above **Appearance**. Your choice follows your account
-across devices. If Qivo can't load your language, it uses English without
-changing your saved choice. The website, guides, emails and task history
-stay in English. Tasks and comments stay as written.
+or, on a phone, above **Appearance**. The public app currently offers only
+English. Your choice follows your account across devices. If Qivo can't
+load your language, it uses English without changing your saved choice.
+The website, guides, emails and task history stay in English. Tasks and
+comments stay as written.
 
 The Settings navigation also contains Organization settings and **Projects**,
 with **All projects**, **Archived projects**,

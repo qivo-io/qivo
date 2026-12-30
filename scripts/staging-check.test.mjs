@@ -818,6 +818,8 @@ describe('staging check REST contract', () => {
       ADMIN_MANAGEMENT_MARKS.row,
       ADMIN_MANAGEMENT_MARKS.subRow,
       ADMIN_MANAGEMENT_MARKS.archived,
+      'data-project-actions',
+      'data-project-archived-tasks={row.id}',
     ])
       expect(pages).toContain(mark)
     expect(pages).toContain("t('unavailableProject')")
@@ -833,9 +835,10 @@ describe('staging check REST contract', () => {
     )
     // the row menu opens only once the search has answered, as the list
     // before it goes with any menu opened on it
-    expect(step.indexOf('names.every((name) => name.includes(run.tag))')).toBeLessThan(
-      step.indexOf("getByRole('button', { name: 'Project actions', exact: true })"),
-    )
+    const answered = step.indexOf('names.every((name) => name.includes(run.tag))')
+    const menu = step.indexOf("row.locator('button[data-project-actions]').click()")
+    expect(answered).toBeGreaterThan(-1)
+    expect(menu).toBeGreaterThan(answered)
     // Nora takes no part in the project before anything is checked
     expect(step.indexOf('/access/users/')).toBeLessThan(step.indexOf('eq(read.access?.read, false'))
     // Search must hold its control row before the managed task's absence counts
@@ -844,10 +847,9 @@ describe('staging check REST contract', () => {
     )
     // the row menu's Archived tasks, apart from the Settings navigation's
     // item of the same name, which shows beside the non-modal menu
-    expect(step).toContain(
-      `.locator('[data-slot="popover-content"]')\n      .getByRole('button', { name: 'Archived tasks', exact: true })`,
-    )
-    expect(step).not.toContain("app.getByRole('button', { name: 'Archived tasks', exact: true })")
+    const archived = `[data-slot="popover-content"] [data-project-archived-tasks="\${project.id}"]`
+    expect(step.indexOf(archived)).toBeGreaterThan(menu)
+    expect(step).not.toContain('app.locator(`[data-project-archived-tasks')
     // the step deletes its project itself, also after a failure, under its
     // own id, so a failed delete never replaces the step's own failure
     expect(ADMIN_MANAGEMENT_CLEANUP).toBe('cleanup/admin-management')

@@ -584,6 +584,7 @@ function MobileTaskBoard({
         </NativeSelect>
         <Button
           ref={filterButton}
+          data-mobile-task-filters
           className="menu-control"
           onClick={() => setFilterOpen(true)}
           data-on={activeFilters ? '' : undefined}

@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { LIMITS } from '../../../convex/lib/limits'
 import { TooltipProvider } from '../../components/ui/tooltip'
+import { createAppI18n } from '../../i18n'
+import { setAppI18n } from '../../i18n/active'
 import { DEFAULT_WIN, type RoadmapWin } from '../../lib/dates'
 import { LandscapeContext } from '../../lib/landscape'
 import { type WinAnchor, WinMenuButton, WinRangePicker } from './WindowControls'
@@ -55,6 +57,22 @@ async function typeWeeks(which: 'start' | 'end', value: string) {
 const MOST_WEEKS = LIMITS.roadmapWeeks.max
 
 describe('the Roadmap range picker', () => {
+  it('explains the week limit in the selected language', async () => {
+    setAppI18n(await createAppI18n(['nb']))
+    onTestFinished(() => setAppI18n(undefined))
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <WinRangePicker x={0} y={0} win={DEFAULT_WIN} onApply={() => {}} onClose={() => {}} />
+        </TooltipProvider>,
+      ),
+    )
+    await typeWeeks('end', '300')
+    expect(document.querySelector('[data-win-too-wide]')?.textContent).toBe(
+      'Veikart viser maksimalt 260 uker (5 år). Velg en senere start eller en tidligere slutt.',
+    )
+  })
+
   it(`applies a window of ${MOST_WEEKS} weeks and refuses a wider one with a sentence`, async () => {
     const applied: RoadmapWin[] = []
     const start = DEFAULT_WIN.start.value as number

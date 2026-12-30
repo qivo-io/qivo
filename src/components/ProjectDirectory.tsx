@@ -727,6 +727,7 @@ function RowMenuItems({
         </MenuItem>
       )}
       <MenuItem
+        data-directory-archived-tasks=""
         onClick={() => {
           close()
           actions.openArchivedTasks(row.id)

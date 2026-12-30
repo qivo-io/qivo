@@ -179,6 +179,15 @@ describe('before any export', () => {
     expect(button('[data-export-start]')?.textContent).toBe('Export data')
   })
 
+  it('uses the organization date format and local minutes for the export start', async () => {
+    const { setDateFormat } = await import('../lib/dates')
+    setDateFormat('D MMM YYYY')
+    serve(['collecting'])
+    server.update({ started_at: new Date(2026, 10, 8, 23, 58, 12).toISOString() })
+    await mount()
+    expect(text()).toContain('8 Nov 2026 23:58.')
+  })
+
   it('holds no update block while a job collects', async () => {
     serve(['collecting'])
     const { isUpdateBlocked } = await import('../lib/updateSafety')

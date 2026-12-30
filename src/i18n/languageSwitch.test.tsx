@@ -50,6 +50,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   localStorage.clear()
+  sessionStorage.clear()
   history.replaceState(null, '', '/')
 })
 

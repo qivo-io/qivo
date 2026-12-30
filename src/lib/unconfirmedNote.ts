@@ -14,9 +14,8 @@ const t = messages('helpers')
    changes: each page holds a Web Lock for as long as it lives, and only the
    notes of pages whose lock is gone are reported. */
 
-/** What a note says about one change: the task's key, when it is about a
-    task, and what changed ("description", "a project change"). */
-export type UnconfirmedChange = { task: string | null; what: string }
+/** Older pages stored the wording itself in place of the message keys. */
+export type UnconfirmedChange = { task: string | null; what: string | string[] }
 
 type Stored = UnconfirmedChange & { id: string; at: number }
 
@@ -123,7 +122,13 @@ export function createUnconfirmedNote(deps: Dependencies) {
         } catch {
           // A note that cannot be read says nothing.
         }
-        const kept = entries.filter((entry) => typeof entry?.what === 'string')
+        const kept = entries.filter(
+          (entry): entry is Partial<Stored> & Pick<Stored, 'what'> =>
+            typeof entry?.what === 'string' ||
+            (Array.isArray(entry?.what) &&
+              entry.what.length > 0 &&
+              entry.what.every((key) => typeof key === 'string')),
+        )
         const fresh = kept.some((entry) => now() - Number(entry.at) < KEEP_MS)
         const gone = live ? !live.has(page) : !fresh
         if (wanted.has(scope) ? !gone : fresh) continue
@@ -136,7 +141,7 @@ export function createUnconfirmedNote(deps: Dependencies) {
         for (const entry of kept)
           found.push({
             task: typeof entry.task === 'string' ? entry.task : null,
-            what: String(entry.what),
+            what: entry.what,
             scope,
           })
       }
@@ -174,7 +179,7 @@ export const unconfirmedNote = createUnconfirmedNote({
 /** The sentence that tells the person about `changes` a closed page could
     not confirm, or null when there are none. It never says they were lost,
     because the server may have saved them. */
-export function unconfirmedText(changes: UnconfirmedChange[]): string | null {
+export function unconfirmedText(changes: { task: string | null; what: string }[]): string | null {
   if (!changes.length) return null
   const [only] = changes
   if (changes.length === 1 && only.task)

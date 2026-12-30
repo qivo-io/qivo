@@ -41,6 +41,7 @@ import {
   useInviteRows,
   useRenderAt,
 } from '../../lib/inviteDeliveries'
+import { isSubmitEnter } from '../../lib/isSubmitEnter'
 import { projectRightBox } from '../../lib/projectCreators'
 import { EMAIL, PERSON_NAME, useSavedDraft, wholeNumber } from '../../lib/savedDraft'
 import { DEFAULT_PLANNABLE_HOURS } from '../../lib/workload'
@@ -228,7 +229,7 @@ export function UserName({
           }
           onBlur={commit}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
+            if (isSubmitEnter(e)) e.currentTarget.blur()
             if (e.key === 'Escape') {
               // rendered before the blur, whose save then finds nothing typed
               flushSync(draft.discard)
@@ -621,7 +622,7 @@ export function UserEmail({
           autoCapitalize="off"
           placeholder={t('emailAddress')}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (isSubmitEnter(e)) {
               e.preventDefault()
               e.currentTarget.blur()
             }

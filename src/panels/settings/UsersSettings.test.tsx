@@ -9,6 +9,7 @@ import { NO_PASSWORD_LOGIN } from '../../../convex/lib/email'
 import { CHOSEN_TEAM_GONE, LIMITS } from '../../../convex/lib/limits'
 import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import { TooltipProvider } from '../../components/ui/tooltip'
+import { confirmCandidate, pressEnter } from '../../lib/composition.setup'
 import { limitSentence, sentence } from '../../lib/fieldLimits'
 import type { InviteDeliveryRow } from '../../lib/inviteDeliveries'
 import { WHOLE } from '../../store/guard/liveDouble.setup'
@@ -2054,6 +2055,19 @@ describe('P.agentKeys', () => {
 /* -------------------------------------------------------------- New key */
 
 describe('New key', () => {
+  it('waits for Enter after IME confirmation to issue an agent key', async () => {
+    await load()
+    await openKeys()
+    await type(nameField(), 'びるど')
+    await confirmCandidate(nameField())
+    await settle()
+    expect(createCalls()).toHaveLength(0)
+    await type(nameField(), 'ビルド用')
+    await pressEnter(nameField())
+    await settle()
+    expect(createCalls().map(([, args]) => args.name)).toEqual(['ビルド用'])
+  })
+
   it('creates a key and shows its secret once', async () => {
     await load()
     await openKeys()
@@ -2282,6 +2296,21 @@ describe('individual sign-in', () => {
 describe('Add person', () => {
   const nameInput = () => find<HTMLInputElement>('input[aria-label="New person name"]')
   const addButton = () => find<HTMLButtonElement>('[data-add-user]')
+
+  it('waits for Enter after IME confirmation to invite a person', async () => {
+    await load()
+    await show()
+    const email = find<HTMLInputElement>('[data-add-email]')
+    await type(email, 'ito@example.test')
+    await type(nameInput(), 'いとう')
+    await confirmCandidate(nameInput())
+    await confirmCandidate(email)
+    expect(sentNames()).not.toContain('profiles:create')
+    await type(nameInput(), '伊藤 葵')
+    await pressEnter(nameInput())
+    const created = pending.filter((request) => request.name === 'profiles:create')
+    expect(created).toMatchObject([{ args: { name: '伊藤 葵', email: 'ito@example.test' } }])
+  })
 
   it('locks the domain choice and lets an admin correct a newly invited person’s own method', async () => {
     await load()
@@ -2545,6 +2574,27 @@ describe('Add person: weekly hours and teams', () => {
     for (const id of ids) await click(option(id))
     await click(teams())
   }
+
+  it('separates Chinese team names and the projects shared with a guest', async () => {
+    await load((s) => {
+      withTeams(['设计', '销售'])(s)
+      const project = s.projects[0]
+      project.name = '网站'
+      s.projects.push({ ...project, id: 'second', name: '手册', key: 'SEC', num: 2 })
+      s.profiles.push(person('gail', 'Gail Guest', { org_role: 'guest' }))
+      s.access.push(
+        { project_id: project.id, profile_id: 'gail', level: 'user' },
+        { project_id: 'second', profile_id: 'gail', level: 'viewer' },
+      )
+    })
+    const { createAppI18n } = await import('../../i18n')
+    const { setAppI18n } = await import('../../i18n/active')
+    setAppI18n(await createAppI18n(['zh-Hans']))
+    await show()
+    await chooseTeams('team-0', 'team-1')
+    expect.soft(teams().getAttribute('aria-label')).toBe('2 个团队：设计和销售')
+    expect(find('[data-guest-projects]').textContent).toBe('网站（用户）和手册（查看者）')
+  })
 
   it('moves Teams above the button after the phone layout shifts on resize', async () => {
     await load(withTeams(['Design', 'Web', 'Sales', 'Support', 'UX', 'QA', 'Finance', 'Ops', 'IT']))

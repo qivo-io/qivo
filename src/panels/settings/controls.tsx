@@ -2,6 +2,7 @@ import type React from 'react'
 import { SwitchRow } from '@/components/SwitchRow'
 import { Button } from '@/components/ui/button'
 import { limitSentence, overLimit } from '@/lib/fieldLimits'
+import { isSubmitEnter } from '@/lib/isSubmitEnter'
 import { cn } from '@/lib/utils'
 import type { Limit } from '../../../convex/lib/limits'
 import { LimitedInput, LimitedTextarea } from '../../components/LimitedField'
@@ -193,7 +194,7 @@ export function TextField({
         onChange={(e) => draft.edit(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !multiline) {
+          if (!multiline && isSubmitEnter(e)) {
             e.preventDefault()
             e.currentTarget.blur()
           }

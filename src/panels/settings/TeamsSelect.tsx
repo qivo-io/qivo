@@ -19,6 +19,7 @@ import { TEAM_CAPS } from '../../lib/accessCaps'
 import { restoreFocus } from '../../lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '../../lib/pagedList'
 import { P, type ScopeTeamChoice, type ScopeTeamChoices } from '../../store/planner'
+import { nameList } from './nameList'
 
 /** A chosen team, by id with its name when it was checked. */
 export type ChosenTeam = { id: string; name: string }
@@ -46,8 +47,9 @@ export function TeamsSelect({
         ? t('chosenTeams', { names: label })
         : t('chosenTeamCount', {
             count,
-            names: new Intl.ListFormat(locale, { type: 'unit', style: 'short' }).format(
+            names: nameList(
               chosen.map((team) => team.name),
+              locale,
             ),
           })
   return (

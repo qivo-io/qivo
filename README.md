@@ -111,12 +111,14 @@ accepts the language shown for a new account. Complete email verification
 in the same browser within an hour to keep that choice. Otherwise choose it
 again in Preferences. Signing in uses the account's saved language or
 English unless you explicitly choose a language on the sign-in form.
-A failed save restores the previous language.
+The demo keeps the selector available during setup and passes its language
+to signup as a website hint. If Qivo can't check or save a change to an
+account preference, it keeps the previous language and offers a retry.
 
 The [loader](src/i18n/index.ts) fetches the catalogs needed for the current
 app in English and the selected language. Each file has 15 seconds to load.
-If Qivo can't read the account preference or load the selected language,
-it uses English without changing the saved preference. If English fails,
+If Qivo can't read the account preference at startup or load the selected
+language, it uses English and leaves the saved choice intact. If English fails,
 **Try again** normally reloads the page. When Qivo holds a sign-in or password
 reset link in memory, it retries in place, fetching failed catalogs directly
 as JSON.

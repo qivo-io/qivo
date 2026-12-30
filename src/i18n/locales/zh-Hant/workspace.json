@@ -79,7 +79,7 @@
   "checkingAccess": "正在檢查存取權限…",
   "checkAccessFailed": "無法檢查存取權限",
   "accessChanged": "存取權限已變更",
-  "favoriteProjects": "收藏的專案",
+  "favoriteProjects": "「我的最愛」中的專案",
   "checkSomeFailed": "Qivo 無法檢查你的部分專案。",
   "loadSomeFailed": "無法載入你的部分專案。",
   "retrying": "正在重試…",

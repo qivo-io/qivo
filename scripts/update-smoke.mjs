@@ -321,13 +321,10 @@ async function verifyLazyLoading() {
     window.__smokeLazyPlanner = window.PLANNER
   })
   await page.locator('[data-sidebar-search]').click()
-  const recovery = page.getByRole('dialog', { name: 'View unavailable', exact: true })
+  const recovery = page.getByRole('dialog').filter({ has: page.locator('[data-view-recovery]') })
   await recovery.waitFor()
   assertChunkRequested('Palette', true)
-  assert.equal(
-    await recovery.getByRole('button', { name: 'Reload', exact: true }).isDisabled(),
-    true,
-  )
+  assert.equal(await recovery.locator('[data-view-reload]').isDisabled(), true)
   // Radix hides the underlying Inbox from assistive technology while this
   // modal is open. Inspect its retained DOM without bypassing interaction guards.
   assert.equal(
@@ -341,10 +338,7 @@ async function verifyLazyLoading() {
   assert.equal(await reply.innerText(), draft, 'Closing recovery lost the task reply draft')
   assert.equal(await page.locator('[data-inbox]').isVisible(), true)
   assert.equal(await page.evaluate(() => window.PLANNER === window.__smokeLazyPlanner), true)
-  await page
-    .locator('[data-composer]')
-    .getByRole('button', { name: 'Discard changes', exact: true })
-    .click()
+  await page.locator('[data-composer] [data-editor-discard]').click()
   assert.equal((await reply.innerText()).trim(), '', 'The temporary reply was not discarded')
   for (const path of chunks('Palette')) blockedAssets.delete(path)
   log('Failed search preserves the Inbox task and reply, guards reload and contains Escape')
@@ -372,7 +366,7 @@ async function verifyLazyLoading() {
       page.waitForEvent('domcontentloaded'),
       name === 'common'
         ? page.keyboard.press('Enter')
-        : page.getByRole('button', { name: 'Try again', exact: true }).click(),
+        : page.locator('[data-workspace-retry]').click(),
     ])
     await page.locator('[data-card]').first().waitFor({ timeout: 30_000 })
     assert.equal(documentLoads, beforeRetry + 1, `Retry after ${name} failed must reload once`)
@@ -480,8 +474,8 @@ try {
 
   await page.locator('[data-card]').first().click()
   await page.locator('[data-task-scrim]').waitFor()
-  const description = page.getByRole('textbox', { name: 'Task description', exact: true })
-  const editDescription = page.getByRole('button', { name: 'Edit description', exact: true })
+  const description = page.locator('[data-task-description] [role="textbox"]')
+  const editDescription = page.locator('[data-task-edit-description]')
   await editDescription.click()
   const reply = page.locator('[data-composer] [role="textbox"]')
   await description.and(page.locator(':focus')).waitFor()
@@ -500,12 +494,7 @@ try {
 
   await hideButton.click()
   await notice.waitFor({ state: 'detached' })
-  await description
-    .locator(
-      'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " descfield ")]',
-    )
-    .getByRole('button', { name: 'Discard changes', exact: true })
-    .click()
+  await page.locator('[data-task-description] [data-editor-discard]').click()
   await blurEditor()
   await assertHeld(beforeDescriptionReload, 'Remaining reply draft', false)
   await editDescription.click()
@@ -513,10 +502,7 @@ try {
   assert.equal(await reply.innerText(), replyDraft, 'Discarding the description cleared the reply')
   log('Discarding one editor keeps the remaining reply protected')
 
-  await page
-    .locator('[data-composer]')
-    .getByRole('button', { name: 'Discard changes', exact: true })
-    .click()
+  await page.locator('[data-composer] [data-editor-discard]').click()
   await blurEditor()
   await expectOneReload(beforeDescriptionReload)
   assert.equal((await reply.innerText()).trim(), '', 'Discarded reply reappeared after reload')
@@ -530,10 +516,7 @@ try {
   const beforeChooser = documentLoads
   await publishVersion('chooser')
   const chooser = page.waitForEvent('filechooser')
-  await page
-    .locator('[data-section="attachments"]')
-    .getByRole('button', { name: 'browse', exact: true })
-    .click()
+  await page.locator('[data-section="attachments"] [data-attachment-browse]').click()
   await chooser
   await assertHeld(beforeChooser, 'Open file chooser')
   const chooserReload = expectOneReload(beforeChooser)

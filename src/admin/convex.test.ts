@@ -138,6 +138,21 @@ describe('console changes', () => {
     expect(() => gate.beginChange()).toThrow(RETRY)
   })
 
+  it('keeps the original reason in the current language after saving resumes', async () => {
+    goOffline()
+    const refused = await gate
+      .runAction(api.adminAuth.banUser, { email: 'a@example.test' })
+      .catch((cause: Error) => cause)
+    expect(refused).toBeInstanceOf(Error)
+    socket(true)
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['de']))
+    expect(refused).toMatchObject({
+      message: 'Die Aktion ist fehlgeschlagen. Versuche es gleich noch einmal.',
+    })
+  })
+
   it('still runs the actions that only read while offline', async () => {
     goOffline()
     await gate.runAction(api.adminStats.listOrgs, {})

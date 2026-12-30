@@ -15,7 +15,7 @@
    server answers every scope; none shows a 0, a count or a person the
    answer did not give. */
 
-import { navCursors } from '@/components/projectNavRows'
+import { navCursors, uncheckedText } from '@/components/projectNavRows'
 import { Icon } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { useProjects } from '@/components/useProjects'
@@ -302,14 +302,18 @@ export function SyncNote({
           onPick={onPick}
         />
       )
-    case 'unavailable':
-      // the server's sentence asks for support, so its title asks for no pick
-      return meeting.message ? (
+    case 'unavailable': {
+      const answer = meeting.unavailable
+      const hint =
+        answer?.reason === 'access_unchecked'
+          ? uncheckedText(answer.message, 'visibilityCheckFailed')
+          : answer?.message
+      return hint ? (
         <ChoiceNote
           state="unavailable"
           icon="alert"
           title={t('openMeetingFailed')}
-          hint={meeting.message}
+          hint={hint}
           choices={pickerChoices(t)}
           onPick={onPick}
         />
@@ -322,6 +326,7 @@ export function SyncNote({
           onPick={onPick}
         />
       )
+    }
     case 'over_ceiling':
     case 'over_budget': {
       const text = overText(t, meeting.state, smaller)

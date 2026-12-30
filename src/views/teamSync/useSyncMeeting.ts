@@ -105,8 +105,7 @@ export type SyncMeeting = {
   why: 'none' | 'unresolved' | null
   /** the note above a stale meeting: the refusal or the failure */
   note: 'over_ceiling' | 'over_budget' | 'error' | null
-  /** the sentence an unavailable answer carries (access_unchecked) */
-  message: string | null
+  unavailable?: Extract<AgendaAnswer, { state: 'unavailable' }>
   /** whether the page waits for an answer (its root's aria-busy) */
   busy: boolean
   /** whether a meeting shows, as ok, refreshing or stale, and as loading
@@ -291,7 +290,6 @@ export function useSyncMeeting(scopeKey: string, now: number): SyncMeeting {
   const base = {
     why: null,
     note: null,
-    message: null,
     stoppedAt: null,
     retry,
     answer: null,
@@ -321,8 +319,7 @@ export function useSyncMeeting(scopeKey: string, now: number): SyncMeeting {
   if (!sameMeeting || (!value && !failed)) return note('loading', { busy: true })
   if (!okAnswer || !facts) {
     if (failed) return note('error')
-    if (value?.state === 'unavailable')
-      return note('unavailable', { message: value.message ?? null })
+    if (value?.state === 'unavailable') return note('unavailable', { unavailable: value })
     if (value?.state === 'over_ceiling' || value?.state === 'over_budget') return note(value.state)
     return note('loading', { busy: true })
   }

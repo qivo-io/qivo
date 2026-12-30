@@ -193,6 +193,7 @@ const menuButton = (label: string) => (toggle: () => void) => (
     variant="ghost"
     size="icon"
     className="w-control-xs h-control-xs"
+    data-project-actions
     aria-label={label}
     onClick={(e) => {
       e.stopPropagation()
@@ -386,6 +387,7 @@ export function OrgProjectsPage({
             {(close) => (
               <>
                 <MenuItem
+                  data-open-project-settings
                   onClick={() => {
                     close()
                     setPage(`project:${row.id}`)
@@ -395,6 +397,7 @@ export function OrgProjectsPage({
                   {t('projectSettings')}
                 </MenuItem>
                 <MenuItem
+                  data-project-archived-tasks={row.id}
                   onClick={() => {
                     close()
                     onOpenArchivedTasks(row.id)

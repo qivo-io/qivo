@@ -70,6 +70,7 @@ import { DEMO_MODE } from '../../lib/demoMode'
 import { cleanName, limitSentence, overLimit, wholeIn } from '../../lib/fieldLimits'
 import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
 import { type InviteReads, InviteRows, useInviteDeliveries } from '../../lib/inviteDeliveries'
+import { isSubmitEnter } from '../../lib/isSubmitEnter'
 import { holdUnsaved, useUnsaved } from '../../lib/leaveGuard'
 import { pageEnd, usePagedPages, useSettledSearch } from '../../lib/pagedList'
 import { useUpdateBlocker } from '../../lib/updateSafety'
@@ -86,6 +87,7 @@ import type {
 import { P, personShownOf } from '../../store/planner'
 import { AgentPictureButton, AgentPictureDialog, type PictureEdit } from './AgentPicture'
 import { BackLink, DemoCapabilityNotice } from './controls'
+import { nameList } from './nameList'
 import { AvatarPicker } from './ProfileControls'
 import { RevokeWindow } from './RevokeWindow'
 import { type ChosenTeam, TeamsSelect } from './TeamsSelect'
@@ -294,7 +296,12 @@ function AgentKeyPanel({
             <div data-fresh-key className="min-w-0 flex-1">
               <CopyValue value={fresh.secret} label={t('copyKey')} />
             </div>
-            <Button type="button" variant="ghost" onClick={() => setFresh(null)}>
+            <Button
+              type="button"
+              variant="ghost"
+              data-credential-done
+              onClick={() => setFresh(null)}
+            >
               {t('done')}
             </Button>
           </div>
@@ -336,6 +343,7 @@ function AgentKeyPanel({
           return (
             <div
               key={k.id}
+              data-agent-key
               style={{ opacity: k.revokedAt ? 0.55 : 1 }}
               className="[display:flex] [align-items:center] [gap:8px]"
             >
@@ -344,7 +352,10 @@ function AgentKeyPanel({
                 <div className="[font-size:var(--fs-sm)] [font-weight:600] [overflow-wrap:anywhere]">
                   {k.name}
                   {k.revokedAt && (
-                    <span className="[margin-left:6px] [font-size:var(--fs-xs)] [font-weight:700] [color:var(--danger)]">
+                    <span
+                      data-credential-revoked
+                      className="[margin-left:6px] [font-size:var(--fs-xs)] [font-weight:700] [color:var(--danger)]"
+                    >
                       {t('revoked')}
                     </span>
                   )}
@@ -362,6 +373,7 @@ function AgentKeyPanel({
                 size={k.revokedAt ? (arm ? 'sm' : 'icon-sm') : 'default'}
                 className={cn('shrink-0', arm && 'text-danger')}
                 aria-label={action}
+                data-credential-action={k.revokedAt ? (arm ? 'confirm' : 'delete') : 'revoke'}
                 title={k.revokedAt ? action : undefined}
                 onClick={() => {
                   if (!k.revokedAt) {
@@ -391,12 +403,13 @@ function AgentKeyPanel({
       <div className="[display:flex] [gap:8px] [align-items:center]">
         <LimitedInput
           ref={nameField}
+          data-agent-key-name
           limit={LIMITS.keyName}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={t('keyName')}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') mint()
+            if (isSubmitEnter(e)) mint()
           }}
           wrapperClassName="[flex:1]"
           className="h-control w-full bg-surface-1 px-2.5 text-base font-sans [font-size:var(--fs-sm)]"
@@ -831,6 +844,7 @@ function RemoveUserButton({
       style={{ color: arm ? 'var(--danger)' : undefined, opacity: blocked ? 0.35 : 1 }}
       className="[flex-shrink:0]"
       aria-label={label}
+      data-user-remove={arm ? 'confirm' : 'remove'}
       title={label}
       onClick={(event) => {
         if (blocked) return
@@ -967,6 +981,7 @@ function UserRow({
             style={{ background: open ? 'var(--accent-soft)' : undefined }}
             className="w-control-sm h-control-sm [flex-shrink:0]"
             aria-label={open ? t('hideKeys') : t('manageKeys')}
+            data-agent-keys-toggle
             title={open ? t('hideKeys') : t('manageKeys')}
             onClick={() => ctx.setOpenKeys(open ? null : id)}
           >
@@ -1034,9 +1049,7 @@ function GuestRow({
       project: name,
     }),
   )
-  const names = projectNames?.length
-    ? new Intl.ListFormat(locale, { type: 'unit', style: 'short' }).format(projectNames)
-    : ''
+  const names = projectNames?.length ? nameList(projectNames, locale) : ''
   return (
     <div
       data-guest-row={u.email || id}
@@ -1821,7 +1834,12 @@ export function OrgUsersPage({
               <div data-fresh-key className="min-w-0 flex-1">
                 <CopyValue value={freshAgent.secret} label={t('copyKey')} />
               </div>
-              <Button type="button" variant="ghost" onClick={() => setFreshAgent(null)}>
+              <Button
+                type="button"
+                variant="ghost"
+                data-credential-done
+                onClick={() => setFreshAgent(null)}
+              >
                 {t('done')}
               </Button>
             </div>
@@ -1912,7 +1930,7 @@ export function OrgUsersPage({
                   placeholder={agentMode ? t('agentName') : t('fullName')}
                   aria-label={agentMode ? t('newAgentName') : t('newPersonName')}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') addUser()
+                    if (isSubmitEnter(e)) addUser()
                   }}
                   wrapperClassName="col-start-1 row-start-1"
                   className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
@@ -1931,7 +1949,7 @@ export function OrgUsersPage({
                     autoCapitalize="off"
                     title={emailBad ? emailWhy : t('signInAddress')}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') addUser()
+                      if (isSubmitEnter(e)) addUser()
                     }}
                     aria-invalid={emailBad}
                     // an absent key, not undefined, keeps the tooltip's description

@@ -47,7 +47,7 @@
   "targetsStopped": "Showing the sub-projects found so far.",
   "targetsEmpty": "No sub-project you can add tasks to.",
   "noMatchingTargets": "No matching sub-project you can add tasks to.",
-  "findTarget": "Find a move to",
+  "findTarget": "Find a sub-project to move to",
   "current": "Current",
   "followersEmpty": "No other users to add.",
   "noMatchingUsers": "No users found.",

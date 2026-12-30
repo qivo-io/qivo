@@ -18,5 +18,6 @@ export const { authClient, armConvexAuth, signOut, signOutIfHeld, clearLocalSess
 // this browser's check, so the app does not use it.
 export const handleOAuthReturn = (
   params: URLSearchParams,
-  onAuthenticated?: (accountId: string) => void,
-) => redeemProviderReturn(authClient, params, onAuthenticated)
+  onAuthenticated?: (accountId: string, attempt: string) => void,
+  onRedirect?: (token: string, attempt: string) => Promise<void>,
+) => redeemProviderReturn(authClient, params, onAuthenticated, onRedirect)

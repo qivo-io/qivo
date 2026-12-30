@@ -1,7 +1,7 @@
 /* Modals: shared shell + New Issue + New Project (sub-project or program). */
 import {
-  Children,
   type ComponentPropsWithoutRef as ComponentPropsM,
+  Fragment,
   type ReactNode as ReactNodeM,
   useEffect as useEffectM,
   useId as useIdM,
@@ -40,6 +40,7 @@ import { closeOrAsk } from '../lib/discardQuestion'
 import { limitSentence, overLimit, sentence } from '../lib/fieldLimits'
 import { restoreFocus } from '../lib/focusVisibility'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
+import { isSubmitEnter } from '../lib/isSubmitEnter'
 import { isLandscapeRoadmapOpen } from '../lib/landscape'
 import { UnsentScopeContext, useTypedUnsaved, useUnsaved, useUnsentScope } from '../lib/leaveGuard'
 import {
@@ -102,13 +103,12 @@ function ModalText({
 }) {
   const t = useText('modals')
   const markers = Object.fromEntries(Object.keys(parts).map((key) => [key, `[[${key}]]`]))
-  return Children.toArray(
-    t(message, markers)
-      .split(/\[\[(\w+)\]\]/)
-      .map((part, index) =>
-        index % 2 === 0 ? part : Object.hasOwn(parts, part) ? parts[part] : null,
-      ),
-  )
+  return t(message, markers)
+    .split(/\[\[(\w+)\]\]/)
+    .map((part, index) => {
+      if (index % 2 === 0) return part
+      return Object.hasOwn(parts, part) ? <Fragment key={part}>{parts[part]}</Fragment> : null
+    })
 }
 
 function MField({
@@ -527,7 +527,7 @@ function NewIssueModal({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit()
+            if (isSubmitEnter(e)) submit()
           }}
           className={`${ctlClass} h-control text-base font-medium`}
         />
@@ -604,7 +604,7 @@ function NameRow({ nameRef, name, setName, submit }) {
         value={name}
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') submit()
+          if (isSubmitEnter(e)) submit()
         }}
         className={ctlClass}
       />
@@ -781,6 +781,7 @@ function NewProjectModal({
       <MField label={t('description')}>
         <LimitedInput
           limit={LIMITS.projectDescription}
+          data-project-description
           aria-label={t('description')}
           value={desc}
           onChange={(e) => setDesc(e.target.value)}
@@ -3378,7 +3379,7 @@ function MilestoneModal({
       footer={(close) => (
         <>
           <div className="flex-1" />
-          <Button type="button" onClick={close} className="font-semibold">
+          <Button type="button" data-milestone-done onClick={close} className="font-semibold">
             {t('done')}
           </Button>
         </>
@@ -3447,7 +3448,7 @@ function MilestoneModal({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') add()
+                    if (isSubmitEnter(e)) add()
                   }}
                   wrapperClassName="min-w-[160px] flex-1"
                   className={cn(ctlClass, 'font-medium')}
@@ -3465,6 +3466,7 @@ function MilestoneModal({
                   <Button
                     type="button"
                     variant={canAdd ? 'primary' : 'default'}
+                    data-milestone-add
                     disabled={!canAdd}
                     onClick={add}
                     className="font-semibold"
@@ -3566,6 +3568,7 @@ function MilestoneRowView({
       type="button"
       variant="ghost"
       size="icon-xs"
+      data-milestone-edit
       title={t('editMilestoneHint', { name: m.name })}
       aria-label={t('editMilestone', { name: m.name })}
       onClick={onEdit}
@@ -3792,6 +3795,7 @@ function MilestoneEditor({
         />
         <LimitedInput
           ref={nameRef}
+          data-milestone-name
           limit={LIMITS.milestoneName}
           aria-label={t('name')}
           data-autofocus
@@ -3799,7 +3803,7 @@ function MilestoneEditor({
           readOnly={saving || locked}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') save()
+            if (isSubmitEnter(e)) save()
           }}
           wrapperClassName="min-w-[160px] flex-1"
           className={cn(ctlClass, 'font-medium')}
@@ -3833,6 +3837,7 @@ function MilestoneEditor({
           type="button"
           variant="ghost"
           size="sm"
+          data-milestone-delete={armDel ? 'confirm' : 'delete'}
           disabled={locked || !!waiting}
           style={{ background: armDel ? 'var(--danger-soft)' : undefined }}
           className="[color:var(--danger)]"
@@ -3841,11 +3846,12 @@ function MilestoneEditor({
           <Icon name="trash" size={16} />
           {armDel ? t('confirmDelete') : t('delete')}
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+        <Button type="button" variant="ghost" size="sm" data-milestone-cancel onClick={onClose}>
           {t('cancel')}
         </Button>
         <Button
           type="button"
+          data-milestone-save
           variant={canSave ? 'primary' : 'default'}
           size="sm"
           disabled={!canSave}
@@ -3919,7 +3925,7 @@ function CreateOrgModal({
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') submit()
+            if (isSubmitEnter(e)) submit()
           }}
           className={ctlClass}
         />

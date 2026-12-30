@@ -244,6 +244,7 @@ export function ConnectedApps({
                   type="button"
                   variant="ghost"
                   size="sm"
+                  data-oauth-delete="open"
                   className="text-danger"
                   disabled={busy}
                   onClick={() => {
@@ -339,9 +340,12 @@ export function ConnectedApps({
             </p>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={shown.busy}>{t('cancel')}</AlertDialogCancel>
+            <AlertDialogCancel data-oauth-delete="cancel" disabled={shown.busy}>
+              {t('cancel')}
+            </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
+              data-oauth-delete="confirm"
               disabled={shown.busy}
               onClick={(event) => {
                 event.preventDefault()

@@ -368,6 +368,7 @@ export function OwnerPickList({
         {showNone && (
           <CommandItem
             value={NONE}
+            data-owner-clear
             disabled={closes || closed}
             title={off}
             onSelect={() => pick(null)}

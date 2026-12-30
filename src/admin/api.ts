@@ -8,10 +8,9 @@ import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { api } from '../../convex/_generated/api'
 import type { DemoMetricsResult } from '../../convex/lib/demoMetricsReport'
-import { LIMITS } from '../../convex/lib/limits'
 import { currentLocale, messages } from '../i18n/text'
 import { convex } from '../lib/convex'
-import { limitSentence } from '../lib/fieldLimits'
+import { AdminError } from './adminError'
 import { runAction, sendMutation } from './convex'
 
 // Admin responses normalize absent optional fields to null on the wire.
@@ -56,18 +55,17 @@ export type OrgUsageMonth = OrgUsageMonths['months'][number]
 export type UsagePeople = FunctionReturnType<typeof api.usage.orgPeople>
 
 const t = messages('adminShell')
-const org = messages('adminOrgs')
 
 function mapError(e: unknown): never {
   if (e instanceof ConvexError) {
     const data = e.data as { code?: string; reason?: string; message?: string } | string
     if (typeof data === 'object' && data !== null) {
       if (data.code === 'conflict') {
-        if (data.reason === 'row_out_of_date') throw new Error(t('rowOutOfDate'))
-        if (data.reason === 'member_exists') throw new Error(t('memberExists'))
-        if (data.reason === 'slug_taken') throw new Error(t('addressTaken'))
-        if (data.reason === 'slug_reserved') throw new Error(org('reserved'))
-        if (data.reason === 'slug_shape') throw new Error(limitSentence(LIMITS.slug))
+        if (data.reason === 'row_out_of_date') throw new AdminError('rowOutOfDate')
+        if (data.reason === 'member_exists') throw new AdminError('memberExists')
+        if (data.reason === 'slug_taken') throw new AdminError('addressTaken')
+        if (data.reason === 'slug_reserved') throw new AdminError('reserved')
+        if (data.reason === 'slug_shape') throw new AdminError('slugShape')
       }
       if (typeof data.message === 'string') throw new Error(data.message)
     }

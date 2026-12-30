@@ -131,7 +131,7 @@
   "demoReadyHint": "Dein privater Arbeitsbereich für Northstar Labs öffnet sich automatisch, sobald er bereit ist.",
   "demoExpiredHint": "Die 24 Stunden sind vorbei. Qivo löscht deine Demo und deinen temporären Zugang automatisch.",
   "demoLostHint": "Starte eine neue private Kopie, um Qivo erneut zu erkunden.",
-  "demoPrivacy": "Wir melden dich automatisch als Nora an. Du brauchst weder eine E-Mail-Adresse noch ein Passwort. Deine Änderungen bleiben in deiner privaten Kopie. Nach 24 Stunden löscht Qivo die Demo und deinen temporären Zugang automatisch. In den {{privacy}} erfährst du, welche Daten Qivo zur Demo erfasst.",
+  "demoPrivacy": "Wir melden dich automatisch als Nora an. Du brauchst weder eine E-Mail-Adresse noch ein Passwort. Deine Änderungen bleiben in deiner privaten Kopie. Nach 24 Stunden löscht Qivo die Demo und deinen temporären Zugang automatisch. Die {{privacy}} erklären, welche Daten Qivo zur Demo erfasst.",
   "demoProgress": "Vorbereitung der Demo",
   "createDemo": "Demo-Arbeitsbereich erstellen",
   "tryAgain": "Erneut versuchen",

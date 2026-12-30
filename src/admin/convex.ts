@@ -1,10 +1,7 @@
 import { getFunctionName } from 'convex/server'
-import { messages } from '../i18n/text'
 import { convex } from '../lib/convex'
-import { pauseRefusalText } from '../lib/noticeText'
 import { OFFLINE_DELAY_MS, syncStatus } from '../lib/syncStatus'
-
-const t = messages('adminShell')
+import { AdminError } from './adminError'
 
 /* The operator console's writes. Convex keeps a call it cannot send and
    sends it once the socket is back, however long that takes, so the console
@@ -45,7 +42,7 @@ const LOST_ACTION = 'Connection lost while action was in flight'
 /** The refusal of every change while Qivo cannot save, or null. */
 function pauseRefusal(): Error | null {
   const pause = syncStatus.pause()
-  return pause ? new Error(pauseRefusalText(pause.kind)) : null
+  return pause ? new AdminError(pause.kind) : null
 }
 
 /** Resolves once the socket is connected again within OFFLINE_DELAY_MS, the
@@ -55,7 +52,7 @@ function reconnected(): Promise<void> {
     let stop = () => {}
     const timer = setTimeout(() => {
       stop()
-      reject(pauseRefusal() ?? new Error(pauseRefusalText('offline')))
+      reject(pauseRefusal() ?? new AdminError('offline'))
     }, OFFLINE_DELAY_MS)
     stop = convex.subscribeToConnectionState((state) => {
       if (!state.isWebSocketConnected) return
@@ -90,7 +87,7 @@ export const runAction: typeof convex.action = (ref, ...args) => {
     sent.then(settle, settle)
     return sent.catch((error: unknown) => {
       throw error instanceof Error && error.message.includes(LOST_ACTION)
-        ? new Error(t('actionLost'))
+        ? new AdminError('actionLost')
         : error
     })
   }
@@ -108,10 +105,10 @@ export function beginChange(): () => void {
   const refused = pauseRefusal()
   if (refused) throw refused
   const start = convex.connectionState()
-  if (!start.isWebSocketConnected) throw new Error(pauseRefusalText('offline'))
+  if (!start.isWebSocketConnected) throw new AdminError('offline')
   return () => {
     const now = convex.connectionState()
     if (!now.isWebSocketConnected || now.connectionCount !== start.connectionCount)
-      throw new Error(t('checkDropped'))
+      throw new AdminError('checkDropped')
   }
 }

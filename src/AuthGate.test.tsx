@@ -7,6 +7,7 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { api } from '../convex/_generated/api'
 import type { Seatless } from '../convex/lib/workspaceJoin'
 import { AppLanguage } from './i18n/AppLanguage'
 import { english, renderInEnglish } from './i18n/english.setup'
@@ -107,7 +108,8 @@ vi.mock('./lib/convex', async () => {
       return () => backend.changes.delete(fn)
     },
   }
-  return { convex: { query: call, mutation: call, action: call }, live }
+  const connectionState = () => ({ isWebSocketConnected: true, connectionCount: 1 })
+  return { convex: { query: call, mutation: call, action: call, connectionState }, live }
 })
 /* What the gate passes the store's boot. */
 type InitArgs = Parameters<typeof import('./store/planner').initStore>
@@ -305,7 +307,10 @@ async function renderWithLanguages(germanAvailable = true) {
   await act(async () =>
     root.render(
       <AppLanguage catalogs={catalogs}>
-        <LanguageAccount client={convex}>
+        <LanguageAccount
+          client={convex}
+          saveLanguage={(choice) => convex.mutation(api.preferences.setLanguage, choice)}
+        >
           <TooltipProvider>
             <AuthGate landing={captureAuthLanding()} />
           </TooltipProvider>
@@ -316,7 +321,7 @@ async function renderWithLanguages(germanAvailable = true) {
 }
 
 async function chooseGerman() {
-  const language = container.querySelector('form select')
+  const language = container.querySelector('[data-language-select]')
   if (!(language instanceof HTMLSelectElement)) throw new Error('No language selector')
   await act(async () => {
     language.value = 'de'
@@ -407,6 +412,23 @@ it.each([true, false])(
   },
 )
 
+async function finishProviderLogin(url: URL, saved: 'en' | null) {
+  url.searchParams.set('ott', 'example')
+  await act(async () => root.unmount())
+  root = createRoot(container)
+  history.replaceState(null, '', url)
+  const { authClient } = await import('./lib/auth')
+  auth.handleOAuthReturn.mockImplementationOnce((...args) =>
+    redeemProviderReturn(authClient, ...args),
+  )
+  auth.redeem.mockResolvedValueOnce({ data: { session: { token: 'example', userId: 'ada' } } })
+  signIn()
+  const save = openLanguageAccount(saved)
+  await renderWithLanguages()
+  await vi.waitFor(() => expect(container.querySelector('main')?.textContent).toBe('Project board'))
+  return save
+}
+
 it.each([
   { form: 'signup', provider: 'google', saved: null, expected: 'de' },
   { form: 'signup', provider: 'azure', saved: 'en', expected: 'en' },
@@ -419,21 +441,9 @@ it.each([
     await renderWithLanguages()
     expect(container.querySelector('select')?.value).toBe('de')
     await press(`[data-oauth-${provider}]`)
-    const url = new URL(auth.social.mock.lastCall![0].callbackURL)
-    url.searchParams.set('ott', 'example')
-    await act(async () => root.unmount())
-    root = createRoot(container)
-    history.replaceState(null, '', url)
-    const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((params, onAuthenticated) =>
-      redeemProviderReturn(authClient, params, onAuthenticated),
-    )
-    auth.redeem.mockResolvedValueOnce({ data: { session: { token: 'example', userId: 'ada' } } })
-    signIn()
-    const save = openLanguageAccount(saved)
-    await renderWithLanguages()
-    await vi.waitFor(() =>
-      expect(container.querySelector('main')?.textContent).toBe('Project board'),
+    const save = await finishProviderLogin(
+      new URL(auth.social.mock.lastCall![0].callbackURL),
+      saved,
     )
     expect(document.documentElement.lang).toBe(expected)
     if (expected === 'de')
@@ -446,10 +456,18 @@ it.each([
   },
 )
 
-it.each(['selected', 'suggested'])(
-  'saves the %s signup language after a password challenge',
-  async (source) => {
+it.each([
+  { source: 'suggested', replacement: false, minutes: 1 },
+  { source: 'selected', replacement: true, minutes: 59 },
+  { source: 'selected', replacement: true, minutes: 61 },
+])(
+  'limits the $source language to one hour from signup (replacement $replacement, verified at $minutes min)',
+  async ({ source, replacement, minutes }) => {
     vi.stubGlobal('crypto', webcrypto)
+    const digest = vi.spyOn(webcrypto.subtle, 'digest')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = Date.UTC(2026, 8, 24)
+    vi.setSystemTime(start)
     history.replaceState(null, '', source === 'suggested' ? '/app?lang=de#signup' : '/app#signup')
     const email = 'ada@example.com'
     await renderWithLanguages()
@@ -462,9 +480,26 @@ it.each(['selected', 'suggested'])(
       error: null,
     })
     await submit(field('auth-password'))
-    await vi.waitFor(() =>
-      expect(container.querySelector('h1')?.textContent).toBe('Check your inbox'),
-    )
+    await act(async () => {
+      await digest.mock.results.at(-1)?.value
+    })
+    expect(container.querySelector('h1')?.textContent).toBe('Check your inbox')
+    if (replacement) {
+      vi.setSystemTime(start + 55 * 60_000)
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      history.replaceState(null, '', '/app')
+      await renderWithLanguages()
+      await type(field('auth-email'), email)
+      await type(field('auth-password'), 'correct horse')
+      auth.signIn.mockResolvedValueOnce({
+        data: { token: null, user: { email, emailVerified: false } },
+        error: null,
+      })
+      await submit(field('auth-password'))
+      expect(container.querySelector('h1')?.textContent).toBe('Check your inbox')
+    }
+    vi.setSystemTime(start + minutes * 60_000)
     await act(async () => root.unmount())
     root = createRoot(container)
     history.replaceState(null, '', '/app#verify?token=example')
@@ -484,9 +519,13 @@ it.each(['selected', 'suggested'])(
     })
     await type(field('auth-password'), 'correct horse')
     await submit(field('auth-password'))
-    await vi.waitFor(() =>
-      expect(container.querySelector('main')?.textContent).toBe('Project board'),
-    )
+    await act(async () => vi.waitFor(() => expect(planner.initStore).toHaveBeenCalledOnce()))
+    expect(container.querySelector('main')?.textContent).toBe('Project board')
+    if (minutes > 60) {
+      expect(document.documentElement.lang).toBe('en')
+      expect(save).not.toHaveBeenCalled()
+      return
+    }
     expect(save).toHaveBeenCalledExactlyOnceWith({
       accountId: 'ada',
       locale: 'de',
@@ -532,6 +571,124 @@ const invitation = {
   email: 'ada@example.com',
   sign_in_method: 'any',
 }
+
+it.each([
+  { method: 'google', form: 'signin', selected: true },
+  { method: 'microsoft', form: 'signup', selected: false },
+] as const)(
+  'keeps the language when an invitation requires $method $form',
+  async ({ method, form, selected }) => {
+    history.replaceState(
+      null,
+      '',
+      `/app${selected ? '' : '?lang=de'}#${form}?invite=${inviteToken}`,
+    )
+    backend.answers['invites:landing'] = () => ({ ...invitation, sign_in_method: method })
+    await renderWithLanguages()
+    if (selected) await chooseGerman()
+    expect(container.querySelector('select')?.value).toBe('de')
+    await press(method === 'google' ? '[data-oauth-google]' : '[data-oauth-azure]')
+    const url = new URL(auth.social.mock.lastCall![0].callbackURL)
+    expect(url.hash).toContain(inviteToken)
+    const save = await finishProviderLogin(url, selected ? 'en' : null)
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      accountId: 'ada',
+      locale: 'de',
+      ...(!selected && { onlyIfUnset: true }),
+    })
+  },
+)
+
+it.each(['original', 'replacement'])(
+  'ties a desktop choice to its %s sign-in attempt',
+  async (attempt) => {
+    const callbackURL = 'http://localhost:3000/app?desktop_auth=s'
+    vi.stubGlobal('qivoDesktop', {
+      auth: { beginOAuth: async () => ({ callbackURL }), openOAuth: async () => true },
+    })
+    await renderWithLanguages()
+    await chooseGerman()
+    await press('[data-oauth-google]')
+    expect(auth.social.mock.lastCall![0].callbackURL).toBe(callbackURL)
+    if (attempt === 'replacement') startProviderSignIn(callbackURL, 'azure')
+    const save = await finishProviderLogin(new URL('/app', location.origin), 'en')
+    if (attempt === 'original')
+      expect(save).toHaveBeenCalledExactlyOnceWith({ accountId: 'ada', locale: 'de' })
+    else {
+      expect(document.documentElement.lang).toBe('en')
+      expect(save).not.toHaveBeenCalled()
+    }
+  },
+)
+
+it.each([
+  { method: 'password', session: 'original' },
+  { method: 'google', session: 'original' },
+  { method: 'password', session: 'unrelated' },
+])(
+  'carries a $method choice through consent only for the $session session',
+  async ({ method, session }) => {
+    vi.stubGlobal('crypto', webcrypto)
+    vi.stubEnv('VITE_CONVEX_SITE_URL', 'https://auth.example.test')
+    const consent = `${CONNECT_URL}#consent`
+    const request = vi.fn(async () =>
+      Response.json(
+        { redirect: true, url: consent },
+        {
+          headers: {
+            'set-better-auth-cookie':
+              '__Secure-better-auth.session_token=original.signature; HttpOnly; Secure',
+          },
+        },
+      ),
+    )
+    vi.stubGlobal('fetch', request)
+    const { authClient } = createAuthSession('test', convex)
+    history.replaceState(null, '', CONNECT_URL)
+    await renderWithLanguages()
+    await chooseGerman()
+    if (method === 'password') {
+      const gate = await import('./lib/auth')
+      vi.spyOn(gate.authClient.signIn, 'email').mockImplementationOnce(authClient.signIn.email)
+      await type(field('auth-email'), 'ada@example.com')
+      await type(field('auth-password'), 'correct horse')
+      await submit(field('auth-password'))
+    } else {
+      await press('[data-oauth-google]')
+      const url = new URL(auth.social.mock.lastCall![0].callbackURL)
+      url.searchParams.set('ott', 'example')
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      history.replaceState(null, '', url)
+      auth.handleOAuthReturn.mockImplementationOnce((...args) =>
+        redeemProviderReturn(authClient, ...args),
+      )
+      await renderWithLanguages()
+    }
+    await act(async () => vi.waitFor(() => expect(location.href).toBe(consent)))
+    expect(request).toHaveBeenCalledOnce()
+    expect(JSON.stringify(sessionStorage)).not.toContain('original')
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    auth.session = {
+      data: {
+        session: { token: session },
+        user: { id: 'ada', email: 'ada@example.com', emailVerified: true },
+      },
+      error: null,
+    }
+    const save = openLanguageAccount('en')
+    await renderWithLanguages()
+    await act(async () => vi.waitFor(() => expect(planner.initStore).toHaveBeenCalledOnce()))
+    expect(container.querySelector('[data-oauth-consent]')).not.toBeNull()
+    if (session === 'original')
+      expect(save).toHaveBeenCalledExactlyOnceWith({ accountId: 'ada', locale: 'de' })
+    else {
+      expect(document.documentElement.lang).toBe('en')
+      expect(save).not.toHaveBeenCalled()
+    }
+  },
+)
 
 async function renderStrict(landing = captureAuthLanding()) {
   const { AuthGate } = await import('./AuthGate')
@@ -2071,7 +2228,7 @@ describe('password signup and email verification', () => {
       password: 'correct password',
       verificationToken: 'link+proof',
       callbackURL: `${CONNECT_URL}#verify`,
-      fetchOptions: { signal: expect.any(AbortSignal) },
+      fetchOptions: { signal: expect.any(AbortSignal), onSuccess: expect.any(Function) },
     })
     expect(auth.verifyEmail).toHaveBeenCalledOnce()
     expect(planner.initStore).toHaveBeenCalledOnce()

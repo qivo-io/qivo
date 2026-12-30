@@ -4,6 +4,7 @@ import { ConvexError } from 'convex/values'
 import { act, type ComponentProps, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../convex/_generated/api'
 import { DEMO_UNAVAILABLE } from '../convex/lib/demoRefusals'
 import { TooltipProvider } from './components/ui/tooltip'
 import { AppLanguage } from './i18n/AppLanguage'
@@ -93,13 +94,16 @@ async function showDemo(saved: 'es' | null = null) {
   const save = vi.fn().mockResolvedValue(null)
   const client: ComponentProps<typeof LanguageAccount>['client'] = {
     query: async () => ({ accountId: 'nora', locale: saved }),
-    mutation: (ref, choice) => save(getFunctionName(ref), choice),
+    connectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
   }
   await act(async () =>
     root.render(
       <AppLanguage>
         <TooltipProvider>
-          <LanguageAccount client={client}>
+          <LanguageAccount
+            client={client}
+            saveLanguage={(choice) => save(getFunctionName(api.preferences.setLanguage), choice)}
+          >
             <DemoGate />
           </LanguageAccount>
         </TooltipProvider>

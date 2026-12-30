@@ -39,7 +39,7 @@ export function Users() {
   const [role, setRole] = useState('all')
   const [sort, setSort] = useState('organization')
   const [rows, setRows] = useState<UserRow[] | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Error | null>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const table = useRef<HTMLTableElement>(null)
   const links = useRecoveryLink(searchInput)
@@ -51,7 +51,7 @@ export function Users() {
     if (table.current?.contains(document.activeElement)) restoreFocus(searchInput.current)
     setLoading(true)
     setRows(null)
-    setError('')
+    setError(null)
     const timer = setTimeout(
       () => {
         listUsers(search.trim(), () => active)
@@ -59,7 +59,7 @@ export function Users() {
             if (active) setRows(result)
           })
           .catch((cause: Error) => {
-            if (active) setError(cause.message)
+            if (active) setError(cause)
           })
           .finally(() => {
             if (active) setLoading(false)
@@ -166,7 +166,7 @@ export function Users() {
       </AdminToolbar>
       {error && (
         <div role="alert">
-          <ErrorNote message={error} />
+          <ErrorNote message={error.message} />
         </div>
       )}
       {links.link && <LinkReveal {...links.link} onClose={links.close} />}

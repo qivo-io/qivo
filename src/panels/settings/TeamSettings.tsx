@@ -56,6 +56,7 @@ import { DEMO_MODE } from '../../lib/demoMode'
 import { closeOrAsk } from '../../lib/discardQuestion'
 import { limitSentence, overLimit, sentence } from '../../lib/fieldLimits'
 import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
+import { isSubmitEnter } from '../../lib/isSubmitEnter'
 import { UnsentScopeContext, useUnsaved, useUnsentScope } from '../../lib/leaveGuard'
 import {
   type BatchAt,
@@ -604,6 +605,7 @@ function TeamFields({
         {canManage ? (
           <TextField
             label={t('teamName')}
+            probe="data-team-name"
             record={teamId}
             value={name}
             limit={LIMITS.teamName}
@@ -902,6 +904,7 @@ function MemberRow({
             checking ? REMOVAL_CHECKING() : armed ? t('confirmAgain') : t('removeMember', { name })
           }
           data-team-member-remove
+          data-armed={armed ? '' : undefined}
           onClick={() =>
             confirm.press(key, () => {
               const focus = focusAround(
@@ -1263,7 +1266,7 @@ export function OrgTeamsPage({ setPage }: { setPage: (page: string) => void }) {
                 onChange={(e) => setTeamName(e.target.value)}
                 placeholder={t('newTeamName')}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') addTeam()
+                  if (isSubmitEnter(e)) addTeam()
                 }}
                 wrapperClassName="[flex:1]"
                 className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
@@ -1373,6 +1376,7 @@ function TeamRow({
                   : t('deleteTeam')
           }
           data-team-delete
+          data-armed={armed ? '' : undefined}
           onClick={() => {
             if (last) return
             onDelete(

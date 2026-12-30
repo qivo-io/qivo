@@ -520,6 +520,7 @@ function FieldSelect<T extends string>({
   disabled = false,
   title,
   'aria-label': ariaLabel,
+  'data-task-field': taskField,
   backLayer = false,
 }: {
   // generic like Seg's: `value` alone names T, so a literal-union state
@@ -533,6 +534,7 @@ function FieldSelect<T extends string>({
   disabled?: boolean
   title?: string
   'aria-label'?: string
+  'data-task-field'?: string
   backLayer?: boolean
 }) {
   const t = useText('ui')
@@ -571,6 +573,7 @@ function FieldSelect<T extends string>({
     >
       <SelectTrigger
         data-fieldselect
+        data-task-field={taskField}
         data-popover-shown={shown.shown || undefined}
         title={title}
         aria-label={ariaLabel}
@@ -602,6 +605,7 @@ function FieldSelect<T extends string>({
         {options.map((o) => (
           <SelectItem
             key={String(o.value)}
+            data-field-option={taskField ? o.value : undefined}
             value={String(o.value)}
             className="text-base text-text-1"
           >
@@ -1195,6 +1199,7 @@ function CalendarPop({
             variant="ghost"
             size="icon"
             className="w-control-sm h-control-sm"
+            data-cal-next
             title={t('nextMonth')}
             aria-label={t('nextMonth')}
             onClick={() => setView((v) => new Date(v.getFullYear(), v.getMonth() + 1, 1))}

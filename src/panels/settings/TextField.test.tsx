@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIMITS } from '../../../convex/lib/limits'
 import { TooltipProvider } from '../../components/ui/tooltip'
+import { confirmCandidate } from '../../lib/composition.setup'
 import { TextField } from './controls'
 
 /* The keys of the settings text field. Enter saves a single-line field. A
@@ -84,6 +85,18 @@ async function press(field: HTMLElement, key: string, mods: KeyboardEventInit = 
 }
 
 describe('the settings text field', () => {
+  it('keeps a single-line draft focused until Enter after IME confirmation', async () => {
+    const onCommit = vi.fn()
+    const field = await typed(false, onCommit, '温度計')
+    await confirmCandidate(field)
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(await press(field, 'Enter')).toBe(true)
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(
+      '温度計',
+      expect.objectContaining({ seen: 'Sensor' }),
+    )
+  })
+
   it('saves a single-line field on Enter', async () => {
     const onCommit = vi.fn()
     const field = await typed(false, onCommit, 'Sensor array')

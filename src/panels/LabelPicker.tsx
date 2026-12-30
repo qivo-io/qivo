@@ -288,6 +288,7 @@ export function LabelPickerPopup({
             ref={searchBox}
             autoFocus
             value={text}
+            data-label-search
             aria-label={t('searchLabels')}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {

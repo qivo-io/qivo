@@ -34,7 +34,7 @@
   "weeklyEvents": "Activity events per week",
   "lastWeeks": "Last 12 weeks across all organizations.",
   "weekOf": "Week of {{date}}",
-  "newMembers_one": "{{count}} new members",
+  "newMembers_one": "{{count}} new member",
   "newMembers_other": "{{count}} new members",
   "events": "Events",
   "noActivity": "No activity yet",

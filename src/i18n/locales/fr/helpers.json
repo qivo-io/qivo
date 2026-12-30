@@ -178,6 +178,7 @@
   "limitMilestoneProjects": "L’application peut consulter les jalons de {{max}} projets à la fois au maximum. Sélectionnez moins de projets.",
   "limitTeamSyncTasks": "Cette sélection dépasse la limite de {{max}} tâches de la Réunion d’équipe.",
   "limitRoadmapTasks": "Cette sélection dépasse la limite de {{max}} tâches de la Feuille de route.",
+  "limitRoadmapWeeks": "La Feuille de route affiche au maximum {{max}} semaines (5 ans). Repoussez la date de début ou avancez la date de fin.",
   "limitBillingSeats": "La facturation en ligne prend en charge jusqu’à {{max}} utilisateurs actifs facturables. Pour organiser la facturation d’une organisation plus grande, écrivez à support@qivo.io.",
   "limitInvitePeople": "Invitez au maximum {{max}} personnes à la fois. Envoyez une autre invitation aux autres personnes.",
   "limitRemainingHours": "Le nombre d’heures restantes doit être compris entre {{min}} et {{max}}. Saisissez un nombre dans cette plage.",

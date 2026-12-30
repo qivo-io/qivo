@@ -384,10 +384,18 @@ async function runDemoSmoke(env = process.env) {
     return page
   }
   async function intro(page) {
-    await page
-      .getByRole('heading', { name: 'Explore Qivo in a private demo', exact: true })
-      .waitFor({ timeout: 30_000 })
-    await page.getByRole('button', { name: 'Create demo workspace', exact: true }).waitFor()
+    await page.locator('[data-demo-phase="intro"]').waitFor({ timeout: 30_000 })
+    await page.locator('button[data-demo-action="intro"]').waitFor()
+    assert.equal(
+      await page
+        .getByRole('heading', { name: 'Explore Qivo in a private demo', exact: true })
+        .count(),
+      1,
+    )
+    assert.equal(
+      await page.getByRole('button', { name: 'Create demo workspace', exact: true }).count(),
+      1,
+    )
     await page.getByText(/After 24 hours, Qivo automatically removes the demo/).waitFor()
     assert.equal(
       await page.getByRole('link', { name: 'Create a workspace', exact: true }).count(),
@@ -427,7 +435,7 @@ async function runDemoSmoke(env = process.env) {
   }
   async function createDemo(page) {
     creationIntent.add(page)
-    await page.getByRole('button', { name: 'Create demo workspace', exact: true }).click()
+    await page.locator('button[data-demo-action="intro"]').click()
     return ready(page)
   }
   async function ready(page) {
@@ -505,9 +513,11 @@ async function runDemoSmoke(env = process.env) {
   }
   async function assertExpiredScreen(page) {
     creationIntent.delete(page)
-    await page
-      .getByRole('heading', { name: 'Your demo has expired.', exact: true })
-      .waitFor({ timeout: 45_000 })
+    await page.locator('[data-demo-phase="expired"]').waitFor({ timeout: 45_000 })
+    assert.equal(
+      await page.getByRole('heading', { name: 'Your demo has expired.', exact: true }).count(),
+      1,
+    )
     assert.equal(await page.locator('[data-demo-banner], [data-card]').count(), 0)
     assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).count(), 1)
     assert.equal(
@@ -719,7 +729,7 @@ async function runDemoSmoke(env = process.env) {
     await pageA.reload()
     await assertExpiredScreen(pageA)
     creationIntent.add(pageA)
-    await pageA.getByRole('button', { name: 'Try again', exact: true }).click()
+    await pageA.locator('button[data-demo-action="expired"]').click()
     const replacement = await ready(pageA)
     assert.notEqual(replacement.authUserId, ownerA.authUserId)
     assert.notEqual(replacement.orgId, ownerA.orgId)

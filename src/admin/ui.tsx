@@ -69,6 +69,7 @@ export function AdminRefresh({
   }, [off])
   return (
     <Button
+      data-admin-refresh
       type="button"
       className="min-w-[130px]"
       disabled={off}
@@ -240,7 +241,7 @@ export function LinkReveal({
             current={t(copied ? 'copied' : 'copyLink')}
           />
         </Button>
-        <Button type="button" onClick={onClose}>
+        <Button type="button" data-link-reveal-done onClick={onClose}>
           {t('done')}
         </Button>
       </div>

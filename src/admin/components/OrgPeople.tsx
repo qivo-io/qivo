@@ -15,11 +15,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { messages, useText } from '@/i18n/text'
+import { useText } from '@/i18n/text'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { UserActions } from '../actions'
+import { AdminError } from '../adminError'
 import {
   cancelInvite,
   fmtWhen,
@@ -36,10 +37,6 @@ import { Badge, ConfirmAction, StableLabel } from '../ui'
 import { useLinkCopy } from '../useLinkCopy'
 import { EditInviteDialog, InvitePeopleDialog } from './InviteDialogs'
 import { LockedRole, RoleSelect } from './RoleControls'
-
-const inviteText = messages('adminOrgs')
-
-export type PeopleError = string | { key: 'copyError' }
 
 export function OrgPeople({
   orgId,
@@ -58,8 +55,8 @@ export function OrgPeople({
   beginLink: BeginRecoveryLink
   /* The section's refusal, which the page also clears when the operator
      starts break-glass access. */
-  error: PeopleError
-  setError: (message: PeopleError) => void
+  error: Error | null
+  setError: (error: Error | null) => void
 }) {
   const t = useText('adminOrgs')
   const [inviting, setInviting] = useState(false)
@@ -71,11 +68,11 @@ export function OrgPeople({
   /* An earlier refusal no longer applies once the operator starts on
      something else. */
   const openInvite = () => {
-    setError('')
+    setError(null)
     setInviting(true)
   }
   const openEdit = (member: OrgMember) => {
-    setError('')
+    setError(null)
     setEditing(member)
   }
 
@@ -90,7 +87,7 @@ export function OrgPeople({
       </div>
       {error && (
         <p role="alert" className="border-b border-border px-3 py-2.5 text-sm text-danger">
-          {typeof error === 'string' ? error : t(error.key)}
+          {error.message}
         </p>
       )}
       <Table className="min-w-[900px]">
@@ -202,7 +199,7 @@ function PersonRow({
   onChanged: () => Promise<void>
   onEdit: () => void
   beginLink: BeginRecoveryLink
-  onError: (message: PeopleError) => void
+  onError: (error: Error | null) => void
 }) {
   const t = useText('adminOrgs')
   const [busy, setBusy] = useState('')
@@ -210,7 +207,7 @@ function PersonRow({
   const { profile_id, email } = m
   const at = m.invite?.at
   const getLink = useCallback(async () => {
-    if (!email || !at) throw new Error(inviteText('inviteMissing'))
+    if (!email || !at) throw new AdminError('inviteMissing')
     return inviteLink({ profile_id, email, at })
   }, [profile_id, email, at])
   const { copy, copied } = useLinkCopy(getLink)
@@ -258,10 +255,10 @@ function PersonRow({
       firstControl(rowRef.current) ?? firstControl(neighbor) ?? firstControl(card)
     const release = beginUpdateBlock()
     setBusy(label)
-    onError('')
+    onError(null)
     work()
       .then(() => (label === 'copy' ? undefined : onChanged()))
-      .catch((cause: Error) => onError(cause.message))
+      .catch(onError)
       .finally(() => {
         setBusy('')
         setPendingRole(null)
@@ -270,7 +267,7 @@ function PersonRow({
   }
 
   const copyLink = () => {
-    run('copy', () => copy(() => onError({ key: 'copyError' })))
+    run('copy', () => copy(() => onError(new AdminError('copyError'))))
   }
 
   const pending = m.kind === 'person' && !m.has_login && m.active && m.org_role !== 'guest'

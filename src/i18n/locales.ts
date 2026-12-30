@@ -47,8 +47,19 @@ export function readLastLanguage(): Locale | null {
 
 export function rememberLanguage(locale: Locale) {
   if (!isLocale(locale)) return
+  clearLanguageHint()
   try {
     localStorage.setItem(languageKey(), locale)
+  } catch {}
+}
+
+function hintKey() {
+  return `${languageKey()}-hint`
+}
+
+export function clearLanguageHint() {
+  try {
+    sessionStorage.removeItem(hintKey())
   } catch {}
 }
 
@@ -56,11 +67,24 @@ export function initialLanguage() {
   const saved = readLastLanguage()
   if (saved) return saved
   const hint = new URLSearchParams(location.search).get('lang')
-  return hint ? matchLocale([hint], releasedLocales) : 'en'
+  if (hint !== null) return matchLocale([hint], releasedLocales)
+  try {
+    const suggested = sessionStorage.getItem(hintKey())
+    if (isLocale(suggested)) return suggested
+  } catch {}
+  return 'en'
 }
 
 export function consumeLanguageHint() {
-  if (!new URLSearchParams(location.search).has('lang')) return
+  const hint = new URLSearchParams(location.search).get('lang')
+  if (hint === null) return
+  const suggested = matchLocale([hint], releasedLocales)
+  clearLanguageHint()
+  if (!readLastLanguage() && suggested !== 'en') {
+    try {
+      sessionStorage.setItem(hintKey(), suggested)
+    } catch {}
+  }
   const url = new URL(location.href)
   url.searchParams.delete('lang')
   try {

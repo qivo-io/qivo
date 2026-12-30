@@ -19,7 +19,7 @@ import { DeferredList } from '@/components/DeferredList'
 import { Avatar, Icon, IssueKey, ProjectNameOf } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
-import { useText } from '@/i18n/text'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { appScale } from '@/lib/appScale'
 import { SYNC_LIMIT } from '@/lib/boardGroups'
 import { relativeWeek, weekToISO } from '@/lib/dates'
@@ -43,7 +43,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useViewVisibility } from '@/lib/viewVisibility'
 import type { MilestoneAsk } from '@/store/milestoneRows'
-import { type IssueVM, type MilestoneVM, P } from '@/store/planner'
+import { type IssueVM, type MilestoneRead, type MilestoneVM, P } from '@/store/planner'
 import type { StoreVersion } from '@/store/updates'
 import { LIMITS } from '../../../convex/lib/limits'
 import { useViewsNews } from '../useViewsNews'
@@ -241,6 +241,15 @@ let syncReaders = 0
     the page is no longer kept. A new week asks anew. Renders again on the
     store's `views` news. */
 function useSyncMilestoneReads(metaIds: Set<string>, todayWeek: number, owner: number) {
+  const board = useText('board')
+  const locale = useCurrentLocale()
+  function localize(read: MilestoneRead): MilestoneRead {
+    if (read.state !== 'refused' || locale === 'en') return read
+    if (read.reason === 'access_unchecked') return { ...read, sentence: board('accessUnchecked') }
+    if (read.reason === 'milestone_read_too_large')
+      return { ...read, sentence: board('milestonesTooLarge') }
+    return read
+  }
   const { visible } = useViewVisibility()
   const [attempt, setAttempt] = useState(0)
   useViewsNews()
@@ -281,8 +290,8 @@ function useSyncMilestoneReads(metaIds: Set<string>, todayWeek: number, owner: n
       )
     : syncMilestones<MilestoneVM>(
         // an answer for arguments the effect has not asked yet is loading
-        P.milestoneRead(SYNC_MILESTONE_SLOTS.next, nextAsk),
-        P.milestoneRead(SYNC_MILESTONE_SLOTS.ahead, aheadAsk),
+        localize(P.milestoneRead(SYNC_MILESTONE_SLOTS.next, nextAsk)),
+        localize(P.milestoneRead(SYNC_MILESTONE_SLOTS.ahead, aheadAsk)),
       )
   return { ...shown, retry: () => setAttempt((n) => n + 1) }
 }

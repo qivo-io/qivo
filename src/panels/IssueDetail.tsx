@@ -55,6 +55,7 @@ import { useAppearance } from '../lib/appearanceContext'
 import { appRect, appScale } from '../lib/appScale'
 import { fmtSize, useWindowDropGuard } from '../lib/attachments'
 import { copyText } from '../lib/clipboard'
+import { fmtDateTime } from '../lib/dates'
 import { DELAY_MARK, DELAY_UNKNOWN } from '../lib/delay'
 import { dayInSentence, deletedAtFull } from '../lib/deletedTime'
 import { closeOrAsk, questionOpen } from '../lib/discardQuestion'
@@ -783,6 +784,7 @@ function AttachmentsSection({
           {beforeBrowse}
           <Button
             type="button"
+            data-attachment-browse
             onClick={() => inputRef.current?.click()}
             disabled={!!full}
             title={full}
@@ -876,13 +878,11 @@ function ActorName({ person, attribution }: { person: PersonView | null; attribu
   )
 }
 
-function timestamp(time: number, locale: string) {
-  return new Date(time).toLocaleString(locale, { hourCycle: 'h23' })
+function timestamp(time: number) {
+  return fmtDateTime(new Date(time), 'seconds')
 }
 
 function EventRow({ e, org, attribution }: { e: ActivityVM; org: string; attribution: string }) {
-  const locale = useCurrentLocale()
-  const t = useText('tasks')
   const actor = P.person(e.actor, org)
   const personal = actor?.state === 'ok' && actor.personalOwnerId
   return (
@@ -907,9 +907,9 @@ function EventRow({ e, org, attribution }: { e: ActivityVM; org: string; attribu
           <ActorName person={actor} attribution={attribution} />
         </b>{' '}
         {personal && <Icon name={evIcon(e.verb)} size={11} className="inline-block align-middle" />}{' '}
-        {t('activityOnTask', { verb: e.verb })}
+        <span lang="en">{e.verb} this task</span>
         {e.detail ? ` ${e.detail}` : ''}
-        <HoverTooltip content={timestamp(e.ts, locale)}>
+        <HoverTooltip content={timestamp(e.ts)}>
           <span className="[font-size:var(--fs-xs)]">, {P.fmtAgo(e.ts)}</span>
         </HoverTooltip>
       </span>
@@ -923,12 +923,11 @@ function EventRow({ e, org, attribution }: { e: ActivityVM; org: string; attribu
    comments an organization admin edited before admins lost project access
    keep an editor who was no lead. */
 function EditedGlyph({ c, attribution }: { c: CommentVM; attribution: string }) {
-  const locale = useCurrentLocale()
   const t = useText('tasks')
   const foreign = !!c.editedBy && c.editedBy !== c.author
   const person = P.person(c.editedBy)
   const editor = personLabel(person, t('someoneInline')) + attribution
-  const time = timestamp(c.editedTs, locale)
+  const time = timestamp(c.editedTs)
   const tip = foreign ? t('editedBy', { time, editor }) : t('edited', { time })
   return (
     <Button
@@ -1610,7 +1609,6 @@ const CommentRow = memo(function CommentRow({
   /** the comment's age, P.fmtAgo of its time */
   age: string
 }) {
-  const locale = useCurrentLocale()
   const t = useText('tasks')
   const [hover, setHover] = useStateID(false)
   const editButton = useRefID<HTMLButtonElement>(null)
@@ -1643,7 +1641,7 @@ const CommentRow = memo(function CommentRow({
           <span className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
             <ActorName person={author} attribution={authorLabel} />
           </span>
-          <HoverTooltip content={timestamp(c.ts, locale)}>
+          <HoverTooltip content={timestamp(c.ts)}>
             <span className="[font-size:var(--fs-xs)] [color:var(--text-3)] [flex-shrink:0]">
               {age}
             </span>
@@ -2814,6 +2812,7 @@ function IssueDetail({
   const statusControl = () => (
     <div className="task-status-control">
       <FieldSelect
+        data-task-field="status"
         aria-label={t('status')}
         value={it.status}
         menuWidth={180}
@@ -3464,6 +3463,7 @@ function IssueDetail({
         size="sm"
         className="-ml-2 self-start text-text-3"
         onClick={() => startDescriptionEdit()}
+        data-task-edit-description
         aria-label={t('editDescription')}
       >
         {t('addDescription')}
@@ -3659,6 +3659,7 @@ function IssueDetail({
         size="icon"
         className="w-control-sm h-control-sm shrink-0"
         onClick={() => startDescriptionEdit()}
+        data-task-edit-description
         aria-label={t('editDescription')}
         title={t('editDescription')}
       >
@@ -3816,6 +3817,7 @@ function IssueDetail({
               limit={LIMITS.title}
               counterBelow={mobile}
               autoFocus
+              data-task-title-edit
               aria-label={t('taskTitle')}
               rows={1}
               value={titleDraft}
@@ -4173,6 +4175,7 @@ function IssueDetail({
                             {t('copyTaskId')}
                           </MenuItem>
                           <MenuItem
+                            data-task-copy-link
                             onClick={() => {
                               copyLink()
                               close()
@@ -4183,6 +4186,7 @@ function IssueDetail({
                           </MenuItem>
                           {canMove && (
                             <MenuItem
+                              data-task-move
                               disabled={fateWaits}
                               title={fateTip}
                               onClick={() => {
@@ -4478,6 +4482,7 @@ function IssueDetail({
                         )}
                         <DetailField label={t('priority')}>
                           <FieldSelect
+                            data-task-field="priority"
                             aria-label={t('priority')}
                             value={it.priority}
                             menuWidth={180}
@@ -4752,7 +4757,11 @@ function IssueDetail({
                                 </HoverTooltip>
                               ) : (
                                 <div className="task-plan-dates">
-                                  <fieldset className="task-plan-date" aria-label={t('planStart')}>
+                                  <fieldset
+                                    className="task-plan-date"
+                                    data-task-plan="start"
+                                    aria-label={t('planStart')}
+                                  >
                                     <span className="task-plan-caption">{t('start')}</span>
                                     <DateSelect
                                       value={it.start}
@@ -4765,7 +4774,11 @@ function IssueDetail({
                                   <span className="task-plan-arrow">
                                     <Icon name="arrowRight" size={16} color="var(--text-3)" />
                                   </span>
-                                  <fieldset className="task-plan-date" aria-label={t('planEnd')}>
+                                  <fieldset
+                                    className="task-plan-date"
+                                    data-task-plan="end"
+                                    aria-label={t('planEnd')}
+                                  >
                                     <span className="task-plan-caption">{t('end')}</span>
                                     <DateSelect
                                       value={it.end}
@@ -4828,6 +4841,7 @@ function IssueDetail({
                               variant="ghost"
                               size="icon"
                               className="task-heading-action"
+                              data-task-add-label
                               aria-label={t('addLabel')}
                               title={t('addLabel')}
                               onClick={() => openPickerUnder(labelSecRef, setLabelAnchor, 300)}
@@ -4875,6 +4889,7 @@ function IssueDetail({
                                       variant="ghost"
                                       size="icon"
                                       className="task-label-remove text-text-2"
+                                      data-task-remove-label={label.id}
                                       aria-label={remove}
                                       title={remove}
                                       disabled={label.state === 'loading'}
@@ -5009,6 +5024,7 @@ function IssueDetail({
                               variant="ghost"
                               size="icon"
                               className="task-heading-action"
+                              data-relation-open="subtask"
                               aria-label={t('addSubtask')}
                               title={
                                 (saving ? WAITS_FOR_SAVE() : roTip) || noSubtask || t('addSubtask')
@@ -5077,6 +5093,7 @@ function IssueDetail({
                               variant="ghost"
                               size="icon"
                               className="task-heading-action"
+                              data-relation-open="link"
                               aria-label={t('linkTask')}
                               title={
                                 saving

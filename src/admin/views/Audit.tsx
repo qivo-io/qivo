@@ -20,6 +20,7 @@ import {
 import { useCurrentLocale, useText } from '@/i18n/text'
 import type { AuditAction } from '../../../convex/lib/auditActions'
 import { type AuditRow, auditLog, listOrgNames } from '../api'
+import { adminTimestamp } from '../timestamp'
 import {
   AdminEmptyState,
   AdminPageHeader,
@@ -234,7 +235,7 @@ export function Audit() {
   }
 
   return (
-    <div className="min-w-0 space-y-6">
+    <div data-admin-audit className="min-w-0 space-y-6">
       <AdminPageHeader
         title={t('audit')}
         description={t('auditDescription')}
@@ -336,12 +337,15 @@ export function Audit() {
                     return (
                       <TableRow key={row.id}>
                         <TableCell className="whitespace-normal font-mono text-xs text-text-2">
-                          {new Date(row.ts).toLocaleString(locale, { hourCycle: 'h23' })}
+                          {adminTimestamp(row.ts, locale)}
                         </TableCell>
                         <TableCell className="max-w-56 whitespace-normal break-words text-sm">
                           {actorLabel(row.actor_email) || '—'}
                         </TableCell>
-                        <TableCell className="max-w-64 whitespace-normal">
+                        <TableCell
+                          data-audit-action={row.action}
+                          className="max-w-64 whitespace-normal"
+                        >
                           {actionOptions.get(row.action)}
                         </TableCell>
                         <TableCell className="max-w-48 whitespace-normal">

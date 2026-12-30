@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MEMBER_WORDS } from '../../components/pickerWords'
 import { TooltipProvider } from '../../components/ui/tooltip'
+import { confirmCandidate, pressEnter } from '../../lib/composition.setup'
 import { CONFIRM_IGNORE_MS } from '../../lib/useConfirmArm'
 import { peopleSettingsServer } from '../../store/peopleSettingsStandIn.setup'
 import { plannerFixture, type Snapshot } from '../../store/plannerFixture.setup'
@@ -462,6 +463,18 @@ describe('Settings › Teams', () => {
     // a refusal brings Crew back, and Bench's Delete with it
     await answer('teams:deleteDeep', 'refuse')
     expect(deleteOf('bench').disabled).toBe(false)
+  })
+
+  it('waits for Enter after IME confirmation to create a team', async () => {
+    await load()
+    await teamsPage()
+    const field = find<HTMLInputElement>('input[placeholder="New team name"]')
+    await type(field, 'けんきゅう')
+    await confirmCandidate(field)
+    expect(requests).toHaveLength(0)
+    await type(field, '研究班')
+    await pressEnter(field)
+    expect(requests).toMatchObject([{ name: 'teams:create', args: { name: '研究班' } }])
   })
 
   it('keeps a team created here past the loaded rows as Added until a batch holds it, and never shows a pending or refused one', async () => {

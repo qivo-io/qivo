@@ -596,7 +596,7 @@ function ToastHost({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number)
         >
           <Icon name={toastLook(toast.tone).icon} size={16} color={toastLook(toast.tone).color} />
           <span className="min-w-0 [overflow-wrap:anywhere] [white-space:pre-line]">
-            {toast.text}
+            {toast.getText?.() ?? toast.text}
           </span>
           <Button
             type="button"
@@ -1415,9 +1415,8 @@ function App() {
     window.showToast = (text, tone, opts = {}) => {
       const id = ++toastSeq
       announce(text, toastLook(tone).politeness)
-      const { sticky, key, onDismiss } = opts
-      setToasts((t) => withToast(t, { id, text, tone, sticky, key, onDismiss }))
-      if (sticky) return
+      setToasts((t) => withToast(t, { id, text, tone, ...opts }))
+      if (opts.sticky) return
       const expiry = setTimeout(() => {
         expiries.delete(id)
         setToasts((t) => t.filter((x) => x.id !== id))

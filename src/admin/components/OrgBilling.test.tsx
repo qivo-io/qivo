@@ -5,6 +5,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { createAppI18n } from '@/i18n'
+import { setAppI18n } from '@/i18n/active'
 import { billingDate } from '@/lib/billingDisplay'
 import type { api } from '../../../convex/_generated/api'
 import type { BillingPlan } from '../../../convex/lib/billingTypes'
@@ -43,6 +45,8 @@ const PLANS = [
   { ...plan('team-2025', 'Team 2025'), polar_product_id: 'team-product' },
   { ...plan('team-2024', 'Team 2024'), polar_product_id: 'previous-team-product' },
   plan('team-2026', 'Team 2026'),
+  { ...plan('special', 'Kostenlos'), polar_product_id: 'special-product' },
+  { ...plan('other', 'Kostenlos (kostenpflichtiger Tarif)'), polar_product_id: 'other-product' },
 ]
 /** The organization's billing as the server reads it now, on the default
     plan until one is assigned. */
@@ -245,18 +249,67 @@ describe('complimentary access', () => {
   })
 })
 
-describe('ending Free', () => {
-  const free: Partial<Summary> = {
-    status: 'free',
-    plan: { ...plan('free', 'Free'), seat_price_cents: 0, minimum_seats: 0 },
-    plan_assigned: true,
-    can_grant_complimentary: false,
-    configured: false,
-    checkout_available: false,
-    next_seats: 0,
-    next_seat_amount_cents: 0,
-  }
+const free: Partial<Summary> = {
+  status: 'free',
+  plan: { ...plan('free', 'Free'), seat_price_cents: 0, minimum_seats: 0 },
+  plan_assigned: true,
+  can_grant_complimentary: false,
+  configured: false,
+  checkout_available: false,
+  next_seats: 0,
+  next_seat_amount_cents: 0,
+}
 
+describe('plans named like Free', () => {
+  let url: string
+  beforeEach(async () => {
+    url = location.href
+    history.replaceState(null, '', '/admin')
+    setAppI18n(await createAppI18n(['de']))
+  })
+
+  afterEach(() => {
+    setAppI18n(undefined)
+    history.replaceState(null, '', url)
+  })
+
+  it('identifies the paid plan when confirming its assignment', async () => {
+    await renderBilling()
+    const select = container.querySelector('select')
+    if (!select) throw new Error('missing plan selector')
+    await choosePlan(select, 'special')
+    await act(async () => button('Tarif zuweisen').click())
+    expect(dialog()?.textContent).toContain('Kostenlos (kostenpflichtiger Tarif)')
+  })
+
+  it('distinguishes the paid plan when choosing, confirming and ending Free', async () => {
+    await renderBilling(free)
+    const select = container.querySelector('select')
+    if (!select) throw new Error('missing plan selector')
+    expect(select.selectedOptions[0].text).toBe('Kostenlos')
+    await choosePlan(select, 'special')
+    const paid = 'Kostenlos (kostenpflichtiger Tarif)'
+    expect(select.selectedOptions[0].text).toBe(paid)
+    expect(new Set([...select.options].map((option) => option.text)).size).toBe(select.length)
+    await act(async () => button('Tarif zuweisen').click())
+    const question = dialog()
+    if (!question) throw new Error('missing question')
+    expect(question.textContent).toContain(paid)
+    await act(async () => button('„Kostenlos“ beenden', question).click())
+    server.overrides = {}
+    await land()
+    await endClosing()
+    expect(server.recover).toHaveBeenCalledExactlyOnceWith('billingActions:assignRecoveryPlan', {
+      org_id: 'org-1',
+      plan_id: 'special',
+      confirm_end_free: true,
+    })
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(paid)
+    expect(container.querySelector('p[tabindex="-1"]')?.textContent).toBe(paid)
+  })
+})
+
+describe('ending Free', () => {
   it('only ends Free after confirming a connected plan and the 30-day deletion deadline', async () => {
     await renderBilling(free)
     const select = container.querySelector('select')

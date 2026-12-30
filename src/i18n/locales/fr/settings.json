@@ -164,7 +164,7 @@
   "unavailableCreators": "Qivo ne peut pas déterminer pour le moment combien de personnes peuvent créer des projets.",
   "creatorsFailed": "Impossible de vérifier qui peut créer des projets.",
   "creators": "Création de projets autorisée pour {{names}}.",
-  "projectLeads": "Les responsables de projet peuvent toujours créer des sous-projets.",
+  "projectLeads": "Les chefs de projet peuvent toujours créer des sous-projets.",
   "chooseCreators": "Choisissez les personnes autorisées dans « {{users}} ».",
   "orgFailed": "Impossible de charger l’organisation.",
   "loadingOrg": "Chargement de l’organisation…",

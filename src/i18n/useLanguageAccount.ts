@@ -2,14 +2,17 @@ import { createContext, type ReactElement, useContext, useLayoutEffect } from 'r
 import type { Locale } from './locales'
 
 export type LanguageSelection = { locale: Locale; onlyIfUnset: boolean }
+export type ConnectionSignIn = { attempt: string } | { verifiedEmail: string }
 
 type SignIn = {
   signupLanguage: () => LanguageSelection | null
   signedIn: (id: string | undefined, choice?: LanguageSelection | null) => void
   awaitingVerification: (email: string, choice?: LanguageSelection | null) => Promise<void>
   verified: (id: string, email: string) => Promise<void>
-  providerStarted: (callbackURL: string, choice?: LanguageSelection | null) => void
-  providerReturned: (params: URLSearchParams, id: string) => void
+  providerStarted: (attempt: string, choice?: LanguageSelection | null) => void
+  providerReturned: (id: string, attempt: string) => void
+  redirecting: (token: string, source?: ConnectionSignIn) => Promise<void>
+  resumed: (id: string, token: string) => Promise<void>
 }
 
 const inert: SignIn = {
@@ -19,6 +22,8 @@ const inert: SignIn = {
   async verified() {},
   providerStarted() {},
   providerReturned() {},
+  async redirecting() {},
+  async resumed() {},
 }
 
 export const Account = createContext<{

@@ -743,19 +743,13 @@ try {
       window.__smokeRouteStore = window.PLANNER
     })
     await recoveryPage.locator('[data-settings-nav]').click()
-    await recoveryPage
-      .getByRole('alert')
-      .filter({ hasText: 'This view could not be loaded' })
-      .waitFor()
-    if (!(await recoveryPage.getByRole('button', { name: 'Reload', exact: true }).isDisabled()))
+    const recovery = recoveryPage.locator('[data-view-recovery][role="alert"]')
+    await recovery.waitFor()
+    if (!(await recovery.locator('[data-view-reload]').isDisabled()))
       await fail('Failed view offered reload while a draft/save blocker was active')
     await recoveryPage.evaluate(() => window.__smokeRouteRelease())
-    await recoveryPage.waitForFunction(() =>
-      Array.from(document.querySelectorAll('button')).some(
-        (button) => button.textContent.trim() === 'Reload' && !button.disabled,
-      ),
-    )
-    await recoveryPage.getByRole('button', { name: 'Back to workspace', exact: true }).click()
+    await recovery.locator('[data-view-reload]:enabled').waitFor()
+    await recovery.locator('[data-view-back]').click()
     await recoveryPage.locator('[data-filter-focus]').waitFor()
     if (!(await recoveryPage.evaluate(() => window.PLANNER === window.__smokeRouteStore)))
       await fail('Failed view replaced the running planner store')
@@ -1308,10 +1302,8 @@ try {
   await pageA.locator('.mobile-task-list [data-card]').first().waitFor({ state: 'visible' })
   await checkPhoneTaskSections()
   await noPhonePageSearch('My tasks')
-  const filterLabelWithDesktopQuery = await pageA
-    .locator('.mobile-task-tools')
-    .getByRole('button', { name: /^Filters(?:, \d+)?$/ })
-    .textContent()
+  const phoneFiltersButton = pageA.locator(`${PHONE_LIST} [data-mobile-task-filters]`)
+  const filterLabelWithDesktopQuery = await phoneFiltersButton.textContent()
   // Resizing back restores the desktop query. Clear it there, then prove its
   // presence had no effect on either phone tasks or the active-filter count.
   await pageA.setViewportSize(originalViewport)
@@ -1325,12 +1317,7 @@ try {
   await boardMounted(pageA)
   await pageA.setViewportSize({ width: 390, height: 844 })
   await pageA.locator('.mobile-task-list [data-card]').first().waitFor({ state: 'visible' })
-  if (
-    (await pageA
-      .locator('.mobile-task-tools')
-      .getByRole('button', { name: /^Filters(?:, \d+)?$/ })
-      .textContent()) !== filterLabelWithDesktopQuery
-  )
+  if ((await phoneFiltersButton.textContent()) !== filterLabelWithDesktopQuery)
     await fail('A desktop-only text query contributes to the phone active-filter badge')
   log(
     'A: desktop task query is ignored on phone, retained on resize, and cleared after verification',
@@ -1432,8 +1419,7 @@ try {
   await checkNoSearchHistoryStep()
   log('A: phone Search Close/native Back and task/project results consume one history layer')
 
-  const phoneTools = pageA.locator('.mobile-task-tools')
-  await phoneTools.getByRole('button', { name: /^Filters(?:, \d+)?$/ }).click()
+  await phoneFiltersButton.click()
   const phoneFilters = pageA.locator('.mobile-filter-page')
   await phoneFilters.waitFor({ state: 'visible' })
   await noPhonePageSearch('task filters')
@@ -1441,7 +1427,7 @@ try {
   await phoneFilters.waitFor({ state: 'detached' })
   if (pageA.url() !== myTasksURL)
     await fail(`Native Back from phone filters left My tasks: ${pageA.url()}`)
-  if (await pageA.getByRole('button', { name: 'New task', exact: true }).count())
+  if (await pageA.locator('[data-mobile-new-task]').count())
     await fail('Phone My tasks offers New task, which names no sub-project')
 
   await phoneNavigation.locator('[data-inbox-nav]').click()
@@ -1489,14 +1475,10 @@ try {
   if ((await directorySearch.count()) !== 1) await fail('Phone Projects has no search')
   if (await directorySearch.evaluate((field) => field === document.activeElement))
     await fail('Phone Projects gives its search focus as it opens')
-  await pageA
-    .locator('.mobile-project-card')
-    .first()
-    .getByRole('button', { name: / actions$/ })
-    .click()
+  await pageA.locator('.mobile-project-card').first().locator('[data-directory-menu]').click()
   // Archived tasks is a Settings page, and search is how a phone finds an
   // old task there too (it replaced the full-screen Archive)
-  await pageA.getByRole('button', { name: 'Archived tasks', exact: true }).click()
+  await pageA.locator('[data-directory-archived-tasks]').click()
   await pageA
     .locator('[data-settings-page="projects-archived-tasks"] [data-archived-tasks]')
     .waitFor({ state: 'visible' })
@@ -1538,8 +1520,8 @@ try {
   await pageA.waitForURL(roadmapURL)
   const agenda = pageA.locator('.mobile-roadmap-agenda')
   await agenda.waitFor({ state: 'visible' })
-  await agenda.getByRole('button', { name: 'Task schedule', exact: true }).click()
-  await agenda.getByRole('combobox', { name: 'Show', exact: true }).selectOption('planned')
+  await agenda.locator('[data-agenda-tasks]').click()
+  await agenda.locator('[data-agenda-state]').selectOption('planned')
   await noPhonePageSearch('Roadmap agenda')
   const landscape = pageA.locator('[data-roadmap-landscape]')
   const checkLandscape = async (mode) => {
@@ -1611,23 +1593,19 @@ try {
     await agenda.waitFor({ state: 'visible' })
     if (
       pageA.url() !== roadmapURL ||
-      (await agenda
-        .getByRole('button', { name: 'Task schedule', exact: true })
-        .getAttribute('aria-pressed')) !== 'true' ||
-      (await agenda.getByRole('combobox', { name: 'Show', exact: true }).inputValue()) !== 'planned'
+      (await agenda.locator('[data-agenda-tasks]').getAttribute('aria-pressed')) !== 'true' ||
+      (await agenda.locator('[data-agenda-state]').inputValue()) !== 'planned'
     )
       await fail(
         'Closing Timeline & team changed the agenda route or Task schedule/Planned selection',
       )
     await pageA.waitForFunction(
-      () =>
-        document.querySelector('.mobile-roadmap-open-timeline > button') === document.activeElement,
+      () => document.querySelector('[data-agenda-timeline]') === document.activeElement,
       null,
       { timeout: 5000 },
     )
   }
-  const openTimeline = () =>
-    agenda.getByRole('button', { name: 'Timeline & team', exact: true }).click()
+  const openTimeline = () => agenda.locator('[data-agenda-timeline]').click()
   await openTimeline()
   await checkLandscape('rotated')
   await landscape.locator('[data-win="menu"]').click()
@@ -2072,8 +2050,8 @@ try {
     ))
   )
     await fail('Opening a project row on the Projects page revealed no sub-project rows')
-  await firstProject.getByRole('button', { name: 'Project actions', exact: true }).click()
-  await pageA.getByRole('button', { name: 'Project settings', exact: true }).click()
+  await firstProject.locator('[data-project-actions]').click()
+  await pageA.locator('[data-open-project-settings]').click()
   await pageA.waitForSelector('[data-add-project-user]', { timeout: 10000 })
   const addProjectUser = (
     (await pageA.locator('[data-add-project-user]').textContent()) || ''
@@ -2082,7 +2060,7 @@ try {
     await fail(`project Users action reads "${addProjectUser}", expected "+ Add"`)
   }
   const projectSettings = pageA.locator('.settings-content-scroll')
-  if (!(await projectSettings.getByRole('textbox', { name: 'Name', exact: true }).isVisible()))
+  if (!(await projectSettings.locator('[data-project-settings-name]').isVisible()))
     await fail('Project settings Name field is missing')
   if ((await projectSettings.getByRole('button', { name: /project icon/i }).count()) !== 0)
     await fail('Project settings still has a project icon chooser beside Name')
@@ -2176,10 +2154,10 @@ try {
   /* Opens one name list and checks that it shows the first batch the
      server answers for its kind, names only, and then its end line or Load
      more. */
-  const checkNames = async (summary, kind, mark) => {
+  const checkNames = async (kind, mark) => {
     const first = billing.lists[kind]
     if (first.state !== 'ready') await fail(`Billing's ${kind} list answered ${first.state}`)
-    await pageA.getByText(summary, { exact: true }).click()
+    await pageA.locator(`[data-billing-names-toggle="${kind}"] summary`).click()
     const list = pageA.locator(`[data-billing-names-list="${kind}"]`)
     // the list mounts as it opens, so wait for it to be there and loaded
     await pageA
@@ -2207,7 +2185,7 @@ try {
     if (end !== (first.next === null ? 'end' : 'more'))
       await fail(`Billing's ${kind} list ends with ${end} after its first batch`)
   }
-  await checkNames('Who counts toward your bill', 'billable', 'data-billable-account')
+  await checkNames('billable', 'data-billable-account')
   if (
     (await pageA.locator('[data-billing-inactive-count]').innerText()).trim() !==
     `${billing.inactive_users} inactive user${billing.inactive_users === 1 ? '' : 's'}`
@@ -2221,15 +2199,12 @@ try {
     (await ownBillingCount.innerText()).trim() !== String(billing.invited_users_with_own_billing)
   )
     await fail('Billing own-billing invitee counter is incorrect')
-  await checkNames(
-    'Who does not count toward your bill',
-    'non_billable',
-    'data-non-billable-account',
-  )
+  await checkNames('non_billable', 'data-non-billable-account')
   if (billing.plan) {
     await pageA.locator('[data-billing-usage]').waitFor({ timeout: 15000 })
-    await pageA.getByRole('button', { name: 'Refresh', exact: true }).click()
-    await pageA.getByRole('button', { name: 'Refresh', exact: true }).waitFor({ timeout: 15000 })
+    const refresh = pageA.locator('[data-billing-refresh]:enabled')
+    await refresh.click()
+    await refresh.waitFor({ timeout: 15000 })
   }
   if (await pageA.getByRole('alert').count()) await fail('Billing rendered a load or usage error')
   await pageA.screenshot({ path: `${SHOTS}/billing.png` })
@@ -2348,23 +2323,23 @@ try {
   await labelDelete.waitFor({ state: 'visible', timeout: 30000 })
   await labelDelete.click()
   const labelWindow = pageA.locator('[data-modal-shell]')
-  const windowButton = (name) =>
-    labelWindow.locator('button').filter({ hasText: new RegExp(`^${name}$`) })
-  await windowButton('Delete').waitFor({ state: 'visible', timeout: 10000 })
+  const confirmDelete = labelWindow.locator('button[data-modal-submit]')
+  const cancelDelete = labelWindow.locator('button[data-modal-cancel]')
+  await confirmDelete.waitFor({ state: 'visible', timeout: 10000 })
   const settledBackground = (el) =>
     Promise.all(el.getAnimations().map((animation) => animation.finished)).then(
       () => getComputedStyle(el).backgroundColor,
     )
   if (
-    (await windowButton('Delete').evaluate(settledBackground)) ===
-    (await windowButton('Cancel').evaluate(settledBackground))
+    (await confirmDelete.evaluate(settledBackground)) ===
+    (await cancelDelete.evaluate(settledBackground))
   ) {
     await fail('the label delete window lost its danger-color Delete')
   }
   if (!((await labelWindow.textContent()) || '').includes('including archived tasks')) {
     await fail('the label delete window does not say it reaches archived tasks')
   }
-  await windowButton('Cancel').click()
+  await cancelDelete.click()
   await labelWindow.waitFor({ state: 'detached', timeout: 10000 })
   log(
     'A: Settings labels, project creation, aligned identities, + Add, key fingerprint and the label delete window verified',
@@ -2540,7 +2515,6 @@ try {
   // moving the task into Review hands it to the reviewer with the project's
   // review time. The signed-in user reviews it, so nobody else is messaged.
   const taskWindow = pageA.locator('[data-task-scrim]')
-  const picker = (name) => taskWindow.getByRole('combobox', { name, exact: true })
   // Assignee and Reviewer open the shared owner list in a popover, which
   // reads its people from the server and searches them there. Their names
   // hold the holder too, so they are found by their field, among the field
@@ -2557,17 +2531,6 @@ try {
       .first()
       .click()
     await list.waitFor({ state: 'detached', timeout: 5000 })
-  }
-  // A menu row's accessible name repeats its glyph's label, so pick by the
-  // row's visible text instead.
-  const pickFieldOption = async (name, label) => {
-    await picker(name).click()
-    const menu = pageA.locator('[data-fieldselect-menu]')
-    await menu
-      .getByRole('option')
-      .filter({ has: pageA.getByText(label, { exact: true }) })
-      .click()
-    await menu.waitFor({ state: 'detached', timeout: 5000 })
   }
   if (
     (await ownerField('Assignee').count()) !== 1 ||
@@ -2589,7 +2552,10 @@ try {
   log('A: Reviewer picker sits directly under Assignee')
   await pickOwner('Reviewer', savedReporter.name)
   log(`A: picked ${savedReporter.name} as reviewer`)
-  await pickFieldOption('Status', 'In Review')
+  await taskWindow.locator('[data-task-field="status"][role="combobox"]').click()
+  const statusMenu = pageA.locator('[data-fieldselect-menu]')
+  await statusMenu.locator('[role="option"][data-field-option="review"]').click()
+  await statusMenu.waitFor({ state: 'detached', timeout: 5000 })
   log('A: moved the task to In Review')
   // the stored task as the task window reads it (taskWindow.task)
   const inReview = (answer) =>

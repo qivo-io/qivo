@@ -184,7 +184,7 @@
   "confirmGuestRemoval": "다시 클릭하여 게스트 제거",
   "removeGuest": "게스트를 제거합니다. 게스트는 공유받은 모든 프로젝트에 접근할 수 없게 됩니다.",
   "confirmRemoval": "다시 클릭하여 제거 확인",
-  "removeUser": "조직에서 사용자를 제거하거나 기록을 유지하려면 비활성 상태로 변경하세요",
+  "removeUser": "조직에서 사용자를 제거합니다. 기록을 그대로 유지하려면 제거하는 대신 ‘비활성’으로 변경하세요.",
   "accessLost": "{{name}} 님에게 더 이상 접근 권한이 없습니다",
   "userRemoved": "{{name}} 님을 조직에서 제거했습니다",
   "cannotRemoveSelf": "본인은 제거할 수 없습니다",

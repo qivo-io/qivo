@@ -17,7 +17,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useCurrentLocale, useText } from '@/i18n/text'
-import { BILLING_STATUS_LABELS } from '@/lib/billingDisplay'
 import { useFocusAfterRender } from '@/lib/focusWhenGone'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { FREE_PLAN_ID } from '../../../convex/lib/billingAccess'
@@ -32,7 +31,7 @@ import {
 } from '../api'
 import { NewOrganizationDialog } from '../components/InviteDialogs'
 import { OrgBilling } from '../components/OrgBilling'
-import { OrgPeople, type PeopleError } from '../components/OrgPeople'
+import { OrgPeople } from '../components/OrgPeople'
 import { useRecoveryLink } from '../recoveryLink'
 import {
   AdminEmptyState,
@@ -43,6 +42,7 @@ import {
   LinkReveal,
   Loading,
 } from '../ui'
+import { usePlanLabels } from '../usePlanLabels'
 
 /* The organization whose page is open. A just-created organization may not
    be in the list yet, and then its size is unknown. */
@@ -53,14 +53,6 @@ const customPlanPrefix = 'plan:'
 function planKey(org: OrgRow) {
   if (org.is_free) return FREE_PLAN_ID
   return org.plan ? customPlanPrefix + org.plan : null
-}
-
-function planLabel(key: string) {
-  return key === FREE_PLAN_ID ? BILLING_STATUS_LABELS.free : key.slice(customPlanPrefix.length)
-}
-
-function orgPlan(org: OrgRow) {
-  return org.is_free ? BILLING_STATUS_LABELS.free : org.plan
 }
 
 export function Orgs() {
@@ -77,6 +69,12 @@ export function Orgs() {
   const [creating, setCreating] = useState(false)
   const searchInput = useRef<HTMLInputElement>(null)
   const focusAfterRender = useFocusAfterRender()
+  const plans = [...new Set((orgs ?? []).map(planKey).filter((key) => key !== null))]
+  const labels = usePlanLabels(
+    [...plans, plan]
+      .filter((key) => key.startsWith(customPlanPrefix))
+      .map((key) => key.slice(customPlanPrefix.length)),
+  )
 
   useEffect(() => {
     let active = true
@@ -139,9 +137,15 @@ export function Orgs() {
       />
     )
 
-  const plans = [...new Set((orgs ?? []).map(planKey).filter((key) => key !== null))].sort((a, b) =>
-    planLabel(a).localeCompare(planLabel(b), locale),
-  )
+  function planLabel(key: string) {
+    return key === FREE_PLAN_ID ? labels.free : labels.paid(key.slice(customPlanPrefix.length))
+  }
+
+  function orgPlan(org: OrgRow) {
+    return org.is_free ? labels.free : org.plan && labels.paid(org.plan)
+  }
+
+  plans.sort((a, b) => planLabel(a).localeCompare(planLabel(b), locale))
   const visible = (orgs ?? [])
     .filter((org) => plan === 'all' || planKey(org) === plan)
     .filter(
@@ -247,11 +251,11 @@ export function Orgs() {
                     <TableRow>
                       <TableHead>{t('orgNameColumn')}</TableHead>
                       <TableHead>{t('plan')}</TableHead>
-                      <TableHead>{t('members')}</TableHead>
-                      <TableHead>{t('guests')}</TableHead>
+                      <TableHead data-org-column="members">{t('members')}</TableHead>
+                      <TableHead data-org-column="guests">{t('guests')}</TableHead>
                       <TableHead>{t('teams')}</TableHead>
                       <TableHead>{t('projects')}</TableHead>
-                      <TableHead>{t('tasks')}</TableHead>
+                      <TableHead data-org-column="tasks">{t('tasks')}</TableHead>
                       <TableHead>{t('data')}</TableHead>
                       <TableHead>{t('lastActivity')}</TableHead>
                     </TableRow>
@@ -318,14 +322,14 @@ function OrgDetailView({
   const [error, setError] = useState('')
   const bgInput = useRef<HTMLInputElement>(null)
   const links = useRecoveryLink(bgInput)
-  const [peopleError, setPeopleError] = useState<PeopleError>('')
+  const [peopleError, setPeopleError] = useState<Error | null>(null)
   const [bgEmail, setBgEmail] = useState('')
   const [bgBusy, setBgBusy] = useState(false)
   /* What became of the last break-glass request, shown beside its form
      whatever recovery request is newer: its failure, or the account it made
      when a newer request's link took the display. */
   const [bgOutcome, setBgOutcome] = useState<
-    { failed: string } | { made: string; shown: boolean } | null
+    { failed: Error } | { made: string; shown: boolean } | null
   >(null)
   /* Counts the reloads, so the billing card recounts seats after people
      are invited, cancelled or added for break-glass access. */
@@ -361,7 +365,7 @@ function OrgDetailView({
     const releaseUpdateBlock = beginUpdateBlock()
     setBgBusy(true)
     setError('')
-    setPeopleError('')
+    setPeopleError(null)
     setBgOutcome(null)
     const request = links.begin(bgInput.current)
     createBreakGlassLogin(org.id, bgEmail.trim())
@@ -370,7 +374,7 @@ function OrgDetailView({
         setBgEmail('')
         refresh()
       })
-      .catch((err: Error) => setBgOutcome({ failed: err.message }))
+      .catch((err: Error) => setBgOutcome({ failed: err }))
       .finally(() => {
         setBgBusy(false)
         releaseUpdateBlock()
@@ -445,7 +449,7 @@ function OrgDetailView({
             <Card className="gap-0 p-5 shadow-card">
               <div className="mb-2 text-md font-semibold">{t('emergency')}</div>
               <div className="mb-2 text-sm leading-normal text-text-2">{t('emergencyInfo')}</div>
-              <form onSubmit={createBreakGlass} className="flex flex-wrap gap-2">
+              <form data-break-glass onSubmit={createBreakGlass} className="flex flex-wrap gap-2">
                 <Input
                   ref={bgInput}
                   value={bgEmail}
@@ -461,7 +465,7 @@ function OrgDetailView({
               </form>
               {bgOutcome && 'failed' in bgOutcome && (
                 <p role="alert" className="mt-2 text-sm text-danger">
-                  {bgOutcome.failed}
+                  {bgOutcome.failed.message}
                 </p>
               )}
               {bgOutcome && 'made' in bgOutcome && !bgOutcome.shown && (

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -103,6 +104,7 @@ vi.mock('../convex', () => ({
         ORG,
         { ...ORG, id: 'o-oak', name: 'Oak', plan: 'Free', is_free: true },
         { ...ORG, id: 'o-elm', name: 'Elm', plan: 'Kostenlos' },
+        { ...ORG, id: 'o-ash', name: 'Ash', plan: 'Kostenlos (kostenpflichtiger Tarif)' },
       ]
     if (server.held.has(name))
       return new Promise((resolve, reject) => server.held.set(name, { resolve, reject }))
@@ -171,7 +173,7 @@ async function submitBreakGlass(email: string) {
   await act(async () => button(breakGlass(), 'Create').click())
 }
 
-it('keeps Free selected when a language switch gives it the same label as a custom plan', async () => {
+it('keeps Free selected and distinguishes a paid plan with its translated name', async () => {
   const url = location.href
   try {
     history.replaceState(null, '', '/admin')
@@ -183,7 +185,12 @@ it('keeps Free selected when a language switch gives it the same label as a cust
     )!
     const labels = () =>
       [...host.querySelectorAll('tbody tr')].map((row) => row.children[1].textContent)
-    expect(labels()).toEqual(['Kostenlos', 'Gratis', 'Sin plan'])
+    expect(labels()).toEqual([
+      'Kostenlos (kostenpflichtiger Tarif)',
+      'Kostenlos',
+      'Gratis',
+      'Sin plan',
+    ])
     await act(async () => {
       select.value = [...select.options].find((option) => option.text === 'Gratis')!.value
       select.dispatchEvent(new Event('change', { bubbles: true }))
@@ -194,6 +201,18 @@ it('keeps Free selected when a language switch gives it the same label as a cust
     })
     expect(labels()).toEqual(['Kostenlos'])
     expect(host.querySelector('tbody')?.textContent).toContain('Oak')
+    const paid = [...select.options].find(
+      (option) => option.text === 'Kostenlos (kostenpflichtiger Tarif)',
+    )
+    if (!paid) throw new Error('missing paid plan option')
+    expect(new Set([...select.options].map((option) => option.text)).size).toBe(select.length)
+    expect(select.selectedOptions[0].text).toBe('Kostenlos')
+    await act(async () => {
+      select.value = paid.value
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(labels()).toEqual(['Kostenlos (kostenpflichtiger Tarif)'])
+    expect(host.querySelector('tbody')?.textContent).toContain('Elm')
   } finally {
     setAppI18n(undefined)
     history.replaceState(null, '', url)
@@ -201,6 +220,33 @@ it('keeps Free selected when a language switch gives it the same label as a cust
 })
 
 describe("an organization's page", () => {
+  it('updates a refused break-glass request in place without losing the email', async () => {
+    const url = location.href
+    try {
+      history.replaceState(null, '', '/admin')
+      const i18n = await createAppI18n(['en'])
+      setAppI18n(i18n)
+      const form = breakGlass()
+      hold('adminAuth:createBreakGlass')
+      await submitBreakGlass('ada@pine.test')
+      await answer('adminAuth:createBreakGlass', (held) =>
+        held.reject(
+          new ConvexError({ code: 'conflict', reason: 'member_exists', message: 'duplicate' }),
+        ),
+      )
+      const refusal = () => form.querySelector('[role="alert"]')?.textContent
+      expect(refusal()).toBe('a member with that email already exists')
+      await act(async () => {
+        await i18n.changeLanguage('de')
+      })
+      expect(refusal()).toBe('Es gibt bereits ein Mitglied mit dieser E-Mail-Adresse.')
+      expect(form.querySelector('input')?.value).toBe('ada@pine.test')
+    } finally {
+      setAppI18n(undefined)
+      history.replaceState(null, '', url)
+    }
+  })
+
   it('sends the displayed invitation when cancelling and shows a refusal', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     try {

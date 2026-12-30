@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, expect, it, vi } from 'vitest'
 import { setAppI18n } from './active'
+import { createAppI18n } from './index'
 import { currentLocale, messages, useCurrentLocale, useText } from './text'
 
 afterEach(() => {
@@ -83,4 +84,34 @@ it('formats counts and picks plurals at call time without exposing missing IDs',
   expect(t('sampleDate', { date: 'Mai', count: 1 })).toBe('Mai: 1 Stunde')
   expect(t('sampleDate', { date: 'Mai', count: 1234.56789 })).toBe('Mai: 1.234,56789 Stunden')
   expect(t('audit')).toBe('')
+})
+
+it('formats remaining hours with the language’s plural forms and decimal separator', async () => {
+  const t = messages('overview')
+  const hours = () => [0, 1, 3, 1.5].map((count) => t('remainingHours', { count }))
+  setAppI18n(await createAppI18n(['sv']))
+  expect(hours()).toEqual(['0 timmar kvar', '1 timme kvar', '3 timmar kvar', '1,5 timmar kvar'])
+  setAppI18n(await createAppI18n(['nb']))
+  expect(hours()).toEqual(['0 timer igjen', '1 time igjen', '3 timer igjen', '1,5 timer igjen'])
+  setAppI18n(await createAppI18n(['fr']))
+  expect(hours()).toEqual([
+    '0 heure restante',
+    '1 heure restante',
+    '3 heures restantes',
+    '1,5 heure restante',
+  ])
+  setAppI18n(await createAppI18n(['en']))
+  expect(hours()).toEqual(['0 hours left', '1 hour left', '3 hours left', '1.5 hours left'])
+})
+
+it('uses the singular for one hour of weekly load with or without a capacity', () => {
+  const t = messages('overview')
+  expect(t('weekHours', { count: 1 })).toBe('1 hour this week')
+  expect(t('weekShare', { count: 1, percent: '5%' })).toBe('5% of their week, 1 hour')
+})
+
+it('labels a single new member on the Admin dashboard', () => {
+  const t = messages('adminShell')
+  expect(t('newMembers', { count: 1 })).toBe('1 new member')
+  expect(t('newMembers', { count: 2 })).toBe('2 new members')
 })

@@ -27,6 +27,7 @@ export function toastLook(tone: ToastTone = 'success') {
 export type Toast = {
   id: number
   text: string
+  getText?: () => string
   tone?: ToastTone
   sticky?: boolean
   key?: string
@@ -69,10 +70,10 @@ export const TOASTS_SHOWN = 3
     and notices first, then combine errors, oldest first. */
 export function withToast(list: readonly Toast[], toast: Toast): Toast[] {
   const at = toast.key === undefined ? -1 : list.findIndex((t) => t.key === toast.key)
-  if (at >= 0)
-    return list.map((t, i) =>
-      i === at ? { ...t, text: toast.text, tone: toast.tone, onDismiss: toast.onDismiss } : t,
-    )
+  if (at >= 0) {
+    const { text, getText, tone, onDismiss } = toast
+    return list.map((t, i) => (i === at ? { ...t, text, getText, tone, onDismiss } : t))
+  }
   const stuck = list.filter(separate)
   const passing = list.filter((t) => !separate(t))
   const room = Math.max(0, TOASTS_SHOWN - 1 - stuck.length)

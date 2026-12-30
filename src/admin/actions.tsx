@@ -37,7 +37,7 @@ export function UserActions({
   ownLogin: boolean
   beginLink: BeginRecoveryLink
   onChanged: () => void
-  onError: (message: string) => void
+  onError: (error: Error | null) => void
 }) {
   const t = useText('adminShell')
   const banLabel = t(banned ? 'unban' : 'ban')
@@ -54,9 +54,9 @@ export function UserActions({
   const run = (label: string, fn: () => Promise<void>) => {
     const releaseUpdateBlock = beginUpdateBlock()
     setBusy(label)
-    onError('')
+    onError(null)
     fn()
-      .catch((e: Error) => onError(e.message))
+      .catch(onError)
       .finally(() => {
         setBusy('')
         releaseUpdateBlock()
@@ -90,6 +90,7 @@ export function UserActions({
       )}
       {email && hasLogin && (
         <Button
+          data-user-action="recovery"
           type="button"
           size="sm"
           className="px-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
@@ -116,6 +117,7 @@ export function UserActions({
       )}
       {email && hasLogin && !ownLogin && (
         <Button
+          data-user-action={banned ? 'unban' : 'ban'}
           type="button"
           size="sm"
           variant="default"

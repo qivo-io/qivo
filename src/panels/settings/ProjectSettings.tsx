@@ -40,6 +40,7 @@ import { pasteIntoEmail } from '../../lib/contactPaste'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { limitSentence, sentence } from '../../lib/fieldLimits'
 import { focusAround } from '../../lib/focusWhenGone'
+import { isSubmitEnter } from '../../lib/isSubmitEnter'
 import { useUnsaved } from '../../lib/leaveGuard'
 import { useLoadMore } from '../../lib/loadMore'
 import { listEnd } from '../../lib/pagedList'
@@ -395,6 +396,7 @@ function ProjectSettingsFields({
       <SettingsSection title={isMeta ? t('project') : t('subProject')}>
         <TextField
           label={t('name')}
+          probe="data-project-settings-name"
           record={project.id}
           value={project.name}
           limit={LIMITS.projectName}
@@ -846,7 +848,7 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
           aria-label={t('inviteEmail')}
           type="email"
           onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
+            if (isSubmitEnter(e)) e.currentTarget.blur()
           }}
           className="h-control w-full bg-surface-1 px-2.5 text-base font-sans [flex:1]"
         />

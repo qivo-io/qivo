@@ -10,7 +10,7 @@
   "low": "낮음",
   "historyExpired": "로드맵의 실행 취소 기록이 만료되었습니다. 다른 화면으로 이동했다가 로드맵으로 돌아오면 새 기록이 시작됩니다.",
   "editingPaused": "Qivo에서 최신 변경 사항을 불러올 때까지 편집이 일시 중지됩니다.",
-  "noAccess": "이 작업 공간에 더 이상 접근할 수 없습니다.",
+  "noAccess": "이 워크스페이스에 더 이상 접근할 수 없습니다.",
   "signedOut": "로그아웃되었습니다. Qivo를 새로고침한 후 다시 로그인하세요.",
   "forbidden": "이 작업을 수행할 권한이 없습니다.",
   "saveFailed": "저장하지 못했습니다.",
@@ -202,7 +202,7 @@
   "noteRoadmapChange": "로드맵 변경",
   "noteFavoriteChange": "즐겨찾기 변경",
   "billingRequired": "이 조직은 읽기 전용입니다. 조직 관리자가 결제에서 구독을 신청하거나 결제 정보를 업데이트할 수 있습니다.",
-  "demoFeature": "이 기능을 사용하려면 일반 작업 공간가 필요합니다.",
+  "demoFeature": "이 기능을 사용하려면 일반 워크스페이스가 필요합니다.",
   "demoPreparing": "아직 데모를 준비하고 있습니다.",
   "demoConflict": "이 데모는 이미 존재합니다.",
   "demoExpired": "데모가 만료되었습니다."

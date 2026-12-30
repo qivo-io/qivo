@@ -72,6 +72,7 @@ import { cn } from '@/lib/utils'
 import { LIMITS, trimMarkdown } from '../../convex/lib/limits'
 import { messages, useText } from '../i18n/text'
 import { compressImage } from '../lib/images'
+import { isSubmitEnter } from '../lib/isSubmitEnter'
 import { useUnsaved, useUnsentScope } from '../lib/leaveGuard'
 import { autoLinkAt, MAX_PARSE, parseInline, parseMd, sanitizeHref } from '../lib/md'
 import { astToMd } from '../lib/mdSerialize'
@@ -1835,6 +1836,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             type="button"
             variant="ghost"
             className="h-control-sm [font-size:var(--fs-sm)]"
+            data-editor-discard
             title={t('discardShortcut')}
             disabled={sending && !uploading}
             onClick={() => {
@@ -1929,7 +1931,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   placeholder="https://…"
                   defaultValue={linkPop.href ?? ''}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
+                    if (isSubmitEnter(e)) {
                       e.preventDefault()
                       applyLink()
                     }
@@ -1941,7 +1943,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                     ref={linkTextRef}
                     placeholder={t('linkText')}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (isSubmitEnter(e)) {
                         e.preventDefault()
                         applyLink()
                       }

@@ -46,6 +46,7 @@ import { Icon, Popover } from '../../components/qivo'
 import { FieldHint, PageTitle, SettingsGroup, SettingsSection } from '../../components/settingsPage'
 import { limitSentence, overLimit } from '../../lib/fieldLimits'
 import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
+import { isSubmitEnter } from '../../lib/isSubmitEnter'
 import { LABEL_COLORS } from '../../lib/labelColors'
 import { useUnsaved } from '../../lib/leaveGuard'
 import { useLiveView } from '../../lib/liveView'
@@ -260,7 +261,7 @@ function LabelRow({
             onChange={(e) => draft.edit(e.target.value)}
             onBlur={commit}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur()
+              if (isSubmitEnter(e)) e.currentTarget.blur()
               if (e.key === 'Escape') {
                 // rendered before the blur, whose save then finds nothing typed
                 flushSync(draft.discard)
@@ -758,10 +759,11 @@ export function OrgLabelsPage() {
               <LimitedInput
                 limit={LIMITS.labelName}
                 value={newLabel}
+                data-new-label-name
                 onChange={(e) => setNewLabel(e.target.value)}
                 placeholder={t('newLabelName')}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') addLabel()
+                  if (isSubmitEnter(e)) addLabel()
                 }}
                 wrapperClassName="[flex:1]"
                 className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"

@@ -36,6 +36,7 @@ import { FREE_PLAN_ID } from '../../../convex/lib/billingAccess'
 import type { BillingPlan } from '../../../convex/lib/billingTypes'
 import { LIMITS } from '../../../convex/lib/limits'
 import { runAction, sendMutation } from '../convex'
+import { usePlanLabels } from '../usePlanLabels'
 
 type Translate = ReturnType<typeof useText<'adminOps'>>
 type BillingMessage =
@@ -184,9 +185,10 @@ export function OrgBilling({
       ? !plan.archived && !!plan.polar_product_id
       : !plan.archived || plan.id === summary?.plan?.id,
   )
+  const labels = usePlanLabels(available.map((plan) => plan.name))
   const canAssign = summary?.can_assign_plan && (!free || available.length > 0)
   const selected = assigningFree
-    ? { id: FREE_PLAN_ID, name: BILLING_STATUS_LABELS.free }
+    ? { id: FREE_PLAN_ID, name: labels.free }
     : available.find((plan) => plan.id === planId)
   const canSubmit =
     !busy && canAssign && !!selected && !(summary?.plan_assigned && planId === summary.plan?.id)
@@ -244,7 +246,9 @@ export function OrgBilling({
       )}
       {message && (
         <p role="status" className="mb-3 text-sm text-text-2">
-          {message.key === 'freeEnded' ? t(message.key, { name: message.name }) : t(message.key)}
+          {message.key === 'freeEnded'
+            ? t(message.key, { name: labels.paid(message.name) })
+            : t(message.key)}
         </p>
       )}
       {!summary && !error && (
@@ -259,10 +263,10 @@ export function OrgBilling({
               {!summary.plan
                 ? t('noPlan')
                 : free
-                  ? BILLING_STATUS_LABELS.free
+                  ? labels.free
                   : !summary.plan_assigned
-                    ? t('unassignedDefault', { name: summary.plan.name })
-                    : summary.plan.name}
+                    ? t('unassignedDefault', { name: labels.paid(summary.plan.name) })
+                    : labels.paid(summary.plan.name)}
             </p>
             {free && <FieldHint>{FREE_PLAN_TERMS()}</FieldHint>}
             {!free && summary.plan && (
@@ -337,19 +341,20 @@ export function OrgBilling({
           >
             <div className="flex flex-wrap items-center gap-2">
               <NativeSelect
+                data-org-billing-plan
                 aria-label={t('orgPlan')}
                 value={planId}
                 disabled={busy || !canAssign}
                 onChange={(event) => setPlanId(event.target.value)}
-                className="min-w-0 max-w-full flex-1 bg-surface-1"
+                className="min-w-0 max-w-full flex-auto bg-surface-1"
               >
                 <option value="">{t('choosePlan')}</option>
                 {available.map((plan) => (
                   <option key={plan.id} value={plan.id}>
-                    {plan.name}
+                    {labels.paid(plan.name)}
                   </option>
                 ))}
-                <option value={FREE_PLAN_ID}>{BILLING_STATUS_LABELS.free}</option>
+                <option value={FREE_PLAN_ID}>{labels.free}</option>
               </NativeSelect>
               <AlertDialog
                 open={!!assignment}
@@ -385,11 +390,11 @@ export function OrgBilling({
                           ? t('endFreeQuestion', { name: question.orgName })
                           : question.plan.id === FREE_PLAN_ID
                             ? t('assignFreeQuestion')
-                            : t('assignQuestion')}
+                            : t('assignQuestion', { name: labels.paid(question.plan.name) })}
                       </AlertDialogTitle>
                       <AlertDialogDescription>
                         {question.endFree
-                          ? t('endFreeExplanation', { name: question.plan.name })
+                          ? t('endFreeExplanation', { name: labels.paid(question.plan.name) })
                           : question.plan.id === FREE_PLAN_ID
                             ? FREE_PLAN_TERMS()
                             : t('assignExplanation')}

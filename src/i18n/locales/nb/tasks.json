@@ -48,7 +48,6 @@
   "edited": "Redigert {{time}}",
   "editedBy": "Redigert {{time}} av {{editor}}",
   "commentsEarlierLoading": "Laster inn eldre kommentarer…",
-  "activityOnTask": "{{verb}} denne oppgaven",
   "activityEarlierLoading": "Laster inn tidligere aktivitet…",
   "commentsEarlierFailed": "Kunne ikke laste inn eldre kommentarer.",
   "activityEarlierFailed": "Kunne ikke laste inn tidligere aktivitet.",

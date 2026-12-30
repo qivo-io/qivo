@@ -49,17 +49,50 @@ async function signIn(page, email, password) {
   await signInBrowser(page, { email, password })
 }
 
+async function expectedText(page, id, english, values) {
+  return page.evaluate(
+    async ({ id, english, values }) => {
+      if (document.documentElement.lang === 'en') return english
+      const { messages } = await import('/src/i18n/text.ts')
+      const [group, key] = id.split(':')
+      const text = messages(group)(key, values)
+      if (!text) throw new Error(`Missing translation for ${id}`)
+      return text
+    },
+    { id, english, values },
+  )
+}
+
+async function expectName(target, role, id, english) {
+  const page = target.page()
+  const name = await expectedText(page, id, english)
+  ok(
+    (await target.and(page.getByRole(role, { name, exact: true })).count()) === 1,
+    `operator: ${english} has the expected ${role} role and accessible name`,
+  )
+}
+
+async function waitForDashboard(page) {
+  const heading = page.locator('[data-admin-dashboard] h1')
+  await heading.waitFor({ timeout: 20000 })
+  await expectName(heading, 'heading', 'adminShell:dashboard', 'Dashboard')
+}
+
 async function expectBillingPlans(page) {
   await page.getByRole('navigation').locator('[data-admin-nav="billing"]').click()
   const panel = page.locator('[data-billing-plans]')
-  await panel.getByRole('heading', { name: 'Billing plans', exact: true }).waitFor()
+  const heading = panel.getByRole('heading', { level: 1 })
+  await heading.waitFor()
+  await expectName(heading, 'heading', 'adminOps:billingPlans', 'Billing plans')
   const catalogue = await page.evaluate(async () => {
     const { api } = await import('/convex/_generated/api.js')
     const { convex } = await import('/src/lib/convex.ts')
     return convex.query(api.adminBilling.listPlans, {})
   })
-  if (catalogue.plans.length === 0)
-    await panel.getByText('No billing plans yet.', { exact: true }).waitFor()
+  if (catalogue.plans.length === 0) {
+    const empty = await expectedText(page, 'adminOps:noPlans', 'No billing plans yet.')
+    await panel.getByText(empty, { exact: true }).waitFor()
+  }
   for (const plan of catalogue.plans) {
     const row = panel.locator(`[data-billing-plan="${plan.id}"]`)
     await row.waitFor()
@@ -67,15 +100,18 @@ async function expectBillingPlans(page) {
       (await row.locator('legend').first().innerText()) === plan.name,
       'operator: billing catalogue preserves each named plan',
     )
-    if (plan.id === catalogue.default_plan_id)
+    if (plan.id === catalogue.default_plan_id) {
+      const label = await expectedText(page, 'adminOps:defaultPlan', 'Default for new customers')
       ok(
-        (await row.getByText('Default for new customers', { exact: true }).count()) === 1,
+        (await row.getByText(label, { exact: true }).count()) === 1,
         'operator: billing catalogue identifies the new-customer default',
       )
+    }
   }
   const create = panel.locator('[data-create-billing-plan]')
   ok(await create.isDisabled(), 'operator: an unnamed billing plan cannot be created')
-  const name = panel.getByRole('textbox', { name: 'Plan name', exact: true })
+  const name = panel.locator('input[data-billing-plan-name]')
+  await expectName(name, 'textbox', 'adminOps:planName', 'Plan name')
   await name.fill('Smoke plan (not saved)')
   ok(await create.isEnabled(), 'operator: valid draft plan form enables creation')
   await name.fill('')
@@ -87,7 +123,9 @@ async function expectBillingPlans(page) {
 
 async function expectOrgBilling(page) {
   const panel = page.locator('[data-org-billing]')
-  await panel.getByText('Current count', { exact: true }).waitFor({ timeout: 15000 })
+  const plan = panel.locator('select[data-org-billing-plan]')
+  await plan.waitFor({ timeout: 15000 })
+  await expectName(plan, 'combobox', 'adminOps:orgPlan', 'Organization billing plan')
   const summary = await page.evaluate(async (orgName) => {
     const { api } = await import('/convex/_generated/api.js')
     const { convex } = await import('/src/lib/convex.ts')
@@ -97,13 +135,20 @@ async function expectOrgBilling(page) {
     if (!org) throw new Error('The billing fixture is missing')
     return convex.query(api.adminBilling.orgBilling, { org_id: org.id })
   }, demo.orgName)
+  const billable = await expectedText(
+    page,
+    'adminOps:billableUsers',
+    `${summary.billable_users} billable users`,
+    { count: summary.billable_users },
+  )
+  const next = await expectedText(
+    page,
+    'adminOps:invoiceUsers',
+    `${summary.next_seats} users on the next invoice`,
+    { count: summary.next_seats },
+  )
   ok(
-    (await panel
-      .getByText(
-        `${summary.billable_users} billable users · ${summary.next_seats} users on the next invoice`,
-        { exact: true },
-      )
-      .count()) === 1,
+    (await panel.getByText(`${billable} · ${next}`, { exact: true }).count()) === 1,
     'operator: organization billing count agrees with the backend',
   )
   ok(
@@ -112,9 +157,7 @@ async function expectOrgBilling(page) {
     'operator: six-month free grant availability follows subscription and checkout state',
   )
   ok(
-    (await panel
-      .getByRole('combobox', { name: 'Organization billing plan', exact: true })
-      .isEnabled()) === summary.can_assign_plan,
+    (await plan.isEnabled()) === summary.can_assign_plan,
     'operator: plan assignment respects an existing subscription or checkout',
   )
   ok(
@@ -145,9 +188,12 @@ async function backgroundAssignments(page) {
 async function openDemoMetrics(page) {
   await page.getByRole('navigation').locator('[data-admin-nav="demos"]').click()
   const panel = page.locator('[data-demo-metrics]')
-  await panel.getByRole('heading', { name: 'Demos', exact: true }).waitFor()
-  // Refreshing… remains the button label until the query has settled.
-  await panel.getByRole('button', { name: 'Refresh', exact: true }).waitFor({ timeout: 15000 })
+  const heading = panel.getByRole('heading', { level: 1 })
+  await heading.waitFor()
+  await expectName(heading, 'heading', 'adminOps:demos', 'Demos')
+  const refresh = panel.locator('button[data-admin-refresh]:enabled')
+  await refresh.waitFor({ timeout: 15000 })
+  await expectName(refresh, 'button', 'adminShell:refresh', 'Refresh')
   if (await panel.getByRole('alert').count())
     throw new Error('The Demos panel could not load its reporting state.')
   return panel
@@ -155,20 +201,32 @@ async function openDemoMetrics(page) {
 
 async function expectDemoMetrics(page) {
   const panel = await openDemoMetrics(page)
-  const disconnected = panel.getByRole('heading', {
-    name: 'Demo reporting is not connected yet',
-    exact: true,
-  })
+  const disconnected = panel.locator('[data-demo-disconnected]')
   if (await disconnected.count()) {
+    await expectName(
+      disconnected.getByRole('heading'),
+      'heading',
+      'adminOps:demoDisconnected',
+      'Demo reporting is not connected yet',
+    )
+    const connect = await expectedText(
+      page,
+      'adminOps:connectDemoReporting',
+      'Connect demo reporting',
+    )
+    const waiting = await expectedText(
+      page,
+      'adminOps:waitingForDemoReport',
+      'Waiting for the first demo usage report',
+    )
     ok(
-      (await panel
-        .getByText(/Connect demo reporting|Waiting for the first demo usage report/)
-        .count()) === 1 &&
+      (await disconnected.getByText(connect).or(disconnected.getByText(waiting)).count()) === 1 &&
         (await panel.locator('#demo-chart-period, [data-demo-cost-total]').count()) === 0,
       'operator: Demos explains disconnected or waiting reporting without fabricated usage or costs',
     )
-    await panel.getByRole('button', { name: 'Refresh', exact: true }).click()
-    await panel.getByRole('button', { name: 'Refresh', exact: true }).waitFor({ timeout: 15000 })
+    const refresh = panel.locator('button[data-admin-refresh]:enabled')
+    await refresh.click()
+    await refresh.waitFor({ timeout: 15000 })
     ok(
       (await panel.getByRole('alert').count()) === 0,
       'operator: refreshing the Demos connection state succeeds',
@@ -177,17 +235,30 @@ async function expectDemoMetrics(page) {
     return
   }
 
-  await panel.getByRole('heading', { name: 'Demo workspaces created', exact: true }).waitFor()
+  const creationCard = panel.locator('[data-demo-creation-chart]')
+  await creationCard.getByRole('heading').waitFor()
+  await expectName(
+    creationCard.getByRole('heading'),
+    'heading',
+    'adminOps:workspacesCreated',
+    'Demo workspaces created',
+  )
+  const total = await expectedText(page, 'adminOps:totalRecorded', 'Total recorded')
+  const utc = await expectedText(page, 'adminOps:updated', 'All reporting periods use UTC', {
+    time: '@time@',
+  })
   ok(
-    (await panel.getByRole('heading', { name: 'Total recorded', exact: true }).count()) === 1 &&
+    (await panel.getByRole('heading', { name: total, exact: true }).count()) === 1 &&
       (await panel
         .getByRole('heading', { name: 'This year compared with last year', exact: true })
         .count()) === 0 &&
-      (await panel.getByText(/All reporting periods use UTC/).count()) === 1,
+      (await panel.getByText(utc.split('@time@').at(-1)).count()) === 1,
     'operator: Demos shows recorded totals and UTC periods without the old yearly text card',
   )
   const selector = panel.locator('#demo-chart-period')
-  const creationChart = panel.getByRole('group', { name: 'Demo workspaces created', exact: true })
+  const creationChart = creationCard.locator('svg[role="group"]')
+  await expectName(creationChart, 'group', 'adminOps:workspacesCreated', 'Demo workspaces created')
+  const comparison = await expectedText(page, 'adminOps:previousPeriod', 'Previous period')
   for (const [period, expected] of [
     ['7d', 7],
     ['30d', 30],
@@ -196,9 +267,8 @@ async function expectDemoMetrics(page) {
     await selector.selectOption(period)
     await page.waitForFunction(
       (expected) =>
-        document
-          .querySelector('svg[aria-label="Demo workspaces created"]')
-          ?.querySelectorAll('[role="button"]').length === expected,
+        document.querySelectorAll('[data-demo-creation-chart] svg [role="button"]').length ===
+        expected,
       expected,
     )
     ok(
@@ -207,9 +277,9 @@ async function expectDemoMetrics(page) {
     )
     ok(
       (await panel.locator('[data-demo-comparison-legend]').count()) === 1 &&
-        (await creationChart.getByRole('button').first().getAttribute('aria-label')).includes(
-          'Previous',
-        ),
+        (await creationChart.getByRole('button').first().getAttribute('aria-label'))
+          .toLowerCase()
+          .includes(comparison.toLowerCase()),
       `operator: Demos ${period} graph includes previous-period information and a color legend`,
     )
   }
@@ -225,29 +295,28 @@ async function expectDemoMetrics(page) {
     await points.last().evaluate((point) => document.activeElement === point),
     'operator: Demos chart supports jumping to the latest date',
   )
-  const creationCard = panel.locator('[data-slot="card"]').filter({
-    has: page.getByRole('heading', { name: 'Demo workspaces created', exact: true }),
-  })
   await creationCard.locator('summary').click()
   ok(
     (await creationCard.locator('tbody tr').count()) === 12 &&
-      (await creationCard
-        .getByRole('columnheader', { name: 'Previous period', exact: true })
-        .count()) === 1,
+      (await creationCard.getByRole('columnheader', { name: comparison, exact: true }).count()) ===
+        1,
     'operator: Demos chart has an equivalent data table with previous-period comparison',
   )
+  const browser = await expectedText(page, 'adminOps:browser', 'Browser')
+  const system = await expectedText(page, 'adminOps:operatingSystem', 'Operating system')
+  const storage = await expectedText(page, 'adminOps:averageStorage', 'Daily average demo storage')
   ok(
-    (await panel.getByRole('heading', { name: /^(Browser|Operating system)$/ }).count()) === 2 &&
+    (await panel.getByRole('heading', { name: browser, exact: true }).count()) === 1 &&
+      (await panel.getByRole('heading', { name: system, exact: true }).count()) === 1 &&
       (await panel.getByRole('heading', { name: 'Country', exact: true }).count()) === 0 &&
-      (await panel
-        .getByRole('group', { name: 'Daily average demo storage', exact: true })
-        .count()) === 1,
+      (await panel.getByRole('group', { name: storage, exact: true }).count()) === 1,
     'operator: Demos includes visitor breakdowns and a storage history chart',
   )
 
   const costKey = 'qivo:admin:demo-cost-estimate:v1'
   const previousPrices = await page.evaluate((key) => localStorage.getItem(key), costKey)
   const prices = { currency: 'NOK', databasePrice: '0.5', filePrice: '0.1', otherMonthly: '12' }
+  const unavailable = await expectedText(page, 'adminOps:unavailable', 'Unavailable')
   try {
     ok(
       (await panel.locator('#demo-currency').inputValue()) === 'USD' &&
@@ -258,26 +327,26 @@ async function expectDemoMetrics(page) {
     await panel.locator('#demo-databasePrice').fill('')
     await panel.locator('#demo-filePrice').fill('')
     ok(
-      (await panel.locator('[data-demo-cost-total]').innerText()) === 'Unavailable',
+      (await panel.locator('[data-demo-cost-total]').innerText()) === unavailable,
       'operator: Demos does not invent a cost when storage prices are missing',
     )
     for (const [field, value] of Object.entries(prices))
       await panel.locator(`#demo-${field}`).fill(value)
-    const hasSamples = (await panel.getByText(/^Basis: 0 samples /).count()) === 0
+    const samples = panel.locator('[data-demo-samples]')
+    const hasSamples = Number(await samples.getAttribute('data-demo-samples')) > 0
     ok(
-      ((await panel.locator('[data-demo-cost-total]').innerText()) !== 'Unavailable') ===
-        hasSamples,
+      ((await panel.locator('[data-demo-cost-total]').innerText()) !== unavailable) === hasSamples,
       'operator: Demos calculates the entered cost only when this month has storage samples',
     )
     await panel.locator('#demo-databasePrice').fill('-1')
     ok(
       (await panel.locator('#demo-databasePrice').getAttribute('aria-invalid')) === 'true' &&
-        (await panel.locator('[data-demo-cost-total]').innerText()) === 'Unavailable',
+        (await panel.locator('[data-demo-cost-total]').innerText()) === unavailable,
       'operator: Demos rejects negative prices instead of showing a misleading estimate',
     )
     await panel.locator('#demo-databasePrice').fill(prices.databasePrice)
     await page.reload({ waitUntil: 'domcontentloaded' })
-    await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor({ timeout: 20000 })
+    await waitForDashboard(page)
     const reopened = await openDemoMetrics(page)
     for (const [field, value] of Object.entries(prices))
       ok(
@@ -302,16 +371,35 @@ async function expectDemoMetrics(page) {
 async function expectImageFileInfo(page, scope, image, label) {
   const expected = await page.evaluate(async (image) => {
     const { fmtBytes } = await import('/src/admin/api.ts')
-    const original = `Original: ${image.width} × ${image.height}, ${fmtBytes(image.byte_size)}`
+    const { messages } = await import('/src/i18n/text.ts')
+    const locale = document.documentElement.lang
+    const t = messages('adminBackgrounds')
+    const details = (key, width, height, size) =>
+      t(key, {
+        width: width.toLocaleString(locale),
+        height: height.toLocaleString(locale),
+        size: fmtBytes(size),
+      })
+    const original =
+      locale === 'en'
+        ? `Original: ${image.width} × ${image.height}, ${fmtBytes(image.byte_size)}`
+        : details('originalDetails', image.width, image.height, image.byte_size)
     if (!image.preview_url || !image.preview_byte_size)
-      return { original, preview: 'Preview unavailable', previewSize: null }
+      return {
+        original,
+        preview: locale === 'en' ? 'Preview unavailable' : t('previewUnavailable'),
+        previewSize: null,
+      }
     const preview = new Image()
     preview.src = image.preview_url
     await preview.decode()
     const blob = await (await fetch(image.preview_url)).blob()
     return {
       original,
-      preview: `Preview: ${preview.naturalWidth} × ${preview.naturalHeight}, ${fmtBytes(blob.size)}`,
+      preview:
+        locale === 'en'
+          ? `Preview: ${preview.naturalWidth} × ${preview.naturalHeight}, ${fmtBytes(blob.size)}`
+          : details('previewDetails', preview.naturalWidth, preview.naturalHeight, blob.size),
       previewSize: blob.size,
     }
   }, image)
@@ -319,14 +407,19 @@ async function expectImageFileInfo(page, scope, image, label) {
     (await scope.locator('[data-image-file-info="original"]').innerText()) === expected.original,
     `${label}: original dimensions and file size match the saved image`,
   )
-  const preview = scope.locator('[data-image-file-info="preview"]')
+  const preview = scope.locator('[data-image-file-info="preview"]:not([data-loading])')
   await preview.waitFor()
-  await preview.filter({ hasText: 'Preview: Loading details…' }).waitFor({ state: 'hidden' })
   ok(
     (await preview.innerText()) === expected.preview &&
       (expected.previewSize === null || expected.previewSize === image.preview_byte_size),
     `${label}: preview statistics match the decoded derivative and downloaded bytes`,
   )
+}
+
+async function expectImagePicker(chooser) {
+  const search = chooser.locator('[data-slot="command-input"]')
+  await search.waitFor()
+  await expectName(search, 'combobox', 'adminBackgrounds:search', 'Search approved images')
 }
 
 async function expectImagePickerLayout(page, chooser, image, label) {
@@ -450,26 +543,37 @@ async function separateSessionsForNora(appPage, adminPage) {
   }
 }
 
-/* One-shot LinkReveal: exactly one reveal, headed with whom the link resets,
-   `recipient` as "Name (address)", the one-time warning copy, and the URL
-   present exactly once in the whole document. Returns the URL. */
-async function expectReveal(page, label, recipient) {
+async function expectReveal(page, label, name, email) {
   const reveal = page.locator('[data-link-reveal]')
   await reveal.waitFor({ timeout: 20000 })
   ok((await reveal.count()) === 1, `${label}: exactly one reveal panel`)
-  const heading = await reveal
-    .getByText(`One-time recovery link for ${recipient}`, { exact: true })
-    .count()
-  ok(heading === 1, `${label}: the reveal names ${recipient}`)
-  const warning = await reveal
-    .getByText('Copy it now. It won’t be shown again.', { exact: true })
-    .count()
-  ok(warning === 1, `${label}: copy warns the link is shown only once`)
+  const recipient = `${name} (${email})`
+  const heading = await expectedText(
+    page,
+    'adminShell:recoveryFor',
+    `One-time recovery link for ${recipient}`,
+    { name, email },
+  )
+  ok(
+    (await reveal.getByText(heading, { exact: true }).count()) === 1,
+    `${label}: the reveal names ${recipient}`,
+  )
+  const warning = await expectedText(
+    page,
+    'adminShell:copyNow',
+    'Copy it now. It won’t be shown again.',
+  )
+  ok(
+    (await reveal.getByText(warning, { exact: true }).count()) === 1,
+    `${label}: copy warns the link is shown only once`,
+  )
   const url = ((await reveal.innerText()).match(/https?:\/\/\S+/) || [])[0] || ''
   ok(url.startsWith('http'), `${label}: reveal holds a URL`)
   const occurrences = (await page.content()).split(url).length - 1
   ok(occurrences === 1, `${label}: URL appears exactly once in the DOM (${occurrences})`)
-  await page.click('[data-link-reveal] >> text=Done')
+  const done = reveal.locator('button[data-link-reveal-done]')
+  await expectName(done, 'button', 'adminShell:done', 'Done')
+  await done.click()
   await reveal.waitFor({ state: 'detached', timeout: 5000 })
   return url
 }
@@ -481,10 +585,17 @@ try {
     const page = await ctx.newPage()
     await signIn(page, demo.account('leo').email, demo.account('leo').password)
     const denied = await page
-      .waitForSelector('text=No access', { timeout: 10000 })
+      .waitForSelector('#admin-denied-title', { timeout: 10000 })
       .then(() => true)
       .catch(() => false)
-    ok(denied, 'Leo: non-admin sees "No access"')
+    ok(denied, 'Leo: non-admin sees the access denial')
+    if (denied)
+      await expectName(
+        page.locator('#admin-denied-title'),
+        'heading',
+        'auth:admin.denied',
+        'No access',
+      )
     await page.screenshot({ path: `${SHOTS}/admin-00-denied.png` })
     if (denied) {
       await page.locator('section[aria-labelledby="admin-denied-title"] button').click()
@@ -534,14 +645,15 @@ try {
     ok(await appIsNora(appPage), 'isolation: denied-admin sign-out preserves the app session')
 
     await signIn(page, EMAIL, PW)
-    await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor({ timeout: 20000 })
+    await waitForDashboard(page)
     ok(true, 'operator: signed in, dashboard renders')
     ok(
       await appIsNora(appPage),
       'isolation: operator sign-in does not replace app Nora after reload',
     )
-    await page.waitForSelector('text=Activity events per week', { timeout: 10000 })
-    ok(true, 'operator: weekly activity chart present')
+    const weekly = page.locator('[data-weekly-activity]')
+    await weekly.waitFor({ timeout: 10000 })
+    await expectName(weekly, 'heading', 'adminShell:weeklyEvents', 'Activity events per week')
     await page.screenshot({ path: `${SHOTS}/admin-01-dashboard.png` })
 
     await expectDemoMetrics(page)
@@ -551,9 +663,9 @@ try {
     const northstarRow = page.locator('tbody tr', { hasText: demo.orgName })
     await northstarRow.waitFor({ timeout: 10000 })
     ok(true, 'operator: organizations table has the Northstar Labs row')
-    const tasksColumn = await page
-      .getByRole('columnheader', { name: 'Tasks', exact: true })
-      .evaluate((cell) => cell.cellIndex)
+    const taskHeader = page.locator('[data-org-column="tasks"]')
+    await expectName(taskHeader, 'columnheader', 'adminOrgs:tasks', 'Tasks')
+    const tasksColumn = await taskHeader.evaluate((cell) => cell.cellIndex)
     const tasks = parseInt(await northstarRow.locator('td').nth(tasksColumn).innerText(), 10)
     ok(
       Number.isFinite(tasks) && tasks > 0,
@@ -562,9 +674,8 @@ try {
     await page.screenshot({ path: `${SHOTS}/admin-02-orgs.png` })
 
     const representedOrganizations = await page.locator('tbody tr').evaluateAll((rows) => {
-      const labels = [...document.querySelectorAll('thead th')].map((cell) => cell.innerText.trim())
-      const memberColumn = labels.indexOf('Members')
-      const guestColumn = labels.indexOf('Guests')
+      const memberColumn = document.querySelector('[data-org-column="members"]').cellIndex
+      const guestColumn = document.querySelector('[data-org-column="guests"]').cellIndex
       return rows
         .filter(
           (row) =>
@@ -575,8 +686,13 @@ try {
         .map((row) => row.cells[0].innerText.trim())
     })
     await northstarRow.click()
-    await page.waitForSelector('text=Break-glass access', { timeout: 10000 })
-    ok(true, 'operator: org detail shows break-glass card')
+    const breakGlass = page.locator('form[data-break-glass]')
+    await breakGlass.waitFor({ timeout: 10000 })
+    const emergency = await expectedText(page, 'adminOrgs:emergency', 'Break-glass access')
+    ok(
+      (await page.getByText(emergency, { exact: true }).count()) === 1,
+      'operator: org detail shows break-glass card',
+    )
     const memberRows = await page.locator('tbody tr').count()
     ok(memberRows > 0, `operator: org detail lists members (${memberRows})`)
     await expectOrgBilling(page)
@@ -614,32 +730,40 @@ try {
     const [noraName, noraEmail] = await noraRow
       .locator('td')
       .evaluateAll((cells) => cells.slice(0, 2).map((cell) => cell.innerText.trim()))
-    await noraRow.getByRole('button', { name: 'Recovery link' }).click()
-    await expectReveal(page, 'operator: Nora recovery link', `${noraName} (${noraEmail})`)
+    const recovery = noraRow.locator('button[data-user-action="recovery"]')
+    await expectName(recovery, 'button', 'adminShell:recoveryLink', 'Recovery link')
+    await recovery.click()
+    await expectReveal(page, 'operator: Nora recovery link', noraName, noraEmail)
     await page.screenshot({ path: `${SHOTS}/admin-05-reveal-closed.png` })
 
     /* break-glass throwaway, then ban + unban it */
     await page.getByRole('navigation').locator('[data-admin-nav="orgs"]').click()
     await page.locator('tbody tr', { hasText: demo.orgName }).click()
-    await page.waitForSelector('text=Break-glass access', { timeout: 10000 })
-    await page
-      .getByRole('textbox', { name: 'Break-glass account email', exact: true })
-      .fill(BG_EMAIL)
+    await breakGlass.waitFor({ timeout: 10000 })
+    const email = breakGlass.locator('input[type="email"]')
+    await expectName(email, 'textbox', 'adminOrgs:emergencyEmail', 'Break-glass account email')
+    await email.fill(BG_EMAIL)
     bgCreated = true // Cleanup also runs if the create response/reveal is lost.
-    await page.click('button:has-text("Create")')
+    await breakGlass.locator('button[type="submit"]').click()
     // break-glass access without a name names its login Recovery Admin
-    await expectReveal(page, 'operator: break-glass link', `Recovery Admin (${BG_EMAIL})`)
+    await expectReveal(page, 'operator: break-glass link', 'Recovery Admin', BG_EMAIL)
     const bgRow = page.locator('tbody tr', { hasText: BG_EMAIL })
     await bgRow.waitFor({ timeout: 10000 })
     ok(true, `operator: break-glass member row appears (${BG_EMAIL})`)
     await page.screenshot({ path: `${SHOTS}/admin-06-break-glass.png` })
 
-    await bgRow.getByRole('button', { name: 'Ban', exact: true }).click()
-    await bgRow.getByText('banned', { exact: true }).waitFor({ timeout: 20000 })
+    const ban = bgRow.locator('button[data-user-action="ban"]')
+    const unban = bgRow.locator('button[data-user-action="unban"]')
+    const banned = await expectedText(page, 'adminOrgs:bannedBadge', 'banned')
+    const badge = bgRow.getByText(banned, { exact: true })
+    await expectName(ban, 'button', 'adminShell:ban', 'Ban')
+    await ban.click()
+    await badge.waitFor({ timeout: 20000 })
     ok(true, 'operator: ban lands, "banned" badge renders')
     await page.screenshot({ path: `${SHOTS}/admin-07-banned.png` })
-    await bgRow.getByRole('button', { name: 'Unban', exact: true }).click()
-    await bgRow.getByText('banned', { exact: true }).waitFor({ state: 'detached', timeout: 20000 })
+    await expectName(unban, 'button', 'adminShell:unban', 'Unban')
+    await unban.click()
+    await badge.waitFor({ state: 'detached', timeout: 20000 })
     ok(true, 'operator: unban lifts the badge')
 
     /* Curated backgrounds: read the live library/calendar without uploading,
@@ -680,10 +804,21 @@ try {
     await page.locator('[data-image-summary]').waitFor({ timeout: 10000 })
     const assignmentsBefore = await backgroundAssignments(page)
     const defaultCard = page.locator('[data-default-background]')
-    await defaultCard.getByRole('heading', { name: 'Default background', exact: true }).waitFor()
+    const defaultHeading = defaultCard.getByRole('heading')
+    await defaultHeading.waitFor()
+    await expectName(
+      defaultHeading,
+      'heading',
+      'adminBackgrounds:defaultBackground',
+      'Default background',
+    )
     await defaultCard
       .getByText(
-        'Used when neither an override nor a monthly image is available for the current date.',
+        await expectedText(
+          page,
+          'adminBackgrounds:defaultHint',
+          'Used when neither an override nor a monthly image is available for the current date.',
+        ),
       )
       .waitFor()
     ok(true, 'operator: default background setting explains its calendar fallback')
@@ -700,7 +835,7 @@ try {
     } else {
       await chooseDefault.click()
       const chooser = page.locator('[role="dialog"][data-image-picker="default"]')
-      await chooser.getByRole('combobox', { name: 'Search approved images' }).waitFor()
+      await expectImagePicker(chooser)
       await expectPreviewSources(
         chooser,
         'operator: default chooser thumbnails use compressed derivatives',
@@ -760,8 +895,13 @@ try {
       const selectedImage = imagesById.get(visibleImageId)
       await expectImageFileInfo(page, firstPreview, selectedImage, 'operator: image card')
       await firstPreview.locator('button[data-image-preview]').click()
-      const preview = page.getByRole('dialog', { name: imageTitle, exact: true })
+      const preview = page.locator(`[role="dialog"][data-image-review-preview="${visibleImageId}"]`)
       await expectImageFileInfo(page, preview, selectedImage, 'operator: preview window')
+      ok(
+        (await preview.and(page.getByRole('dialog', { name: imageTitle, exact: true })).count()) ===
+          1,
+        'operator: the preview dialog is named for the selected image',
+      )
       ok(
         (await preview.getByText('Permission confirmed by uploader', { exact: true }).count()) ===
           0,
@@ -790,7 +930,8 @@ try {
       await approveInPreview.waitFor()
       ok(
         (await approveInPreview.getAttribute('data-image-preview-approve')) === visibleImageId &&
-          (await approveInPreview.innerText()) === 'Approve and next' &&
+          (await approveInPreview.innerText()) ===
+            (await expectedText(page, 'adminBackgrounds:approveNext', 'Approve and next')) &&
           !(await approveInPreview.isDisabled()),
         'operator: the board preview offers approval for the displayed pending image',
       )
@@ -806,10 +947,10 @@ try {
       )
       await page.screenshot({ path: `${SHOTS}/admin-background-board-preview.png` })
       await preview.locator('[role="tab"][data-image-preview-mode="photo"]').click()
-      const photo = preview
-        .getByRole('tabpanel', { name: 'Image only', exact: true })
-        .getByRole('img', { name: imageTitle, exact: true })
+      const photoPanel = preview.locator('[role="tabpanel"][data-image-preview-panel="photo"]')
+      const photo = photoPanel.getByRole('img', { name: imageTitle, exact: true })
       await photo.waitFor()
+      await expectName(photoPanel, 'tabpanel', 'adminBackgrounds:imageOnly', 'Image only')
       await photo.evaluate((image) => image.decode())
       ok(
         (await photo.evaluate((image) => image.naturalWidth > 0)) && (await board.count()) === 0,
@@ -854,12 +995,25 @@ try {
       await manualSubmit.isDisabled(),
       'operator: manual upload requires an image, title and creator',
     )
-    await manual.getByLabel('Title', { exact: true }).waitFor()
-    await manual.getByLabel('Location', { exact: true }).waitFor()
-    await manual.getByLabel('Creator', { exact: true }).waitFor()
+    for (const [field, label] of [
+      ['title', 'Title'],
+      ['location', 'Location'],
+      ['creator', 'Creator'],
+    ]) {
+      await expectName(
+        manual.locator(`#manual-image-${field}`),
+        'textbox',
+        `adminBackgrounds:${field}`,
+        label,
+      )
+    }
     await manual
       .getByText(
-        'By uploading images, I confirm that I have permission to use them for this purpose.',
+        await expectedText(
+          page,
+          'adminBackgrounds:permission',
+          'By uploading images, I confirm that I have permission to use them for this purpose.',
+        ),
         {
           exact: true,
         },
@@ -867,16 +1021,23 @@ try {
       .waitFor()
     ok(
       (await manual.getByRole('checkbox').count()) === 0 &&
-        (await manualSubmit.textContent()).trim() === 'Save image',
+        (await manualSubmit.textContent()).trim() ===
+          (await expectedText(page, 'adminBackgrounds:saveImage', 'Save image')),
       'operator: Save image records the displayed permission assertion without a checkbox',
     )
-    await manual.getByText(/landscape ratio 1.3:1–3:1/).waitFor()
+    const requirements = await expectedText(
+      page,
+      'adminBackgrounds:manualRequirements',
+      'landscape ratio 1.3:1–3:1',
+      { max: 8 },
+    )
+    await manual.getByText(requirements).waitFor()
     await manual.locator('#manual-image-title').fill('Temporary suitability check')
     await manual.locator('#manual-image-creator').fill('Synthetic browser fixture')
-    for (const [width, height, refusal] of [
-      [800, 600, /at least 1600 × 800/],
-      [1600, 1920, /aspect ratio/],
-      [3200, 900, /aspect ratio/],
+    for (const [width, height, reason, english] of [
+      [800, 600, 'imageMinimumDimensions', 'at least 1600 × 800'],
+      [1600, 1920, 'imageAspectRatio', 'aspect ratio'],
+      [3200, 900, 'imageAspectRatio', 'aspect ratio'],
     ]) {
       const encoded = await page.evaluate(
         ({ width, height }) => {
@@ -893,12 +1054,19 @@ try {
         mimeType: 'image/jpeg',
         buffer: Buffer.from(encoded, 'base64'),
       })
+      const refusal = await expectedText(page, `helpers:${reason}`, english, { width, height })
       await manual.getByRole('alert').filter({ hasText: refusal }).waitFor()
       ok(
         await manualSubmit.isDisabled(),
         `operator: unsuitable ${width}×${height} image is blocked before upload with a specific reason`,
       )
     }
+    const dimensions = await page.evaluate(() => {
+      const lang = document.documentElement.lang
+      return lang === 'en'
+        ? '1920 × 1080 pixels'
+        : `${(1920).toLocaleString(lang)} × ${(1080).toLocaleString(lang)}`
+    })
     for (const format of ['jpeg', 'png', 'webp']) {
       const encoded = await page.evaluate((format) => {
         const canvas = document.createElement('canvas')
@@ -913,7 +1081,7 @@ try {
         mimeType: `image/${format}`,
         buffer: originalBytes,
       })
-      await manual.getByText(/1920 × 1080 pixels/).waitFor()
+      await manual.getByText(dimensions).waitFor()
       ok(await manualSubmit.isEnabled(), `operator: suitable ${format} passes browser validation`)
       const localPreview = manual.locator('img')
       await localPreview.waitFor()
@@ -942,7 +1110,9 @@ try {
       )
     }
     await manual.locator('#manual-image-location').fill('Synthetic fixture location')
-    await manual.getByRole('button', { name: 'Clear', exact: true }).click()
+    const clear = manual.locator('button[data-manual-image-clear]')
+    await expectName(clear, 'button', 'adminBackgrounds:clear', 'Clear')
+    await clear.click()
     ok(
       (await manual.locator('#manual-image-title').inputValue()) === '' &&
         (await manual.locator('#manual-image-location').inputValue()) === '' &&
@@ -992,11 +1162,21 @@ try {
       })),
     )
     const batchResult = page.locator('[data-manual-image-batch-result]')
-    await batchResult
-      .getByText(/2 images were skipped because title or author was missing/)
-      .waitFor()
+    const skipped = await expectedText(
+      page,
+      'adminBackgrounds:batchSkipped',
+      '2 images were skipped because title or author was missing',
+      { count: 2 },
+    )
+    const added = await expectedText(
+      page,
+      'adminBackgrounds:batchAdded',
+      '0 images added for review.',
+      { count: 0 },
+    )
+    await batchResult.getByText(skipped).waitFor()
     ok(
-      (await batchResult.innerText()).includes('0 images added for review.') &&
+      (await batchResult.innerText()).includes(added) &&
         (await manualFile.inputValue()) === '' &&
         (await manualSubmit.isDisabled()),
       'operator: missing title or author skips each batch image and reports the result automatically',
@@ -1017,8 +1197,18 @@ try {
     )
     await page.locator('[role="tab"][data-background-tab="calendar"]').click()
     await page.locator('[data-calendar-day="M01"]').waitFor({ timeout: 10000 })
-    await page.getByRole('heading', { name: 'Image of the month', exact: true }).waitFor()
-    await page.getByRole('heading', { name: 'Image overrides', exact: true }).waitFor()
+    await expectName(
+      page.locator('[data-calendar-section="monthly"]'),
+      'heading',
+      'adminBackgrounds:monthlyImage',
+      'Image of the month',
+    )
+    await expectName(
+      page.locator('[data-calendar-section="overrides"]'),
+      'heading',
+      'adminBackgrounds:imageOverrides',
+      'Image overrides',
+    )
     ok(
       JSON.stringify(
         await page
@@ -1030,10 +1220,13 @@ try {
         ),
       'operator: the recurring calendar shows January through December in order',
     )
+    const scheduleHint = await expectedText(
+      page,
+      'adminBackgrounds:scheduleHint',
+      'Each image repeats every year for the full month in UTC',
+    )
     ok(
-      (await page
-        .getByText('Each image repeats every year for the full month in UTC', { exact: false })
-        .count()) === 1,
+      (await page.getByText(scheduleHint, { exact: false }).count()) === 1,
       'operator: the calendar explains the monthly boundaries and annual recurrence',
     )
     ok(
@@ -1053,7 +1246,7 @@ try {
     if (pickerImage) {
       await page.locator('[data-calendar-edit="M11"]').click()
       const chooser = page.locator('[role="dialog"][data-image-picker="M11"]')
-      await chooser.getByRole('combobox', { name: 'Search approved images' }).waitFor()
+      await expectImagePicker(chooser)
       await expectImagePickerLayout(page, chooser, pickerImage, 'operator: date chooser')
       await page.setViewportSize({ width: 390, height: 844 })
       await expectImagePickerLayout(page, chooser, pickerImage, 'operator: narrow date chooser')
@@ -1079,15 +1272,20 @@ try {
 
     /* the audit trail shows what was just done */
     await page.getByRole('navigation').locator('[data-admin-nav="audit"]').click()
-    await page.getByRole('heading', { name: 'Audit log', exact: true }).waitFor({ timeout: 10000 })
-    for (const label of [
-      'Generated recovery link',
-      'Created break-glass admin',
-      'Banned sign-in',
-      'Lifted sign-in ban',
+    const audit = page.locator('[data-admin-audit] h1')
+    await audit.waitFor({ timeout: 10000 })
+    await expectName(audit, 'heading', 'adminOps:audit', 'Audit log')
+    for (const [action, key, label] of [
+      ['recovery_link', 'auditRecoveryLink', 'Generated recovery link'],
+      ['create_break_glass', 'auditCreateBreakGlass', 'Created break-glass admin'],
+      ['ban', 'auditBan', 'Banned sign-in'],
+      ['unban', 'auditUnban', 'Lifted sign-in ban'],
     ]) {
+      const expected = await expectedText(page, `adminOps:${key}`, label)
       const seen = await page
-        .waitForSelector(`td:has-text("${label}")`, { timeout: 10000 })
+        .locator(`td[data-audit-action="${action}"]`, { hasText: expected })
+        .first()
+        .waitFor({ timeout: 10000 })
         .then(() => true)
         .catch(() => false)
       ok(seen, `operator: audit log shows "${label}"`)
@@ -1103,14 +1301,14 @@ try {
     ok(await appIsNora(appPage), 'isolation: operator sign-out preserves app Nora after reload')
 
     await signIn(page, EMAIL, PW)
-    await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor({ timeout: 20000 })
+    await waitForDashboard(page)
     // not awaited in the page: the sign-out reloads it, which can destroy
     // the page's context before an evaluate that waits gets its answer
     await appPage.evaluate(() => void window.PLANNER.signOut())
     await appPage.locator('input[type=email]').waitFor({ timeout: 15000 })
     ok(true, 'isolation: app sign-out returns the app to its Sign in form')
     await page.reload({ waitUntil: 'domcontentloaded' })
-    await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor({ timeout: 20000 })
+    await waitForDashboard(page)
     ok(
       await page.evaluate(async (email) => {
         const { authClient } = await import('/src/admin/auth.ts')

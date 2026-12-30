@@ -10,6 +10,7 @@ import {
   storageSampleLine,
   usageHints,
 } from '@/lib/billingDisplay'
+import { fmtDateTime } from '@/lib/dates'
 import type { BillingDetails, BillingUsageFigures } from '../../convex/lib/billingTypes'
 import { useCurrentLocale, useText } from '../i18n/text'
 import { BillingApiAccounts } from './BillingApiAccounts'
@@ -33,13 +34,10 @@ function sectionLine(
   measuredAt: number,
   free: boolean,
   t: ReturnType<typeof useText<'billing'>>,
-  locale: string,
 ): string {
   const browse = t('usageChanges')
   if (usage === null) return browse
-  const time = new Date(measuredAt).toLocaleString(locale === 'en' ? undefined : locale, {
-    hourCycle: 'h23',
-  })
+  const time = fmtDateTime(new Date(measuredAt), 'seconds')
   const lines = [t('measured', { time }), browse]
   if (!free && usage.included_calls !== null) lines.push(t('allowancesShared'))
   return lines.join(' ')
@@ -84,11 +82,10 @@ export function BillingUsage({
   onViewCredentials: (entry: ApiAccessEntry) => void
 }) {
   const t = useText('billing')
-  const locale = useCurrentLocale()
   return (
     <SettingsSection
       title={t('usage')}
-      description={sectionLine(usage, measuredAt, status === 'free', t, locale)}
+      description={sectionLine(usage, measuredAt, status === 'free', t)}
       data-billing-usage=""
     >
       {error && (

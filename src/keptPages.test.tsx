@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -335,6 +336,43 @@ const hiddenPages = () =>
   )
 
 describe('the main pages kept while the person uses the app', { timeout: 30_000 }, () => {
+  it('updates an open conflict notice when the language changes', async () => {
+    history.replaceState(null, '', '/app/testbed/inbox')
+    const org = await boot()
+    const { P } = await import('./store/planner')
+    const { createAppI18n } = await import('./i18n')
+    const { setAppI18n } = await import('./i18n/active')
+    const language = await createAppI18n(['en'])
+    setAppI18n(language)
+    try {
+      await go(`/app/${org}/inbox/tasks/qn-1`)
+      const task = await waitFor(() => P.taskDetail('t1')?.view, 'the open task')
+      network.mutation.mockRejectedValueOnce(
+        new ConvexError({
+          code: 'conflict',
+          reason: 'field_changed',
+          message: 'status changed',
+          changes: [{ record: 'task', id: 't1', field: 'status', by: P.CURRENT_USER }],
+        }),
+      )
+      await act(async () => {
+        await P.updateIssue(task.id, { status: 'progress' })
+      })
+      const notice = () => document.querySelector('[data-toast-tone="error"]')?.textContent
+      expect(notice()).toContain('Not saved. You changed the status of QN-1 elsewhere.')
+      await go(`/app/${org}/inbox`)
+      await waitFor(() => !P.taskDetail('t1'), 'the task pane to close')
+      await act(async () => {
+        await language.changeLanguage('de')
+      })
+      expect(notice()).toContain(
+        'Nicht gespeichert. Du hast bei QN-1 an anderer Stelle Folgendes geändert: Status.',
+      )
+    } finally {
+      setAppI18n(undefined)
+    }
+  })
+
   it('keeps each page opened, unloads Settings, and releases the hidden pages after 30 idle minutes', async () => {
     history.replaceState(null, '', '/app/my/board')
     await boot()

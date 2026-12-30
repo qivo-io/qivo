@@ -418,6 +418,7 @@ export function OAuthConnect({
           >
             <Checkbox
               id="oauth-allow-changes"
+              data-oauth-allow-changes
               className="mt-[3px]"
               checked={allowChanges}
               disabled={locked}
@@ -462,6 +463,7 @@ export function OAuthConnect({
           <Button
             type="button"
             variant="ghost"
+            data-oauth-decision="cancel"
             disabled={locked}
             onClick={() => void decide(false)}
           >
@@ -470,6 +472,7 @@ export function OAuthConnect({
           <Button
             type="button"
             variant="primary"
+            data-oauth-decision={identity === 'create' ? 'create' : 'connect'}
             disabled={locked || !hasAccess || invalidName}
             onClick={() => void decide(true)}
           >

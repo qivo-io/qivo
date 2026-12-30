@@ -165,7 +165,7 @@
   "agentsLoading": "Läser in personliga agenter…",
   "agentsFailed": "Det gick inte att läsa in personliga agenter.",
   "eligible": "Bara standardanvändare och organisationsadministratörer kan ha personliga agenter.",
-  "includedAgents": "I din plan ingår {{limit}} personliga agenter som inte tar upp extra platser. De har samma projektåtkomst som du och visas med egna namn i uppgiftshistoriken.",
+  "includedAgents": "I ditt abonnemang ingår {{limit}} personliga agenter som inte tar upp extra platser. De har samma projektåtkomst som du och visas med egna namn i uppgiftshistoriken.",
   "manageAgent": "Välj ett namn för att hantera appar och nycklar.",
   "pickPicture": "Välj en bild för att byta ut den.",
   "stillRevoke": "Organisationen är skrivskyddad. Du kan fortfarande återkalla nycklar och avveckla agenter.",

@@ -16,6 +16,7 @@ import { PageTitle, SettingsField, SettingsSection } from '../../components/sett
 import { useText } from '../../i18n/text'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { limitSentence, overLimit, wholeIn } from '../../lib/fieldLimits'
+import { isSubmitEnter } from '../../lib/isSubmitEnter'
 import { useLiveView } from '../../lib/liveView'
 import { creatorPhrase } from '../../lib/projectCreators'
 import { ADDRESS, type DraftSave, useSavedDraft, wholeNumber } from '../../lib/savedDraft'
@@ -93,7 +94,7 @@ function OrgAddressField() {
             if (!changed) draft.showSaved()
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (isSubmitEnter(e)) {
               e.preventDefault()
               void save()
             }

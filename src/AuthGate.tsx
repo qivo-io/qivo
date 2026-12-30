@@ -42,6 +42,7 @@ import { LOAD_FAULT_TEXT, loadFailureText } from './lib/loadFailure'
 import { oauthConnectRequest, oauthNeedsLogin } from './lib/oauthConnection'
 import { reloadPage } from './lib/pageHistory'
 import {
+  connectionRedirect,
   endProviderSignIn,
   expiredMicrosoftLink,
   PROVIDER_SIGN_IN_MS,
@@ -455,6 +456,8 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
     verified,
     providerStarted,
     providerReturned,
+    redirecting,
+    resumed,
   } = useLanguageAccount(signOutPending || phase === 'signedOut' ? null : appearanceAccount)
   /* Who the session belongs to, read from getSession. A ref, not state:
      load() consults it in the same tick the mount effect writes it, and a
@@ -795,6 +798,10 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
       setPhase('signedOut')
       return
     }
+    if (connection && !landing.scrubbed && session.token) {
+      await resumed(data.user.id, session.token)
+      if (!isActive()) return
+    }
     const sameLogin = account.current?.id && account.current.id === data.user.id
     rememberAccount(data.user, session.id)
     await load({
@@ -1113,10 +1120,14 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
         requiredOrgId,
         display,
       } = returningWorkSignIn(params) ?? {}
-      const redemption = handleOAuthReturn(
-        params,
-        work ? undefined : (id) => providerReturned(params, id),
-      )
+      const redemption =
+        ticket || work === 'linkMicrosoft'
+          ? handleOAuthReturn(params)
+          : handleOAuthReturn(
+              params,
+              providerReturned,
+              connection ? (token, attempt) => redirecting(token, { attempt }) : undefined,
+            )
       if (link) rememberInvite(link.invite, link.signup)
       const returned = await redemption
       if (!active) return
@@ -1415,7 +1426,14 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
           password,
           callbackURL,
           ...(verificationToken && { verificationToken }),
-          fetchOptions: { signal },
+          fetchOptions: {
+            signal,
+            onSuccess: connection
+              ? connectionRedirect((token) =>
+                  redirecting(token, verificationToken ? { verifiedEmail: addr } : undefined),
+                )
+              : undefined,
+          },
         }),
       ).catch(() => null)
       if (!shown()) return
@@ -1500,7 +1518,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
     leaveProviderSignIn()
     connectionProof.current = null
     setOauth(provider)
-    const signupChoice = !work && mode === 'up' ? signupLanguage() : undefined
+    const signupChoice = mode === 'up' && (!work || invitation) ? signupLanguage() : undefined
     const linkMicrosoft =
       work === 'microsoft' && phase === 'workSignIn' && account.current?.verified
     const ticket =
@@ -1551,8 +1569,8 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
         requiredOrgId,
         display,
         linkMicrosoft ? account.current?.sessionId : undefined,
+        phase === 'signedOut' ? (attempt) => providerStarted(attempt, signupChoice) : undefined,
       )
-      if (!work) providerStarted(callbackURL, signupChoice)
       const { data, error } = await withinRequestBudget((signal) =>
         authClient.signIn.social({
           provider: provider === 'azure' ? 'microsoft' : 'google',
@@ -2067,6 +2085,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
           type="button"
           variant="primary"
           className="[width:100%] [justify-content:center]"
+          data-workspace-retry={phase === 'workspaceCodeFailed' ? '' : undefined}
           disabled={signOutPending}
           onClick={() => {
             // Browsers can retain a failed module import for this document.

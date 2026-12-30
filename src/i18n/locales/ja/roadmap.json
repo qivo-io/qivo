@@ -126,7 +126,7 @@
   "weeksFromToday": "週（今週から）",
   "weeksInView": "表示する週数",
   "defaultWindow": "既定の期間",
-  "forgetDefault": "既定に戻す",
+  "forgetDefault": "保存した既定の期間を解除",
   "saveDefault": "既定の期間に設定",
   "customRange": "期間を指定…",
   "openForMilestones": "プロジェクトを開くとマイルストーンが表示されます。",

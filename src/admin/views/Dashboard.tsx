@@ -116,7 +116,7 @@ export function Dashboard() {
     : []
 
   return (
-    <div className="space-y-6">
+    <div data-admin-dashboard className="space-y-6">
       <AdminPageHeader
         title={t('dashboard')}
         description={t('dashboardIntro')}
@@ -160,7 +160,9 @@ export function Dashboard() {
             )}
             <Card className="gap-5 p-5 sm:p-6">
               <div>
-                <h2 className="text-md font-semibold">{t('weeklyEvents')}</h2>
+                <h2 data-weekly-activity className="text-md font-semibold">
+                  {t('weeklyEvents')}
+                </h2>
                 <p className="mt-1 text-sm text-text-2">{t('lastWeeks')}</p>
               </div>
               {stats.weekly.length ? (

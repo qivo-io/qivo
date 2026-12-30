@@ -392,7 +392,7 @@ export function MobileRoadmap({
       className="mobile-roadmap-agenda"
     >
       <div className="mobile-roadmap-open-timeline">
-        <Button type="button" onClick={onTimeline}>
+        <Button type="button" data-agenda-timeline onClick={onTimeline}>
           <Icon name="timeline" size={16} />
           {t('timelineTeam')}
           <Icon name="chevronRight" size={16} />
@@ -417,6 +417,7 @@ export function MobileRoadmap({
           variant="quiet"
           className="menu-control h-auto! min-h-control whitespace-normal wrap-anywhere"
           data-on={section === 'tasks' ? '' : undefined}
+          data-agenda-tasks
           aria-pressed={section === 'tasks'}
           onClick={() => onSectionChange('tasks')}
         >
@@ -434,6 +435,7 @@ export function MobileRoadmap({
           <div className="mobile-roadmap-task-filter">
             <label htmlFor="mobile-roadmap-task-state">{t('show')}</label>
             <NativeSelect
+              data-agenda-state
               id="mobile-roadmap-task-state"
               className="shadow-none"
               value={taskState}

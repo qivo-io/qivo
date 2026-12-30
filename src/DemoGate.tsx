@@ -309,7 +309,7 @@ export function DemoGate() {
           <LanguageSelect />
         </div>
         <div role="status" aria-live="polite" className="mt-6">
-          <h1 className="text-lg font-semibold">
+          <h1 data-demo-phase={phase} className="text-lg font-semibold">
             {phase === 'intro'
               ? t('demoIntro')
               : phase === 'preparing'
@@ -353,6 +353,7 @@ export function DemoGate() {
         {phase !== 'preparing' && (
           <div className="mt-6 flex flex-wrap items-center gap-4">
             <Button
+              data-demo-action={phase}
               className="h-auto min-h-control max-w-full wrap-anywhere whitespace-normal"
               onClick={() => {
                 if (phase === 'error' && readDemoMarker(localStorage)) {

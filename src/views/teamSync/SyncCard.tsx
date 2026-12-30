@@ -784,6 +784,7 @@ export function MentionCtl({
         />
         <LimitedTextarea
           ref={note}
+          data-sync-mention-note
           limit={LIMITS.comment}
           rows={2}
           aria-label={t('note')}
@@ -811,7 +812,14 @@ export function MentionCtl({
                 )
               : t('pickRecipient')}
           </span>
-          <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={cancel}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-sync-mention-cancel
+            disabled={locked}
+            onClick={cancel}
+          >
             {t('cancel')}
           </Button>
           <Button

@@ -240,6 +240,7 @@ export function BillingPlans() {
         <form onSubmit={create}>
           <SettingsField label={t('planName')} hint={t('planNameHint')}>
             <LimitedInput
+              data-billing-plan-name
               aria-label={t('planName')}
               limit={LIMITS.planName}
               required

@@ -290,7 +290,9 @@ export function IssueSubscribers({
               )}
             </>
           ) : (
-            <p className="px-2 py-2 text-sm text-text-2">{t('noOtherFollowers')}</p>
+            <p data-task-subscribers-empty className="px-2 py-2 text-sm text-text-2">
+              {t('noOtherFollowers')}
+            </p>
           )}
         </div>
         {roster?.canManage && (
@@ -399,6 +401,7 @@ function FollowerAddList({
   return (
     <div
       data-task-subscriber-candidates
+      data-task-subscriber-end={end}
       data-picker-state={answered ? list.phase : 'loading'}
       className="max-h-40 overflow-y-auto overscroll-contain"
     >
@@ -412,7 +415,7 @@ function FollowerAddList({
         >
           <RowAvatar row={row} org={issue.org} size={28} />
           <HoverTooltip content={row.name}>
-            <span tabIndex={-1} className="min-w-0 flex-1 truncate">
+            <span data-task-subscriber-name tabIndex={-1} className="min-w-0 flex-1 truncate">
               {row.name}
             </span>
           </HoverTooltip>

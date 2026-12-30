@@ -177,7 +177,10 @@ async function openAndClose(id, target = card(id), hasStatus = true) {
   await page.locator('[data-issue-key]').first().waitFor({ state: 'visible' })
   assert.equal((await page.locator('[data-issue-key]').first().textContent()).trim(), id)
   assert.match(page.url(), new RegExp(`/tasks/${id.toLowerCase()}$`))
-  assert.equal(await page.locator('[aria-label="Status"]').count(), hasStatus ? 1 : 0)
+  assert.equal(
+    await page.locator('[data-task-field="status"][role="combobox"]').count(),
+    hasStatus ? 1 : 0,
+  )
   await page.keyboard.press('Escape')
   await page.locator('[data-issue-key]').waitFor({ state: 'detached' })
 }
@@ -548,7 +551,7 @@ try {
   )
   assert.equal(await statusCount('done'), '1')
   await card(parent).click()
-  const status = page.locator('[aria-label="Status"]')
+  const status = page.locator('[data-task-field="status"][role="combobox"]')
   await status.waitFor({ state: 'visible' })
   assert.equal(await status.isEnabled(), true)
   assert.match(await status.innerText(), /Done/)

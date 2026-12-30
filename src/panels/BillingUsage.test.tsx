@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import type { BillingDetails, BillingUsageFigures } from '../../convex/lib/billingTypes'
 import type { ApiAccessEntry } from '../lib/apiAccess'
 import { billingDate } from '../lib/billingDisplay'
+import { setDateFormat } from '../lib/dates'
 import { BillingUsage } from './BillingUsage'
 
 /* Billing's usage figures: API calls from the bucket's aggregates, or being
@@ -78,6 +79,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  setDateFormat(null)
   await act(async () => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
@@ -86,6 +88,7 @@ afterEach(async () => {
 const render = (
   usage: BillingUsageFigures | null,
   o: {
+    measuredAt?: number
     status?: BillingDetails['status']
     currency?: string
     error?: string
@@ -100,7 +103,7 @@ const render = (
           error={o.error ?? ''}
           currency={o.currency}
           status={o.status ?? 'active'}
-          measuredAt={Date.parse('2026-10-20T08:00:00.000Z')}
+          measuredAt={o.measuredAt ?? Date.parse('2026-10-20T08:00:00.000Z')}
           orgId="org-1"
           refresh={0}
           onViewCredentials={o.view ?? vi.fn()}
@@ -218,6 +221,12 @@ describe('current storage', () => {
 })
 
 describe('the Usage section', () => {
+  it('shows the measurement in the organization date format with local time to the second', async () => {
+    setDateFormat('DD.MM.YYYY')
+    await render(USAGE, { measuredAt: new Date(2026, 9, 3, 15, 8, 7).getTime() })
+    expect(text('[data-billing-usage] p')).toContain('Measured 03.10.2026 15:08:07.')
+  })
+
   it("says usage can change while browsing, and reads API calls by account for the figures' bucket and Storage by project", async () => {
     await render(USAGE)
     expect(text('[data-billing-usage] p')).toMatch(

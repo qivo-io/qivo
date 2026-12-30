@@ -169,7 +169,7 @@
   "projectedDelays": "Erwartete Verzögerungen hervorgehoben",
   "neutral": "Aufgaben bleiben farblich neutral",
   "behindHint": "„Im Rückstand“ (gelb) bedeutet, dass die Aufgabe voraussichtlich nach dem geplanten Ende fertig wird.",
-  "lateHint": "„Überfällig“ (rot) bedeutet, dass das Fälligkeitsdatum überschritten ist oder voraussichtlich überschritten wird.",
+  "lateHint": "„Zu spät“ (rot) bedeutet, dass das Fälligkeitsdatum überschritten ist oder voraussichtlich überschritten wird.",
   "delayHint": "Aktiviere diese Option, um Aufgaben hervorzuheben, deren Fälligkeitsdatum überschritten ist oder die voraussichtlich das Fälligkeitsdatum oder das geplante Ende überschreiten.",
   "delayOn": "Verfolgung von Verzögerungen aktiviert",
   "delayOff": "Verfolgung von Verzögerungen deaktiviert",

@@ -238,14 +238,16 @@ The sign-in page links to the [Terms of service](/terms/) and the
 [Privacy notice](/privacy/), and the terms apply to everyone who uses Qivo.
 
 Use the **Language** dropdown on the first signup screen or the sign-in
-page. Qivo starts with the language last saved in this browser. If there's
-none, it uses the language suggested by the website link or defaults to
-English. Your browser's language setting has no effect. Qivo saves the
-language shown when you sign up for a new account. If you verify your
-email in another browser or on another device, choose your language
-again there. When you sign in, Qivo uses your saved language or English
-if you haven't set one. Choosing a different language on the sign-in
-page updates your account.
+page. The public app currently offers only English. Qivo starts with the
+last language you chose in this browser. If you haven't chosen one, Qivo
+uses the website link's suggestion or defaults to English. Your browser's
+language setting has no effect.
+
+To keep the language shown at signup, verify your email in the same
+browser within an hour. Otherwise, choose your language again in
+**My settings → Preferences**. When you sign in, Qivo uses your account
+language or English if you haven't set one. Choosing a different language
+on the sign-in page updates your account.
 
 After you create an account with a password, check your inbox and spam
 folder for an email from Qivo. Click **Verify email** in the browser you

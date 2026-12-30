@@ -48,7 +48,6 @@
   "edited": "Redigerad {{time}}",
   "editedBy": "Redigerad {{time}} av {{editor}}",
   "commentsEarlierLoading": "Läser in äldre kommentarer…",
-  "activityOnTask": "{{verb}} den här uppgiften",
   "activityEarlierLoading": "Läser in tidigare aktivitet…",
   "commentsEarlierFailed": "Det gick inte att läsa in äldre kommentarer.",
   "activityEarlierFailed": "Det gick inte att läsa in tidigare aktivitet.",

@@ -330,7 +330,7 @@ function ResourceStrip({
                               rather than as part of their name */}
                           {bounded && (
                             <span className="rs-person-capacity" data-res-plannable={capacity}>
-                              {t('hoursPerWeek', { hours: fmtHours(capacity) })}
+                              {t('hoursPerWeek', { count: capacity })}
                             </span>
                           )}
                           {unknownCap && p.person.state === 'ok' && (

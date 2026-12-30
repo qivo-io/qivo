@@ -74,6 +74,7 @@ const limitKeys = new Map<Limit, TextKey<'helpers'>>([
   [LIMITS.milestoneProjects, 'limitMilestoneProjects'],
   [LIMITS.teamSyncTasks, 'limitTeamSyncTasks'],
   [LIMITS.roadmapTasks, 'limitRoadmapTasks'],
+  [LIMITS.roadmapWeeks, 'limitRoadmapWeeks'],
   [LIMITS.billingSeats, 'limitBillingSeats'],
   [LIMITS.invitePeople, 'limitInvitePeople'],
   [LIMITS.remainingHours, 'limitRemainingHours'],

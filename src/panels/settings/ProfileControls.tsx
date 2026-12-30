@@ -7,6 +7,7 @@ import { LimitedInput } from '../../components/LimitedField'
 import { Avatar, type AvatarSize, Icon, MenuItem, Popover } from '../../components/qivo'
 import { SettingsField } from '../../components/settingsPage'
 import { cleanName, overLimit } from '../../lib/fieldLimits'
+import { isSubmitEnter } from '../../lib/isSubmitEnter'
 import { PERSON_NAME, useSavedDraft } from '../../lib/savedDraft'
 import { useUpdateBlocker } from '../../lib/updateSafety'
 import { P, type PersonOk, type PersonView, type ToastTone, type UserVM } from '../../store/planner'
@@ -204,7 +205,7 @@ export function NameField({ me }: { me: Pick<UserVM, 'id' | 'name'> }) {
             if (!changed) draft.showSaved()
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (isSubmitEnter(e)) {
               e.preventDefault()
               void save()
             }

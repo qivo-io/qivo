@@ -562,6 +562,7 @@ export function MilestonesPanel({
             variant="ghost"
             size="icon"
             className="w-control-xs h-control-xs"
+            data-new-milestone
             aria-label={t('newMilestone')}
             title={t('newMilestone')}
             ref={newRef}

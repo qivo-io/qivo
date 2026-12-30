@@ -89,7 +89,9 @@ async function openRoster(page) {
   const before = await persistedRoster(page)
   await eye(page).click()
   await popup(page).waitFor()
-  await popup(page).getByText('Loading followers…', { exact: true }).waitFor({ state: 'detached' })
+  await popup(page)
+    .locator('[data-task-subscribers-roster] [role="status"]')
+    .waitFor({ state: 'detached' })
   assert.equal(await popup(page).getByRole('alert').count(), 0, 'Follower query failed')
   assert.equal(await eye(page).getAttribute('data-task-subscribe'), subscribed)
   assert.deepEqual(
@@ -243,7 +245,7 @@ try {
   const initial = await openRoster(manager)
   assert.equal(initial.canManage, true)
   assert.deepEqual(followerIds(initial), [], 'Unassigned temporary task has unexpected followers')
-  await popup(manager).getByText('No other followers.', { exact: true }).waitFor()
+  await popup(manager).locator('[data-task-subscribers-empty]').waitFor()
   await setMe(manager, true)
   await setMe(manager, false)
   assert.deepEqual(followerIds(await persistedRoster(manager)), [])
@@ -278,7 +280,7 @@ try {
       document.activeElement?.hasAttribute('data-task-subscriber-search'),
     )
     await search.fill(`no-follower-${randomUUID()}`)
-    await popup(manager).getByText('No users found.', { exact: true }).waitFor()
+    await popup(manager).locator('[data-task-subscriber-end="none"] > p').waitFor()
     assert.equal(await manager.locator('[data-task-subscriber-add]').count(), 0)
     await search.fill(account.name)
     const candidate = manager.locator(`[data-task-subscriber-add="${account.id}"]`)
@@ -293,7 +295,12 @@ try {
         const { nameKey } = await import('/convex/lib/nameKey.ts')
         const words = nameKey(search).split(' ')
         return [...document.querySelectorAll('[data-task-subscriber-add]')]
-          .map((choice) => choice.getAttribute('aria-label').replace(/^Add /, ''))
+          .map((choice) => {
+            const name = choice.querySelector('[data-task-subscriber-name]').textContent
+            if (!choice.getAttribute('aria-label')?.includes(name))
+              throw new Error('Follower choice does not name the user')
+            return name
+          })
           .filter((name) => !words.every((word) => nameKey(name).includes(word)))
       }, account.name),
       [],
@@ -367,7 +374,7 @@ try {
   await manager.reload({ waitUntil: 'domcontentloaded' })
   await eye(manager).waitFor({ timeout: 30000 })
   await openRoster(manager)
-  await popup(manager).getByText('No other followers.', { exact: true }).waitFor()
+  await popup(manager).locator('[data-task-subscribers-empty]').waitFor()
   assert.deepEqual(followerIds(await persistedRoster(manager)), [setup.managerId])
   await manager.screenshot({ path: 'scripts/shots/followers-desktop.png' })
   await escapeRoster(manager)

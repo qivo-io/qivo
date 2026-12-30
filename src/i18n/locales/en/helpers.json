@@ -171,6 +171,7 @@
   "limitMilestoneProjects": "The app reads the milestones of at most {{max}} projects at once. Choose fewer projects.",
   "limitTeamSyncTasks": "This selection exceeds Team sync's {{max}}-task limit.",
   "limitRoadmapTasks": "This selection exceeds the Roadmap's {{max}}-task limit.",
+  "limitRoadmapWeeks": "The Roadmap shows at most {{max}} weeks (5 years). Move the start or the end closer.",
   "limitBillingSeats": "Online billing supports up to {{max}} active billable users. Email support@qivo.io to arrange billing for a larger organization.",
   "limitInvitePeople": "Invite at most {{max}} people at a time. Send the rest in another invitation.",
   "limitRemainingHours": "Remaining hours must be a number from {{min}} to {{max}}. Enter a number in that range.",

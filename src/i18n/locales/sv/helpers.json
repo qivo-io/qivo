@@ -171,6 +171,7 @@
   "limitMilestoneProjects": "Appen kan läsa in milstolpar för högst {{max}} projekt åt gången. Välj färre projekt.",
   "limitTeamSyncTasks": "Urvalet överskrider gränsen på {{max}} uppgifter för Teammöte.",
   "limitRoadmapTasks": "Urvalet överskrider gränsen på {{max}} uppgifter för Färdplan.",
+  "limitRoadmapWeeks": "Färdplan visar högst {{max}} veckor (5 år). Välj en senare start eller ett tidigare slut.",
   "limitBillingSeats": "Fakturering online stöder högst {{max}} aktiva debiterbara användare. Mejla support@qivo.io för att ordna fakturering för en större organisation.",
   "limitInvitePeople": "Bjud in högst {{max}} personer åt gången. Skicka en separat inbjudan till resten.",
   "limitRemainingHours": "Ange ett tal från {{min}} till {{max}} för återstående timmar.",

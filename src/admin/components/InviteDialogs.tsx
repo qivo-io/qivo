@@ -98,7 +98,7 @@ const EMAIL_INPUT = {
 
 type Plan = BillingPlans['plans'][number]
 
-const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
+const asError = (cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause)))
 
 /* `value`, once it has stopped changing for `ms`. */
 function useSettled<T>(value: T, ms: number): T {
@@ -586,7 +586,7 @@ export function NewOrganizationDialog({
   const [adminMethod, setAdminMethod] = useState<SignInMethod>('any')
   const people = usePeopleRows({ adminFirst: true, adminMethod })
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Error | null>(null)
   const dirty =
     name.trim() !== '' ||
     address.edited ||
@@ -609,13 +609,13 @@ export function NewOrganizationDialog({
         setDefaultPlanId(first)
       })
       .catch((cause: unknown) => {
-        if (active) setError(errorText(cause))
+        if (active) setError(asError(cause))
       })
     return () => {
       active = false
     }
   }, [])
-  useEffect(() => setError(''), [name, address.value, people.rows, adminMethod])
+  useEffect(() => setError(null), [name, address.value, people.rows, adminMethod])
 
   const free = planId === FREE_PLAN_ID
   const count = people.review.people.length
@@ -631,7 +631,7 @@ export function NewOrganizationDialog({
     if (!canSubmit) return
     const release = beginUpdateBlock()
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       // the checks below read first; the creation must not start on its own
       // after a reconnect the operator did not wait for (../convex.ts)
@@ -657,7 +657,7 @@ export function NewOrganizationDialog({
       })
       await onCreated({ org_id: created.org_id, name: name.trim() })
     } catch (cause) {
-      setError(errorText(cause))
+      setError(asError(cause))
     } finally {
       setBusy(false)
       release()
@@ -792,7 +792,7 @@ export function NewOrganizationDialog({
         </div>
         {error && (
           <p role="alert" className={ERROR}>
-            {error}
+            {error.message}
           </p>
         )}
         <SendFooter
@@ -827,9 +827,9 @@ export function InvitePeopleDialog({
   const t = useText('adminOrgs')
   const people = usePeopleRows({ adminFirst, orgId })
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Error | null>(null)
   useUpdateBlocker(people.dirty || busy)
-  useEffect(() => setError(''), [people.rows])
+  useEffect(() => setError(null), [people.rows])
 
   const count = people.review.people.length
   const canSubmit = !busy && people.domains.ready && people.review.ready && count > 0
@@ -839,7 +839,7 @@ export function InvitePeopleDialog({
     if (!canSubmit) return
     const release = beginUpdateBlock()
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       const unchanged = beginChange()
       const review = await people.recheck()
@@ -848,7 +848,7 @@ export function InvitePeopleDialog({
       await invitePeople(orgId, review.people)
       await onInvited()
     } catch (cause) {
-      setError(errorText(cause))
+      setError(asError(cause))
     } finally {
       setBusy(false)
       release()
@@ -867,7 +867,7 @@ export function InvitePeopleDialog({
         <PeopleRows people={people} lockFirst={adminFirst} disabled={busy} />
         {error && (
           <p role="alert" className={ERROR}>
-            {error}
+            {error.message}
           </p>
         )}
         <SendFooter
@@ -921,7 +921,7 @@ export function EditInviteDialog({
   const [emailLeft, setEmailLeft] = useState(false)
   const [check, setCheck] = useState<PeopleCheck | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Error | null>(null)
   const cleanedName = cleanName(name)
   // the address as the server stores it; checked by shapeIssue
   const cleanedEmail = asciiEmail(email)
@@ -952,7 +952,7 @@ export function EditInviteDialog({
   useUpdateBlocker(changed || busy)
   const [transfer, setTransfer] = useState<string | null>(null)
   useEffect(() => {
-    setError('')
+    setError(null)
     setTransfer(null)
   }, [name, email, method])
   useEffect(() => {
@@ -994,7 +994,7 @@ export function EditInviteDialog({
     submitted.current = true
     const release = beginUpdateBlock()
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       const unchanged = beginChange()
       if (emailChanged && confirmation === undefined) {
@@ -1036,7 +1036,7 @@ export function EditInviteDialog({
       await onSaved()
     } catch (cause) {
       setTransfer(null)
-      setError(errorText(cause))
+      setError(asError(cause))
     } finally {
       setBusy(false)
       release()
@@ -1126,7 +1126,7 @@ export function EditInviteDialog({
         )}
         {(stale || error) && (
           <p role="alert" className={cn(ERROR, 'min-w-0 [overflow-wrap:anywhere]')}>
-            {stale ? t('settingsChanged') : error}
+            {stale ? t('settingsChanged') : error?.message}
           </p>
         )}
         <DialogFooter className="border-t border-border pt-5 sm:flex-wrap sm:items-center">

@@ -48,7 +48,6 @@
   "edited": "Bearbeitet am {{time}}",
   "editedBy": "Bearbeitet am {{time}} von {{editor}}",
   "commentsEarlierLoading": "Ältere Kommentare werden geladen…",
-  "activityOnTask": "{{verb}} diese Aufgabe",
   "activityEarlierLoading": "Ältere Aktivitäten werden geladen…",
   "commentsEarlierFailed": "Ältere Kommentare konnten nicht geladen werden.",
   "activityEarlierFailed": "Ältere Aktivitäten konnten nicht geladen werden.",

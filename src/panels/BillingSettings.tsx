@@ -191,6 +191,7 @@ function LiveBillingSettings({
           <Button
             type="button"
             variant="outline"
+            data-billing-refresh
             disabled={refreshing || busy}
             onClick={() => {
               details.retry()

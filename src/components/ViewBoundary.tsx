@@ -13,14 +13,15 @@ function ViewRecovery({ onBack, describedBy }: { onBack: () => void; describedBy
   const t = useText('ui')
   const blocked = useSyncExternalStore(subscribeUpdateSafety, isUpdateBlocked, isUpdateBlocked)
   return (
-    <div role="alert" className="[padding:24px] [color:var(--text-2)]">
+    <div role="alert" data-view-recovery className="[padding:24px] [color:var(--text-2)]">
       <p id={describedBy}>{t('viewLoadFailed')}</p>
       {blocked && <p>{t('beforeReload')}</p>}
       <div className="flex flex-wrap gap-2 mt-3">
-        <Button variant="outline" onClick={onBack}>
+        <Button variant="outline" data-view-back onClick={onBack}>
           {t('backToWorkspace')}
         </Button>
         <Button
+          data-view-reload
           disabled={blocked}
           onClick={() => {
             if (!isUpdateBlocked()) reloadPage()

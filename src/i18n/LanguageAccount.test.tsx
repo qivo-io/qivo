@@ -4,9 +4,12 @@ import { getFunctionName } from 'convex/server'
 import { act, type ComponentProps, useLayoutEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { api } from '../../convex/_generated/api'
+import { sendMutation } from '../admin/convex'
 import { Textarea } from '../components/ui/textarea'
 import { TooltipProvider } from '../components/ui/tooltip'
-import { startProviderSignIn } from '../lib/providerSignIn'
+import { SLOW_SAVE_MS, syncStatus } from '../lib/syncStatus'
+import { P } from '../store/planner'
 import { AppLanguage } from './AppLanguage'
 import { type Catalogs, getAppI18n } from './index'
 import { LanguageAccount } from './LanguageAccount'
@@ -19,7 +22,15 @@ type Preference = { accountId: string; locale: Locale | null }
 
 type Client = ComponentProps<typeof LanguageAccount>['client']
 const query = vi.fn<Client['query']>()
-const mutation = vi.fn<Client['mutation']>()
+type Save = ComponentProps<typeof LanguageAccount>['saveLanguage']
+const mutation = vi.hoisted(() =>
+  vi.fn<(ref: typeof api.preferences.setLanguage, ...args: Parameters<Save>) => ReturnType<Save>>(),
+)
+vi.mock('../lib/convex', () => ({ convex: { mutation }, live: {} }))
+vi.mock('../lib/auth', () => ({}))
+let connected: boolean
+let connectionCount: number
+const connectionState = () => ({ isWebSocketConnected: connected, connectionCount })
 const catalogs: Catalogs = {
   locales: ['en', 'de', 'es', 'fr'],
   loaders: {
@@ -62,6 +73,9 @@ beforeEach(() => {
   loaders = { ...catalogs.loaders }
   query.mockReset()
   mutation.mockReset().mockResolvedValue(null)
+  connected = true
+  connectionCount = 1
+  syncStatus.setSocket({ connected, everConnected: true })
 })
 
 afterEach(async () => {
@@ -69,16 +83,24 @@ afterEach(async () => {
   document.body.replaceChildren()
   localStorage.clear()
   sessionStorage.clear()
+  history.replaceState(null, '', '/')
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 async function render(id: string | null, page = 1) {
+  const admin = location.pathname === '/admin'
   await act(async () =>
     root.render(
       <AppLanguage key={page} catalogs={{ ...catalogs, loaders }}>
         <TooltipProvider>
-          <LanguageAccount client={{ query, mutation }}>
+          <LanguageAccount
+            admin={admin}
+            client={{ query, connectionState }}
+            saveLanguage={
+              admin ? (choice) => sendMutation(api.preferences.setLanguage, choice) : P.setLanguage
+            }
+          >
             <Gate id={id} />
           </LanguageAccount>
         </TooltipProvider>
@@ -117,6 +139,31 @@ it('uses each account’s own language and leaves an unset account in English wi
   await render('ben')
   expect(document.documentElement.lang).toBe('en')
   expect(mutation).not.toHaveBeenCalled()
+})
+
+it('keeps a website suggestion through refresh and a cancelled sign-in until a login opens', async () => {
+  history.replaceState(null, '', '/app?lang=de-AT#signup')
+  await render(null)
+  expect(location.search + location.hash).toBe('#signup')
+  await render(null, 2)
+  expect(select().value).toBe('de')
+  history.replaceState(null, '', '/app?lang=es')
+  await render(null, 3)
+  expect(select().value).toBe('es')
+  history.replaceState(null, '', '/admin')
+  await render(null, 4)
+  expect(select().value).toBe('en')
+  history.replaceState(null, '', '/app?error=access_denied')
+  await render(null, 5)
+  expect(select().value).toBe('es')
+  expect(localStorage.getItem('qivo-language')).toBeNull()
+  gate.signedIn('ben')
+  query.mockResolvedValueOnce({ accountId: 'ben', locale: null })
+  await render('ben', 5)
+  expect(select().value).toBe('en')
+  expect(mutation).not.toHaveBeenCalled()
+  await render(null, 6)
+  expect(select().value).toBe('en')
 })
 
 it('uses the language another session saved while signup was loading', async () => {
@@ -196,10 +243,9 @@ it('ignores a verification choice for another address or an expired link', async
 it('keeps a provider choice across a verified redirect but never applies it to a different login', async () => {
   await render(null)
   await choose('de')
-  const callback = startProviderSignIn('https://qivo.io/app', 'google')
-  gate.providerStarted(callback)
+  gate.providerStarted('google-attempt')
   await render(null, 2)
-  gate.providerReturned(new URL(callback).searchParams, 'ana')
+  gate.providerReturned('ana', 'google-attempt')
   query.mockResolvedValueOnce({ accountId: 'ana', locale: null })
   await render('ana', 2)
   expect(mutation).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
@@ -208,10 +254,9 @@ it('keeps a provider choice across a verified redirect but never applies it to a
   })
   await render(null, 2)
   await choose('es')
-  const next = startProviderSignIn('https://qivo.io/app', 'azure')
-  gate.providerStarted(next)
+  gate.providerStarted('microsoft-attempt')
   await render(null, 3)
-  gate.providerReturned(new URL(next).searchParams, 'ana')
+  gate.providerReturned('ana', 'microsoft-attempt')
   query.mockResolvedValueOnce({ accountId: 'ben', locale: null })
   await render('ben', 3)
   expect(select().value).toBe('en')
@@ -262,6 +307,125 @@ it('keeps the saved choice after a refused change and retries the requested lang
   expect(select().value).toBe('es')
   expect(localStorage.getItem('qivo-language')).toBe('es')
   expect(document.querySelector('[role=alert]')).toBeNull()
+})
+
+it('keeps the current language when a manual switch cannot read the preference', async () => {
+  query.mockResolvedValueOnce({ accountId: 'ana', locale: 'de' })
+  await render('ana')
+  query.mockRejectedValueOnce(new Error('Offline'))
+  await choose('es')
+  expect(select().value).toBe('de')
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('hasn’t changed')
+  expect(localStorage.getItem('qivo-language')).toBe('de')
+  expect(mutation).not.toHaveBeenCalled()
+})
+
+it.each(['/app', '/admin'])(
+  'refuses an offline switch in %s and counts the retry until saved',
+  async (path) => {
+    history.replaceState(null, '', path)
+    query.mockResolvedValue({ accountId: 'ana', locale: 'de' })
+    await render('ana')
+    connected = false
+    await choose('es')
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(select().value).toBe('de')
+    expect(mutation).not.toHaveBeenCalled()
+    connected = true
+    connectionCount++
+    let saved!: () => void
+    mutation.mockReturnValueOnce(
+      new Promise((resolve) => {
+        saved = () => resolve(null)
+      }),
+    )
+    await act(async () => document.querySelector<HTMLButtonElement>('[role=alert] button')!.click())
+    await settle()
+    try {
+      expect(mutation).toHaveBeenCalledTimes(1)
+      const [ref, choice] = mutation.mock.calls[0]
+      expect(getFunctionName(ref)).toBe('preferences:setLanguage')
+      expect(choice).toEqual({ accountId: 'ana', locale: 'es' })
+      expect(syncStatus.unconfirmed()).toBe(1)
+    } finally {
+      saved()
+      await settle()
+    }
+    expect(syncStatus.unconfirmed()).toBe(0)
+    expect(select().value).toBe('es')
+  },
+)
+
+it('does not send a language change after reconnecting during the preference check', async () => {
+  query.mockResolvedValueOnce({ accountId: 'ana', locale: 'de' })
+  await render('ana')
+  const spanish = vi.fn(async () => common)
+  loaders['./locales/es/common.json'] = spanish
+  let checked!: () => void
+  query.mockReturnValueOnce(
+    new Promise((resolve) => {
+      checked = () => resolve({ accountId: 'ana', locale: 'de' })
+    }),
+  )
+  await choose('es')
+  connectionCount++
+  checked()
+  await settle()
+  expect(select().value).toBe('de')
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('Try again')
+  expect(spanish).not.toHaveBeenCalled()
+  expect(mutation).not.toHaveBeenCalled()
+})
+
+it('does not send a change when the browser goes offline as its translation finishes', async () => {
+  query.mockResolvedValue({ accountId: 'ana', locale: 'de' })
+  await render('ana')
+  let downloaded!: () => void
+  loaders['./locales/es/common.json'] = () =>
+    new Promise((resolve) => {
+      downloaded = () => resolve(common)
+    })
+  await choose('es')
+  let answered!: () => void
+  syncStatus.setProbe(
+    () =>
+      new Promise<void>((resolve) => {
+        answered = resolve
+      }),
+  )
+  try {
+    syncStatus.setOnline(false)
+    downloaded()
+    await settle()
+    expect(select().value).toBe('de')
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('Try again')
+    expect(mutation).not.toHaveBeenCalled()
+  } finally {
+    answered()
+    syncStatus.setProbe(async () => {})
+    syncStatus.setOnline(true)
+    await settle()
+  }
+})
+
+it('refuses a switch while another save has paused edits on a connected socket', async () => {
+  query.mockResolvedValue({ accountId: 'ana', locale: 'de' })
+  await render('ana')
+  const settleWrite = syncStatus.track(true)
+  try {
+    vi.advanceTimersByTime(SLOW_SAVE_MS)
+    await choose('es')
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(select().value).toBe('de')
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('Try again')
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-hide-notice]')!.click())
+    expect(document.querySelector('[role=alert]')?.textContent).not.toContain('Try again')
+    await choose('en')
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('Try again')
+    expect(mutation).not.toHaveBeenCalled()
+  } finally {
+    settleWrite()
+  }
 })
 
 it('uses English when a download fails and never saves the fallback', async () => {

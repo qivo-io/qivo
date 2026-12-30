@@ -65,7 +65,7 @@ export function RevokeWindow({
       submitLabel={busy ? t('revoking') : t('revoke')}
       footerLeft={error ? <span className="text-sm text-danger wrap-anywhere">{error}</span> : null}
     >
-      <div data-api-access-revoke={credentialKey}>
+      <div data-api-access-revoke={credentialKey} data-revoke-credential={kind}>
         <p className="text-base leading-normal wrap-anywhere text-text-2">
           {message} {t('subscriptionsEnd')}
         </p>
