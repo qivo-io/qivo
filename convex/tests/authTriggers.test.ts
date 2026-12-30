@@ -126,6 +126,7 @@ function references(source: string) {
  * fails once one is gone. */
 const NOT_RUN_BY_MACHINE_CALLS: Record<string, string> = {
   '../demo.ts expire': "a demo's scheduled end",
+  '../demo.ts retirePreparation': 'unused demo cleanup scheduled by preparation or visitor startup',
   '../lib/demo.ts clampDemoSession': 'a sign-in on the demo (authTriggers.ts)',
   '../lib/functions.ts operatorCheckRef': 'platformAction, for platform operators',
   '../lib/functions.ts platformAction': 'platform operators',

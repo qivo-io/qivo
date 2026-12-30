@@ -262,6 +262,7 @@ demo:configuration query public {"type":"object","value":{}}
 demo:current query public {"type":"object","value":{}}
 demo:ensureMine mutation public {"type":"object","value":{}}
 demo:expire mutation internal {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false}}}
+demo:prepare mutation internal {"type":"object","value":{}}
 demo:tokenDeadline query internal {"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false}}}
 demoReporting:publish action internal {"type":"object","value":{}}
 demoReporting:receive mutation internal {"type":"object","value":{"payload":{"fieldType":{"type":"string"},"optional":false}}}
@@ -299,6 +300,7 @@ inbox:item query public {"type":"object","value":{"issue_id":{"fieldType":{"type
 inbox:page query public {"type":"object","value":{"order":{"fieldType":{"type":"union","value":[{"type":"literal","value":"newest"},{"type":"literal","value":"oldest"}]},"optional":false},"unread_only":{"fieldType":{"type":"boolean"},"optional":false},"include_snoozed":{"fieldType":{"type":"boolean"},"optional":false},"snoozed_only":{"fieldType":{"type":"boolean"},"optional":true},"kinds":{"fieldType":{"type":"array","value":{"type":"union","value":[{"type":"literal","value":"mention"},{"type":"literal","value":"change"},{"type":"literal","value":"comment"}]}},"optional":false},"search":{"fieldType":{"type":"string"},"optional":true},"after":{"fieldType":{"type":"string"},"optional":true},"through":{"fieldType":{"type":"string"},"optional":true}}}
 inbox:summary query public {"type":"object","value":{}}
 internal/demoCleanup:purge mutation internal {"type":"object","value":{"demo_id":{"fieldType":{"type":"string"},"optional":false}}}
+internal/demoCleanup:purgePreparation mutation internal {"type":"object","value":{"demo_id":{"fieldType":{"type":"string"},"optional":false}}}
 internal/demoCleanup:recover mutation internal {"type":"object","value":{}}
 internal/demoMetrics:sample mutation internal {"type":"object","value":{}}
 internal/demoMetrics:samplePage mutation internal {"type":"object","value":{"run_id":{"fieldType":{"type":"string"},"optional":false},"step":{"fieldType":{"type":"number"},"optional":false}}}
