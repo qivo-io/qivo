@@ -86,6 +86,11 @@ crons.interval(
 // These handlers are no-ops outside the dedicated demo deployment. Admission
 // may be closed while recovery continues deleting already-created demos.
 crons.interval(
+  'demo preparation',
+  { minutes: 1 },
+  makeFunctionReference<'mutation', Record<string, never>, null>('demo:prepare'),
+)
+crons.interval(
   'demo cleanup recovery',
   { minutes: 1 },
   makeFunctionReference<'mutation', Record<string, never>, null>('internal/demoCleanup:recover'),

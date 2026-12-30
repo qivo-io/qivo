@@ -18,7 +18,7 @@ import { components } from '../_generated/api'
 import type { Doc, Id, TableNames } from '../_generated/dataModel'
 import { internalMutation, type MutationCtx } from '../_generated/server'
 import { byId } from '../lib/db'
-import { requireDemoDeployment } from '../lib/demo'
+import { demoForOrg, requireDemoDeployment } from '../lib/demo'
 import { require, rule } from '../lib/functions'
 import { rechecksOfOrg } from '../model/archiveRechecks'
 import { clearOrgTrash } from '../model/deletedItems'
@@ -42,6 +42,9 @@ const BATCH = 64
 const STALLED_MS = 60_000
 const purgeRef = makeFunctionReference<'mutation', { demo_id: string }, null>(
   'internal/demoCleanup:purge',
+)
+const purgePreparationRef = makeFunctionReference<'mutation', { demo_id: string }, null>(
+  'internal/demoCleanup:purgePreparation',
 )
 const expireRef = makeFunctionReference<'mutation', { id: string }, null>('demo:expire')
 
@@ -684,8 +687,7 @@ async function authRows(ctx: MutationCtx, authId: string, budget: Budget): Promi
   return clients.isDone
 }
 
-const PHASES = [
-  'sessions',
+const ORG_PHASES = [
   'trash',
   'tasks',
   'projects',
@@ -694,37 +696,32 @@ const PHASES = [
   'labels',
   'activity',
   'webhooks',
-  'account',
-  'uploads',
-  'auth',
-  'finish',
-] as const
+]
+const SESSION_PHASES = ['sessions', ...ORG_PHASES, 'account', 'uploads', 'auth', 'finish']
+const PREPARATION_PHASES = [...ORG_PHASES, 'finish']
 
-export const purge = internalMutation({
-  args: { demo_id: v.string() },
-  handler: async (ctx, { demo_id }): Promise<null> => {
+function purgeHandler(table: 'demo_sessions' | 'demo_preparations') {
+  return async (ctx: MutationCtx, { demo_id }: { demo_id: string }): Promise<null> => {
     if (process.env.APP_MODE !== 'demo') return null
-    const receipt = await ctx.db
-      .query('demo_sessions')
-      .withIndex('by_uuid', (q) => q.eq('id', demo_id))
-      .unique()
-    if (!receipt) return null
-    // Only the expiry owner changes ready -> deleting. Repeated calls on a
-    // live receipt cannot accidentally turn a cron recovery into a reset.
-    if (receipt.status !== 'deleting') return null
-    const orgId = receipt.org_id
+    if (table === 'demo_preparations') requireDemoDeployment()
+    const owner = await byId(ctx, table, demo_id)
+    if (owner?.status !== 'deleting') return null
+    const receipt = 'auth_user_id' in owner ? owner : null
+    const orgId = owner.org_id
     if (orgId)
-      require(orgId === (await marketingId(`public-demo:${receipt.id}`, 'org')), rule(
+      require(orgId === (await marketingId(`public-demo:${owner.id}`, 'org')) &&
+        (receipt !== null || (await demoForOrg(ctx, orgId)) === null), rule(
         'Demo cleanup ownership mismatch',
       ))
-    let phase = receipt.cleanup_phase ?? 'sessions'
-    require((PHASES as readonly string[]).includes(phase), rule('Unknown demo cleanup phase'))
-    await recordDemoCreated(ctx, receipt._id)
+    const phases = receipt ? SESSION_PHASES : PREPARATION_PHASES
+    let phase = owner.cleanup_phase ?? phases[0]
+    require(phases.includes(phase), rule('Unknown demo cleanup phase'))
+    if (receipt) await recordDemoCreated(ctx, receipt._id)
     const budget: Budget = { left: BATCH }
     let waitingUploads = false
     while (budget.left > 0) {
       let done = false
-      if (phase === 'sessions') {
+      if (receipt && phase === 'sessions') {
         const result = (await ctx.runMutation(components.betterAuth.adapter.deleteMany, {
           input: { model: 'session', where: [{ field: 'userId', value: receipt.auth_user_id }] },
           paginationOpts: { numItems: budget.left, cursor: null },
@@ -768,8 +765,9 @@ export const purge = internalMutation({
               break
             }
           }
-      } else if (phase === 'account') done = await accountRows(ctx, receipt.auth_user_id, budget)
-      else if (phase === 'uploads') {
+      } else if (receipt && phase === 'account')
+        done = await accountRows(ctx, receipt.auth_user_id, budget)
+      else if (receipt && phase === 'uploads') {
         done = await drainDemoUploads(ctx, receipt.id)
         const uploadProgress = await ctx.db.get(receipt._id)
         // Grace periods and outstanding receivers wait; actual scan pages
@@ -779,7 +777,8 @@ export const purge = internalMutation({
           (uploadProgress?.cleanup_file_after === undefined ||
             uploadProgress.cleanup_file_after > Date.now() ||
             (uploadProgress.cleanup_file_wait_until ?? 0) > Date.now())
-      } else if (phase === 'auth') done = await authRows(ctx, receipt.auth_user_id, budget)
+      } else if (receipt && phase === 'auth')
+        done = await authRows(ctx, receipt.auth_user_id, budget)
       // Counts an earlier release left when it deleted their labels and
       // teams past their phases, which the checks below refuse to leave.
       else if (phase === 'finish' && orgId && !(await strayCounts(ctx, orgId, budget))) done = false
@@ -803,16 +802,18 @@ export const purge = internalMutation({
       else if (phase === 'finish') {
         // No owner/work should reappear after the drained phases: all public
         // and background finalization paths fence against deleting receipts.
-        require((await ctx.db
-          .query('profiles')
-          .withIndex('by_auth', (q) => q.eq('auth_user_id', receipt.auth_user_id))
-          .first()) === null, rule('Demo login still owns a profile'))
-        const notifications = notificationRows(ctx, receipt.auth_user_id)
-        require((await notifications.account().first()) === null &&
-          (await notifications.sessions().first()) === null &&
-          (await notifications.records().first()) === null, rule(
-          'Demo cleanup left notification rows',
-        ))
+        if (receipt) {
+          require((await ctx.db
+            .query('profiles')
+            .withIndex('by_auth', (q) => q.eq('auth_user_id', receipt.auth_user_id))
+            .first()) === null, rule('Demo login still owns a profile'))
+          const notifications = notificationRows(ctx, receipt.auth_user_id)
+          require((await notifications.account().first()) === null &&
+            (await notifications.sessions().first()) === null &&
+            (await notifications.records().first()) === null, rule(
+            'Demo cleanup left notification rows',
+          ))
+        }
         if (orgId) {
           for (const table of [
             'issues',
@@ -866,6 +867,10 @@ export const purge = internalMutation({
           budget.left = ids.left
           if (!released) break
         }
+        if (!receipt) {
+          await ctx.db.delete(owner._id)
+          return null
+        }
         await ctx.runMutation(components.betterAuth.adapter.deleteOne, {
           input: { model: 'user', where: [{ field: '_id', value: receipt.auth_user_id }] },
         })
@@ -881,16 +886,27 @@ export const purge = internalMutation({
         return null
       }
       if (!done) break
-      phase = PHASES[PHASES.indexOf(phase as (typeof PHASES)[number]) + 1]
+      phase = phases[phases.indexOf(phase) + 1]
     }
-    const scheduled = await ctx.scheduler.runAfter(waitingUploads ? 5000 : 0, purgeRef, { demo_id })
-    await ctx.db.patch(receipt._id, {
+    const next = receipt ? purgeRef : purgePreparationRef
+    const scheduled = await ctx.scheduler.runAfter(waitingUploads ? 5000 : 0, next, { demo_id })
+    await ctx.db.patch(owner._id, {
       cleanup_phase: phase,
       cleanup_progress_at: Date.now(),
       cleanup_scheduled_id: scheduled,
     })
     return null
-  },
+  }
+}
+
+export const purge = internalMutation({
+  args: { demo_id: v.string() },
+  handler: purgeHandler('demo_sessions'),
+})
+
+export const purgePreparation = internalMutation({
+  args: { demo_id: v.string() },
+  handler: purgeHandler('demo_preparations'),
 })
 
 /** Recovery is deliberately bounded and remains active when new demo
@@ -917,15 +933,20 @@ export const recover = internalMutation({
         .take(32)
       for (const receipt of expired) await ctx.scheduler.runAfter(0, expireRef, { id: receipt.id })
     }
-    const stalled = await ctx.db
-      .query('demo_sessions')
-      .withIndex('by_status_progress', (q) =>
-        q.eq('status', 'deleting').lt('cleanup_progress_at', now - STALLED_MS),
-      )
-      .take(32)
-    for (const receipt of stalled) {
-      const scheduled = await ctx.scheduler.runAfter(0, purgeRef, { demo_id: receipt.id })
-      await ctx.db.patch(receipt._id, { cleanup_progress_at: now, cleanup_scheduled_id: scheduled })
+    for (const [table, next] of [
+      ['demo_sessions', purgeRef],
+      ['demo_preparations', purgePreparationRef],
+    ] as const) {
+      const stalled = await ctx.db
+        .query(table)
+        .withIndex('by_status_progress', (q) =>
+          q.eq('status', 'deleting').lt('cleanup_progress_at', now - STALLED_MS),
+        )
+        .take(32)
+      for (const owner of stalled) {
+        const scheduled = await ctx.scheduler.runAfter(0, next, { demo_id: owner.id })
+        await ctx.db.patch(owner._id, { cleanup_progress_at: now, cleanup_scheduled_id: scheduled })
+      }
     }
     return null
   },

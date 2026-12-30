@@ -640,8 +640,9 @@ Open **Qivo Admin → Demos** on the regular site. The deployment manager must
 connect reporting first; the private demo site has no Qivo Admin.
 
 The page shows recorded, recent and active demo counts, plus workspaces being
-cleaned up. Deleted demos remain in historical totals. Opening the welcome
-page does not count as creation; creating the same workspace again counts once.
+cleaned up. Deleted demos remain in historical totals. Qivo counts a workspace
+once, when a visitor receives it. Opening the welcome page and preparing
+an unused copy in the background leave these counts unchanged.
 The Dashboard also shows the demo-creation graph.
 
 Choose seven days, 30 days or 12 months to compare creation counts with the

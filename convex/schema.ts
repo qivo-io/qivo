@@ -465,6 +465,8 @@ const commentsTable = defineTable({
   .index('by_author', ['author'])
   .index('by_edited_by', ['edited_by'])
 
+const vDemoStep = v.optional(v.object({ step: v.number(), now: v.string(), layout: v.string() }))
+
 export default defineSchema({
   // Durable ownership for public demo copies. This outlives profiles and
   // authentication while a bounded purge drains their remaining files.
@@ -480,7 +482,7 @@ export default defineSchema({
     // Set while ensureMine builds the demo one bounded call at a time
     // (model/demoSeed.ts provisionPublicDemoStep): the next call, the write
     // time every call shares and the call layout it started with.
-    provision: v.optional(v.object({ step: v.number(), now: v.string(), layout: v.string() })),
+    provision: vDemoStep,
     expiry_scheduled_id: v.optional(v.id('_scheduled_functions')),
     cleanup_phase: v.optional(v.string()),
     cleanup_parent: v.optional(v.string()),
@@ -510,6 +512,21 @@ export default defineSchema({
     .index('by_expiry', ['expires_at'])
     .index('by_status_progress', ['status', 'cleanup_progress_at'])
     .index('by_status_expiry', ['status', 'expires_at']),
+
+  demo_preparations: defineTable({
+    id: v.string(),
+    status: v.union(v.literal('building'), v.literal('ready'), v.literal('deleting')),
+    created_at: v.number(),
+    layout: v.string(),
+    org_id: v.optional(v.string()),
+    anchor: v.optional(v.string()),
+    provision: vDemoStep,
+    cleanup_phase: v.optional(v.string()),
+    cleanup_progress_at: v.optional(v.number()),
+    cleanup_scheduled_id: v.optional(v.id('_scheduled_functions')),
+  })
+    .index('by_uuid', ['id'])
+    .index('by_status_progress', ['status', 'cleanup_progress_at']),
 
   // A public demo's write and insert counters (lib/demo.ts), one row per
   // demo_sessions receipt, kept apart so that counting a write does not

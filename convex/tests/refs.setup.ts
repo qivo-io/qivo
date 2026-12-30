@@ -220,6 +220,8 @@ const EXCLUDED_REFS: ReadonlySet<string> = new Set([
   'notification_sessions.session_id',
   'notification_deliveries.session_id',
   // Demo receipts/ledgers outlive planning parents while bounded cleanup runs.
+  'demo_preparations.org_id',
+  'demo_preparations.cleanup_scheduled_id',
   'demo_sessions.auth_user_id',
   'demo_sessions.org_id',
   'demo_sessions.expiry_scheduled_id',
