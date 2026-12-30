@@ -487,8 +487,8 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
   const [waiting, setWaiting] = useState<'' | 'azure' | 'google'>('')
   // that wait's end, set exactly while it lasts
   const desktopWait = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Reset tokens are scrubbed from the URL and exist only in this page's
-  // memory. Keep the landing intact even before a new password is typed.
+  // Reset and verification tokens exist only in memory once removed from the URL.
+  const pending = pendingVerification.current
   useUpdateBlocker(
     phase === 'loading' ||
       busy ||
@@ -498,7 +498,8 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
       phase === 'accountChoice' ||
       phase === 'sessionChanged' ||
       phase === 'invitationFailed' ||
-      (phase === 'signedOut' && !!(email || password || resetToken)) ||
+      (phase === 'loadFailed' && !!(pending?.verificationToken || pending?.verifiedLinkToken)) ||
+      (phase === 'signedOut' && !!(email || password || resetToken || connectionProof.current)) ||
       (phase === 'noProfile' && !!orgName),
   )
   // the first organization's name, typed and not created yet

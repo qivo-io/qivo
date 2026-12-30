@@ -22,6 +22,8 @@ import {
   SIGN_IN_PARAM,
   startProviderSignIn,
 } from './lib/providerSignIn'
+import { isUpdateBlocked } from './lib/updateSafety'
+import { loadWorkspace } from './lib/workspacePreload'
 
 /* The gate with the auth client, the store and the workspace code replaced.
    Each test starts signed out, so every auth call answers without a session
@@ -1655,6 +1657,67 @@ describe('password signup and email verification', () => {
   const passwordRequired = (email: string) => ({
     data: { status: false, passwordRequired: true, user: { email } },
     error: null,
+  })
+
+  it('blocks updates through session retries until password verification succeeds', async () => {
+    history.replaceState(null, '', '/app#verify?token=private-proof')
+    auth.verifyEmail.mockResolvedValueOnce(passwordRequired(invitation.email))
+    auth.getSession
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ data: null, error: { status: 503, message: 'Unavailable' } })
+    await render()
+    expect(location.hash).toBe('')
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => button('Try again').click())
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => button('Try again').click())
+    expect(field('auth-email')).toMatchObject({ value: invitation.email, readOnly: true })
+    expect(isUpdateBlocked()).toBe(true)
+
+    auth.signIn.mockImplementationOnce(async () => {
+      signIn()
+      return { data: { token: 'signed-in', user: auth.session.data?.user }, error: null }
+    })
+    auth.getSession.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await type(field('auth-password'), 'correct password')
+    await submit(field('auth-password'))
+    expect(auth.signIn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ email: invitation.email, verificationToken: 'private-proof' }),
+    )
+    expect(auth.verifyEmail).toHaveBeenCalledOnce()
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(isUpdateBlocked()).toBe(false)
+
+    vi.mocked(loadWorkspace).mockRejectedValueOnce(new TypeError('Failed to fetch module'))
+    await act(async () => button('Try again').click())
+    expect(container.textContent).toContain("Couldn't load your workspace")
+    const reload = stubLocation()
+    await act(async () => button('Try again').click())
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('protects connection proof through session recovery and an empty email field', async () => {
+    history.replaceState(null, '', `${CONNECT_URL}#verify?token=connection-proof`)
+    auth.verifyEmail.mockResolvedValueOnce({
+      data: { status: true, user: { email: invitation.email } },
+      error: null,
+    })
+    auth.getSession.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await render()
+    expect(location.href).toBe(CONNECT_URL)
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => button('Try again').click())
+    await type(field('auth-email'), '')
+    expect(isUpdateBlocked()).toBe(true)
+    await type(field('auth-email'), invitation.email)
+    await type(field('auth-password'), 'correct password')
+    await submit(field('auth-password'))
+    expect(auth.signIn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ email: invitation.email, verificationToken: 'connection-proof' }),
+    )
   })
 
   it('asks only for the password of the link address and keeps the link for a retry', async () => {
