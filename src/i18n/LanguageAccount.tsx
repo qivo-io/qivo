@@ -290,7 +290,7 @@ export function LanguageAccount({
       setPending(false)
       setFailure(null)
       const target = reset ? (pendingDemoLanguage() ?? initialLanguage()) : readLastLanguage()
-      if (!reset || busy || i18n.options.lng !== target)
+      if (!reset || busy || i18n.options.lng !== target || (readyAccount && locale !== target))
         void choose(isLocale(target) ? target : 'en')
       return
     }

@@ -110,7 +110,7 @@ function demoCatalogs(overrides: Catalogs['loaders']): Catalogs {
   }
 }
 
-async function showDemo(saved: 'es' | null = null, catalogs?: Catalogs) {
+async function showDemo(saved: 'es' | 'de' | null = null, catalogs?: Catalogs) {
   const { DemoGate } = await import('./DemoGate')
   const save = vi.fn().mockResolvedValue(null)
   const client: ComponentProps<typeof LanguageAccount>['client'] = {
@@ -331,6 +331,62 @@ describe('demo language', () => {
     expect(network.signIn).not.toHaveBeenCalled()
   })
 
+  it('leaves another tab’s saved language intact on Retry from a stale error screen', async () => {
+    localStorage.removeItem(DEMO_MARKER_KEY)
+    network.getSession.mockResolvedValueOnce({ error: new Error('Offline') })
+    const save = await showDemo()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=intro]')!.click(),
+    )
+    expect(container.querySelector('h1')?.textContent).toBe('Could not open your demo')
+    localStorage.setItem(
+      DEMO_MARKER_KEY,
+      JSON.stringify({ state: 'started', expiresAt: EXPIRES_AT }),
+    )
+    await choose(container.querySelector('select')!, 'de')
+    expect(container.querySelector('h1')?.textContent).toBe(
+      'Deine Demo konnte nicht geöffnet werden',
+    )
+    const original = location
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=error]')!.click(),
+    )
+    expect(reload).toHaveBeenCalledOnce()
+    vi.stubGlobal('location', original)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    const resume = await showDemo('es')
+    expect((await signupLink()).textContent).toBe('Registrarse en Qivo')
+    expect(save).not.toHaveBeenCalled()
+    expect(resume).not.toHaveBeenCalled()
+    expect(network.signIn).not.toHaveBeenCalled()
+  })
+
+  it('accepts an error screen choice for a new demo on Retry only if unset', async () => {
+    localStorage.removeItem(DEMO_MARKER_KEY)
+    network.getSession
+      .mockResolvedValueOnce({ error: new Error('Offline') })
+      .mockResolvedValueOnce({ data: null, error: null })
+    const save = await showDemo()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=intro]')!.click(),
+    )
+    await choose(container.querySelector('select')!, 'de')
+    expect(save).not.toHaveBeenCalled()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=error]')!.click(),
+    )
+    expect((await signupLink()).textContent).toBe('Bei Qivo registrieren')
+    expect(save).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'de',
+      onlyIfUnset: true,
+    })
+    expect(network.signIn).toHaveBeenCalledOnce()
+  })
+
   it('keeps the welcome choice through Retry, reload and Try again after sign-in fails', async () => {
     localStorage.removeItem(DEMO_MARKER_KEY)
     localStorage.setItem('qivo-language', 'es')
@@ -475,6 +531,39 @@ describe('demo language', () => {
     const save = await showDemo('es')
     expect((await signupLink()).textContent).toBe('Registrarse en Qivo')
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it('restores the saved demo language on expiry after a workspace file failed', async () => {
+    localStorage.setItem('qivo-language', 'de')
+    const board = vi
+      .fn(async () => ({ title: 'Board' }))
+      .mockRejectedValueOnce(new Error('Offline'))
+    const save = await showDemo(
+      'de',
+      demoCatalogs({
+        './locales/en/board.json': async () => ({ title: 'Board' }),
+        './locales/de/board.json': board,
+      }),
+    )
+    expect((await signupLink()).textContent).toBe('Sign up for Qivo')
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
+    await endWith(new DemoSessionEnded('expired'))
+    expect(container.querySelector('h1')?.textContent).toBe('Deine Demo ist abgelaufen.')
+    expect(container.querySelector('select')?.value).toBe('de')
+    expect(board).toHaveBeenCalledOnce()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('does not retry a failed startup language automatically when the demo has expired', async () => {
+    localStorage.setItem('qivo-language', 'de')
+    localStorage.setItem(DEMO_MARKER_KEY, JSON.stringify({ state: 'started', expiresAt: 1 }))
+    network.getSession.mockResolvedValueOnce({ data: null, error: null })
+    const download = vi.fn(async () => german).mockRejectedValueOnce(new Error('Offline'))
+    const save = await showDemo(null, demoCatalogs({ './locales/de/workspace.json': download }))
+    expect(container.querySelector('h1')?.textContent).toBe('Your demo has expired.')
+    expect(download).toHaveBeenCalledOnce()
+    expect(save).not.toHaveBeenCalled()
+    expect(network.signIn).not.toHaveBeenCalled()
   })
 
   it.each(['website', 'browser'])(
@@ -649,6 +738,49 @@ describe('demo language', () => {
     })
     expect(network.loadStore).toHaveBeenCalledOnce()
   })
+
+  it.each(['expired', 'lost'])(
+    'keeps a successful preparation choice when the returning demo is %s and through Try again',
+    async (state) => {
+      localStorage.setItem('qivo-language', 'es')
+      localStorage.setItem(
+        DEMO_MARKER_KEY,
+        JSON.stringify({ state: 'started', expiresAt: state === 'expired' ? 1 : EXPIRES_AT }),
+      )
+      let finish!: () => void
+      network.getSession
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = () => resolve({ data: null, error: null })
+          }),
+        )
+        .mockResolvedValueOnce({ data: null, error: null })
+      const save = await showDemo()
+      await choose(container.querySelector('select')!, 'de')
+      expect(container.querySelector('h1')?.textContent).toBe(
+        'Deine private Demo wird vorbereitet…',
+      )
+      await act(async () => finish())
+      expect(container.querySelector('h1')?.textContent).toBe(
+        state === 'expired'
+          ? 'Deine Demo ist abgelaufen.'
+          : 'Deine Demo-Sitzung ist nicht mehr verfügbar.',
+      )
+      expect(localStorage.getItem('qivo-language')).toBe('es')
+      expect(save).not.toHaveBeenCalled()
+      expect(network.signIn).not.toHaveBeenCalled()
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>(`[data-demo-action=${state}]`)!.click(),
+      )
+      expect((await signupLink()).textContent).toBe('Bei Qivo registrieren')
+      expect(save).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+        accountId: 'nora',
+        locale: 'de',
+        onlyIfUnset: true,
+      })
+      expect(network.signIn).toHaveBeenCalledOnce()
+    },
+  )
 
   it('keeps a failed choice out of the next demo if the first ends during preparation', async () => {
     network.getSession.mockReturnValueOnce(new Promise(() => {}))

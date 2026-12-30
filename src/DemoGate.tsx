@@ -7,7 +7,7 @@ import { LegalLink } from './components/LegalLink'
 import { Button } from './components/ui/button'
 import { Progress } from './components/ui/progress'
 import { Wordmark } from './components/Wordmark'
-import { activeDemo, clearDemoLanguage, preparingDemo } from './i18n/demoLanguage'
+import { activeDemo, clearDemoLanguage, endDemoLanguage, preparingDemo } from './i18n/demoLanguage'
 import { LanguageSelect } from './i18n/LanguageSelect'
 import { useText } from './i18n/text'
 import { useLanguageAccount } from './i18n/useLanguageAccount'
@@ -80,7 +80,7 @@ export function DemoGate() {
     stopLifecycle.current?.()
     stopLifecycle.current = null
     const marker = readDemoMarker(localStorage)
-    clearDemoLanguage({ keepWelcome: marker?.state !== 'started' || marker.expiresAt === null })
+    endDemoLanguage(marker)
     saveDemoMarker(localStorage, {
       state: next,
       expiresAt: lifecycle.current?.expiresAt ?? marker?.expiresAt ?? null,
@@ -323,7 +323,7 @@ export function DemoGate() {
           <Wordmark />
         </a>
         <div className="mt-6">
-          <LanguageSelect onlyIfUnset={phase === 'intro' || demoEnded} />
+          <LanguageSelect onlyIfUnset={phase !== 'preparing'} />
         </div>
         <div role="status" aria-live="polite" className="mt-6">
           <h1 data-demo-phase={phase} className="text-lg font-semibold">
