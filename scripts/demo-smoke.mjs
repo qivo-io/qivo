@@ -445,7 +445,7 @@ async function runDemoSmoke(env = process.env) {
       return convex.query('appearance:get', {})
     })
     assert.equal(preferences.mode, 'dark', 'A new demo must default to the Dark theme')
-    assert.equal(preferences.image_source, 'daily', 'A new demo must use the shared weekly photo')
+    assert.equal(preferences.image_source, 'daily', 'A new demo must use Image of the month')
     await page.waitForFunction(
       (imageUrls) => {
         const image = document.querySelector('[data-appearance-background]')

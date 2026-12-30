@@ -123,7 +123,12 @@ const SURFACE: Record<string, { kind: 'query' | 'mutation'; args: Record<string,
   calendar: { kind: 'query', args: {} },
   approve: { kind: 'mutation', args: { id: 'unknown' } },
   remove: { kind: 'mutation', args: { id: 'unknown' } },
-  assignDate: { kind: 'mutation', args: { day: '12-25', image_id: null } },
+  assignDate: { kind: 'mutation', args: { day: 'M12', image_id: null } },
+  saveOverride: {
+    kind: 'mutation',
+    args: { start_date: '2026-09-01', end_date: '2026-09-02', image_id: 'unknown' },
+  },
+  removeOverride: { kind: 'mutation', args: { id: 'unknown' } },
   setDefaultImage: { kind: 'mutation', args: { image_id: null } },
 }
 
@@ -216,7 +221,7 @@ describe('manual library counters and retained import history', () => {
     const savedRun = await runs(t)
     const p = await pending(t)
     await asOp.mutation(api.panoramaImages.approve, { id: p.image.id })
-    await asOp.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: p.image.id })
+    await asOp.mutation(api.panoramaImages.assignDate, { day: 'M12', image_id: p.image.id })
     expect(await asOp.query(api.panoramaImages.summary, {})).toEqual({
       pending: 0,
       approved: 1,
@@ -251,7 +256,7 @@ describe('review, explicit assignment and deletion', () => {
     expect(listing.images[0].image_url).toEqual(expect.any(String))
     expect((await asOp.query(api.panoramaImages.calendar, {})).approved_images).toEqual([])
     await expectRefusal(
-      asOp.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: image.id }),
+      asOp.mutation(api.panoramaImages.assignDate, { day: 'M12', image_id: image.id }),
       'rule',
       /approved image/,
     )
@@ -264,7 +269,7 @@ describe('review, explicit assignment and deletion', () => {
     })
     expect(await dates(t)).toEqual([])
     expect(await forDate(t, '2026-12-25')).toBeNull()
-    await asOp.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: image.id })
+    await asOp.mutation(api.panoramaImages.assignDate, { day: 'M12', image_id: image.id })
     expect(await forDate(t, '2026-12-25')).toMatchObject({
       id: image.id,
     })
@@ -273,15 +278,15 @@ describe('review, explicit assignment and deletion', () => {
     )
   })
 
-  it('replaces or clears one assigned week without changing other weeks', async () => {
+  it('replaces or clears one assigned month without changing other months', async () => {
     const { t, asOp } = await setup()
     const a = await pending(t)
     const b = await pending(t)
     for (const { image } of [a, b])
       await asOp.mutation(api.panoramaImages.approve, { id: image.id })
-    for (const day of ['W09', 'W10'])
+    for (const day of ['M02', 'M03'])
       await asOp.mutation(api.panoramaImages.assignDate, { day, image_id: a.image.id })
-    await asOp.mutation(api.panoramaImages.assignDate, { day: 'W09', image_id: b.image.id })
+    await asOp.mutation(api.panoramaImages.assignDate, { day: 'M02', image_id: b.image.id })
     expect(await dates(t)).toHaveLength(2)
     expect(await forDate(t, '2028-02-29')).toMatchObject({
       id: b.image.id,
@@ -289,7 +294,7 @@ describe('review, explicit assignment and deletion', () => {
     expect(await forDate(t, '2028-03-06')).toMatchObject({
       id: a.image.id,
     })
-    await asOp.mutation(api.panoramaImages.assignDate, { day: 'W09', image_id: null })
+    await asOp.mutation(api.panoramaImages.assignDate, { day: 'M02', image_id: null })
     expect(await forDate(t, '2028-02-29')).toBeNull()
     expect(await dates(t)).toHaveLength(1)
   })
@@ -299,7 +304,7 @@ describe('review, explicit assignment and deletion', () => {
     const contents = 'original photograph bytes'
     const p = await pending(t, contents)
     await asOp.mutation(api.panoramaImages.approve, { id: p.image.id })
-    for (const day of ['W09', 'W10', 'W52'])
+    for (const day of ['M02', 'M03', 'M12'])
       await asOp.mutation(api.panoramaImages.assignDate, { day, image_id: p.image.id })
     await asOp.mutation(api.panoramaImages.remove, {
       id: p.image.id,
@@ -331,7 +336,7 @@ describe('review, explicit assignment and deletion', () => {
     expect(await images(t)).toHaveLength(1)
     const events = (await audit(t)).filter((row) => row.action === 'panorama_image_removed')
     expect(events).toHaveLength(1)
-    expect(events[0].detail).toMatchObject({ cleared_dates: ['W09', 'W10', 'W52'] })
+    expect(events[0].detail).toMatchObject({ cleared_dates: ['M02', 'M03', 'M12'] })
   })
 
   it('also removes pending images and refuses missing files, ids and overlong notes without changing counts', async () => {
@@ -359,114 +364,73 @@ describe('review, explicit assignment and deletion', () => {
   })
 })
 
-describe('53 recurring ISO week assignments', () => {
-  it('keeps all seven weekdays together across leap days, months and ISO year boundaries', async () => {
+describe('monthly assignments', () => {
+  it('lists twelve recurring months with UTC month boundaries even in a leap year', async () => {
     const { t, asOp } = await setup()
-    const assignments = new Map<string, string>()
-    for (const day of ['W01', 'W09', 'W52', 'W53']) {
-      const { image } = await pending(t)
-      await asOp.mutation(api.panoramaImages.approve, { id: image.id })
-      await asOp.mutation(api.panoramaImages.assignDate, { day, image_id: image.id })
-      assignments.set(day, image.id)
-    }
-    const calendar = await asOp.query(api.panoramaImages.calendar, {})
-    expect(calendar.slots).toHaveLength(53)
-    expect(new Set(calendar.slots.map((slot) => slot.day)).size).toBe(53)
-    for (const [week, start] of [
-      ['W01', '2025-12-29'],
-      ['W09', '2028-02-28'],
-      ['W52', '2026-12-21'],
-      ['W53', '2026-12-28'],
-      ['W01', '2027-01-04'],
-    ]) {
-      for (let offset = 0; offset < 7; offset++) {
-        const date = new Date(`${start}T00:00:00Z`)
-        date.setUTCDate(date.getUTCDate() + offset)
-        expect(await forDate(t, date.toISOString().slice(0, 10))).toMatchObject({
-          id: assignments.get(week),
-        })
-      }
-    }
-    expect(await forDate(t, '2028-03-06')).toBeNull()
+    const { image } = await pending(t)
+    await asOp.mutation(api.panoramaImages.approve, { id: image.id })
+    await asOp.mutation(api.panoramaImages.assignDate, { day: 'M02', image_id: image.id })
+    const calendar = await asOp.query(api.panoramaImages.calendar, { monthly: true })
+    expect(calendar.slots.map(({ day }) => day)).toEqual([
+      'M01',
+      'M02',
+      'M03',
+      'M04',
+      'M05',
+      'M06',
+      'M07',
+      'M08',
+      'M09',
+      'M10',
+      'M11',
+      'M12',
+    ])
+    expect(calendar.slots[1].image?.id).toBe(image.id)
+    for (const date of ['2026-02-01', '2026-02-28', '2028-02-29'])
+      expect((await forDate(t, date))?.id).toBe(image.id)
+    for (const date of ['2026-01-31', '2028-03-01']) expect(await forDate(t, date)).toBeNull()
   })
 
-  it('preserves legacy daily rows deterministically and consolidates the whole week when edited', async () => {
+  it('keeps weekly and daily rows inactive and intact until their photo is removed', async () => {
     const { t, asOp } = await setup()
-    const first = await pending(t)
-    const latest = await pending(t)
-    for (const { image } of [first, latest])
+    const older = await pending(t)
+    const newer = await pending(t)
+    for (const { image } of [older, newer])
       await asOp.mutation(api.panoramaImages.approve, { id: image.id })
     await t.run(async (ctx) => {
-      await ctx.db.insert('panorama_calendar', {
-        day: '12-24',
-        image_id: first.image.id,
-        updated_at: '2026-09-01T00:00:00Z',
-        updated_by: 'legacy',
-      })
-      await ctx.db.insert('panorama_calendar', {
-        day: '12-25',
-        image_id: latest.image.id,
-        updated_at: '2026-09-02T00:00:00Z',
-        updated_by: 'legacy',
-      })
+      for (const [day, image_id] of [
+        ['12-25', older.image.id],
+        ['W52', newer.image.id],
+      ])
+        await ctx.db.insert('panorama_calendar', {
+          day,
+          image_id,
+          updated_at: NOW,
+          updated_by: 'legacy',
+        })
     })
-    expect(
-      (await asOp.query(api.panoramaImages.calendar, {})).slots.find((slot) => slot.day === 'W52')
-        ?.image?.id,
-    ).toBe(latest.image.id)
-    expect(await forDate(t, '2026-12-21')).toMatchObject({
-      id: latest.image.id,
-    })
-    await asOp.mutation(api.panoramaImages.assignDate, { day: 'W52', image_id: first.image.id })
-    expect(await dates(t)).toHaveLength(1)
-    expect((await dates(t))[0]).toMatchObject({ day: 'W52', image_id: first.image.id })
-    await asOp.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: null })
-    expect(await dates(t)).toEqual([])
+    const legacy = await dates(t)
+    const calendar = await asOp.query(api.panoramaImages.calendar, { monthly: true })
+    expect(calendar.slots.map((slot) => slot.image)).toEqual(Array(12).fill(null))
+    expect(await forDate(t, '2026-12-25')).toBeNull()
+    await asOp.mutation(api.panoramaImages.assignDate, { day: 'M12', image_id: newer.image.id })
+    expect((await forDate(t, '2026-12-25'))?.id).toBe(newer.image.id)
+    expect((await asOp.query(api.panoramaImages.calendar, {})).slots).toEqual([])
+    await asOp.mutation(api.panoramaImages.assignDate, { day: 'M12', image_id: null })
+    expect(await dates(t)).toEqual(legacy)
+    expect(await forDate(t, '2026-12-25')).toBeNull()
+    await asOp.mutation(api.panoramaImages.remove, { id: newer.image.id })
+    expect(await dates(t)).toEqual([legacy[0]])
     expect(await forDate(t, '2026-12-25')).toBeNull()
   })
 
-  it.each([true, false])(
-    'removal clears a winning legacy week without reviving aliases (winner=%s)',
-    async (removeWinner) => {
-      const { t, asOp } = await setup()
-      const older = await pending(t)
-      const newer = await pending(t)
-      const fallback = await pending(t)
-      for (const { image } of [older, newer, fallback])
-        await asOp.mutation(api.panoramaImages.approve, { id: image.id })
-      await asOp.mutation(api.panoramaImages.setDefaultImage, { image_id: fallback.image.id })
-      await t.run(async (ctx) => {
-        await ctx.db.insert('panorama_calendar', {
-          day: '09-14',
-          image_id: older.image.id,
-          updated_at: '2026-09-01T00:00:00Z',
-          updated_by: 'legacy',
-        })
-        await ctx.db.insert('panorama_calendar', {
-          day: '09-15',
-          image_id: newer.image.id,
-          updated_at: '2026-09-02T00:00:00Z',
-          updated_by: 'legacy',
-        })
-      })
-      await asOp.mutation(api.panoramaImages.remove, {
-        id: (removeWinner ? newer : older).image.id,
-      })
-      expect(await forDate(t, '2026-09-16')).toMatchObject({
-        id: (removeWinner ? fallback : newer).image.id,
-      })
-      expect(await dates(t)).toHaveLength(removeWinner ? 0 : 1)
-    },
-  )
-
-  it.each(['W00', 'W54', 'W1', 'w01', '02-29', '04-31', '13-01', '00-12', '1-01', '2026-01-01'])(
-    'rejects invalid recurring key %s',
+  it.each(['M00', 'M13', 'M1', 'm01', 'W01', '12-25', '2026-01-01'])(
+    'rejects invalid or obsolete direct assignment key %s',
     async (day) => {
       const { t, asOp } = await setup()
       await expectRefusal(
         asOp.mutation(api.panoramaImages.assignDate, { day, image_id: null }),
         'bad_request',
-        /valid month and day/,
       )
       expect(await dates(t)).toEqual([])
     },
@@ -486,8 +450,122 @@ describe('53 recurring ISO week assignments', () => {
   })
 })
 
+describe('special occasions', () => {
+  async function schedule() {
+    const { t, asOp, authId } = await setup()
+    const occasion = await pending(t)
+    await asOp.mutation(api.panoramaImages.approve, { id: occasion.image.id })
+    const save = (
+      start_date: string,
+      end_date: string,
+      id?: string,
+      image_id = occasion.image.id,
+    ) => asOp.mutation(api.panoramaImages.saveOverride, { id, start_date, end_date, image_id })
+    const list = async () =>
+      (await asOp.query(api.panoramaImages.calendar, { monthly: true })).overrides
+    return { t, asOp, authId, occasion, save, list }
+  }
+
+  it('overrides both endpoints across New Year then resumes the month or default', async () => {
+    const { t, asOp, occasion, save } = await schedule()
+    const month = await pending(t)
+    const fallback = await pending(t)
+    for (const { image } of [month, fallback])
+      await asOp.mutation(api.panoramaImages.approve, { id: image.id })
+    await asOp.mutation(api.panoramaImages.assignDate, { day: 'M12', image_id: month.image.id })
+    await asOp.mutation(api.panoramaImages.setDefaultImage, { image_id: fallback.image.id })
+    await save('2026-12-30', '2027-01-01')
+    for (const date of ['2026-12-30', '2026-12-31', '2027-01-01'])
+      expect((await forDate(t, date))?.id).toBe(occasion.image.id)
+    expect((await forDate(t, '2026-12-29'))?.id).toBe(month.image.id)
+    expect((await forDate(t, '2027-01-02'))?.id).toBe(fallback.image.id)
+    expect((await forDate(t, '2027-12-31'))?.id).toBe(month.image.id)
+    await t.run((ctx) => ctx.storage.delete(occasion.storage_id))
+    expect((await forDate(t, '2026-12-30'))?.id).toBe(month.image.id)
+    expect((await forDate(t, '2027-01-01'))?.id).toBe(fallback.image.id)
+  })
+
+  it('lists past and adjacent occasions in order and audits edits and removal', async () => {
+    const { t, asOp, authId, occasion, save, list } = await schedule()
+    const other = await pending(t)
+    await asOp.mutation(api.panoramaImages.approve, { id: other.image.id })
+    await save('2028-03-01', '2028-03-03')
+    await save('2028-02-29', '2028-02-29')
+    await save('2025-01-01', '2025-01-02')
+    const rows = await list()
+    expect(rows.map((row) => row.start_date)).toEqual(['2025-01-01', '2028-02-29', '2028-03-01'])
+    const { id } = rows[1]
+    expect(rows[1]).toMatchObject({
+      id: expect.any(String),
+      end_date: '2028-02-29',
+      image_id: occasion.image.id,
+      image: { id: occasion.image.id, image_url: expect.any(String) },
+    })
+    expect((await forDate(t, '2028-02-29'))?.id).toBe(occasion.image.id)
+    await save('2028-02-28', '2028-02-29', id, other.image.id)
+    expect((await forDate(t, '2028-02-28'))?.id).toBe(other.image.id)
+    await asOp.mutation(api.panoramaImages.removeOverride, { id })
+    expect(await forDate(t, '2028-02-29')).toBeNull()
+    expect(await list()).toEqual([rows[0], rows[2]])
+    await expectRefusal(save('2028-02-28', '2028-02-29', id), 'not_found')
+    await expectRefusal(asOp.mutation(api.panoramaImages.removeOverride, { id }), 'not_found')
+    const events = (await audit(t)).filter((row) => row.detail.override_id === id)
+    expect(events.map((row) => [row.actor_auth_id, row.action, row.detail.image_id])).toEqual([
+      [authId, 'panorama_override_saved', occasion.image.id],
+      [authId, 'panorama_override_saved', other.image.id],
+      [authId, 'panorama_override_removed', other.image.id],
+    ])
+    await asOp.mutation(api.panoramaImages.remove, { id: occasion.image.id })
+    expect(await list()).toEqual([])
+  })
+
+  it('refuses overlaps on either side, containment and edits without changing existing dates', async () => {
+    const { save, list } = await schedule()
+    await save('2026-09-10', '2026-09-12')
+    await save('2026-09-13', '2026-09-14')
+    const rows = await list()
+    for (const [start, end] of [
+      ['2026-09-09', '2026-09-10'],
+      ['2026-09-14', '2026-09-15'],
+      ['2026-09-11', '2026-09-11'],
+      ['2026-09-09', '2026-09-15'],
+    ])
+      await expectRefusal(save(start, end), 'rule', /overlap/)
+    await expectRefusal(save('2026-09-12', '2026-09-14', rows[1].id), 'rule', /overlap/)
+    await expectRefusal(save('2026-09-10', '2026-09-13', rows[0].id), 'rule', /overlap/)
+    expect(await list()).toEqual(rows)
+  })
+
+  it('refuses invalid dates and an end before the start', async () => {
+    const { save, list } = await schedule()
+    await expectRefusal(save('2027-02-29', '2027-03-01'), 'bad_request')
+    await expectRefusal(save('2027-01-01', '2027-04-31'), 'bad_request')
+    await expectRefusal(save('2027-02-02', '2027-02-01'), 'bad_request')
+    expect(await list()).toEqual([])
+  })
+
+  it('refuses missing, pending, removed and unavailable photos when editing an occasion', async () => {
+    const { t, asOp, save, list } = await schedule()
+    await save('2026-09-01', '2026-09-02')
+    const [existing] = await list()
+    const unreviewed = await pending(t)
+    const removed = await pending(t)
+    const unavailable = await pending(t)
+    await asOp.mutation(api.panoramaImages.remove, { id: removed.image.id })
+    await asOp.mutation(api.panoramaImages.approve, { id: unavailable.image.id })
+    await t.run((ctx) => ctx.storage.delete(unavailable.storage_id))
+    for (const id of [uuid(), unreviewed.image.id, removed.image.id, unavailable.image.id])
+      await expectRefusal(
+        save('2026-09-01', '2026-09-02', existing.id, id),
+        'rule',
+        /approved image/,
+      )
+    expect(await list()).toEqual([existing])
+  })
+})
+
 describe('approved default Canvas background', () => {
-  it('uses the configured default for unassigned weeks while preserving the leap-day week', async () => {
+  it('uses the configured default for unassigned months while preserving February including leap day', async () => {
     const { t, asOp } = await setup()
     const fallback = await pending(t)
     const scheduled = await pending(t)
@@ -498,7 +576,7 @@ describe('approved default Canvas background', () => {
       default_image: null,
     })
     await asOp.mutation(api.panoramaImages.assignDate, {
-      day: 'W09',
+      day: 'M02',
       image_id: scheduled.image.id,
     })
     await asOp.mutation(api.panoramaImages.setDefaultImage, { image_id: fallback.image.id })
@@ -560,7 +638,7 @@ describe('approved default Canvas background', () => {
       await asOp.mutation(api.panoramaImages.approve, { id: image.id })
     await asOp.mutation(api.panoramaImages.setDefaultImage, { image_id: fallback.image.id })
     await asOp.mutation(api.panoramaImages.assignDate, {
-      day: '12-25',
+      day: 'M12',
       image_id: scheduled.image.id,
     })
     await asOp.mutation(api.panoramaImages.remove, { id: scheduled.image.id })
@@ -622,7 +700,7 @@ describe('identifiable audit actors', () => {
       const { asOp } = await operator(t, authId)
       const p = await pending(t)
       await asOp.mutation(api.panoramaImages.approve, { id: p.image.id })
-      await asOp.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: p.image.id })
+      await asOp.mutation(api.panoramaImages.assignDate, { day: 'M12', image_id: p.image.id })
       await asOp.mutation(api.panoramaImages.remove, { id: p.image.id })
       const events = (await audit(t)).filter((row) => row.action.startsWith('panorama_'))
       expect(events.map((row) => row.action)).toEqual([

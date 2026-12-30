@@ -3266,11 +3266,21 @@ export default defineSchema({
     .index('by_preview_storage', ['preview_storage_id']),
 
   panorama_calendar: defineTable({
-    day: v.string(), // W01–W53 recurring ISO week; legacy MM-DD maps through 2026
+    day: v.string(),
     image_id: v.string(),
     updated_at: v.string(),
     updated_by: v.string(),
-  }),
+  })
+    .index('by_day', ['day'])
+    .index('by_image', ['image_id']),
+
+  panorama_overrides: defineTable({
+    start_date: v.string(),
+    end_date: v.string(),
+    image_id: v.string(),
+  })
+    .index('by_start', ['start_date'])
+    .index('by_image', ['image_id']),
 
   // Explicit platform curation authority, separate from org agent/MCP keys.
   // Secrets are revealed once; only SHA-256 + a display fingerprint persist.

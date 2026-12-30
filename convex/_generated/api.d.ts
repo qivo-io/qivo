@@ -136,7 +136,7 @@ import type * as lib_panorama from "../lib/panorama.js";
 import type * as lib_panoramaCuration from "../lib/panoramaCuration.js";
 import type * as lib_panoramaFilename from "../lib/panoramaFilename.js";
 import type * as lib_panoramaImage from "../lib/panoramaImage.js";
-import type * as lib_panoramaWeeks from "../lib/panoramaWeeks.js";
+import type * as lib_panoramaMonths from "../lib/panoramaMonths.js";
 import type * as lib_personalAgents from "../lib/personalAgents.js";
 import type * as lib_polar from "../lib/polar.js";
 import type * as lib_projectCreators from "../lib/projectCreators.js";
@@ -434,7 +434,7 @@ declare const fullApi: ApiFromModules<{
   "lib/panoramaCuration": typeof lib_panoramaCuration;
   "lib/panoramaFilename": typeof lib_panoramaFilename;
   "lib/panoramaImage": typeof lib_panoramaImage;
-  "lib/panoramaWeeks": typeof lib_panoramaWeeks;
+  "lib/panoramaMonths": typeof lib_panoramaMonths;
   "lib/personalAgents": typeof lib_personalAgents;
   "lib/polar": typeof lib_polar;
   "lib/projectCreators": typeof lib_projectCreators;

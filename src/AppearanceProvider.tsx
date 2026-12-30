@@ -24,7 +24,7 @@ import {
   backgroundCacheScope,
   createBackgroundImageCache,
 } from './lib/backgroundImageCache'
-import { watchCanvasWeek } from './lib/canvasWeek'
+import { canvasDate, watchCanvasDate } from './lib/canvasDate'
 import { convex } from './lib/convex'
 import { watchDemoCanvas } from './lib/demoCanvas'
 import { DEMO_MODE } from './lib/demoMode'
@@ -145,16 +145,16 @@ function storedFlat() {
 }
 
 /** Mounted after socket authentication, before workspace initialization, and
- * kept mounted through loading, view, scope and settings changes. The weekly
- * image follows UTC week boundaries without reloading the planner.
+ * kept mounted through loading, view, scope and settings changes. An occasion
+ * can start or end on any UTC date within the month.
  *
  * It also serves the selected background preview in Preferences › Appearance
  * (lib/appearanceContext.ts usePreview), read only while Settings asks: the
  * shared cache's copy of the derivative once its bytes decode, else the
  * derivative fetched into it with a signal that detaches Settings alone
  * when it closes, or for a
- * weekly image without a derivative the image the canvas shows. It never
- * fetches an original for a preview. While the page is hidden the weekly
+ * library image without a derivative the image the canvas shows. It never
+ * fetches an original for a preview. While the page is hidden the library
  * image's read (the demo's public feed poll in the demo) and the custom
  * lease's renewal pause, keeping the background and the last answer.
  *
@@ -172,10 +172,7 @@ export function AppearanceProvider({
   children: ReactNode
   accountId?: string
 }) {
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
-  useEffect(() => watchCanvasWeek(setDate), [])
-  // the weekly image's read and the custom lease pause while the page is
-  // hidden; the background and the last answer stay
+  const date = useSyncExternalStore(watchCanvasDate, canvasDate, canvasDate)
   const { visible: pageVisible } = useViewVisibility()
   const [preferences, setPreferences] = useState<AppearancePreferences | null>(null)
   // the read's failure, undefined while it has none
@@ -509,7 +506,7 @@ export function AppearanceProvider({
               { read: null, status: renewalFailed ? 'unavailable' : 'loading', url: null }
             : derivative
               ? { read: derivative, status: 'loading', url: null }
-              : // A weekly image without a derivative shows the image the
+              : // A library image without a derivative shows the image the
                 // canvas shows; Settings never fetches an original for one.
                 !customPreview && canvasUrl
                 ? { read: null, status: 'ready', url: canvasUrl }

@@ -130,11 +130,17 @@ async function backgroundAssignments(page) {
   return page.evaluate(async () => {
     const { api } = await import('/convex/_generated/api.js')
     const { convex } = await import('/src/lib/convex.ts')
-    const calendar = await convex.query(api.panoramaImages.calendar, {})
+    const calendar = await convex.query(api.panoramaImages.calendar, { monthly: true })
     return {
       default_image_id: calendar.default_image_id,
       approved_count: calendar.approved_images.length,
       slots: calendar.slots.map(({ day, image }) => ({ day, image_id: image?.id ?? null })),
+      overrides: calendar.overrides.map(({ id, start_date, end_date, image_id }) => ({
+        id,
+        start_date,
+        end_date,
+        image_id,
+      })),
     }
   })
 }
@@ -646,7 +652,7 @@ try {
       const { convex } = await import('/src/lib/convex.ts')
       const [library, calendar] = await Promise.all([
         convex.query(api.panoramaImages.library, { status: 'pending' }),
-        convex.query(api.panoramaImages.calendar, {}),
+        convex.query(api.panoramaImages.calendar, { monthly: true }),
       ])
       return [...library.images, ...calendar.approved_images]
     })
@@ -678,7 +684,11 @@ try {
     const assignmentsBefore = await backgroundAssignments(page)
     const defaultCard = page.locator('[data-default-background]')
     await defaultCard.getByRole('heading', { name: 'Default background', exact: true }).waitFor()
-    await defaultCard.getByText('Used in weeks without an available calendar image.').waitFor()
+    await defaultCard
+      .getByText(
+        'Used when neither an override nor a monthly image is available for the current date.',
+      )
+      .waitFor()
     ok(true, 'operator: default background setting explains its calendar fallback')
     await expectPreviewSources(
       defaultCard,
@@ -1012,7 +1022,9 @@ try {
       'operator: image review filter changes',
     )
     await page.getByRole('tab', { name: 'Calendar', exact: true }).click()
-    await page.locator('[data-calendar-day="W01"]').waitFor({ timeout: 10000 })
+    await page.locator('[data-calendar-day="M01"]').waitFor({ timeout: 10000 })
+    await page.getByRole('heading', { name: 'Image of the month', exact: true }).waitFor()
+    await page.getByRole('heading', { name: 'Image overrides', exact: true }).waitFor()
     ok(
       JSON.stringify(
         await page
@@ -1020,27 +1032,33 @@ try {
           .evaluateAll((slots) => slots.map((slot) => slot.dataset.calendarDay)),
       ) ===
         JSON.stringify(
-          Array.from({ length: 53 }, (_, index) => `W${String(index + 1).padStart(2, '0')}`),
+          Array.from({ length: 12 }, (_, index) => `M${String(index + 1).padStart(2, '0')}`),
         ),
-      'operator: the recurring calendar shows Week 1 through Week 53 in order',
+      'operator: the recurring calendar shows January through December in order',
     )
     ok(
-      (await page.getByText('Each image runs Monday–Sunday in UTC', { exact: false }).count()) ===
-        1,
-      'operator: weekly boundaries and the occasional week 53 are explained',
+      (await page
+        .getByText('Each image repeats every year for the full month in UTC', { exact: false })
+        .count()) === 1,
+      'operator: the calendar explains the monthly boundaries and annual recurrence',
     )
     ok(
       (await page.locator('#background-year, #background-month').count()) === 0,
       'operator: the recurring calendar has no year or month filters',
     )
     ok(
-      (await page.locator('[data-calendar-edit="W53"]').isDisabled()) ===
+      (await page.locator('[data-calendar-edit="M12"]').isDisabled()) ===
         (assignmentsBefore.approved_count === 0),
-      'operator: Week 53 remains editable for its recurring assignment',
+      'operator: December remains editable for its recurring assignment',
+    )
+    const addOverride = page.getByRole('button', { name: 'Add override', exact: true })
+    ok(
+      (await addOverride.isDisabled()) === (assignmentsBefore.approved_count === 0),
+      'operator: an override requires an approved image',
     )
     if (pickerImage) {
-      await page.locator('[data-calendar-edit="W52"]').click()
-      const chooser = page.getByRole('dialog', { name: 'Image for Week 52', exact: true })
+      await page.locator('[data-calendar-edit="M11"]').click()
+      const chooser = page.getByRole('dialog', { name: 'Image for November', exact: true })
       await chooser.getByRole('combobox', { name: 'Search approved images' }).waitFor()
       await expectImagePickerLayout(page, chooser, pickerImage, 'operator: date chooser')
       await page.setViewportSize({ width: 390, height: 844 })

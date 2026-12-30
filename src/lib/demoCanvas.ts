@@ -66,9 +66,8 @@ function readImage(value: unknown): DemoCanvasImage | null {
   }
 }
 
-/** Each watcher uses its supplied UTC date; the provider replaces it when the
- * week changes. A withdrawal or failed refresh
- * clears its image; stopping aborts work and prevents any late reply painting. */
+/** The provider replaces this watcher when the UTC date changes.
+ * Stopping prevents late replies from replacing the new image. */
 export function watchDemoCanvas(date: string, receive: (image: DemoCanvasImage | null) => void) {
   let endpoint: URL
   try {

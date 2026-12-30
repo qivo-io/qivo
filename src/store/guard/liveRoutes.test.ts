@@ -17,7 +17,7 @@ import { type AstNode, textOf, walk } from './sourceScan.setup'
 
 /** The queries convex.onUpdate may hold, each with its reader. */
 const ON_UPDATE = new Map([
-  ['appearance:dailyImage', "the week's image, the appearance provider's"],
+  ['appearance:dailyImage', "the library image, the appearance provider's"],
   ['demo:current', "the demo's lifecycle"],
   ['teamSync:lastComments', "Team sync's last comments, the store's"],
   ['panoramaImages:library', 'the admin console'],

@@ -36,6 +36,7 @@ import {
   importBackgroundImages,
   prepareBackgroundImage,
 } from '@/lib/backgroundImageUpload'
+import { canvasDate, watchCanvasDate } from '@/lib/canvasDate'
 import { overLimit } from '@/lib/fieldLimits'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { focusAround, useFocusAfterRender, useFocusWhenGone } from '@/lib/focusWhenGone'
@@ -50,7 +51,7 @@ import {
   MANUAL_IMAGE_REQUIREMENTS,
   PANORAMA_IMAGE_REQUIREMENTS,
 } from '../../../convex/lib/panoramaImage'
-import { calendarWeekForKey } from '../../../convex/lib/panoramaWeeks'
+import { calendarMonthForKey } from '../../../convex/lib/panoramaMonths'
 import { convex } from '../../lib/convex'
 import { fmtBytes } from '../api'
 import { readBackgroundReviewQueue } from '../backgroundReview'
@@ -201,7 +202,11 @@ function useReturnFocus(focusAfter?: () => HTMLElement | null) {
     },
     onCloseAutoFocus: (event: Event) => {
       event.preventDefault()
-      restoreFocus(opener.current?.isConnected ? opener.current : focusAfter?.())
+      restoreFocus(
+        opener.current?.isConnected && !opener.current.matches(':disabled')
+          ? opener.current
+          : focusAfter?.(),
+      )
     },
   }
 }
@@ -546,7 +551,7 @@ export function Backgrounds() {
     <div data-background-images>
       <AdminPageHeader
         title="Background images"
-        description="Curate the library, assign recurring weekly scenes and review agent submissions from one workspace."
+        description="Curate the library, schedule background images and review agent submissions."
       />
       <LibrarySummary />
       <DefaultBackground />
@@ -586,7 +591,7 @@ export function Backgrounds() {
 }
 
 function DefaultBackground() {
-  const { data, error, retry } = useLiveQuery(api.panoramaImages.calendar, {})
+  const { data, error, retry } = useLiveQuery(api.panoramaImages.calendar, { monthly: true })
   const [editing, setEditing] = useState(false)
   const [preview, setPreview] = useState(false)
   if (error)
@@ -625,10 +630,10 @@ function DefaultBackground() {
             {current?.title ||
               (data.default_image_id
                 ? 'Default image unavailable. Choose another image.'
-                : 'No default selected, so the background is solid.')}
+                : 'No default selected. Dates without an image use a solid background.')}
           </p>
           <p className="mt-1 text-sm text-text-2">
-            Used in weeks without an available calendar image.
+            Used when neither an override nor a monthly image is available for the current date.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
@@ -1087,7 +1092,9 @@ function ImageCard({
           reviewedAt={image.agent_reviewed_at}
         />
         {image.requested_day && (
-          <p className="text-sm text-text-2">Suggested week: {displayDay(image.requested_day)}</p>
+          <p className="text-sm text-text-2">
+            Suggested month: {displayMonth(image.requested_day)}
+          </p>
         )}
         <p className="text-sm text-text-2">
           <ImageFileDetails image={image} />
@@ -1100,7 +1107,8 @@ function ImageCard({
           (removing ? (
             <div className="space-y-2 rounded-md border border-danger/40 bg-danger-soft p-5">
               <p className="text-sm text-text-1">
-                Remove this image? This also clears every calendar week assigned to it.
+                Remove this image? This also clears any monthly assignments, overrides and default
+                background that use it.
               </p>
               <div className="space-y-2">
                 <Label htmlFor={removeNoteId}>Reason (optional)</Label>
@@ -1171,8 +1179,12 @@ function ImageCard({
   )
 }
 
-function displayDay(day: string) {
-  return `Week ${Number(calendarWeekForKey(day).slice(1))}`
+function displayMonth(day: string) {
+  const month = calendarMonthForKey(day).slice(1)
+  return new Date(`2026-${month}-01T00:00:00Z`).toLocaleString('en', {
+    month: 'long',
+    timeZone: 'UTC',
+  })
 }
 
 function AgentPrecheck({
@@ -1257,8 +1269,8 @@ function AgentAccess() {
       <Card className="gap-2 p-5">
         <h2 className="text-md font-semibold">Agent access keys</h2>
         <p className="max-w-3xl text-sm text-text-2">
-          Agents can read the library, precheck images and propose weeks. Only human reviewers can
-          approve and schedule images. Keys expire after one year.
+          Agents can read the library, precheck images and propose images for a month. Only human
+          reviewers can approve and schedule images. Keys expire after one year.
         </p>
         <form onSubmit={(event) => void create(event)} className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-64 space-y-2">
@@ -1309,7 +1321,7 @@ function AgentAccess() {
       <Card className="gap-2 p-5">
         <h2 className="text-md font-semibold">Connect an agent</h2>
         <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 p-3 text-sm text-text-1">
-          <code>{`POST ${endpoint}/submissions\nAuthorization: Bearer YOUR_KEY\nContent-Type: application/json\n\n${JSON.stringify({ url: 'https://unsplash.com/photos/PHOTO_ID', date: 'W52' }, null, 2)}`}</code>
+          <code>{`POST ${endpoint}/submissions\nAuthorization: Bearer YOUR_KEY\nContent-Type: application/json\n\n${JSON.stringify({ url: 'https://unsplash.com/photos/PHOTO_ID', date: 'M12' }, null, 2)}`}</code>
         </pre>
         <p className="text-sm text-text-2">
           URL proposals need a licensed image file before a reviewer can approve them.
@@ -1486,7 +1498,7 @@ function AgentSubmissions() {
     api.panoramaCuration.submissions,
     cursors[page] ? { cursor: cursors[page] } : {},
   )
-  const calendar = useLiveQuery(api.panoramaImages.calendar, {})
+  const calendar = useLiveQuery(api.panoramaImages.calendar, { monthly: true })
   const { data, error, retry } = proposals
   return (
     <div data-curation-submissions className="space-y-6">
@@ -1494,7 +1506,7 @@ function AgentSubmissions() {
         <div className="min-w-0">
           <h2 className="text-md font-semibold">Agent submissions</h2>
           <p className="mt-1 max-w-2xl text-sm text-text-2">
-            Review proposed images before they enter the shared library or replace a calendar week.
+            Review proposed images before they enter the shared library or replace a monthly image.
           </p>
         </div>
         <Badge kind="muted">Human approval required</Badge>
@@ -1518,8 +1530,9 @@ function AgentSubmissions() {
               key={submission.id}
               submission={submission}
               assignedImage={
-                calendar.data?.slots.find((slot) => slot.day === calendarWeekForKey(submission.day))
-                  ?.image || null
+                calendar.data?.slots.find(
+                  (slot) => slot.day === calendarMonthForKey(submission.day),
+                )?.image || null
               }
               onReviewError={(message) => {
                 setFailure(message)
@@ -1599,6 +1612,7 @@ function SubmissionCard({
       if (decision === 'accept')
         await accept({
           id: submission.id,
+          expected_month: calendarMonthForKey(submission.day),
           expected_image_id: confirmation!.id,
           expected_agent_review_id: confirmation!.reviewId,
         })
@@ -1642,7 +1656,7 @@ function SubmissionCard({
             >
               {SUBMISSION_STATUS[submission.status]}
             </Badge>
-            <span className="text-sm font-semibold">{displayDay(submission.day)}</span>
+            <span className="text-sm font-semibold">{displayMonth(submission.day)}</span>
           </div>
           <h2 className="break-words text-md font-semibold">{sourceName}</h2>
           <p className="text-sm text-text-2">
@@ -1692,7 +1706,7 @@ function SubmissionCard({
             </div>
           )}
           <div className="min-w-0 text-sm">
-            <p className="text-text-2">Currently assigned to {displayDay(submission.day)}</p>
+            <p className="text-text-2">Currently assigned to {displayMonth(submission.day)}</p>
             <p className="break-words text-text-1">
               {submission.existing_image_title ||
                 (submission.existing_image_id ? 'Assigned image' : 'No image assigned')}
@@ -1725,7 +1739,7 @@ function SubmissionCard({
         (confirmation ? (
           <div className="space-y-6 rounded-md border border-border-strong bg-surface-2 p-5">
             <h3 className="text-md font-semibold">
-              Approve {sourceName} for {displayDay(submission.day)}?
+              Approve {sourceName} for {displayMonth(submission.day)}?
             </h3>
             {confirmation.id ? (
               <div className="flex items-center gap-2">
@@ -1743,7 +1757,7 @@ function SubmissionCard({
                 <p className="text-sm text-text-2">
                   This replaces{' '}
                   <span className="text-text-1">{confirmation.title || 'the current image'}</span>{' '}
-                  in this week each year. The previous image stays in the library.
+                  each {displayMonth(submission.day)}. The previous image stays in the library.
                 </p>
               </div>
             ) : (
@@ -1850,7 +1864,7 @@ function SubmissionCard({
               <DialogTitle>{sourceName}</DialogTitle>
               <DialogDescription>
                 {submission.creator ? `Photo by ${submission.creator}. ` : ''}Proposed for{' '}
-                {displayDay(submission.day)}.
+                {displayMonth(submission.day)}.
               </DialogDescription>
             </DialogHeader>
             <div className="relative h-[min(60dvh,650px)] overflow-hidden rounded-lg bg-surface-2">
@@ -2240,25 +2254,201 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
   )
 }
 
+type BackgroundCalendar = FunctionReturnType<typeof api.panoramaImages.calendar>
+type ImageOverride = BackgroundCalendar['overrides'][number]
+
+function overrideDates(entry: ImageOverride) {
+  return entry.start_date === entry.end_date
+    ? entry.start_date
+    : `${entry.start_date} to ${entry.end_date}`
+}
+
+function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
+  const [today, setToday] = useState(canvasDate)
+  useEffect(() => watchCanvasDate(setToday), [])
+  const [editing, setEditing] = useState<ImageOverride | null | undefined>(undefined)
+  const [removing, setRemoving] = useState<ImageOverride | null>(null)
+  const add = useRef<HTMLButtonElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const focusAfter = () => (add.current?.disabled ? heading.current : add.current)
+  const current = calendar.overrides.filter((entry) => entry.end_date >= today)
+  const past = calendar.overrides.filter((entry) => entry.end_date < today)
+  const row = (entry: ImageOverride) => {
+    const status =
+      entry.end_date < today ? 'Past' : entry.start_date > today ? 'Upcoming' : 'Active'
+    const dates = overrideDates(entry)
+    return (
+      <li
+        key={entry.id}
+        data-image-override={entry.id}
+        className="flex flex-wrap items-center gap-3 border-t border-border py-3 last:pb-0"
+      >
+        {entry.image?.preview_url && (
+          <span className={cn(IMAGE_FRAME, 'w-24 shrink-0 rounded-md')}>
+            <Photo image={entry.image} />
+          </span>
+        )}
+        <div className="min-w-0 flex-1 basis-56 space-y-1 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold tabular-nums">{dates}</span>
+            <Badge kind={status === 'Active' ? 'accent' : 'muted'}>{status}</Badge>
+          </div>
+          <p className="break-words text-text-2">{entry.image?.title || 'Image unavailable'}</p>
+        </div>
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            aria-label={`Edit override for ${dates}`}
+            onClick={() => setEditing(entry)}
+          >
+            Edit
+          </Button>
+          <Button
+            type="button"
+            aria-label={`Remove override for ${dates}`}
+            className="text-danger"
+            onClick={() => setRemoving(entry)}
+          >
+            Remove
+          </Button>
+        </div>
+      </li>
+    )
+  }
+  return (
+    <section className="space-y-4 rounded-lg border border-border bg-surface-1 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-80">
+          <h2 ref={heading} tabIndex={-1} className="text-md font-semibold">
+            Image overrides
+          </h2>
+          <p className="mt-1 max-w-2xl text-sm text-text-2">
+            Replace the monthly image for a special occasion. Each override runs once, including
+            both dates in UTC. Overrides cannot overlap.
+          </p>
+        </div>
+        <Button
+          ref={add}
+          type="button"
+          disabled={!calendar.approved_images.length}
+          onClick={() => setEditing(null)}
+        >
+          Add override
+        </Button>
+      </div>
+      {current.length > 0 && <ul>{current.map(row)}</ul>}
+      {past.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-sm text-text-2">
+            Past overrides ({past.length})
+          </summary>
+          <ul className="mt-2">{past.reverse().map(row)}</ul>
+        </details>
+      )}
+      {editing !== undefined && (
+        <DateAssignment
+          override={editing}
+          current={editing?.image ?? null}
+          currentId={editing?.image_id}
+          images={calendar.approved_images}
+          focusAfter={focusAfter}
+          close={() => setEditing(undefined)}
+        />
+      )}
+      {removing && (
+        <RemoveOverride entry={removing} focusAfter={focusAfter} close={() => setRemoving(null)} />
+      )}
+    </section>
+  )
+}
+
+function RemoveOverride({
+  entry,
+  focusAfter,
+  close,
+}: {
+  entry: ImageOverride
+  focusAfter: () => HTMLElement | null
+  close: () => void
+}) {
+  const returnFocus = useReturnFocus(focusAfter)
+  const remove = useLiveMutation(api.panoramaImages.removeOverride)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const confirm = useRef<HTMLButtonElement>(null)
+  const focusAfterRender = useFocusAfterRender()
+  const submit = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await remove({ id: entry.id })
+      close()
+    } catch (error) {
+      setError(errorMessage(error))
+      setBusy(false)
+      focusAfterRender(() => confirm.current)
+    }
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) close()
+      }}
+    >
+      <DialogContent
+        {...returnFocus}
+        className="max-h-[90dvh] w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto"
+        showCloseButton={!busy}
+      >
+        <DialogHeader>
+          <DialogTitle>Remove override?</DialogTitle>
+          <DialogDescription className="break-words">
+            Remove {entry.image?.title || 'the override'} for {overrideDates(entry)}? The monthly
+            schedule and image library stay unchanged.
+          </DialogDescription>
+        </DialogHeader>
+        {error && <Failure message={error} />}
+        <DialogFooter>
+          <Button type="button" disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            ref={confirm}
+            variant="destructive"
+            className="border-red-700 bg-red-700 text-white hover:bg-red-800"
+            disabled={busy}
+            onClick={() => void submit()}
+          >
+            {busy ? 'Removing…' : 'Remove override'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function ImageCalendar() {
-  const { data, error, retry } = useLiveQuery(api.panoramaImages.calendar, {})
+  const { data, error, retry } = useLiveQuery(api.panoramaImages.calendar, { monthly: true })
   const [editing, setEditing] = useState<string | null>(null)
   const [preview, setPreview] = useState<BackgroundImage | null>(null)
   const edited = data?.slots.find((slot) => slot.day === editing)
   return (
     <div className="space-y-6" data-background-calendar>
+      {data && <ImageOverrides calendar={data} />}
       <div className="flex flex-wrap items-start justify-between gap-4 rounded-lg border border-border bg-surface-1 p-4">
         <div className="min-w-0">
-          <h2 className="text-md font-semibold">Weekly schedule</h2>
+          <h2 className="text-md font-semibold">Image of the month</h2>
           <p className="mt-1 max-w-2xl text-sm text-text-2">
-            Each image runs Monday–Sunday in UTC and repeats every year until you replace it. Week
-            53 is used only in years that have it.
+            Each image repeats every year for the full month in UTC. Unassigned months use the
+            default background.
           </p>
         </div>
         <Badge kind="muted">
           {data
-            ? `${data.slots.filter((slot) => slot.image).length} of 53 assigned`
-            : '53 recurring weeks'}
+            ? `${data.slots.filter((slot) => slot.image).length} of 12 assigned`
+            : '12 recurring months'}
         </Badge>
       </div>
       {error ? (
@@ -2280,8 +2470,8 @@ function ImageCalendar() {
                 data-calendar-day={slot.day}
                 className="flex flex-wrap items-center gap-2 border-b border-border p-2 last:border-b-0 md:flex-nowrap"
               >
-                <div className="w-20 shrink-0 text-sm text-text-1">
-                  <p className="font-semibold">{displayDay(slot.day)}</p>
+                <div className="w-24 shrink-0 text-sm text-text-1">
+                  <p className="font-semibold">{displayMonth(slot.day)}</p>
                 </div>
                 {slot.image ? (
                   <Button
@@ -2318,7 +2508,7 @@ function ImageCalendar() {
                   data-calendar-edit={slot.day}
                   disabled={data.approved_images.length === 0 && !slot.image}
                   onClick={() => setEditing(slot.day)}
-                  aria-label={`${slot.image ? 'Change' : 'Assign'} image for ${displayDay(slot.day)}`}
+                  aria-label={`${slot.image ? 'Change' : 'Assign'} image for ${displayMonth(slot.day)}`}
                 >
                   {slot.image ? 'Change' : 'Assign image'}
                 </Button>
@@ -2343,12 +2533,16 @@ function ImageCalendar() {
 
 function DateAssignment({
   day,
+  override,
+  focusAfter,
   current,
   currentId,
   images,
   close,
 }: {
   day?: string
+  override?: ImageOverride | null
+  focusAfter?: () => HTMLElement | null
   current: BackgroundImage | null
   currentId?: string | null
   images: BackgroundImage[]
@@ -2356,27 +2550,55 @@ function DateAssignment({
 }) {
   const assign = useLiveMutation(api.panoramaImages.assignDate)
   const setDefault = useLiveMutation(api.panoramaImages.setDefaultImage)
-  const returnFocus = useReturnFocus()
+  const saveOverride = useLiveMutation(api.panoramaImages.saveOverride)
+  const returnFocus = useReturnFocus(focusAfter)
+  const focusAfterRender = useFocusAfterRender()
+  const saveButton = useRef<HTMLButtonElement>(null)
+  const isOverride = override !== undefined
+  const [start, setStart] = useState(override?.start_date ?? '')
+  const [end, setEnd] = useState(override?.end_date ?? '')
+  const datesChanged = start !== (override?.start_date ?? '') || end !== (override?.end_date ?? '')
+  const invalidRange = !!start && !!end && end < start
   const [preview, setPreview] = useState(false)
   const savedId = currentId ?? current?.id ?? null
   const [selected, setSelected] = useState<string | null>(savedId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const name = day ? displayDay(day) : ''
+  const title = isOverride
+    ? override
+      ? 'Edit override'
+      : 'Add override'
+    : day
+      ? `Image for ${displayMonth(day)}`
+      : 'Default background image'
   const clearLabel = day ? 'No image assigned (use default)' : 'No default (solid background)'
   const selectedImage = images.find((image) => image.id === selected)
-  const canSave = selected !== savedId && (selected === null || !!selectedImage)
-  useUpdateBlocker(busy || selected !== savedId)
+  const changed = selected !== savedId || datesChanged
+  const canSave =
+    changed &&
+    (isOverride
+      ? !!selectedImage && !!start && !!end && !invalidRange
+      : selected === null || !!selectedImage)
+  useUpdateBlocker(busy || changed)
   const save = async () => {
+    if (busy || !canSave) return
     setBusy(true)
     setError('')
     try {
-      if (day) await assign({ day, image_id: selected })
+      if (isOverride) {
+        await saveOverride({
+          ...(override && { id: override.id }),
+          start_date: start,
+          end_date: end,
+          image_id: selectedImage!.id,
+        })
+      } else if (day) await assign({ day, image_id: selected })
       else await setDefault({ image_id: selected })
       close()
     } catch (error) {
       setError(errorMessage(error))
       setBusy(false)
+      focusAfterRender(() => saveButton.current)
     }
   }
   return (
@@ -2392,13 +2614,54 @@ function DateAssignment({
         showCloseButton={!busy}
       >
         <DialogHeader className="min-w-0 pr-7 whitespace-normal [overflow-wrap:anywhere]">
-          <DialogTitle>{day ? `Image for ${name}` : 'Default background image'}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {day
-              ? 'This Monday–Sunday week repeats every year. Unassigned weeks use the default background, if set.'
-              : 'Used when a week has no available calendar image. Choose an approved image or keep a solid background.'}
+            {isOverride
+              ? 'Choose an approved image for a one-time override. Both dates are included in UTC. For one day, enter the same date twice.'
+              : day
+                ? 'This assignment repeats every year. Unassigned months use the default background, if set.'
+                : 'Choose an approved image or keep a solid background for dates without an override or monthly image.'}
           </DialogDescription>
         </DialogHeader>
+        {isOverride && (
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <div className="min-w-0 space-y-2">
+              <Label htmlFor="override-start">Start date</Label>
+              <Input
+                type="date"
+                id="override-start"
+                required
+                disabled={busy}
+                value={start}
+                onChange={(event) => {
+                  setStart(event.target.value)
+                  setError('')
+                }}
+              />
+            </div>
+            <div className="min-w-0 space-y-2">
+              <Label htmlFor="override-end">End date</Label>
+              <Input
+                type="date"
+                id="override-end"
+                required
+                disabled={busy}
+                value={end}
+                min={start}
+                aria-invalid={invalidRange}
+                onChange={(event) => {
+                  setEnd(event.target.value)
+                  setError('')
+                }}
+              />
+            </div>
+            {invalidRange && (
+              <div className="col-span-full">
+                <Failure message="Choose an end date on or after the start date." />
+              </div>
+            )}
+          </div>
+        )}
         <Command className="h-auto min-w-0 rounded-md border border-border">
           <CommandInput
             placeholder="Search approved images…"
@@ -2407,20 +2670,24 @@ function DateAssignment({
           />
           <CommandList className="grid max-h-[min(65dvh,560px)] grid-cols-1 gap-2 p-2 sm:grid-cols-2">
             <CommandEmpty>No approved images match.</CommandEmpty>
-            <CommandItem
-              value={clearLabel}
-              disabled={busy}
-              onSelect={() => setSelected(null)}
-              className="col-span-full min-h-10 gap-2 rounded-md border border-dashed border-border p-2"
-            >
-              <span className="grid size-8 shrink-0 place-items-center rounded bg-surface-2">
-                <ImageIcon className="size-4" aria-hidden="true" />
-              </span>
-              <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">
-                {clearLabel}
-              </span>
-              {selected === null && <Check className="size-4 text-text-1" aria-label="Selected" />}
-            </CommandItem>
+            {!isOverride && (
+              <CommandItem
+                value={clearLabel}
+                disabled={busy}
+                onSelect={() => setSelected(null)}
+                className="col-span-full min-h-10 gap-2 rounded-md border border-dashed border-border p-2"
+              >
+                <span className="grid size-8 shrink-0 place-items-center rounded bg-surface-2">
+                  <ImageIcon className="size-4" aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">
+                  {clearLabel}
+                </span>
+                {selected === null && (
+                  <Check className="size-4 text-text-1" aria-label="Selected" />
+                )}
+              </CommandItem>
+            )}
             {images.map((image) => (
               <CommandItem
                 key={image.id}
@@ -2428,7 +2695,10 @@ function DateAssignment({
                 value={image.id}
                 keywords={[image.title, image.location || '', image.creator]}
                 disabled={busy}
-                onSelect={() => setSelected(image.id)}
+                onSelect={() => {
+                  setSelected(image.id)
+                  setError('')
+                }}
                 className="group min-w-0 items-start gap-2 rounded-md border border-border p-2"
               >
                 <span className="min-w-0 flex-1">
@@ -2451,9 +2721,11 @@ function DateAssignment({
             ? `Selected: ${selectedImage.title}`
             : selected
               ? 'This image is no longer approved. Choose another image.'
-              : day
-                ? 'This week will use the default background, if set.'
-                : 'Weeks without an image will use a solid background.'}
+              : isOverride
+                ? 'Select an approved image.'
+                : day
+                  ? 'This month will use the default background, if set.'
+                  : 'Dates without an image will use a solid background.'}
         </p>
         {selectedImage && (
           <div
@@ -2481,8 +2753,9 @@ function DateAssignment({
           </Button>
           <Button
             type="button"
+            ref={saveButton}
             data-calendar-save={day}
-            data-default-background-save={!day ? '' : undefined}
+            data-default-background-save={!day && !isOverride ? '' : undefined}
             variant="primary"
             className="border-blue-600 bg-blue-600 text-white hover:border-blue-700 hover:bg-blue-700"
             disabled={busy || !canSave}
@@ -2490,11 +2763,13 @@ function DateAssignment({
           >
             {busy
               ? 'Saving…'
-              : !day
-                ? 'Save default'
-                : selected === null
-                  ? 'Unassign image'
-                  : 'Save assignment'}
+              : isOverride
+                ? 'Save override'
+                : !day
+                  ? 'Save default'
+                  : selected === null
+                    ? 'Unassign image'
+                    : 'Save assignment'}
           </Button>
         </DialogFooter>
       </DialogContent>

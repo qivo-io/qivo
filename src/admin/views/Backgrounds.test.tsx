@@ -7,11 +7,6 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { endClosing, playClosingAnimations } from '../../lib/closingAnimation.setup'
 import { Backgrounds } from './Backgrounds'
 
-/* Admin › Background images' dialogs as they give focus back. They open
-   without a Trigger, from a card's preview, a week's or the default's
-   button and a submission's thumbnail. The live queries answer from the
-   images below, and an approval sends them again. */
-
 type Image = {
   id: string
   title: string
@@ -49,6 +44,8 @@ type Watch = { name: string; args: Record<string, unknown>; receive: (value: unk
 const server = vi.hoisted(() => ({
   images: [] as Image[],
   defaultId: null as string | null,
+  writes: vi.fn(),
+  overrides: [] as { id: string; start_date: string; end_date: string; image_id: string }[],
   watches: new Set<Watch>(),
   // while set, each write waits here for the test to refuse it
   refusals: null as ((error: Error) => void)[] | null,
@@ -63,7 +60,11 @@ function answer(name: string, args: Record<string, unknown>): unknown {
       default_image: approved.find((i) => i.id === server.defaultId) ?? null,
       default_image_id: server.defaultId,
       approved_images: approved,
-      slots: [],
+      slots: [{ day: args.monthly ? 'M03' : 'W12', image: null }],
+      overrides: server.overrides.map((row) => ({
+        ...row,
+        image: approved.find((i) => i.id === row.image_id) ?? null,
+      })),
     }
   if (name === 'panoramaImages:library')
     return {
@@ -81,7 +82,7 @@ function answer(name: string, args: Record<string, unknown>): unknown {
           source_url: 'https://unsplash.com/photos/fjord',
           day: 'W12',
           title: 'Fjord at dawn',
-          status: 'accepted',
+          status: 'pending',
           submitted_at: '2026-10-01T00:00:00.000Z',
           submitted_by: 'Curator agent',
           image_id: 'fjord',
@@ -119,9 +120,12 @@ vi.mock('../../lib/convex', () => ({
 vi.mock('../convex', () => ({
   runAction: vi.fn(),
   sendMutation: async (ref: Parameters<typeof getFunctionName>[0], args: { id: string }) => {
+    const name = getFunctionName(ref)
+    server.writes(name, args)
     const refusals = server.refusals
     if (refusals) await new Promise((_, refuse) => refusals.push(refuse))
-    const name = getFunctionName(ref)
+    if (name === 'panoramaImages:removeOverride')
+      server.overrides = server.overrides.filter((row) => row.id !== args.id)
     const status =
       name === 'panoramaImages:approve'
         ? 'approved'
@@ -153,6 +157,8 @@ beforeEach(async () => {
   Element.prototype.scrollIntoView = vi.fn()
   server.images = [image('lake', 'Lake'), image('ridge', 'Ridge'), image('dunes', 'Dunes')]
   server.defaultId = null
+  server.overrides = []
+  server.writes.mockClear()
   server.watches.clear()
   server.refusals = null
   container = document.createElement('div')
@@ -186,8 +192,10 @@ function button(name: string, scope: ParentNode = document) {
 }
 /** Presses `target` from the keyboard, which gives it focus first. */
 async function press(target: HTMLElement) {
-  target.focus()
-  await act(async () => target.click())
+  await act(async () => {
+    target.focus()
+    target.click()
+  })
 }
 /** Leaves focus nowhere, as a browser can when it disables the focused
     button. jsdom keeps focus on a disabled button and ignores its blur. */
@@ -209,6 +217,126 @@ async function showAll() {
   status.value = 'all'
   await act(async () => status.dispatchEvent(new Event('change', { bubbles: true })))
 }
+
+describe('the background calendar', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-01-01T23:59:00Z'))
+    server.images = [image('lake', 'Lake', 'approved'), image('ridge', 'Ridge', 'approved')]
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function calendar() {
+    await render()
+    await act(async () =>
+      button('Calendar').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })),
+    )
+  }
+
+  async function fillDate(label: string, value: string) {
+    const field = [...document.querySelectorAll('label')].find(
+      (item) => item.textContent === label,
+    )?.control
+    if (!(field instanceof HTMLInputElement)) throw new Error(`missing ${label}`)
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
+    await act(async () => field.dispatchEvent(new Event('input', { bubbles: true })))
+  }
+
+  async function chooseLake() {
+    const lake = document.querySelector<HTMLElement>('[data-image-picker-option="lake"]')!
+    await act(async () => lake.click())
+  }
+
+  it('assigns the selected image to the recurring month', async () => {
+    await calendar()
+    await press(button('Assign image for March'))
+    await chooseLake()
+    await press(button('Save assignment'))
+    expect(server.writes).toHaveBeenCalledWith('panoramaImages:assignDate', {
+      day: 'M03',
+      image_id: 'lake',
+    })
+  })
+
+  it('confirms the displayed month when accepting a legacy proposal', async () => {
+    await render()
+    await act(async () =>
+      button('Agent submissions').dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, button: 0 }),
+      ),
+    )
+    await press(button('Review acceptance'))
+    expect(container.textContent).toContain('Approve Fjord at dawn for March?')
+    await press(button('Approve and assign image'))
+    expect(server.writes).toHaveBeenCalledWith('panoramaCuration:accept', {
+      id: 'proposal-1',
+      expected_month: 'M03',
+      expected_image_id: null,
+      expected_agent_review_id: null,
+    })
+  })
+
+  it('keeps the chosen image and dates after an overlap so the operator can retry', async () => {
+    await calendar()
+    await press(button('Add override'))
+    await fillDate('Start date', '2027-05-17')
+    await fillDate('End date', '2027-05-18')
+    await chooseLake()
+    server.refusals = []
+    await press(button('Save override'))
+    await act(async () => server.refusals?.[0](new Error('Overlaps another override.')))
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe('Overlaps another override.')
+    server.refusals = null
+    await fillDate('End date', '2027-05-17')
+    await press(button('Save override'))
+    expect(server.writes).toHaveBeenLastCalledWith('panoramaImages:saveOverride', {
+      start_date: '2027-05-17',
+      end_date: '2027-05-17',
+      image_id: 'lake',
+    })
+    expect(dialogs()).toHaveLength(0)
+  })
+
+  it('edits the active override through its last UTC day without changing its dates', async () => {
+    const active = {
+      id: 'new-year',
+      start_date: '2026-12-31',
+      end_date: '2027-01-01',
+      image_id: 'ridge',
+    }
+    server.overrides = [
+      { id: 'past', start_date: '2026-12-24', end_date: '2026-12-25', image_id: 'lake' },
+      active,
+    ]
+    await calendar()
+    const row = document.querySelector('[data-image-override="new-year"]')
+    expect(row?.textContent).toContain('Active')
+    expect(document.querySelector('[data-image-override="past"]')?.textContent).toContain('Past')
+    await press(button('Edit', row!))
+    await chooseLake()
+    await press(button('Save override'))
+    expect(server.writes).toHaveBeenCalledWith('panoramaImages:saveOverride', {
+      ...active,
+      image_id: 'lake',
+    })
+  })
+
+  it('removes only the confirmed override and returns focus to Add override', async () => {
+    server.overrides = [
+      { id: 'spring', start_date: '2027-03-01', end_date: '2027-03-02', image_id: 'ridge' },
+    ]
+    await calendar()
+    await press(button('Remove'))
+    expect(server.writes).not.toHaveBeenCalled()
+    await press(button('Remove override', footer()))
+    await endClosing()
+    expect(server.writes).toHaveBeenCalledWith('panoramaImages:removeOverride', { id: 'spring' })
+    expect(document.activeElement).toBe(button('Add override'))
+  })
+})
 
 describe('the library preview', () => {
   it('gives focus to the card now in its place after Approve and next took the card away', async () => {

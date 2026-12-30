@@ -315,7 +315,7 @@ describe('manual background library uploads', () => {
     expect(image).toMatchObject(details)
     expect(JSON.parse(image.source_metadata)).toMatchObject(details)
     await op.mutation(api.panoramaImages.approve, { id: result.image.id })
-    await op.mutation(api.panoramaImages.assignDate, { day: '09-13', image_id: result.image.id })
+    await op.mutation(api.panoramaImages.assignDate, { day: 'M09', image_id: result.image.id })
     expect(await forDate(t, '2026-09-13')).toMatchObject(details)
   })
 
@@ -589,12 +589,12 @@ describe('manual background library uploads', () => {
     const sid = await store(t, png(), 'image/png')
     const result = await upload(op, sid)
     await expectRefusal(
-      op.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: result.image.id }),
+      op.mutation(api.panoramaImages.assignDate, { day: 'M12', image_id: result.image.id }),
       'rule',
     )
     expect(await forDate(t, '2026-12-25')).toBeNull()
     await op.mutation(api.panoramaImages.approve, { id: result.image.id })
-    await op.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: result.image.id })
+    await op.mutation(api.panoramaImages.assignDate, { day: 'M12', image_id: result.image.id })
     expect(await forDate(t, '2026-12-25')).toMatchObject({
       id: result.image.id,
       image_url: expect.any(String),

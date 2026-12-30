@@ -12,7 +12,7 @@ import type { CanvasImageQuality } from './appearance'
 export type DailyImage = NonNullable<FunctionReturnType<typeof api.appearance.dailyImage>>
 
 /** The selected background's preview: the small copy Qivo made of it, or
-    for a weekly image without one the image the canvas shows. `key` and
+    for a library image without one the image the canvas shows. `key` and
     `previewVersion` name the selection it is of, so a view shows it only
     for the selection it shows. */
 export type BackgroundPreview = {

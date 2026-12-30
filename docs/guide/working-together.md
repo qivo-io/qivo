@@ -255,9 +255,11 @@ start closed with either setting.
 **Canvas** controls the workspace background, and with it the layout,
 independently of the theme:
 
-- **Image of the week** is the default. It changes each Monday at 00:00 UTC,
-  or when you return to an inactive tab. If no weekly image is available,
-  Qivo uses its configured default.
+- **Image of the month** is the default. Each month has a shared image.
+  For a special occasion, Qivo can show another image from the start date
+  through the end date, then return to the current month's image. If no
+  scheduled image is available, Qivo uses its default photo. The background
+  updates at midnight UTC or when you return to an inactive tab.
 - **Custom image** uses your uploaded image.
 - **No image** uses the theme's solid background without requesting an image.
 
@@ -285,9 +287,9 @@ pages. In windows narrower than 1,120 pixels, all Canvas choices use the
 [phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone).
 
 The settings page shows a preview of the chosen image, the small copy Qivo
-made of it. For a weekly image without one it shows the background itself.
+made of it. For a shared image without one it shows the background itself.
 It also shows any available title, location and creator information for the
-weekly image. For **No image** it shows a drawing of the layout.
+shared image. For **No image** it shows a drawing of the layout.
 
 To upload a background, select **Custom image → Choose your image**, or
 drop one image file on the preview or the buttons under **Custom image**.
@@ -298,7 +300,7 @@ Use JPEG, PNG or static WebP with these limits:
 - At most **32 megapixels** and **8 MiB**.
 
 **Replace your image** changes it. **Remove custom image** returns to
-**Image of the week**. Selecting Image of the week or No image keeps your
+**Image of the month**. Selecting Image of the month or No image keeps your
 upload for later use. Personal backgrounds stay within your account and do
 not appear in Qivo Admin.
 

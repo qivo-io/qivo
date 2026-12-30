@@ -41,7 +41,7 @@ import {
   PANORAMA_MAX_BYTES,
   validateManualImageFile,
 } from './lib/panoramaImage'
-import { isoWeekForDate } from './lib/panoramaWeeks'
+import { isCalendarDate } from './lib/panoramaMonths'
 import { answerAfterBody, bufferedRequest, DISCARD_MS, readLimitedBody } from './lib/requestBody'
 import { registerCuration } from './machine/curation'
 import { registerMcpRoutes } from './machine/mcp'
@@ -215,7 +215,7 @@ registerAuthRoutes(http, authRoute, {
   allowedHeaders: isDemoDeployment() ? [] : ['X-Qivo-Connection'],
 })
 
-/* A dedicated demo can display the main app's approved weekly/default photo
+/* A dedicated demo can display the main app's approved Canvas photo
  * without receiving production credentials or workspace data. This feed accepts
  * a date only and reuses the authenticated app's exact display projection. */
 const canvasHeaders = {
@@ -231,13 +231,8 @@ http.route({
   handler: answerAfterBody(async (ctx, request) => {
     if (isDemoDeployment()) return new Response(null, { status: 404, headers: canvasHeaders })
     const params = new URL(request.url).searchParams
-    const dates = params.getAll('date')
-    const date = dates[0] ?? ''
-    try {
-      if (dates.length !== 1 || [...params].some(([key]) => key !== 'date'))
-        throw new Error('expected one date')
-      isoWeekForDate(date)
-    } catch {
+    const date = params.get('date') ?? ''
+    if ([...params].length !== 1 || !isCalendarDate(date)) {
       return new Response(JSON.stringify({ error: 'Use one valid date in YYYY-MM-DD format.' }), {
         status: 400,
         headers: canvasHeaders,

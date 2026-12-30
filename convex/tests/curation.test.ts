@@ -334,7 +334,7 @@ describe('machine prechecks never publish or remove images', () => {
   it.each(['approved', 'declined'] as const)(
     'records %s independently of human status and calendar',
     async (decision) => {
-      const { t, key } = await setup()
+      const { t, key, op } = await setup()
       const image = await plantImage(t)
       const before = await state(t)
       const result = await t.mutation(internal.panoramaCuration.machineReview, {
@@ -342,7 +342,7 @@ describe('machine prechecks never publish or remove images', () => {
         id: image.id,
         decision,
         reason: ' Considered image content and contrast. ',
-        day: '12-25',
+        day: 'M12',
       })
       expect(result).toMatchObject({ agent_review: decision, human_status: 'pending' })
       expect((await images(t))[0]).toMatchObject({
@@ -355,12 +355,16 @@ describe('machine prechecks never publish or remove images', () => {
       expect(await exists(t, image.original_storage_id)).toBe(true)
       expect(await calendar(t)).toEqual([])
       expect((await submissions(t)).length).toBe(decision === 'approved' ? 1 : 0)
-      if (decision === 'approved')
+      if (decision === 'approved') {
         expect((await submissions(t))[0]).toMatchObject({
           status: 'pending',
           image_id: image.id,
-          day: '12-25',
+          day: 'M12',
         })
+        expect(await op.query(api.panoramaCuration.libraryImage, { id: image.id })).toMatchObject({
+          requested_day: '12-01',
+        })
+      }
     },
   )
 
@@ -423,6 +427,16 @@ describe('machine prechecks never publish or remove images', () => {
 })
 
 describe('agent source-link proposals', () => {
+  it('keeps the submitted month for agents and gives older Admin tabs a readable date', async () => {
+    const { t, op, key } = await setup()
+    const { submission } = await submit(t, key.id, { ...proposal, date: 'M02' })
+    const agent = await t.query(internal.panoramaCuration.machineSubmissions, { key_id: key.id })
+    const admin = await op.query(api.panoramaCuration.submissions, {})
+    expect(submission.day).toBe('M02')
+    expect(agent.submissions).toMatchObject([{ id: submission.id, day: 'M02' }])
+    expect(admin.submissions).toMatchObject([{ id: submission.id, day: '02-01' }])
+  })
+
   it('persists URL/date metadata without adding stock, downloading or assigning a date', async () => {
     const { t, op, key } = await setup()
     const result = await submit(t, key.id)
@@ -459,27 +473,32 @@ describe('agent source-link proposals', () => {
 
   it('deduplicates normalized repeated requests and rejects changed payload under the same key', async () => {
     const { t, op, key } = await setup()
-    const first = await submit(t, key.id, proposal, 'agent:christmas-1')
+    const monthly = { ...proposal, date: 'M12' }
+    const first = await submit(t, key.id, monthly, 'agent:christmas-1')
     const repeated = await submit(
       t,
       key.id,
       {
-        ...proposal,
+        ...monthly,
         url: `https://www.unsplash.com/photos/winter-lake-${PHOTO_ID}?utm_source=agent`,
       },
       'agent:christmas-1',
     )
     expect(repeated).toMatchObject({ idempotent: true, submission: { id: first.submission.id } })
     const conflict = await expectRefusal(
-      submit(t, key.id, { ...proposal, date: '12-24' }, 'agent:christmas-1'),
+      submit(t, key.id, proposal, 'agent:christmas-1'),
       'conflict',
       /different content/,
     )
     expect(conflict.data.reason).toBe('idempotency_mismatch')
     const key2 = await op.mutation(api.panoramaCuration.mintKey, { name: 'Other curator' })
-    expect((await submit(t, key2.id, proposal, 'agent:christmas-1')).idempotent).toBe(false)
+    expect((await submit(t, key2.id, monthly, 'agent:christmas-1')).idempotent).toBe(false)
     const defaults = await submit(t, key.id)
     expect((await submit(t, key.id)).submission.id).toBe(defaults.submission.id)
+    expect(await submit(t, key.id, monthly)).toMatchObject({
+      idempotent: false,
+      submission: { day: 'M12' },
+    })
     await expectRefusal(
       submit(t, key.id, proposal, 'invalid request key'),
       'bad_request',
@@ -534,11 +553,36 @@ describe('agent source-link proposals', () => {
 })
 
 describe('licensed files and final human decisions', () => {
+  it.each([undefined, 'M01'])(
+    'refuses a December approval with reviewed month %s before changing the image',
+    async (expected_month) => {
+      const { t, op, key } = await setup()
+      await plantImage(t, { source_id: `unsplash:${PHOTO_ID}` })
+      const { submission } = await submit(t, key.id, { ...proposal, date: 'W53' })
+      await expectRefusal(
+        op.mutation(api.panoramaCuration.accept, {
+          id: submission.id,
+          expected_image_id: null,
+          expected_month,
+        }),
+        'bad_request',
+        /reload Qivo Admin/,
+      )
+      expect((await images(t))[0].status).toBe('pending')
+      expect((await submissions(t))[0].status).toBe('pending')
+      expect(await calendar(t)).toEqual([])
+    },
+  )
+
   it('attaches an inspected JPEG with acquisition evidence, then a human approves and schedules it', async () => {
     const { t, op, key, authId } = await setup()
-    const link = await submit(t, key.id)
+    const link = await submit(t, key.id, { ...proposal, date: 'M12' })
     await expectRefusal(
-      op.mutation(api.panoramaCuration.accept, { id: link.submission.id, expected_image_id: null }),
+      op.mutation(api.panoramaCuration.accept, {
+        id: link.submission.id,
+        expected_image_id: null,
+        expected_month: 'M12',
+      }),
       'rule',
       /attach/,
     )
@@ -571,13 +615,14 @@ describe('licensed files and final human decisions', () => {
     expect(await calendar(t)).toEqual([])
     await op.mutation(api.panoramaCuration.accept, {
       id: link.submission.id,
+      expected_month: 'M12',
       expected_image_id: null,
       expected_agent_review_id: null,
     })
     expect((await images(t))[0]).toMatchObject({ status: 'approved', reviewed_by: authId })
     expect((await submissions(t))[0].status).toBe('accepted')
     expect(await state(t)).toMatchObject({ pending: 0, approved: 1 })
-    expect((await calendar(t))[0]).toMatchObject({ day: 'W52', image_id: image.id })
+    expect(await calendar(t)).toMatchObject([{ day: 'M12', image_id: image.id }])
     await expectRefusal(
       op.mutation(api.panoramaCuration.decline, { id: link.submission.id }),
       'rule',
@@ -585,16 +630,22 @@ describe('licensed files and final human decisions', () => {
     )
   })
 
-  it('refuses stale calendar state atomically, then explicitly replaces the reviewed assignment', async () => {
+  it('checks a legacy week proposal against the whole month before replacing its image', async () => {
     const { t, op, key } = await setup()
     const candidate = await plantImage(t, { source_id: `unsplash:${PHOTO_ID}` })
     const existing = await plantImage(t, { status: 'approved', tag: 1 })
-    const link = await submit(t, key.id)
-    await op.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: existing.id })
+    const link = await submit(t, key.id, { ...proposal, date: 'W53' })
+    await op.mutation(api.panoramaImages.assignDate, { day: 'M12', image_id: existing.id })
+    const { submissions } = await op.query(api.panoramaCuration.submissions, {})
+    expect(submissions).toMatchObject([{ day: 'W53', existing_image_id: existing.id }])
     const refusal = await expectRefusal(
-      op.mutation(api.panoramaCuration.accept, { id: link.submission.id, expected_image_id: null }),
+      op.mutation(api.panoramaCuration.accept, {
+        id: link.submission.id,
+        expected_image_id: null,
+        expected_month: 'M12',
+      }),
       'conflict',
-      /week changed/,
+      /month changed/,
     )
     expect(refusal.data.reason).toBe('calendar_changed')
     expect((await images(t)).find((row) => row.id === candidate.id)!.status).toBe('pending')
@@ -602,9 +653,10 @@ describe('licensed files and final human decisions', () => {
     expect(await state(t)).toMatchObject({ pending: 1, approved: 1 })
     await op.mutation(api.panoramaCuration.accept, {
       id: link.submission.id,
+      expected_month: 'M12',
       expected_image_id: existing.id,
     })
-    expect((await calendar(t))[0].image_id).toBe(candidate.id)
+    expect(await calendar(t)).toMatchObject([{ day: 'M12', image_id: candidate.id }])
     expect(await state(t)).toMatchObject({ pending: 0, approved: 2 })
   })
 
@@ -630,6 +682,7 @@ describe('licensed files and final human decisions', () => {
     const refusal = await expectRefusal(
       op.mutation(api.panoramaCuration.accept, {
         id: link.submission.id,
+        expected_month: 'M12',
         expected_image_id: null,
         expected_agent_review_id: old,
       }),
@@ -642,6 +695,7 @@ describe('licensed files and final human decisions', () => {
     // A human can disagree with an agent, but must acknowledge the latest note.
     await op.mutation(api.panoramaCuration.accept, {
       id: link.submission.id,
+      expected_month: 'M12',
       expected_image_id: null,
       expected_agent_review_id: latest,
     })
@@ -651,20 +705,20 @@ describe('licensed files and final human decisions', () => {
   it('declines only the proposal, preserving its file and other calendar assignments', async () => {
     const { t, op, key } = await setup()
     const image = await plantImage(t, { source_id: `unsplash:${PHOTO_ID}`, status: 'approved' })
-    await op.mutation(api.panoramaImages.assignDate, { day: '12-24', image_id: image.id })
+    await op.mutation(api.panoramaImages.assignDate, { day: 'M01', image_id: image.id })
     const link = await submit(t, key.id)
     await op.mutation(api.panoramaCuration.decline, {
       id: link.submission.id,
-      note: ' Prefer this on Christmas Eve. ',
+      note: ' Prefer this in January. ',
     })
     await op.mutation(api.panoramaCuration.decline, { id: link.submission.id })
     expect((await submissions(t))[0]).toMatchObject({
       status: 'declined',
-      review_note: 'Prefer this on Christmas Eve.',
+      review_note: 'Prefer this in January.',
     })
     expect((await images(t))[0].status).toBe('approved')
     expect(await exists(t, image.original_storage_id)).toBe(true)
-    expect((await calendar(t))[0]).toMatchObject({ day: 'W52', image_id: image.id })
+    expect(await calendar(t)).toMatchObject([{ day: 'M01', image_id: image.id }])
     await expectRefusal(
       t.mutation(internal.panoramaCuration.machineReviewSubmission, {
         key_id: key.id,
@@ -733,6 +787,7 @@ describe('licensed files and final human decisions', () => {
     await expectRefusal(
       op.mutation(api.panoramaCuration.accept, {
         id: row.id,
+        expected_month: 'M12',
         expected_image_id: null,
         expected_agent_review_id: oldRevision,
       }),
@@ -796,6 +851,7 @@ describe('licensed files and final human decisions', () => {
     await expectRefusal(
       op.mutation(api.panoramaCuration.accept, {
         id: link.submission.id,
+        expected_month: 'M12',
         expected_image_id: null,
         expected_agent_review_id: oldRevision,
       }),
@@ -804,6 +860,7 @@ describe('licensed files and final human decisions', () => {
     )
     await op.mutation(api.panoramaCuration.accept, {
       id: link.submission.id,
+      expected_month: 'M12',
       expected_image_id: null,
       expected_agent_review_id: latest,
     })

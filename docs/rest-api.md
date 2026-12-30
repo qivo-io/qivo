@@ -46,9 +46,14 @@ Against a dev deployment: `https://<deployment>.convex.site/v1`
 
 The normal service also exposes `GET /public/canvas?date=YYYY-MM-DD` outside
 the organization API. This public, read-only feed lets the private demo use
-the same approved weekly/default Canvas photo. It returns `null` or image and
-preview URLs with display credits, never account preferences, custom uploads,
-pending images or workspace records. It requires exactly one valid date,
+the same approved **Image of the month** as the app. An image override for
+a special occasion takes precedence from its start date through its end
+date, inclusive, in UTC. Otherwise the feed uses the image assigned
+to that calendar month, then the approved default. It returns `null` if no
+approved image is available. An image response includes the image ID,
+image and preview URLs, and display credits. It never includes account
+preferences, custom uploads, pending images or workspace records.
+The feed requires exactly one valid date,
 uses public CORS without credentials and sends `Cache-Control: no-store`.
 The endpoint returns 404 on demo deployments. It does not grant access to
 the authenticated APIs below.
@@ -3781,10 +3786,10 @@ from other curation keys, and record an agent precheck.
 | --- | --- |
 | `GET /images` | Image page; `status=pending` by default. |
 | `GET /images/{id}` | One image with preview, credits and review metadata. |
-| `POST /images/{id}/review` | Record an agent precheck; optionally propose a date. |
+| `POST /images/{id}/review` | Record an agent precheck and optionally propose a month. |
 | `GET /submissions` | Shared submission page, newest first. |
-| `GET /submissions/{id}` | Submission status, preview if available, and the date's current image. |
-| `POST /submissions` | Submit an Unsplash photo-page URL and recurring date; `202`. |
+| `GET /submissions/{id}` | Submission status, preview if available, and the month's current assignment. |
+| `POST /submissions` | Submit an Unsplash photo-page URL and recurring month. Returns `202`. |
 | `POST /submissions/{id}/review` | Record an agent precheck on an open submission. |
 
 Other successful operations return `200`. Lists contain up to 24 rows and
@@ -3832,13 +3837,17 @@ in its 11-character photo ID, with or without a descriptive slug. The server
 stores a canonical photo-page URL and drops tracking queries/fragments.
 Direct image-CDN links, other hosts and arbitrary download URLs are refused.
 
-`date` is a recurring **ISO week key `W01`–`W53`**, without a year.
-Each image runs Monday–Sunday in UTC; week 1 contains January 4 and week 53
-applies only in years that have it. For example, `W52` proposes the same week
-number each year, even though its calendar dates vary. Legacy `MM-DD` values
-remain accepted and map through the fixed reference year 2026 (`12-25` → `W52`).
-A legacy `02-29` key is refused; actual leap days use their normal ISO week.
-Proposals retain their supplied key, while final calendar writes use `WNN`.
+Use `M01` (January) through `M12` (December) for `date`. The assignment
+repeats every year for the whole calendar month in UTC. Older clients can
+still send `W01` through `W53` or a valid `MM-DD`. Each ISO week maps to
+the month of its Thursday in 2026. A month and day map directly to that
+month. For example, `W53` and `12-01` both propose December. The API rejects
+`02-29` as a recurring key, but the February assignment covers leap days.
+
+The submission's `day` retains the exact key supplied in `date`. Its
+`existing_image_id` and `existing_image_title` describe the month's assignment,
+even while an override is active. They are `null` for an unassigned month.
+Only final human acceptance writes the proposal to the calendar as `M01`–`M12`.
 
 The response is `{ "submission": { ... }, "idempotent": false }`. A new
 source link normally has `status: "needs_file"` and `image_url: null`.
@@ -3851,28 +3860,37 @@ operational notes describe the full image-library workflow.
 
 `Idempotency-Key` is optional and scoped to the curation key. When supplied,
 use 1–100 letters, numbers, dots, colons, underscores or hyphens. Otherwise,
-the canonical photo identity and date provide the request key. Repeating
-the same request returns the original submission with `idempotent: true`
-and still uses HTTP `202`; reusing that request key with changed metadata
-returns `409`. At most 1,000 source-link submissions may await files at once.
+the canonical photo identity and the exact supplied `date` provide the request
+key. Keep the same `date` when retrying, even if another key denotes the
+same month. Repeating the same request returns HTTP `202` and the original
+submission with `idempotent: true`. Reusing that request key with a different
+`date` or other changed metadata returns `409`. At most 1,000 source-link
+submissions may await files at once.
 
 ### Agent prechecks and human decisions
 
 Both review routes accept `decision: "approved" | "declined"` and a
 required nonblank `reason` of at most 2,000 characters. The image review
-route also accepts an optional `date` in `W01`–`W53` format (or a legacy `MM-DD` alias). An **approved image
-precheck with a date** creates a pending week proposal or returns the existing
-proposal's `submission_id`; without a date, that field is `null`. The submission
-review route does not change its requested date.
+route also accepts an optional `date` in the same format as a source link.
+An **approved image precheck with a date** creates a pending monthly
+proposal or returns the existing proposal's `submission_id` for the same
+curation key, image and supplied date. Without a date, that field is `null`.
+The image's optional `requested_day` is a display hint. For a month such as
+`M12`, it reads `12-01` so older clients can display it. Use the submission's
+`day` for the original key. The submission review route cannot change the
+proposed month.
 
 These decisions update `agent_review`, not the image's human `status`.
 An agent-approved image stays pending human review; an agent-declined image
 keeps its bytes. Agents cannot finally approve/remove library images,
-accept/decline submissions as humans, or assign/clear calendar weeks.
+accept/decline submissions as humans, assign or clear months, or schedule
+an override. A Qivo IT administrator can choose an approved image and set
+its start and end dates under **Image overrides** in Qivo Admin. Each
+override runs once. Overrides cannot overlap.
 Prechecks on images with a final human decision, or closed submissions,
 return `409`. Human submission statuses are `needs_file`, `pending`,
 `accepted` and `declined`. A Qivo IT administrator's final acceptance approves the
-available image and assigns the requested week together, after checking
+available image and assigns the requested month together, after checking
 that the current calendar assignment and reviewed precheck have not changed.
 
 ### Request limits and errors
@@ -3905,16 +3923,16 @@ CURATION_BASE=https://api.qivo.io/v1/curation
 curl -H "Authorization: Bearer $QIVO_CURATION_KEY" \
   "$CURATION_BASE/images?status=pending&agent_review=unreviewed"
 
-# Propose an Unsplash source link for December 25; no image is downloaded.
+# Propose an Unsplash source link for December.
 curl -X POST -H "Authorization: Bearer $QIVO_CURATION_KEY" \
   -H "Content-Type: application/json" -H "Idempotency-Key: winter-selection-1" \
-  -d '{"url":"https://unsplash.com/photos/<photo-id>","date":"W52","reason":"Winter landscape for review"}' \
+  -d '{"url":"https://unsplash.com/photos/<photo-id>","date":"M12","reason":"Winter landscape for review"}' \
   "$CURATION_BASE/submissions"
 
-# Record a precheck on a stored image and propose its calendar date.
+# Record a precheck on a stored image and propose it for December.
 curl -X POST -H "Authorization: Bearer $QIVO_CURATION_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"decision":"approved","reason":"Image inspected; suitable landscape","date":"W52"}' \
+  -d '{"decision":"approved","reason":"Image inspected; suitable landscape","date":"M12"}' \
   "$CURATION_BASE/images/<image-id>/review"
 
 # Inspect the proposal's current human status.

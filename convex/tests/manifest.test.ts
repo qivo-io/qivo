@@ -577,7 +577,7 @@ overview:summary query public {"type":"object","value":{"scope":{"fieldType":{"t
 overview:work query public {"type":"object","value":{"day":{"fieldType":{"type":"string"},"optional":false},"week":{"fieldType":{"type":"string"},"optional":false},"week_starts":{"fieldType":{"type":"array","value":{"type":"number"}},"optional":false},"week_end":{"fieldType":{"type":"number"},"optional":false},"progress":{"fieldType":{"type":"number"},"optional":false},"review":{"fieldType":{"type":"number"},"optional":false},"next":{"fieldType":{"type":"number"},"optional":false}}}
 overviewRegroup:recover mutation internal {"type":"object","value":{}}
 overviewRegroup:step mutation internal {"type":"object","value":{"family_id":{"fieldType":{"type":"string"},"optional":false}}}
-panoramaCuration:accept mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"expected_image_id":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false},"expected_agent_review_id":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":true}}}
+panoramaCuration:accept mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"expected_image_id":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false},"expected_agent_review_id":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":true},"expected_month":{"fieldType":{"type":"string"},"optional":true}}}
 panoramaCuration:attachFile action public {"type":"object","value":{"submission_id":{"fieldType":{"type":"string"},"optional":false},"storage_id":{"fieldType":{"type":"id","tableName":"_storage"},"optional":false},"title":{"fieldType":{"type":"string"},"optional":false},"location":{"fieldType":{"type":"string"},"optional":true},"creator":{"fieldType":{"type":"string"},"optional":false},"license_confirmed":{"fieldType":{"type":"boolean"},"optional":false}}}
 panoramaCuration:attachVerifiedFile mutation internal {"type":"object","value":{"submission_id":{"fieldType":{"type":"string"},"optional":false},"storage_id":{"fieldType":{"type":"id","tableName":"_storage"},"optional":false},"title":{"fieldType":{"type":"string"},"optional":false},"location":{"fieldType":{"type":"string"},"optional":true},"creator":{"fieldType":{"type":"string"},"optional":false},"license_confirmed":{"fieldType":{"type":"boolean"},"optional":false},"width":{"fieldType":{"type":"number"},"optional":false},"height":{"fieldType":{"type":"number"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":false}}}
 panoramaCuration:authorize mutation internal {"type":"object","value":{"hash":{"fieldType":{"type":"string"},"optional":false}}}
@@ -597,10 +597,12 @@ panoramaCuration:submissions query public {"type":"object","value":{"cursor":{"f
 panoramaCuration:uploadUrl mutation public {"type":"object","value":{"submission_id":{"fieldType":{"type":"string"},"optional":false}}}
 panoramaImages:approve mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"expected_agent_review_id":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":true}}}
 panoramaImages:assignDate mutation public {"type":"object","value":{"day":{"fieldType":{"type":"string"},"optional":false},"image_id":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
-panoramaImages:calendar query public {"type":"object","value":{}}
+panoramaImages:calendar query public {"type":"object","value":{"monthly":{"fieldType":{"type":"boolean"},"optional":true}}}
 panoramaImages:discardImport mutation internal {"type":"object","value":{"storage_id":{"fieldType":{"type":"id","tableName":"_storage"},"optional":false}}}
 panoramaImages:library query public {"type":"object","value":{"status":{"fieldType":{"type":"union","value":[{"type":"literal","value":"pending"},{"type":"literal","value":"approved"},{"type":"literal","value":"removed"}]},"optional":true},"cursor":{"fieldType":{"type":"string"},"optional":true},"agent_review":{"fieldType":{"type":"union","value":[{"type":"literal","value":"unreviewed"},{"type":"literal","value":"approved"},{"type":"literal","value":"declined"}]},"optional":true}}}
 panoramaImages:remove mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"note":{"fieldType":{"type":"string"},"optional":true}}}
+panoramaImages:removeOverride mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false}}}
+panoramaImages:saveOverride mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":true},"start_date":{"fieldType":{"type":"string"},"optional":false},"end_date":{"fieldType":{"type":"string"},"optional":false},"image_id":{"fieldType":{"type":"string"},"optional":false}}}
 panoramaImages:setDefaultImage mutation public {"type":"object","value":{"image_id":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
 panoramaImages:summary query public {"type":"object","value":{}}
 panoramaUploads:addFile action public {"type":"object","value":{"storage_id":{"fieldType":{"type":"id","tableName":"_storage"},"optional":false},"title":{"fieldType":{"type":"string"},"optional":false},"location":{"fieldType":{"type":"string"},"optional":true},"creator":{"fieldType":{"type":"string"},"optional":false},"rights_confirmed":{"fieldType":{"type":"boolean"},"optional":false},"source_url":{"fieldType":{"type":"string"},"optional":true}}}
@@ -887,6 +889,8 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
     approve: 'platformMutation',
     remove: 'platformMutation',
     assignDate: 'platformMutation',
+    saveOverride: 'platformMutation',
+    removeOverride: 'platformMutation',
     // Operator-selected approved fallback for otherwise empty calendar dates.
     setDefaultImage: 'platformMutation',
   },
@@ -1347,7 +1351,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
 }
 
 /* Public entries are counted from the pinned manifest below. */
-const PUBLIC_COUNT = 276
+const PUBLIC_COUNT = 278
 
 describe('the public surface', () => {
   const publicRows = rows.filter((r) => r.vis === 'public')
