@@ -1,7 +1,7 @@
 /* Operator curation and recurring-calendar guarantees through registered
  * functions. Upload validation is covered by panoramaUploads.test.ts; these
  * fixtures model retained library images, including historical Commons files. */
-import type { FunctionReference } from 'convex/server'
+import type { FunctionArgs, FunctionReference } from 'convex/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, components, internal } from '../_generated/api'
 import type { Id } from '../_generated/dataModel'
@@ -128,7 +128,10 @@ const SURFACE: Record<string, { kind: 'query' | 'mutation'; args: Record<string,
     kind: 'mutation',
     args: { start_date: '2026-09-01', end_date: '2026-09-02', image_id: 'unknown' },
   },
-  removeOverride: { kind: 'mutation', args: { id: 'unknown' } },
+  removeOverride: {
+    kind: 'mutation',
+    args: { id: 'unknown', start_date: '2026-09-01', end_date: '2026-09-02', image_id: 'unknown' },
+  },
   setDefaultImage: { kind: 'mutation', args: { image_id: null } },
 }
 
@@ -451,6 +454,11 @@ describe('monthly assignments', () => {
 })
 
 describe('special occasions', () => {
+  type Override = FunctionArgs<typeof api.panoramaImages.removeOverride>
+  function original({ id, start_date, end_date, image_id }: Override) {
+    return { id, start_date, end_date, image_id }
+  }
+
   async function schedule() {
     const { t, asOp, authId } = await setup()
     const occasion = await pending(t)
@@ -458,12 +466,20 @@ describe('special occasions', () => {
     const save = (
       start_date: string,
       end_date: string,
-      id?: string,
+      entry?: Override,
       image_id = occasion.image.id,
-    ) => asOp.mutation(api.panoramaImages.saveOverride, { id, start_date, end_date, image_id })
+    ) =>
+      asOp.mutation(api.panoramaImages.saveOverride, {
+        expected: entry && original(entry),
+        start_date,
+        end_date,
+        image_id,
+      })
+    const remove = (entry: Override) =>
+      asOp.mutation(api.panoramaImages.removeOverride, original(entry))
     const list = async () =>
       (await asOp.query(api.panoramaImages.calendar, { monthly: true })).overrides
-    return { t, asOp, authId, occasion, save, list }
+    return { t, asOp, authId, occasion, save, remove, list }
   }
 
   it('overrides both endpoints across New Year then resumes the month or default', async () => {
@@ -486,7 +502,7 @@ describe('special occasions', () => {
   })
 
   it('lists past and adjacent occasions in order and audits edits and removal', async () => {
-    const { t, asOp, authId, occasion, save, list } = await schedule()
+    const { t, asOp, authId, occasion, save, remove, list } = await schedule()
     const other = await pending(t)
     await asOp.mutation(api.panoramaImages.approve, { id: other.image.id })
     await save('2028-03-01', '2028-03-03')
@@ -502,13 +518,14 @@ describe('special occasions', () => {
       image: { id: occasion.image.id, image_url: expect.any(String) },
     })
     expect((await forDate(t, '2028-02-29'))?.id).toBe(occasion.image.id)
-    await save('2028-02-28', '2028-02-29', id, other.image.id)
+    await save('2028-02-28', '2028-02-29', rows[1], other.image.id)
     expect((await forDate(t, '2028-02-28'))?.id).toBe(other.image.id)
-    await asOp.mutation(api.panoramaImages.removeOverride, { id })
+    const edited = (await list())[1]
+    await remove(edited)
     expect(await forDate(t, '2028-02-29')).toBeNull()
     expect(await list()).toEqual([rows[0], rows[2]])
-    await expectRefusal(save('2028-02-28', '2028-02-29', id), 'not_found')
-    await expectRefusal(asOp.mutation(api.panoramaImages.removeOverride, { id }), 'not_found')
+    await expectRefusal(save('2028-02-28', '2028-02-29', edited), 'not_found')
+    await expectRefusal(remove(edited), 'not_found')
     const events = (await audit(t)).filter((row) => row.detail.override_id === id)
     expect(events.map((row) => [row.actor_auth_id, row.action, row.detail.image_id])).toEqual([
       [authId, 'panorama_override_saved', occasion.image.id],
@@ -517,6 +534,26 @@ describe('special occasions', () => {
     ])
     await asOp.mutation(api.panoramaImages.remove, { id: occasion.image.id })
     expect(await list()).toEqual([])
+  })
+
+  it.each(['edit', 'removal'])('refuses a stale %s after any override change', async (action) => {
+    const { t, asOp, occasion, save, remove, list } = await schedule()
+    const other = await pending(t)
+    await asOp.mutation(api.panoramaImages.approve, { id: other.image.id })
+    await save('2026-09-01', '2026-09-03')
+    for (const [start, end, image] of [
+      ['2026-09-02', '2026-09-03', occasion.image.id],
+      ['2026-09-02', '2026-09-04', occasion.image.id],
+      ['2026-09-02', '2026-09-04', other.image.id],
+    ]) {
+      const [opened] = await list()
+      await save(start, end, opened, image)
+      const stale = action === 'edit' ? save('2026-09-10', '2026-09-11', opened) : remove(opened)
+      await expectRefusal(stale, 'conflict', /override changed.*review/i)
+      expect(await list()).toMatchObject([
+        { id: opened.id, start_date: start, end_date: end, image_id: image },
+      ])
+    }
   })
 
   it('refuses overlaps on either side, containment and edits without changing existing dates', async () => {
@@ -531,8 +568,8 @@ describe('special occasions', () => {
       ['2026-09-09', '2026-09-15'],
     ])
       await expectRefusal(save(start, end), 'rule', /overlap/)
-    await expectRefusal(save('2026-09-12', '2026-09-14', rows[1].id), 'rule', /overlap/)
-    await expectRefusal(save('2026-09-10', '2026-09-13', rows[0].id), 'rule', /overlap/)
+    await expectRefusal(save('2026-09-12', '2026-09-14', rows[1]), 'rule', /overlap/)
+    await expectRefusal(save('2026-09-10', '2026-09-13', rows[0]), 'rule', /overlap/)
     expect(await list()).toEqual(rows)
   })
 
@@ -555,11 +592,7 @@ describe('special occasions', () => {
     await asOp.mutation(api.panoramaImages.approve, { id: unavailable.image.id })
     await t.run((ctx) => ctx.storage.delete(unavailable.storage_id))
     for (const id of [uuid(), unreviewed.image.id, removed.image.id, unavailable.image.id])
-      await expectRefusal(
-        save('2026-09-01', '2026-09-02', existing.id, id),
-        'rule',
-        /approved image/,
-      )
+      await expectRefusal(save('2026-09-01', '2026-09-02', existing, id), 'rule', /approved image/)
     expect(await list()).toEqual([existing])
   })
 })

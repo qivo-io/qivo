@@ -175,6 +175,23 @@ export function demoSmokeRequestAllowed(config, value, method = 'GET', canvas = 
   )
 }
 
+export async function demoSmokeCanvas(config, fetcher = fetch) {
+  const selections = new Map()
+  function current() {
+    const date = new Date().toISOString().slice(0, 10)
+    if (!selections.has(date)) selections.set(date, loadDemoSmokeCanvas(config, fetcher, date))
+    return selections.get(date)
+  }
+  const first = await current()
+  return {
+    current,
+    async allows(value, method) {
+      if (demoSmokeRequestAllowed(config, value, method, first)) return true
+      return demoSmokeCanvasRequestAllowed(config, value, method, await current())
+    },
+  }
+}
+
 const inspectRef = makeFunctionReference('internal/demoTest:inspect')
 const expireRef = makeFunctionReference('internal/demoTest:expireOwned')
 
@@ -306,7 +323,7 @@ async function runDemoSmoke(env = process.env) {
     {},
   )
   assert.equal(admission.admissionOpen, true, 'Demo admission must be open for the drive')
-  const canvas = await loadDemoSmokeCanvas(config)
+  const canvas = await demoSmokeCanvas(config)
 
   const owners = new Map()
   const journal = createDemoSmokeOwnerJournal()
@@ -338,9 +355,14 @@ async function runDemoSmoke(env = process.env) {
     })
     // A misconfigured frontend may not allocate an identity on another
     // backend while the test is trying to diagnose its target mismatch.
-    await context.route('**/*', (route) => {
-      if (demoSmokeRequestAllowed(config, route.request().url(), route.request().method(), canvas))
-        return route.continue()
+    await context.route('**/*', async (route) => {
+      try {
+        if (await canvas.allows(route.request().url(), route.request().method()))
+          return route.continue()
+      } catch (error) {
+        browserError(`Canvas verification failed: ${failureMessage(error)}`)
+        return route.abort()
+      }
       const request = new URL(route.request().url())
       browserError(
         `Blocked ${route.request().method()} outside the demo boundary: ${request.origin}/${request.pathname.split('/')[1]}`,
@@ -446,37 +468,40 @@ async function runDemoSmoke(env = process.env) {
     })
     assert.equal(preferences.mode, 'dark', 'A new demo must default to the Dark theme')
     assert.equal(preferences.image_source, 'daily', 'A new demo must use Image of the month')
-    await page.waitForFunction(
-      (imageUrls) => {
-        const image = document.querySelector('[data-appearance-background]')
-        return (
-          document.documentElement.dataset.appearance === 'dark' &&
-          document.documentElement.dataset.backgroundState === 'ready' &&
-          image?.complete &&
-          image.naturalWidth > 0 &&
-          imageUrls.includes(image.currentSrc || image.src)
-        )
-      },
-      canvas.imageUrls,
-      { timeout: 30_000 },
-    )
-    const background = await page.evaluate(async () => {
-      const image = document.querySelector('[data-appearance-background]')
-      // A decoded full image can replace this preview while decode() resolves.
-      // Capture its selection date before React detaches the previous <img>.
-      const date = image.parentElement.dataset.backgroundDate
-      await image.decode()
-      return {
-        url: image.currentSrc || image.src,
-        width: image.naturalWidth,
-        height: image.naturalHeight,
-        date,
+    for (;;) {
+      const expected = await canvas.current()
+      const sample = await page.waitForFunction(
+        ({ date, imageUrls }) => {
+          if (new Date().toISOString().slice(0, 10) !== date) return 'rollover'
+          const image = document.querySelector('[data-appearance-background]')
+          if (
+            document.documentElement.dataset.appearance !== 'dark' ||
+            document.documentElement.dataset.backgroundState !== 'ready' ||
+            !image?.complete ||
+            !image.naturalWidth ||
+            image.parentElement.dataset.backgroundDate !== date ||
+            !imageUrls.includes(image.currentSrc || image.src)
+          )
+            return false
+          return image
+            .decode()
+            .then(() => ({ width: image.naturalWidth, height: image.naturalHeight }))
+        },
+        expected,
+        { timeout: 30_000 },
+      )
+      const background = await sample.jsonValue()
+      await sample.dispose()
+      if (background === 'rollover') {
+        assert.notEqual((await canvas.current()).date, expected.date, 'Browser UTC date mismatch')
+        continue
       }
-    })
-    assert.ok(canvas.imageUrls.includes(background.url), 'Canvas must display the selected photo')
-    assert.ok(background.width > 0 && background.height > 0, 'Canvas photo must decode completely')
-    assert.equal(background.date, canvas.date, 'Canvas must use the prefetched UTC selection date')
-    return owner
+      assert.ok(
+        background.width > 0 && background.height > 0,
+        'Canvas photo must decode completely',
+      )
+      return owner
+    }
   }
   async function assertExpiredScreen(page) {
     creationIntent.delete(page)

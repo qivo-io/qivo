@@ -219,6 +219,13 @@ async function showAll() {
 }
 
 describe('the background calendar', () => {
+  const spring = {
+    id: 'spring',
+    start_date: '2027-03-01',
+    end_date: '2027-03-02',
+    image_id: 'ridge',
+  }
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2027-01-01T23:59:00Z'))
@@ -319,21 +326,44 @@ describe('the background calendar', () => {
     await chooseLake()
     await press(button('Save override'))
     expect(server.writes).toHaveBeenCalledWith('panoramaImages:saveOverride', {
-      ...active,
+      expected: active,
+      start_date: active.start_date,
+      end_date: active.end_date,
       image_id: 'lake',
     })
   })
 
+  it.each([
+    ['Edit', 'Save override'],
+    ['Remove', 'Remove override'],
+  ])('blocks %s when another tab changes the open override', async (action, submit) => {
+    server.overrides = [spring]
+    await calendar()
+    await press(button(action))
+    if (action === 'Edit') await fillDate('Start date', '2027-02-28')
+    const confirm = button(submit, footer())
+    await act(async () => publish())
+    expect(confirm.disabled).toBe(false)
+    server.overrides = [{ ...spring, image_id: 'lake' }]
+    await act(async () => publish())
+    expect(confirm.disabled).toBe(true)
+    expect(document.querySelector('[role="alert"]')?.textContent).toMatch(
+      /override changed.*review/i,
+    )
+    await press(button('Cancel', footer()))
+    await endClosing()
+    expect(server.writes).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(button(action))
+  })
+
   it('removes only the confirmed override and returns focus to Add override', async () => {
-    server.overrides = [
-      { id: 'spring', start_date: '2027-03-01', end_date: '2027-03-02', image_id: 'ridge' },
-    ]
+    server.overrides = [spring]
     await calendar()
     await press(button('Remove'))
     expect(server.writes).not.toHaveBeenCalled()
     await press(button('Remove override', footer()))
     await endClosing()
-    expect(server.writes).toHaveBeenCalledWith('panoramaImages:removeOverride', { id: 'spring' })
+    expect(server.writes).toHaveBeenCalledWith('panoramaImages:removeOverride', spring)
     expect(document.activeElement).toBe(button('Add override'))
   })
 })

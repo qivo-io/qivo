@@ -1,7 +1,7 @@
 /* Operator-only curation. No ordinary client receives pending images, and no
  * upload or approval assigns dates. Personal Canvas appearance reads only the
  * explicit approved calendar or default image. Files live in Convex storage. */
-import { v } from 'convex/values'
+import { type Infer, v } from 'convex/values'
 import { components } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
@@ -309,10 +309,22 @@ export const assignDate = platformMutation({
   },
 })
 
-async function overrideFor(ctx: QueryCtx, id: string) {
-  const key = ctx.db.normalizeId('panorama_overrides', id)
+const overrideFields = { start_date: v.string(), end_date: v.string(), image_id: v.string() }
+const vExistingOverride = v.object({ id: v.string(), ...overrideFields })
+
+async function overrideFor(ctx: QueryCtx, expected: Infer<typeof vExistingOverride>) {
+  const key = ctx.db.normalizeId('panorama_overrides', expected.id)
   const row = key && (await ctx.db.get(key))
-  if (!row) throw notFound('image override not found')
+  if (!row) throw notFound('This override no longer exists. Close this dialog to see the calendar.')
+  if (
+    row.start_date !== expected.start_date ||
+    row.end_date !== expected.end_date ||
+    row.image_id !== expected.image_id
+  )
+    throw conflict(
+      'This override changed. Close this dialog and review the updated dates and image.',
+      'override_changed',
+    )
   return row
 }
 
@@ -324,17 +336,12 @@ function startingBy(ctx: QueryCtx, date: string) {
 }
 
 export const saveOverride = platformMutation({
-  args: {
-    id: v.optional(v.string()),
-    start_date: v.string(),
-    end_date: v.string(),
-    image_id: v.string(),
-  },
-  handler: async (ctx, { id, start_date, end_date, image_id }) => {
+  args: { expected: v.optional(vExistingOverride), ...overrideFields },
+  handler: async (ctx, { expected, start_date, end_date, image_id }) => {
     if (!isCalendarDate(start_date) || !isCalendarDate(end_date))
       throw badRequest('choose valid start and end dates in YYYY-MM-DD format')
     if (end_date < start_date) throw badRequest('end date must be on or after the start date')
-    const existing = id === undefined ? null : await overrideFor(ctx, id)
+    const existing = expected ? await overrideFor(ctx, expected) : null
     if (!(await availableApprovedImage(ctx, image_id)))
       throw rule('choose an approved image with an available file')
     // Disjoint ranges end in start order. Only the latest other range can overlap.
@@ -354,15 +361,15 @@ export const saveOverride = platformMutation({
 })
 
 export const removeOverride = platformMutation({
-  args: { id: v.string() },
-  handler: async (ctx, { id }) => {
-    const { _id, start_date, end_date, image_id } = await overrideFor(ctx, id)
+  args: vExistingOverride.fields,
+  handler: async (ctx, expected) => {
+    const { _id, start_date, end_date, image_id } = await overrideFor(ctx, expected)
     await ctx.db.delete(_id)
     await audit(ctx, {
       actor_auth_id: ctx.authUserId,
       actor_email: await operatorEmail(ctx, ctx.authUserId),
       action: 'panorama_override_removed',
-      detail: { override_id: id, start_date, end_date, image_id },
+      detail: { override_id: _id, start_date, end_date, image_id },
     })
   },
 })

@@ -2257,6 +2257,23 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
 type BackgroundCalendar = FunctionReturnType<typeof api.panoramaImages.calendar>
 type ImageOverride = BackgroundCalendar['overrides'][number]
 
+function originalOverride({ id, start_date, end_date, image_id }: ImageOverride) {
+  return { id, start_date, end_date, image_id }
+}
+
+function overrideConflict(opened: ImageOverride | null, overrides: ImageOverride[]) {
+  if (!opened) return ''
+  const latest = overrides.find((entry) => entry.id === opened.id)
+  if (!latest) return 'This override no longer exists. Close this dialog to see the calendar.'
+  if (
+    latest.start_date !== opened.start_date ||
+    latest.end_date !== opened.end_date ||
+    latest.image_id !== opened.image_id
+  )
+    return 'This override changed. Close this dialog and review the updated dates and image.'
+  return ''
+}
+
 function overrideDates(entry: ImageOverride) {
   return entry.start_date === entry.end_date
     ? entry.start_date
@@ -2268,6 +2285,7 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
   useEffect(() => watchCanvasDate(setToday), [])
   const [editing, setEditing] = useState<ImageOverride | null | undefined>(undefined)
   const [removing, setRemoving] = useState<ImageOverride | null>(null)
+  const conflict = overrideConflict(editing ?? removing, calendar.overrides)
   const add = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const focusAfter = () => (add.current?.disabled ? heading.current : add.current)
@@ -2284,7 +2302,7 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
         className="flex flex-wrap items-center gap-3 border-t border-border py-3 last:pb-0"
       >
         {entry.image?.preview_url && (
-          <span className={cn(IMAGE_FRAME, 'w-24 shrink-0 rounded-md')}>
+          <span className={cn(IMAGE_THUMBNAIL_SIZE, 'rounded-md')}>
             <Photo image={entry.image} />
           </span>
         )}
@@ -2348,6 +2366,7 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
       {editing !== undefined && (
         <DateAssignment
           override={editing}
+          conflict={conflict}
           current={editing?.image ?? null}
           currentId={editing?.image_id}
           images={calendar.approved_images}
@@ -2356,7 +2375,12 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
         />
       )}
       {removing && (
-        <RemoveOverride entry={removing} focusAfter={focusAfter} close={() => setRemoving(null)} />
+        <RemoveOverride
+          entry={removing}
+          conflict={conflict}
+          focusAfter={focusAfter}
+          close={() => setRemoving(null)}
+        />
       )}
     </section>
   )
@@ -2364,10 +2388,12 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
 
 function RemoveOverride({
   entry,
+  conflict,
   focusAfter,
   close,
 }: {
   entry: ImageOverride
+  conflict: string
   focusAfter: () => HTMLElement | null
   close: () => void
 }) {
@@ -2376,12 +2402,15 @@ function RemoveOverride({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const confirm = useRef<HTMLButtonElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  useFocusWhenGone(!conflict, () => cancel.current)
   const focusAfterRender = useFocusAfterRender()
   const submit = async () => {
+    if (busy || conflict) return
     setBusy(true)
     setError('')
     try {
-      await remove({ id: entry.id })
+      await remove(originalOverride(entry))
       close()
     } catch (error) {
       setError(errorMessage(error))
@@ -2408,9 +2437,9 @@ function RemoveOverride({
             schedule and image library stay unchanged.
           </DialogDescription>
         </DialogHeader>
-        {error && <Failure message={error} />}
+        {!busy && (conflict || error) && <Failure message={conflict || error} />}
         <DialogFooter>
-          <Button type="button" disabled={busy} onClick={close}>
+          <Button type="button" ref={cancel} disabled={busy} onClick={close}>
             Cancel
           </Button>
           <Button
@@ -2418,7 +2447,7 @@ function RemoveOverride({
             ref={confirm}
             variant="destructive"
             className="border-red-700 bg-red-700 text-white hover:bg-red-800"
-            disabled={busy}
+            disabled={busy || !!conflict}
             onClick={() => void submit()}
           >
             {busy ? 'Removing…' : 'Remove override'}
@@ -2534,6 +2563,7 @@ function ImageCalendar() {
 function DateAssignment({
   day,
   override,
+  conflict,
   focusAfter,
   current,
   currentId,
@@ -2542,6 +2572,7 @@ function DateAssignment({
 }: {
   day?: string
   override?: ImageOverride | null
+  conflict?: string
   focusAfter?: () => HTMLElement | null
   current: BackgroundImage | null
   currentId?: string | null
@@ -2554,6 +2585,8 @@ function DateAssignment({
   const returnFocus = useReturnFocus(focusAfter)
   const focusAfterRender = useFocusAfterRender()
   const saveButton = useRef<HTMLButtonElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  useFocusWhenGone(!conflict, () => cancel.current)
   const isOverride = override !== undefined
   const [start, setStart] = useState(override?.start_date ?? '')
   const [end, setEnd] = useState(override?.end_date ?? '')
@@ -2575,6 +2608,7 @@ function DateAssignment({
   const selectedImage = images.find((image) => image.id === selected)
   const changed = selected !== savedId || datesChanged
   const canSave =
+    !conflict &&
     changed &&
     (isOverride
       ? !!selectedImage && !!start && !!end && !invalidRange
@@ -2587,7 +2621,7 @@ function DateAssignment({
     try {
       if (isOverride) {
         await saveOverride({
-          ...(override && { id: override.id }),
+          ...(override && { expected: originalOverride(override) }),
           start_date: start,
           end_date: end,
           image_id: selectedImage!.id,
@@ -2746,9 +2780,9 @@ function DateAssignment({
         {preview && selectedImage && (
           <ImagePreview image={selectedImage} close={() => setPreview(false)} />
         )}
-        {error && <Failure message={error} />}
+        {!busy && (conflict || error) && <Failure message={conflict || error} />}
         <DialogFooter>
-          <Button type="button" disabled={busy} onClick={close}>
+          <Button type="button" ref={cancel} disabled={busy} onClick={close}>
             Cancel
           </Button>
           <Button
