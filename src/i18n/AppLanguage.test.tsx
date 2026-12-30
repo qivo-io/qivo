@@ -11,10 +11,12 @@ vi.mock('./locales/en/common.json', () => {
 
 function Notice() {
   const { t } = useTranslation('common')
-  return t('actions.hideNotice')
+  return `${t('actions.hideNotice')} / ${t('appUpdates.updateNow')}`
 }
 
 it('keeps a private link in the page across failed and timed-out retries', async () => {
+  type CatalogModule = { default: typeof import('./locales/en/common.json') }
+  const { default: common } = await vi.importActual<CatalogModule>('./locales/en/common.json')
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const reload = vi.fn()
   const download = vi.fn<typeof fetch>()
@@ -60,16 +62,27 @@ it('keeps a private link in the page across failed and timed-out retries', async
     await retry()
     await act(async () => vi.advanceTimersByTimeAsync(15_000))
     expect(download.mock.calls[1][1]?.signal?.aborted).toBe(true)
-    await act(async () => finish(Response.json({ actions: { hideNotice: 'Late' } })))
+    await act(async () => finish(Response.json({ ...common, actions: { hideNotice: 'Late' } })))
     expect(container.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
 
-    download.mockResolvedValueOnce(Response.json({ actions: { hideNotice: '' } }))
+    download.mockResolvedValueOnce(Response.json({ ...common, actions: { hideNotice: '' } }))
     await retry()
     expect(container.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
 
-    download.mockResolvedValueOnce(Response.json({ actions: { hideNotice: 'Hide notice' } }))
+    const messages = { ...common.appUpdates.messages, offline: undefined }
+    download.mockResolvedValueOnce(
+      Response.json({ ...common, appUpdates: { ...common.appUpdates, messages } }),
+    )
     await retry()
-    expect(container.textContent).toBe('Hide notice')
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
+
+    download.mockResolvedValueOnce(Response.json({ error: 'Offline' }))
+    await retry()
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
+
+    download.mockResolvedValueOnce(Response.json(common))
+    await retry()
+    expect(container.textContent).toBe('Hide notice / Update now')
     expect(reload).not.toHaveBeenCalled()
   } finally {
     await act(async () => root.unmount())

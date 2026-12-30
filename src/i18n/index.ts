@@ -2,6 +2,7 @@ import { createInstance, type i18n, type ResourceLanguage } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
 import { withinRequestBudget } from '../lib/authSession'
 import { matchLocale, releasedLocales } from './locales'
+import type common from './locales/en/common.json'
 import englishUrl from './locales/en/common.json?url&no-inline'
 
 type Catalogs = {
@@ -14,14 +15,31 @@ const catalogs: Catalogs = {
   loaders: import.meta.glob<ResourceLanguage>('./locales/*/*.json', { import: 'default' }),
 }
 
-function isCatalog(value: unknown): value is ResourceLanguage {
+type MessageKeys<T> = { [K in keyof T]: T[K] extends string ? true : MessageKeys<T[K]> }
+type MessageTree = { [key: string]: true | MessageTree }
+
+const commonKeys: MessageKeys<typeof common> = {
+  actions: { hideNotice: true },
+  desktopSignIn: { continue: true, open: true },
+  appUpdates: {
+    title: true,
+    updateNow: true,
+    messages: { updating: true, offline: true, edits: true, updateNow: true, soon: true },
+  },
+}
+
+function isCatalog(value: unknown, keys: MessageTree): value is ResourceLanguage {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const messages = Object.values(value)
+  const messages = Object.entries(value)
+  const expected = Object.keys(keys)
   return (
-    messages.length > 0 &&
-    messages.every((message) =>
-      typeof message === 'string' ? message.trim() !== '' : isCatalog(message),
-    )
+    messages.length === expected.length &&
+    messages.every(([key, message]) => {
+      if (!expected.includes(key)) return false
+      return keys[key] === true
+        ? typeof message === 'string' && message.trim() !== ''
+        : isCatalog(message, keys[key])
+    })
   )
 }
 
@@ -34,7 +52,7 @@ export const retryCatalogs: Catalogs = {
       const response = await fetch(englishUrl, { signal, mode: 'same-origin', cache: 'no-store' })
       if (!response.ok) throw new Error('English download failed')
       const messages: unknown = await response.json()
-      if (!isCatalog(messages)) throw new Error('Invalid English catalog')
+      if (!isCatalog(messages, commonKeys)) throw new Error('Invalid English catalog')
       return messages
     },
   },

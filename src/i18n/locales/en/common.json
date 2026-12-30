@@ -2,6 +2,10 @@
   "actions": {
     "hideNotice": "Hide notice"
   },
+  "desktopSignIn": {
+    "continue": "Continue signing in to the desktop app.",
+    "open": "Open Qivo"
+  },
   "appUpdates": {
     "title": "A new version of Qivo is ready",
     "updateNow": "Update now",

@@ -370,6 +370,51 @@ describe('private links while startup waits for language files', () => {
     expect(location.href).toBe(CONNECT_URL)
   })
 
+  it.each(['ott=private-provider', 'error=access_denied'])(
+    'lets the visitor reopen the desktop app for %s until another link takes over',
+    async (result) => {
+      const state = 'abcdef01'.repeat(4)
+      history.replaceState(null, '', `/app?desktop_auth=${state}&${result}`)
+      const landing = captureAuthLanding()
+      expect(location.href).toBe(`${location.origin}/app`)
+      const original = location
+      const replace = vi.fn()
+      vi.stubGlobal('location', { ...original, replace })
+      auth.handleOAuthReturn.mockClear()
+      const { AuthGate } = await import('./AuthGate')
+      const { renderInEnglish } = await import('./i18n/english.setup')
+      await renderInEnglish(
+        root,
+        <StrictMode>
+          <TooltipProvider>
+            <AuthGate landing={landing} />
+          </TooltipProvider>
+        </StrictMode>,
+      )
+      const callback = `qivo://auth?state=${state}&${result}`
+      expect(replace).toHaveBeenCalledExactlyOnceWith(callback)
+      expect(isUpdateBlocked()).toBe(true)
+      await act(async () => button('Open Qivo').click())
+      expect(replace.mock.calls).toEqual([[callback], [callback]])
+      expect(auth.handleOAuthReturn).not.toHaveBeenCalled()
+      const exposed = JSON.stringify([
+        container.innerHTML,
+        history.state,
+        localStorage,
+        sessionStorage,
+      ])
+      expect(exposed).not.toContain(state)
+      expect(exposed).not.toContain(result.split('=')[1])
+
+      vi.stubGlobal('location', original)
+      await followHash('verify?token=second')
+      expect(auth.verifyEmail).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ query: { token: 'second' } }),
+      )
+      expect(container.textContent).not.toContain('Open Qivo')
+    },
+  )
+
   it('uses the newer verification link when the hash changes before sign-in opens', async () => {
     history.replaceState(null, '', '/app#verify?token=first')
     let landing!: AuthLanding

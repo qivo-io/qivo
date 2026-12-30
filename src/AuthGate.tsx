@@ -2,6 +2,7 @@ import type { FunctionReturnType } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -69,24 +70,29 @@ function signInPath(path: string, hash: string): string {
   return myViewBookmark(path, hash) ?? '/app'
 }
 
-function handoffDesktopOAuth(params: URLSearchParams): boolean {
+function desktopOAuthHandoff(params: URLSearchParams) {
   // The hosted callback runs in the user's system browser. It must not
   // exchange the one-time token there: hand it back to the waiting desktop
   // shell through its registered protocol instead.
-  if (window.qivoDesktop || !params.has('desktop_auth')) return false
+  if (window.qivoDesktop || !params.has('desktop_auth')) return null
   const state = params.get('desktop_auth') || ''
   const ott = params.get('ott') || ''
   const error = params.get('error') || ''
-  if (!/^[a-zA-Z0-9_-]{32,128}$/.test(state)) return false
-  if (!ott && !error) return false
-  if (ott && !/^[a-zA-Z0-9._~-]{8,2048}$/.test(ott)) return false
-  if (error && !/^[A-Z0-9_:-]{1,128}$/i.test(error)) return false
+  if (!/^[a-zA-Z0-9_-]{32,128}$/.test(state)) return null
+  if (!ott && !error) return null
+  if (ott && !/^[a-zA-Z0-9._~-]{8,2048}$/.test(ott)) return null
+  if (error && !/^[A-Z0-9_:-]{1,128}$/i.test(error)) return null
   const callback = new URL('qivo://auth')
   callback.searchParams.set('state', state)
   if (ott) callback.searchParams.set('ott', ott)
   if (error) callback.searchParams.set('error', error)
-  window.location.replace(callback.href)
-  return true
+  return () => {
+    try {
+      window.location.replace(callback.href)
+    } catch {
+      // A refused launch must leave the retry available without logging the callback.
+    }
+  }
 }
 
 const COMPANY_GUIDANCE = {
@@ -107,6 +113,7 @@ const COMPANY_GUIDANCE = {
 
 type Phase =
   | 'loading'
+  | { openDesktop: () => void }
   | 'signedOut'
   | 'inbox'
   | 'accountChoice'
@@ -287,6 +294,26 @@ function SignedInAddress({ email }: { email: string }) {
   )
 }
 
+function DesktopSignIn({ openDesktop }: { openDesktop: () => void }) {
+  const { t } = useTranslation('common')
+  return (
+    <AuthShell legal={false}>
+      <p className="mb-4 text-pretty text-base leading-normal text-text-1">
+        {t('desktopSignIn.continue')}
+      </p>
+      <Button
+        type="button"
+        data-auth-open-desktop
+        variant="primary"
+        className="w-full"
+        onClick={openDesktop}
+      >
+        {t('desktopSignIn.open')}
+      </Button>
+    </AuthShell>
+  )
+}
+
 function LoadingScreen() {
   return (
     <AuthShell legal={false}>
@@ -376,6 +403,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
   const [connection] = useState(() => oauthConnectRequest(new URL(location.href)))
   const authReturnURL = connection?.returnURL ?? `${location.origin}/app`
   const [phase, setPhase] = useState<Phase>('loading')
+  const handingOff = typeof phase === 'object' && 'openDesktop' in phase
   const [appearanceAccount, setAppearanceAccount] = useState<string | null>(null)
   const loadAttempt = useRef(0)
   const reloadAfterCodeFailure = useRef(false)
@@ -491,6 +519,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
   const pending = pendingVerification.current
   useUpdateBlocker(
     phase === 'loading' ||
+      handingOff ||
       busy ||
       !!oauth ||
       !!waiting ||
@@ -764,7 +793,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
     phase === 'ready' ||
     phase === 'workSignIn' ||
     phase === 'noProfile' ||
-    typeof phase === 'object'
+    (typeof phase === 'object' && 'company' in phase)
   useEffect(() => {
     if (!watchAccess || !account.current?.verified || signingOut.current) return
     return watchLive<Requirements>(api.identity.requiredSignIns, {}, (result) => {
@@ -994,7 +1023,12 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
       pendingInvite.current = link?.invite ?? null
       pendingVerification.current = null
       pendingChoice.current = undefined
-      if (handoffDesktopOAuth(params)) return
+      const openDesktop = desktopOAuthHandoff(params)
+      if (openDesktop) {
+        setPhase({ openDesktop })
+        openDesktop()
+        return
+      }
       const errorReturned = params.has('error')
       const authError = safeCode(params.get('error') || '')
       /* Polar's return from a finished checkout, which the workspace's
@@ -1212,9 +1246,9 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
         pendingNotice.current = null
         setPhase('loading')
         setLink(next)
-      } else if (location.hash === '#signup') {
-        moveToForm('up')
-        if (phase === 'inbox') setPhase('signedOut')
+      } else if (location.hash === '#signup' || handingOff) {
+        moveToForm(location.hash === '#signup' ? 'up' : 'in')
+        if (phase === 'inbox' || handingOff) setPhase('signedOut')
       }
     }
     const onPop = () => {
@@ -1226,7 +1260,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
       window.removeEventListener('hashchange', onHash)
       window.removeEventListener('popstate', onPop)
     }
-  }, [phase, link, appearanceAccount])
+  }, [phase, link, appearanceAccount, handingOff])
 
   /* `oauth` disables BOTH provider buttons, and nothing else can clear it —
      the redirect is supposed to be the last thing that happens on this page.
@@ -1799,6 +1833,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
   )
 
   if (phase === 'loading' || phase === 'ready') return <LoadingScreen />
+  if (handingOff) return <DesktopSignIn openDesktop={phase.openDesktop} />
 
   const invitationHeading = invitation && <OrganizationHeading name={invitation.org_name} invited />
 

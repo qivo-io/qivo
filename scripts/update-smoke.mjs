@@ -234,7 +234,7 @@ async function verifyResetLanguageRetry() {
   for (const path of chunks('common')) blockedAssets.delete(path)
   const beforeRetry = documentLoads
   await retry.click()
-  await page.getByRole('button', { name: 'Set new password', exact: true }).waitFor()
+  await page.locator('[data-auth-reset-password]').waitFor()
   assert.equal(documentLoads, beforeRetry, 'Language retry reloaded the password reset page')
   await assertResetPrivate()
 }

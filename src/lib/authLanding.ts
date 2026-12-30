@@ -37,18 +37,18 @@ export function captureAuthLanding(stopWatching?: () => void) {
     !window.qivoDesktop &&
     url.pathname === '/app' &&
     !url.hash &&
-    url.searchParams.size === 1 &&
-    url.searchParams.get('error') === 'state_mismatch'
+    url.searchParams.toString() === 'error=state_mismatch'
+  const hasDescription = url.searchParams.has('error_description')
+  let scrubbed = !!(link && url.hash) || hasDescription
   let params = new URLSearchParams()
   for (const key of ['reset', 'token', 'ott', SIGN_IN_PARAM, 'desktop_auth', 'error']) {
     const value = url.searchParams.get(key)
     if (value !== null) {
       params.set(key, value)
       url.searchParams.delete(key)
+      scrubbed = true
     }
   }
-  const hasDescription = url.searchParams.has('error_description')
-  const scrubbed = !!(params.size || (link && url.hash) || hasDescription)
   if (scrubbed) {
     if (link) url.hash = ''
     if (hasDescription) url.searchParams.delete('error_description')
@@ -72,9 +72,21 @@ export function captureAuthLanding(stopWatching?: () => void) {
 export type AuthLanding = ReturnType<typeof captureAuthLanding>
 
 export function watchAuthLanding(render: (landing: AuthLanding) => void) {
-  const stop = () => window.removeEventListener('hashchange', open)
-  const open = () => render(captureAuthLanding(stop))
-  window.addEventListener('hashchange', open)
+  let capturedAddress: string
+  const stop = () => {
+    window.removeEventListener('popstate', open)
+    window.removeEventListener('hashchange', onHash)
+  }
+  const open = () => {
+    const landing = captureAuthLanding(stop)
+    capturedAddress = window.location.href
+    render(landing)
+  }
+  const onHash = () => {
+    if (window.location.href !== capturedAddress) open()
+  }
+  window.addEventListener('popstate', open)
+  window.addEventListener('hashchange', onHash)
   open()
   return stop
 }

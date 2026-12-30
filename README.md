@@ -102,9 +102,13 @@ password reset link in memory, it retries in the same page to preserve
 the link. This retry fetches the English JSON directly because browsers
 can remember a failed module download until the page reloads.
 
-Edit the update notice and the **Hide notice** label in
-[`common.json`](src/i18n/locales/en/common.json). Name keys by meaning so
-they stay stable when the wording changes. In a React component, use
+Edit the update notice, **Hide notice** label and desktop sign-in prompt
+in [`common.json`](src/i18n/locales/en/common.json). Name keys by meaning
+so they stay stable when the wording changes. When adding or removing a
+key, update `commonKeys` in [the loader](src/i18n/index.ts) too. It checks
+that a retry received every message before opening the app.
+
+In a React component, use
 `const { t } = useTranslation('common')`, then `t('actions.hideNotice')`
 for the label. TypeScript derives the keys from the English catalog.
 The [catalog tests](src/i18n/catalogs.test.ts) check for nonempty messages,
