@@ -126,6 +126,22 @@ async function choose(locale: Locale) {
   await settle()
 }
 
+it('lists languages alphabetically by their native names', async () => {
+  await render(null)
+  expect(Array.from(select().options, (option) => option.label)).toEqual([
+    'Deutsch',
+    'English',
+    'Español',
+    'Français',
+    'Norsk bokmål',
+    'Svenska',
+    '한국어',
+    '日本語',
+    '简体中文',
+    '繁體中文',
+  ])
+})
+
 it('uses each account’s own language and leaves an unset account in English without saving', async () => {
   localStorage.setItem('qivo-language', 'es')
   query.mockResolvedValueOnce({ accountId: 'ana', locale: 'de' })

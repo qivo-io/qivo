@@ -5,6 +5,10 @@ import { isLocale, type Locale, languageNames, releasedLocales } from './locales
 import { useCurrentLocale, useText } from './text'
 import { LanguageChoice } from './useLanguageAccount'
 
+const sortedLocales = [...releasedLocales].sort((a, b) =>
+  languageNames[a].localeCompare(languageNames[b], 'en'),
+)
+
 export function LanguageSelect({ onlyIfUnset = false }: { onlyIfUnset?: boolean }) {
   const t = useText('common')
   const locale = useCurrentLocale()
@@ -30,7 +34,7 @@ export function LanguageSelect({ onlyIfUnset = false }: { onlyIfUnset?: boolean 
           else setStandalone(value)
         }}
       >
-        {releasedLocales.map((locale) => (
+        {sortedLocales.map((locale) => (
           <option key={locale} value={locale} lang={locale}>
             {languageNames[locale]}
           </option>
