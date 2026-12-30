@@ -692,9 +692,10 @@ same date twice. Each override runs once and can cross months or years.
 You can schedule several as long as they share no dates. Use **Edit** or
 **Remove** beside an override to change or cancel it.
 
-When an override ends, Canvas returns to the current month's image. If
-neither applies, Canvas uses **Default background**, or a solid background
-if no default is available.
+Canvas uses the active override first. Back-to-back overrides switch
+directly from one image to the next. On other dates, Canvas uses the
+current month's image, then **Default background**. If none is available,
+the background is solid.
 
 Images show their original and preview dimensions and file sizes, credits and
 available license links. Use **Preview in board** to inspect a selection.

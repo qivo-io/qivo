@@ -298,7 +298,7 @@ describe('approved Canvas photo boundary', () => {
     )
   })
 
-  it('approves the new selection only after UTC midnight and keeps in-flight photos valid', async () => {
+  it('allows only the current UTC selection for new requests across midnight', async () => {
     const tomorrow = `${config.canvasFeed}?date=2026-09-15`
     const override = {
       id: 'one-day-override',
@@ -316,6 +316,7 @@ describe('approved Canvas photo boundary', () => {
       expect(await feed.current()).toEqual(canvas)
       expect(await feed.allows(tomorrow, 'GET')).toBe(false)
       expect(await feed.allows(override.image_url, 'GET')).toBe(false)
+      const inFlight = feed.allows(image.image_url, 'GET')
 
       vi.setSystemTime(new Date('2026-09-15T00:00:00Z'))
       const [allowed, current] = await Promise.all([feed.allows(tomorrow, 'GET'), feed.current()])
@@ -326,7 +327,10 @@ describe('approved Canvas photo boundary', () => {
         imageUrls: [override.image_url],
       })
       expect(await feed.allows(override.image_url, 'GET')).toBe(true)
-      expect(await feed.allows(image.image_url, 'GET')).toBe(true)
+      expect(await inFlight).toBe(true)
+      expect(await feed.allows(`${config.canvasFeed}?date=${date}`, 'GET')).toBe(false)
+      expect(await feed.allows(image.image_url, 'GET')).toBe(false)
+      expect(await feed.allows(image.preview_url, 'GET')).toBe(false)
       expect(await feed.allows(tomorrow, 'POST')).toBe(false)
       expect(await feed.allows(`${override.image_url}?extra=1`, 'GET')).toBe(false)
       expect(fetcher.mock.calls.map(([url]) => url)).toEqual([

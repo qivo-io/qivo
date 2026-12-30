@@ -182,11 +182,11 @@ export async function demoSmokeCanvas(config, fetcher = fetch) {
     if (!selections.has(date)) selections.set(date, loadDemoSmokeCanvas(config, fetcher, date))
     return selections.get(date)
   }
-  const first = await current()
+  await current()
   return {
     current,
     async allows(value, method) {
-      if (demoSmokeRequestAllowed(config, value, method, first)) return true
+      if (demoSmokeRequestAllowed(config, value, method)) return true
       return demoSmokeCanvasRequestAllowed(config, value, method, await current())
     },
   }

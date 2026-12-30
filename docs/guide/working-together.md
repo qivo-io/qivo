@@ -255,11 +255,11 @@ start closed with either setting.
 **Canvas** controls the workspace background, and with it the layout,
 independently of the theme:
 
-- **Image of the month** is the default. Each month has a shared image.
-  For a special occasion, Qivo can show another image from the start date
-  through the end date, then return to the current month's image. If no
-  scheduled image is available, Qivo uses its default photo. The background
-  updates at midnight UTC or when you return to an inactive tab.
+- **Image of the month** is the default. A special occasion's image takes
+  priority from its start date through its end date. On other dates, Qivo
+  shows the current month's image. If no scheduled image is available,
+  Qivo uses its default photo. The background updates at midnight UTC or
+  when you return to an inactive tab.
 - **Custom image** uses your uploaded image.
 - **No image** uses the theme's solid background without requesting an image.
 
