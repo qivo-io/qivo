@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "Nascondi avviso",
+    "tryAgain": "Riprova"
+  },
+  "settings": {
+    "title": "Impostazioni",
+    "open": "Apri impostazioni",
+    "navigation": "Navigazione nelle impostazioni",
+    "mine": "Le mie impostazioni",
+    "preferences": "Preferenze"
+  },
+  "language": {
+    "label": "Lingua",
+    "loadFailed": "Qivo non ha potuto caricare questa lingua.",
+    "readFailed": "Qivo non ha potuto verificare la lingua salvata.",
+    "saveFailed": "Qivo non ha potuto salvare la lingua.",
+    "unsupported": "Questa lingua non è disponibile.",
+    "unchanged": "La lingua salvata è rimasta invariata.",
+    "usingEnglish": "Per ora Qivo usa l’inglese."
+  },
+  "legal": {
+    "terms": "Termini di servizio",
+    "privacy": "Informativa sulla privacy"
+  },
+  "desktopSignIn": {
+    "continue": "Continua l’accesso all’app desktop.",
+    "open": "Apri Qivo"
+  },
+  "appUpdates": {
+    "title": "È disponibile una nuova versione di Qivo",
+    "updateNow": "Aggiorna ora",
+    "messages": {
+      "updating": "Aggiornamento di Qivo…",
+      "offline": "L’aggiornamento partirà al ripristino della connessione.",
+      "edits": "Completa o annulla le modifiche. Qivo si aggiornerà subito dopo.",
+      "updateNow": "Seleziona «Aggiorna ora» per aggiornare Qivo.",
+      "soon": "Qivo si aggiornerà automaticamente tra poco."
+    }
+  }
+}

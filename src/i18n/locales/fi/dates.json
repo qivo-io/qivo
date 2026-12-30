@@ -1,0 +1,16 @@
+{
+  "weekNumber": "Vko {{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} vk",
+  "today": "Tänään",
+  "yesterday": "Eilen",
+  "todayInSentence": "tänään",
+  "yesterdayInSentence": "eilen",
+  "onDate": "{{date}}",
+  "tomorrowAt": "Huomenna klo {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "{{start}}–{{end}}",
+  "noAutoMoves": "Estyneitä tehtäviä ei voi siirtää automaattisesti",
+  "autoMove_one": "Siirrä {{count}} estynyt tehtävä ja siitä riippuvat tehtävät esteiden jälkeen",
+  "autoMove_other": "Siirrä {{count}} estynyttä tehtävää ja niistä riippuvat tehtävät esteiden jälkeen"
+}

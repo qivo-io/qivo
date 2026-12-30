@@ -38,6 +38,31 @@ async function accounts() {
 
 const rows = (t: T) => t.run((ctx) => ctx.db.query('account_preferences').collect())
 
+const translations = [
+  'es',
+  'de',
+  'fr',
+  'sv',
+  'nb',
+  'zh-Hans',
+  'zh-Hant',
+  'ja',
+  'ko',
+  'pt',
+  'it',
+  'pl',
+  'nl',
+  'ru',
+  'tr',
+  'uk',
+  'ro',
+  'da',
+  'fi',
+  'hi',
+  'id',
+  'vi',
+]
+
 it.each(['development', 'preview', 'staging'])(
   'saves every language for review across sessions of the same login without a profile on %s',
   async (environment) => {
@@ -47,7 +72,7 @@ it.each(['development', 'preview', 'staging'])(
     expect(await caller.query(api.preferences.language)).toEqual({ accountId, locale: null })
     expect(await rows(t)).toEqual([])
     const second = await signIn(t, accountId)
-    for (const locale of ['en', 'es', 'de', 'fr', 'sv', 'nb', 'zh-Hans', 'zh-Hant', 'ja', 'ko']) {
+    for (const locale of ['en', ...translations]) {
       await caller.mutation(api.preferences.setLanguage, { accountId, locale })
       expect(await second.query(api.preferences.language)).toEqual({ accountId, locale })
     }
@@ -121,11 +146,13 @@ it.each(['production', 'demo'])(
       ctx.db.insert('account_preferences', { auth_user_id: accountId, locale: 'de' }),
     )
     expect(await caller.query(api.preferences.language)).toEqual({ accountId, locale: null })
-    const error = await expectRefusal(
-      caller.mutation(api.preferences.setLanguage, { accountId, locale: 'es' }),
-      'bad_request',
-    )
-    expect(error.data.reason).toBe('unsupported_locale')
+    for (const locale of translations) {
+      const error = await expectRefusal(
+        caller.mutation(api.preferences.setLanguage, { accountId, locale }),
+        'bad_request',
+      )
+      expect(error.data.reason).toBe('unsupported_locale')
+    }
     expect(await rows(t)).toMatchObject([{ auth_user_id: accountId, locale: 'de' }])
     await caller.mutation(api.preferences.setLanguage, { accountId, locale: 'en' })
     expect(await caller.query(api.preferences.language)).toEqual({ accountId, locale: 'en' })
@@ -135,7 +162,7 @@ it.each(['production', 'demo'])(
 it('treats a stored language that is no longer available as unset', async () => {
   const { t, caller, accountId } = await accounts()
   await t.run((ctx) =>
-    ctx.db.insert('account_preferences', { auth_user_id: accountId, locale: 'it' }),
+    ctx.db.insert('account_preferences', { auth_user_id: accountId, locale: 'nn' }),
   )
   expect(await caller.query(api.preferences.language)).toEqual({ accountId, locale: null })
   await caller.mutation(api.preferences.setLanguage, { accountId, locale: 'en', onlyIfUnset: true })

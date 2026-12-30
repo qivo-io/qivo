@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "Ascunde notificarea",
+    "tryAgain": "Încearcă din nou"
+  },
+  "settings": {
+    "title": "Setări",
+    "open": "Deschide setările",
+    "navigation": "Navigare în setări",
+    "mine": "Setările mele",
+    "preferences": "Preferințe"
+  },
+  "language": {
+    "label": "Limbă",
+    "loadFailed": "Qivo nu a putut încărca această limbă.",
+    "readFailed": "Qivo nu a putut verifica limba salvată.",
+    "saveFailed": "Qivo nu a putut salva limba aleasă.",
+    "unsupported": "Această limbă nu este disponibilă.",
+    "unchanged": "Limba salvată nu s-a schimbat.",
+    "usingEnglish": "Qivo folosește momentan limba engleză."
+  },
+  "legal": {
+    "terms": "Condițiile de utilizare",
+    "privacy": "Nota de informare privind confidențialitatea"
+  },
+  "desktopSignIn": {
+    "continue": "Continuă autentificarea în aplicația desktop.",
+    "open": "Deschide Qivo"
+  },
+  "appUpdates": {
+    "title": "Este disponibilă o versiune nouă de Qivo",
+    "updateNow": "Actualizează acum",
+    "messages": {
+      "updating": "Se actualizează Qivo…",
+      "offline": "Actualizarea va începe când se restabilește conexiunea.",
+      "edits": "Finalizează modificările sau renunță la ele. Qivo se va actualiza când termini.",
+      "updateNow": "Selectează „Actualizează acum” pentru a actualiza Qivo.",
+      "soon": "Qivo se va actualiza automat peste câteva clipe."
+    }
+  }
+}

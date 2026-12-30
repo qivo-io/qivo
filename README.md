@@ -100,9 +100,12 @@ date format. The website, guides, emails and task history remain in English.
 Qivo leaves user content as written.
 
 Production and the public demo offer and save only approved languages.
-English is the only one approved so far. Local development, tests, branch
-previews and staging also let people select and save all nine translations
-for review. A saved choice or link cannot enable an unavailable language.
+English is the default and the only approved language.
+In local development, tests, branch previews and staging, the planner and
+Qivo Admin also offer 22 translations for review. To try the translations
+during demo preparation, use a local demo in development mode.
+The menu lists all 23 languages alphabetically by their native names.
+A saved choice or link cannot enable an unavailable language.
 
 Before sign-in, Qivo uses the last language saved locally, then the website's
 `?lang=` hint, then English. It ignores the browser's language preference.
@@ -135,7 +138,9 @@ To add a language, create `src/i18n/locales/<language-tag>/` with the same
 files, keys and placeholders as English. Include the plural forms required
 by `Intl.PluralRules` for that language. Add the tag to
 [`catalogLocales`](convex/lib/locales.ts) and its name in that language to
-[`languageNames`](src/i18n/locales.ts). Run
+[`languageNames`](src/i18n/locales.ts). Update the expected
+[menu choices](src/i18n/LanguageAccount.test.tsx) and
+[account preferences](convex/tests/preferences.test.ts). Run
 `npx vitest run src/i18n convex/tests/preferences.test.ts` to check catalog
 structure, language switching, fallback and account preferences. Add the tag
 to [`approvedLocales`](convex/lib/locales.ts) only after those checks pass

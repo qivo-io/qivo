@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "Melding verbergen",
+    "tryAgain": "Opnieuw proberen"
+  },
+  "settings": {
+    "title": "Instellingen",
+    "open": "Instellingen openen",
+    "navigation": "Navigatie door instellingen",
+    "mine": "Mijn instellingen",
+    "preferences": "Voorkeuren"
+  },
+  "language": {
+    "label": "Taal",
+    "loadFailed": "Qivo kan deze taal niet laden.",
+    "readFailed": "Qivo kan je opgeslagen taal niet controleren.",
+    "saveFailed": "Qivo kan je taal niet opslaan.",
+    "unsupported": "Deze taal is niet beschikbaar.",
+    "unchanged": "Je opgeslagen taal is ongewijzigd.",
+    "usingEnglish": "Qivo gebruikt voorlopig Engels."
+  },
+  "legal": {
+    "terms": "Gebruiksvoorwaarden",
+    "privacy": "Privacyverklaring"
+  },
+  "desktopSignIn": {
+    "continue": "Ga verder met inloggen bij de desktopapp.",
+    "open": "Qivo openen"
+  },
+  "appUpdates": {
+    "title": "Er staat een nieuwe versie van Qivo klaar",
+    "updateNow": "Nu bijwerken",
+    "messages": {
+      "updating": "Qivo wordt bijgewerkt…",
+      "offline": "Qivo wacht met bijwerken tot de verbinding is hersteld.",
+      "edits": "Rond je wijzigingen af of verwerp ze. Daarna werkt Qivo zichzelf bij.",
+      "updateNow": "Kies ‘Nu bijwerken’ om Qivo bij te werken.",
+      "soon": "Qivo wordt zo automatisch bijgewerkt."
+    }
+  }
+}

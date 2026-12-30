@@ -1,0 +1,16 @@
+{
+  "weekNumber": "W{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}}w",
+  "today": "Vandaag",
+  "yesterday": "Gisteren",
+  "todayInSentence": "vandaag",
+  "yesterdayInSentence": "gisteren",
+  "onDate": "op {{date}}",
+  "tomorrowAt": "Morgen om {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "{{start}} tot {{end}}",
+  "noAutoMoves": "Geen geblokkeerde taken om automatisch te verplaatsen",
+  "autoMove_one": "Verplaats {{count}} geblokkeerde taak en de afhankelijke taken naar een moment na de blokkerende taken",
+  "autoMove_other": "Verplaats {{count}} geblokkeerde taken en de afhankelijke taken naar een moment na de blokkerende taken"
+}

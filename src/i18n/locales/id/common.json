@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "Sembunyikan pemberitahuan",
+    "tryAgain": "Coba lagi"
+  },
+  "settings": {
+    "title": "Pengaturan",
+    "open": "Buka pengaturan",
+    "navigation": "Navigasi pengaturan",
+    "mine": "Pengaturan saya",
+    "preferences": "Preferensi"
+  },
+  "language": {
+    "label": "Bahasa",
+    "loadFailed": "Qivo tidak dapat memuat bahasa ini.",
+    "readFailed": "Qivo tidak dapat memeriksa pilihan bahasa yang Anda simpan.",
+    "saveFailed": "Qivo tidak dapat menyimpan pilihan bahasa Anda.",
+    "unsupported": "Bahasa ini tidak tersedia.",
+    "unchanged": "Pilihan bahasa yang Anda simpan tidak berubah.",
+    "usingEnglish": "Untuk sementara, Qivo menggunakan bahasa Inggris."
+  },
+  "legal": {
+    "terms": "Ketentuan layanan",
+    "privacy": "Pemberitahuan privasi"
+  },
+  "desktopSignIn": {
+    "continue": "Lanjutkan proses masuk ke aplikasi desktop.",
+    "open": "Buka Qivo"
+  },
+  "appUpdates": {
+    "title": "Versi baru Qivo sudah tersedia",
+    "updateNow": "Perbarui sekarang",
+    "messages": {
+      "updating": "Memperbarui Qivo…",
+      "offline": "Pembaruan akan dilanjutkan setelah koneksi pulih.",
+      "edits": "Selesaikan atau buang suntingan Anda. Qivo akan diperbarui saat Anda siap.",
+      "updateNow": "Pilih Perbarui sekarang untuk memperbarui Qivo.",
+      "soon": "Qivo akan segera diperbarui secara otomatis."
+    }
+  }
+}

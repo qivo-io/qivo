@@ -1,0 +1,17 @@
+{
+  "weekNumber": "S{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} sett.",
+  "today": "Oggi",
+  "yesterday": "Ieri",
+  "todayInSentence": "oggi",
+  "yesterdayInSentence": "ieri",
+  "onDate": "il {{date}}",
+  "tomorrowAt": "Domani alle {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "{{start}} – {{end}}",
+  "noAutoMoves": "Nessuna attività bloccata può essere spostata automaticamente",
+  "autoMove_one": "Sposta {{count}} attività bloccata e le attività dipendenti dopo quelle che le bloccano",
+  "autoMove_many": "Sposta {{count}} attività bloccate e le attività dipendenti dopo quelle che le bloccano",
+  "autoMove_other": "Sposta {{count}} attività bloccate e le attività dipendenti dopo quelle che le bloccano"
+}

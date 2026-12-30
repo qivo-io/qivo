@@ -1,0 +1,15 @@
+{
+  "weekNumber": "M{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} mgg",
+  "today": "Hari ini",
+  "yesterday": "Kemarin",
+  "todayInSentence": "hari ini",
+  "yesterdayInSentence": "kemarin",
+  "onDate": "pada {{date}}",
+  "tomorrowAt": "Besok pukul {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "{{start}} hingga {{end}}",
+  "noAutoMoves": "Tidak ada tugas terhambat yang dapat dipindahkan secara otomatis",
+  "autoMove_other": "Pindahkan {{count}} tugas yang terhambat beserta tugas yang bergantung padanya ke waktu setelah tugas penghambat selesai"
+}

@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "Ẩn thông báo",
+    "tryAgain": "Thử lại"
+  },
+  "settings": {
+    "title": "Cài đặt",
+    "open": "Mở cài đặt",
+    "navigation": "Điều hướng cài đặt",
+    "mine": "Cài đặt của tôi",
+    "preferences": "Tùy chọn"
+  },
+  "language": {
+    "label": "Ngôn ngữ",
+    "loadFailed": "Qivo không thể tải ngôn ngữ này.",
+    "readFailed": "Qivo không thể kiểm tra ngôn ngữ bạn đã lưu.",
+    "saveFailed": "Qivo không thể lưu ngôn ngữ bạn chọn.",
+    "unsupported": "Ngôn ngữ này không khả dụng.",
+    "unchanged": "Ngôn ngữ đã lưu của bạn vẫn giữ nguyên.",
+    "usingEnglish": "Qivo tạm thời dùng tiếng Anh."
+  },
+  "legal": {
+    "terms": "Điều khoản dịch vụ",
+    "privacy": "Thông báo về quyền riêng tư"
+  },
+  "desktopSignIn": {
+    "continue": "Tiếp tục đăng nhập vào ứng dụng máy tính.",
+    "open": "Mở Qivo"
+  },
+  "appUpdates": {
+    "title": "Đã có phiên bản Qivo mới",
+    "updateNow": "Cập nhật ngay",
+    "messages": {
+      "updating": "Đang cập nhật Qivo…",
+      "offline": "Qivo sẽ chờ có kết nối trở lại để cập nhật.",
+      "edits": "Hãy hoàn tất hoặc hủy các chỉnh sửa. Qivo sẽ cập nhật khi bạn sẵn sàng.",
+      "updateNow": "Chọn Cập nhật ngay để cập nhật Qivo.",
+      "soon": "Qivo sẽ tự động cập nhật sau giây lát."
+    }
+  }
+}

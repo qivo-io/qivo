@@ -1,0 +1,16 @@
+{
+  "weekNumber": "ह॰{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} ह॰",
+  "today": "आज",
+  "yesterday": "कल",
+  "todayInSentence": "आज",
+  "yesterdayInSentence": "कल",
+  "onDate": "{{date}} को",
+  "tomorrowAt": "कल {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "{{start}} से {{end}} तक",
+  "noAutoMoves": "रुकावट वाले किसी भी टास्क का समय अपने आप नहीं बदला जा सकता",
+  "autoMove_one": "रुकावट वाले {{count}} टास्क और उस पर निर्भर टास्क को रुकावट पैदा करने वाले टास्क के बाद रखें",
+  "autoMove_other": "रुकावट वाले {{count}} टास्क और उन पर निर्भर टास्क को रुकावट पैदा करने वाले टास्क के बाद रखें"
+}

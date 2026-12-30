@@ -128,17 +128,30 @@ async function choose(locale: Locale) {
 
 it('lists languages alphabetically by their native names', async () => {
   await render(null)
-  expect(Array.from(select().options, (option) => option.label)).toEqual([
-    'Deutsch',
-    'English',
-    'Español',
-    'Français',
-    'Norsk bokmål',
-    'Svenska',
-    '한국어',
-    '日本語',
-    '简体中文',
-    '繁體中文',
+  expect(Array.from(select().options, ({ value, label }) => [value, label])).toEqual([
+    ['id', 'Bahasa Indonesia'],
+    ['da', 'Dansk'],
+    ['de', 'Deutsch'],
+    ['en', 'English'],
+    ['es', 'Español'],
+    ['fr', 'Français'],
+    ['it', 'Italiano'],
+    ['nl', 'Nederlands'],
+    ['nb', 'Norsk bokmål'],
+    ['pl', 'Polski'],
+    ['pt', 'Português'],
+    ['ro', 'Română'],
+    ['fi', 'Suomi'],
+    ['sv', 'Svenska'],
+    ['vi', 'Tiếng Việt'],
+    ['tr', 'Türkçe'],
+    ['ru', 'Русский'],
+    ['uk', 'Українська'],
+    ['hi', 'हिन्दी'],
+    ['ko', '한국어'],
+    ['ja', '日本語'],
+    ['zh-Hans', '简体中文'],
+    ['zh-Hant', '繁體中文'],
   ])
 })
 

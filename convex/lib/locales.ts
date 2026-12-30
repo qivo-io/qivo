@@ -9,6 +9,19 @@ export const catalogLocales = [
   'zh-Hant',
   'ja',
   'ko',
+  'pt',
+  'it',
+  'pl',
+  'nl',
+  'ru',
+  'tr',
+  'uk',
+  'ro',
+  'da',
+  'fi',
+  'hi',
+  'id',
+  'vi',
 ] as const
 
 export type Locale = (typeof catalogLocales)[number]

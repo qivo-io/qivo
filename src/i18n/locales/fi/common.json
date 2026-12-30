@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "Piilota ilmoitus",
+    "tryAgain": "Yritä uudelleen"
+  },
+  "settings": {
+    "title": "Asetukset",
+    "open": "Avaa asetukset",
+    "navigation": "Asetusten valikko",
+    "mine": "Omat asetukset",
+    "preferences": "Omat valinnat"
+  },
+  "language": {
+    "label": "Kieli",
+    "loadFailed": "Qivo ei voinut ladata tätä kieltä.",
+    "readFailed": "Qivo ei voinut tarkistaa tallennettua kielivalintaasi.",
+    "saveFailed": "Qivo ei voinut tallentaa kielivalintaasi.",
+    "unsupported": "Tämä kieli ei ole käytettävissä.",
+    "unchanged": "Tallennettu kielivalintasi ei muuttunut.",
+    "usingEnglish": "Qivo käyttää toistaiseksi englantia."
+  },
+  "legal": {
+    "terms": "Käyttöehdot",
+    "privacy": "Tietosuojaseloste"
+  },
+  "desktopSignIn": {
+    "continue": "Jatka kirjautumista työpöytäsovellukseen.",
+    "open": "Avaa Qivo"
+  },
+  "appUpdates": {
+    "title": "Qivon uusi versio on valmis",
+    "updateNow": "Päivitä nyt",
+    "messages": {
+      "updating": "Päivitetään Qivoa…",
+      "offline": "Päivitys odottaa yhteyden palautumista.",
+      "edits": "Viimeistele tai hylkää muutoksesi. Qivo päivittyy, kun olet valmis.",
+      "updateNow": "Päivitä Qivo valitsemalla Päivitä nyt.",
+      "soon": "Qivo päivittyy automaattisesti hetken kuluttua."
+    }
+  }
+}

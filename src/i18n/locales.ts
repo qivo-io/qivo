@@ -14,6 +14,19 @@ export const languageNames: Record<Locale, string> = {
   'zh-Hant': '繁體中文',
   ja: '日本語',
   ko: '한국어',
+  pt: 'Português',
+  it: 'Italiano',
+  pl: 'Polski',
+  nl: 'Nederlands',
+  ru: 'Русский',
+  tr: 'Türkçe',
+  uk: 'Українська',
+  ro: 'Română',
+  da: 'Dansk',
+  fi: 'Suomi',
+  hi: 'हिन्दी',
+  id: 'Bahasa Indonesia',
+  vi: 'Tiếng Việt',
 }
 
 declare const __QIVO_REVIEW_TRANSLATIONS__: boolean
