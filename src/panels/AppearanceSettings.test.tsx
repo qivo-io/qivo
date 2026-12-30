@@ -426,7 +426,7 @@ describe('Preferences › Appearance', () => {
     expect(context.retries).toBe(1)
   })
 
-  it('says the weekly preview loads while the provider waits for the week’s image', async () => {
+  it('says the monthly preview loads while the provider waits for the image', async () => {
     context.preview = { status: 'loading', url: null, key: null, previewVersion: null }
     await draw()
     await deliver({
@@ -444,9 +444,9 @@ describe('Preferences › Appearance', () => {
     expect(previewText()).toBe('Preview unavailable.')
   })
 
-  it('shows the weekly preview from the provider and never the original image', async () => {
+  it('shows the monthly preview from the provider and never the original image', async () => {
     context.dailyImage = {
-      id: 'week-1',
+      id: 'scene-1',
       image_url: 'https://storage.test/original.jpg',
       preview_url: null,
       title: 'Harbour',
@@ -461,7 +461,7 @@ describe('Preferences › Appearance', () => {
     context.preview = {
       status: 'unavailable',
       url: null,
-      key: 'daily:week-1',
+      key: 'daily:scene-1',
       previewVersion: null,
     }
     await draw()
@@ -477,13 +477,13 @@ describe('Preferences › Appearance', () => {
     expect(container.querySelector('img')).toBeNull()
     context.preview = {
       status: 'ready',
-      url: 'blob:canvas-week-1',
-      key: 'daily:week-1',
+      url: 'blob:canvas-scene-1',
+      key: 'daily:scene-1',
       previewVersion: null,
     }
     await draw()
-    const img = container.querySelector('[data-appearance-weekly-preview]')
-    expect(img?.getAttribute('src')).toBe('blob:canvas-week-1')
+    const img = container.querySelector('[data-appearance-monthly-preview]')
+    expect(img?.getAttribute('src')).toBe('blob:canvas-scene-1')
     expect(container.innerHTML).not.toContain('original.jpg')
   })
 })

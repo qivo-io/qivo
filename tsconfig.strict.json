@@ -9,7 +9,7 @@
     "src/lib/appUpdates.ts",
     "src/lib/appearance.ts",
     "src/lib/backgroundPreview.ts",
-    "src/lib/canvasWeek.ts",
+    "src/lib/canvasDate.ts",
     "src/lib/dates.ts",
     "src/lib/delay.ts",
     "src/lib/deletedItems.ts",

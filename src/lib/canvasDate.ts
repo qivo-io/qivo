@@ -1,9 +1,10 @@
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+export function canvasDate(now = new Date()): string {
+  return now.toISOString().slice(0, 10)
+}
 
-/** Refresh the weekly selection at Monday 00:00 UTC, including after a suspended tab wakes. */
-export function watchCanvasWeek(receive: (date: string) => void): () => void {
+export function watchCanvasDate(receive: (date: string) => void): () => void {
   let stopped = false
-  let currentWeek: number | undefined
+  let currentDate: string | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const check = () => {
@@ -11,16 +12,15 @@ export function watchCanvasWeek(receive: (date: string) => void): () => void {
     clearTimeout(timer)
 
     const now = new Date()
-    const monday = new Date(now)
-    monday.setUTCHours(0, 0, 0, 0)
-    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
-    const week = monday.getTime()
-    if (week !== currentWeek) {
-      currentWeek = week
-      receive(now.toISOString().slice(0, 10))
+    const date = canvasDate(now)
+    if (date !== currentDate) {
+      currentDate = date
+      receive(date)
     }
 
-    if (!stopped) timer = setTimeout(check, week + WEEK_MS - now.getTime())
+    const midnight = new Date(now)
+    midnight.setUTCHours(24, 0, 0, 0)
+    if (!stopped) timer = setTimeout(check, midnight.getTime() - now.getTime())
   }
   const onVisibilityChange = () => {
     if (document.visibilityState === 'visible') check()

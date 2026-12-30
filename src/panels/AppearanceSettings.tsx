@@ -30,23 +30,16 @@ import { useUpdateBlocker } from '../lib/updateSafety'
 import { type AppearancePreferences, P } from '../store/planner'
 import { SettingsSwitch } from './settings/controls'
 
-/* Image of the week gets the same thumbnail frame a custom upload gets
-   (deviation #237), from the provider's preview (lib/appearanceContext.ts
-   usePreview): the small copy Qivo made of the week's image, read from the
-   shared background cache, or where the week's image has none the image
-   the canvas already shows. Settings never fetches the original for it.
-   Settings shows the provider's preference, the one the renderer paints
-   from, and the thumbnail and the credit under it appear once the
-   provider's preview names the same selection. While the provider has no selection
-   yet, as before the week's image answers, it says the preview loads. */
-function WeeklyPreview({ preferences }: { preferences: AppearancePreferences }) {
+/* Only the provider can supply this preview. When a library image has
+   no thumbnail, reuse the painted Canvas image so opening Settings never
+   downloads an original. */
+function MonthlyPreview({ preferences }: { preferences: AppearancePreferences }) {
   const { dailyImage } = useAppearance()
   const { preview, retry } = usePreview()
   const [broken, setBroken] = useState<string | null>(null)
   if (preferences.image_source !== 'daily') return null
   const ours = preview.key?.startsWith('daily:') ?? false
   const url = ours && preview.status === 'ready' && preview.url !== broken ? preview.url : null
-  // no key yet: the provider's selection waits for the week's image
   const loading = preview.status === 'loading' && (ours || preview.key === null)
   const title = dailyImage?.title?.trim()
   const location = dailyImage?.location?.trim()
@@ -56,9 +49,9 @@ function WeeklyPreview({ preferences }: { preferences: AppearancePreferences }) 
       <div className="max-w-72 overflow-hidden rounded-md border border-border bg-surface-2">
         {url ? (
           <img
-            data-appearance-weekly-preview
+            data-appearance-monthly-preview
             src={url}
-            alt="This week's background"
+            alt="Current Canvas background"
             className="block h-auto w-full"
             onError={() => {
               setBroken(url)
@@ -385,7 +378,7 @@ export function AppearanceSettings() {
     setBusy(true)
     try {
       await P.removeAppearanceImage()
-      window.showToast?.('Custom image removed. Image of the week is selected.')
+      window.showToast?.('Custom image removed. Image of the month is selected.')
     } catch {
       // toasted by the store
     } finally {
@@ -426,7 +419,7 @@ export function AppearanceSettings() {
               <div className="flex flex-wrap gap-x-6 gap-y-2">
                 {(
                   [
-                    ['daily', 'Image of the week'],
+                    ['daily', 'Image of the month'],
                     ['custom', 'Custom image'],
                     ['none', 'No image'],
                   ] as const
@@ -435,7 +428,7 @@ export function AppearanceSettings() {
                     key={value}
                     title={
                       value === 'daily'
-                        ? 'Updates on your first visit after midnight UTC.'
+                        ? 'The monthly image can change for special occasions.'
                         : undefined
                     }
                     className="flex min-h-8 items-center gap-2 text-sm"
@@ -522,7 +515,7 @@ export function AppearanceSettings() {
                   </div>
                 </div>
               )}
-              <WeeklyPreview preferences={preferences} />
+              <MonthlyPreview preferences={preferences} />
               {preferences.image_source === 'none' && <NoImagePreview mode={preferences.mode} />}
             </div>
           </SettingsGroup>

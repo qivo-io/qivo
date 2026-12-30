@@ -135,6 +135,7 @@ const EXCLUDED_TABLES = [
   'oauth_ended_sessions',
   'panorama_images',
   'panorama_calendar',
+  'panorama_overrides',
   'panorama_curation_keys',
   'panorama_submissions',
   'panorama_library',

@@ -35,16 +35,17 @@ import {
 } from './lib/panoramaCuration'
 import { panoramaFilename } from './lib/panoramaFilename'
 import { validatePanoramaFile } from './lib/panoramaImage'
+import { calendarMonthForKey } from './lib/panoramaMonths'
 import { sha256hex } from './machine/auth'
 import { audit } from './model/admin'
 import { eraseFile } from './model/fileHolds'
 import {
-  assignmentForWeek,
+  assignmentForMonth,
   ensureState,
   imageFor,
   imageRow,
   operatorEmail,
-  writeCalendarWeek,
+  writeCalendarMonth,
 } from './panoramaImages'
 
 declare const crypto: { randomUUID(): string }
@@ -86,6 +87,10 @@ async function requireKey(ctx: QueryCtx, id: string) {
   return key
 }
 
+function dayForAdmin(key: string) {
+  return key.startsWith('M') ? `${key.slice(1)}-01` : key
+}
+
 const agentActor = (key: Doc<'panorama_curation_keys'>) => ({
   actor_auth_id: key.created_by,
   actor_email: `${key.created_by_email} / curation: ${key.name}`,
@@ -94,7 +99,7 @@ const agentActor = (key: Doc<'panorama_curation_keys'>) => ({
 async function submissionRow(ctx: QueryCtx, row: Doc<'panorama_submissions'>) {
   const { _id, _creationTime, payload_json, key_id, request_id, reviewed_by, ...value } = row
   const image = row.image_id ? await imageFor(ctx, row.image_id) : null
-  const slot = await assignmentForWeek(ctx, row.day)
+  const slot = await assignmentForMonth(ctx, row.day)
   const existing = slot ? await imageFor(ctx, slot.image_id) : null
   return {
     ...value,
@@ -299,7 +304,7 @@ export const machineReview = internalMutation({
     const value = await recordImageReview(ctx, image, key, review.decision, review.reason)
     let submission_id: string | null = null
     if (review.day && review.decision === 'approved') {
-      await ctx.db.patch(image._id, { requested_day: review.day })
+      await ctx.db.patch(image._id, { requested_day: dayForAdmin(review.day) })
       const request_id = `library:${image.id}:${review.day}`
       const previous = await ctx.db
         .query('panorama_submissions')
@@ -402,7 +407,13 @@ export const machineSubmit = internalMutation({
 
 export const submissions = platformQuery({
   args: { cursor: v.optional(v.string()) },
-  handler: (ctx, { cursor }) => listSubmissions(ctx, cursor),
+  handler: async (ctx, { cursor }) => {
+    const page = await listSubmissions(ctx, cursor)
+    return {
+      ...page,
+      submissions: page.submissions.map((row) => ({ ...row, day: dayForAdmin(row.day) })),
+    }
+  },
 })
 export const machineSubmissions = internalQuery({
   args: { key_id: v.string(), cursor: v.optional(v.string()) },
@@ -464,7 +475,7 @@ export const decline = platformMutation({
     if (!row) throw notFound('image submission not found')
     if (row.status === 'accepted')
       throw rule(
-        'this submission was already accepted; manage its image or date in the library/calendar',
+        'this submission was already accepted. Manage its image or month in the library/calendar',
       )
     if (row.status === 'declined') return
     const reason = limitedText(LIMITS.proposalDeclineNote, note ?? '')
@@ -488,10 +499,15 @@ export const accept = platformMutation({
     id: v.string(),
     expected_image_id: v.union(v.string(), v.null()),
     expected_agent_review_id: v.optional(v.union(v.string(), v.null())),
+    expected_month: v.optional(v.string()),
   },
-  handler: async (ctx, { id, expected_image_id, expected_agent_review_id }) => {
+  handler: async (ctx, { id, expected_image_id, expected_agent_review_id, expected_month }) => {
     const row = await submissionFor(ctx, id)
     if (!row) throw notFound('image submission not found')
+    validateCalendarDay(row.day)
+    const month = calendarMonthForKey(row.day)
+    if (expected_month !== month)
+      throw badRequest('reload Qivo Admin to review the month before approving')
     if (row.status !== 'pending' || !row.image_id)
       throw rule(
         'attach an image file before final approval; closed submissions cannot be accepted',
@@ -511,11 +527,10 @@ export const accept = platformMutation({
         'the agent precheck changed; review the latest decision before approving',
         'agent_review_changed',
       )
-    validateCalendarDay(row.day)
-    const slot = await assignmentForWeek(ctx, row.day)
+    const slot = await assignmentForMonth(ctx, month)
     if ((slot?.image_id ?? null) !== expected_image_id)
       throw conflict(
-        'this week changed while you were reviewing; check its current image before replacing it',
+        'this month changed while you were reviewing. Check its current image before replacing it',
         'calendar_changed',
       )
     if (image.status === 'pending') {
@@ -527,7 +542,7 @@ export const accept = platformMutation({
         reviewed_by: ctx.authUserId,
       })
     }
-    await writeCalendarWeek(ctx, row.day, image.id, ctx.authUserId)
+    await writeCalendarMonth(ctx, month, image.id, ctx.authUserId)
     await ctx.db.patch(row._id, {
       status: 'accepted',
       reviewed_at: new Date().toISOString(),

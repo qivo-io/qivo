@@ -41,9 +41,8 @@ function textField(value: unknown, field: string, limit: Limit): string {
   return text
 }
 
-function annualDay(value: unknown): string {
-  if (typeof value !== 'string' || !/^(?:W\d{2}|\d{2}-\d{2})$/.test(value))
-    throw badRequest('use a recurring week in W01–W53 format; legacy MM-DD dates are also accepted')
+function recurringKey(value: unknown): string {
+  if (typeof value !== 'string') throw badRequest('use a recurring month from M01 to M12')
   return validateCalendarDay(value)
 }
 
@@ -84,7 +83,7 @@ export function parseCurationSubmission(input: unknown): CurationSubmission {
   const values = objectInput(input)
   return {
     ...parseUnsplashReference(values.url),
-    day: annualDay(values.date),
+    day: recurringKey(values.date),
     ...(values.title === undefined
       ? {}
       : { title: textField(values.title, 'title', LIMITS.imageTitle) }),
@@ -105,6 +104,6 @@ export function parseCurationReview(input: unknown): CurationReview {
   return {
     decision: values.decision,
     reason: textField(values.reason, 'reason', LIMITS.curationReason),
-    ...(values.day === undefined ? {} : { day: annualDay(values.day) }),
+    ...(values.day === undefined ? {} : { day: recurringKey(values.day) }),
   }
 }

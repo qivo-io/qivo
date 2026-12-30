@@ -73,7 +73,7 @@ describe('public demo Canvas endpoint', () => {
 })
 
 describe('public demo Canvas lifetime', () => {
-  it('omits credentials, preserves metadata and keeps its supplied date across same-week polls', async () => {
+  it('omits credentials, preserves metadata and polls only for its supplied date', async () => {
     vi.setSystemTime(new Date('2026-09-14T23:59:59Z'))
     const fetchFeed = vi.fn().mockImplementation(async () => response(picture))
     vi.stubGlobal('fetch', fetchFeed)

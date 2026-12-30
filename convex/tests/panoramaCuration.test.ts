@@ -108,14 +108,17 @@ describe('external photo references', () => {
 })
 
 describe('recurring date and optional metadata', () => {
-  it.each(['W01', 'W09', 'W52', 'W53', '01-01', '02-28', '04-30', '12-31'])(
-    'accepts annual day %s',
+  it.each(['M01', 'M12', 'W01', 'W09', 'W52', 'W53', '01-01', '02-28', '04-30', '12-31'])(
+    'preserves the supplied recurring key %s',
     (date) => {
       expect(parseCurationSubmission({ ...valid, date }).day).toBe(date)
     },
   )
 
   it.each([
+    'M00',
+    'M13',
+    'M1',
     '2026-12-25',
     '2028-02-29',
     '12-25T00:00:00Z',
@@ -135,7 +138,7 @@ describe('recurring date and optional metadata', () => {
   it('rejects a standalone legacy leap-day key', () => {
     expectBadRequest(
       () => parseCurationSubmission({ ...valid, date: '02-29' }),
-      /February 29 is not a recurring key/,
+      /M01 to M12.*excluding February 29/,
     )
   })
 

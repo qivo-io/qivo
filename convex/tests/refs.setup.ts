@@ -157,6 +157,7 @@ const REF_EDGES: readonly RefEdge[] = [
   { table: 'webhook_deliveries', field: 'org_id', target: 'organizations' },
   { table: 'oauth_credential_uses', field: 'connection_id', target: 'oauth_connections' },
   { table: 'panorama_calendar', field: 'image_id', target: 'panorama_images' },
+  { table: 'panorama_overrides', field: 'image_id', target: 'panorama_images' },
   { table: 'panorama_library', field: 'active_run_id', target: 'panorama_refills' },
   { table: 'panorama_library', field: 'default_image_id', target: 'panorama_images' },
   { table: 'panorama_submissions', field: 'key_id', target: 'panorama_curation_keys' },

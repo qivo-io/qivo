@@ -1080,15 +1080,13 @@ try {
       mode,
     )
   }
-  // Settings and the provider subscribe separately. Wait for the selected
-  // source's expected result, then read Canvas and panel styles in one turn.
   const settledCanvas = async ({ source, state, mode, image = null }) => {
     const sample = await pageA.waitForFunction(
       ({ source, state, mode, image }) => {
         const root = document.documentElement
         const radio = document.querySelector(`[data-appearance-source="${source}"]`)
         const canvas = document.querySelector('[data-appearance-background]')
-        const preview = document.querySelector('[data-appearance-weekly-preview]')
+        const preview = document.querySelector('[data-appearance-monthly-preview]')
         const frame = document.querySelector('.settings-content-frame')
         if (
           !frame ||
@@ -1152,8 +1150,6 @@ try {
     if (alpha > 0 && alpha < 1 && blur === 'blur(20px)') return 'translucent'
     return `${background} with ${blur}`
   }
-  // Canvas image traffic: custom originals and previews, and the week's
-  // library image and preview served from Convex storage.
   const canvasRequests = []
   const recordCanvas = (request) => {
     const path = new URL(request.url()).pathname
@@ -1164,18 +1160,18 @@ try {
 
   // Resolve eligibility independently: a transient unavailable state from the
   // previous source must not turn a real image into a skipped assertion.
-  const weeklyAvailable = await pageA.evaluate(async () => {
+  const monthlyAvailable = await pageA.evaluate(async () => {
     const { convex } = await import('/src/lib/convex.ts')
     const date = document.querySelector('[data-background-date]').dataset.backgroundDate
     return Boolean((await convex.query('appearance:dailyImage', { date }))?.image_url)
   })
-  const weeklyState = weeklyAvailable ? 'ready' : 'unavailable'
+  const monthlyState = monthlyAvailable ? 'ready' : 'unavailable'
   await pageA.locator('[data-appearance-source="daily"]').click()
   await waitChecked('[data-appearance-source="daily"]')
-  await settledCanvas({ source: 'daily', state: weeklyState })
-  const painted = weeklyAvailable
-  if (painted) log('A: the Canvas box previews the image of the week')
-  else log('SKIP: no image of the week to preview or paint behind the theme checks')
+  await settledCanvas({ source: 'daily', state: monthlyState })
+  const painted = monthlyAvailable
+  if (painted) log('A: the Canvas box previews the image of the month')
+  else log('SKIP: no image of the month to preview or paint behind the theme checks')
   const paintedImage = painted
     ? await pageA.locator('[data-appearance-background]').elementHandle()
     : null
@@ -1185,7 +1181,7 @@ try {
     await chooseTheme(mode)
     const paint = await settledCanvas({
       source: 'daily',
-      state: weeklyState,
+      state: monthlyState,
       mode,
       image: paintedImage,
     })
@@ -1209,7 +1205,7 @@ try {
   }
   await pageA.reload({ waitUntil: 'domcontentloaded' })
   await waitChecked('[data-appearance-mode="light"]')
-  const restored = await settledCanvas({ source: 'daily', state: weeklyState, mode: 'light' })
+  const restored = await settledCanvas({ source: 'daily', state: monthlyState, mode: 'light' })
   if (
     restored.mode !== 'light' ||
     restored.cached !== 'light' ||

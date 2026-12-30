@@ -1,4 +1,4 @@
-/* Account-owned appearance and the approved weekly Canvas image. Custom files
+/* Account-owned appearance and the approved Canvas image. Custom files
  * remain private and never enter platform curation. */
 
 import { v } from 'convex/values'
@@ -74,9 +74,9 @@ export const get = authedQuery({
   },
 })
 
-/* This reactive query is the ordinary client's sole weekly-image read. The
- * client advances its UTC selection date at each week boundary; changes to the
- * slot, default, approval or stored file still invalidate it so withdrawal removes an active image. */
+/* The client advances the date at UTC midnight so special occasions can
+ * start and end within a month. Operator changes must also take effect
+ * while the same date is still selected. */
 export const dailyImage = authedQuery({
   args: { date: v.string() },
   handler: async (ctx, { date }) => {

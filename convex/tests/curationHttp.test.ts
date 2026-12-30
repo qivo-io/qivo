@@ -207,7 +207,7 @@ describe('library, submissions and agent-precheck dispatch', () => {
       const { send, calls } = fixture()
       const response = await send(`${PREFIX}/images/image-1/review`, {
         method: 'POST',
-        body: JSON.stringify({ decision, reason: 'Landscape suitability checked', date: '12-25' }),
+        body: JSON.stringify({ decision, reason: 'Landscape suitability checked', date: 'M12' }),
       })
       expect(response.status).toBe(200)
       expect(calls[1]).toEqual({
@@ -218,7 +218,7 @@ describe('library, submissions and agent-precheck dispatch', () => {
           id: 'image-1',
           decision,
           reason: 'Landscape suitability checked',
-          day: '12-25',
+          day: 'M12',
         },
       })
     },
@@ -256,7 +256,7 @@ describe('library, submissions and agent-precheck dispatch', () => {
       const { send, calls, dispatch } = fixture()
       const input = {
         url: 'https://unsplash.com/photos/lake',
-        date: '12-25',
+        date: 'M12',
         title: 'Lake',
         creator: 'Photographer',
         reason: 'Seasonal selection',

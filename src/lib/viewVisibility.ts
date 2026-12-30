@@ -48,9 +48,9 @@
      (components/BillingNotice.tsx), a small app-wide value like the
      theme, which must be right the moment a page shows. The banner keeps
      it under Settings too, hidden, for the subscription's confirmation.
-   - The provider's appearance.get and the week's image while shown
+   - The provider's appearance.get and the library image while shown
      (AppearanceProvider.tsx), the theme and background the app paints;
-     the weekly image's read and the custom lease pause by their own watch.
+     the library image's read and the custom lease pause by their own watch.
    - demo.current (DemoGate.tsx), the demo's lifecycle.
 
    One path per query. A query a view reads on the live transport is never

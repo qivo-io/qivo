@@ -311,6 +311,7 @@ const APP_SHARED = [
   'removed_access',
   'panorama_images',
   'panorama_calendar',
+  'panorama_overrides',
   'panorama_curation_keys',
   'panorama_submissions',
   'panorama_library',

@@ -19,7 +19,7 @@ type AppearanceWatch = {
 }
 
 /* The provider's background and Settings' preview over stand-ins: the
-   store's appearance read and custom lease answered by hand, the weekly
+   store's appearance read and custom lease answered by hand, the library
    image's subscription recorded, and every download held until the test
    answers it. jsdom has no IndexedDB, so the background cache keeps its
    bytes in memory, as a blocked storage does. */
@@ -69,21 +69,21 @@ vi.mock('./store/planner', () => ({
     mintAppearanceImageUrl: store.mint,
   },
 }))
-const weekly = vi.hoisted(() => ({
-  subscriptions: [] as { receive: (value: unknown) => void; open: boolean }[],
+const library = vi.hoisted(() => ({
+  subscriptions: [] as { date: string; receive: (value: unknown) => void; open: boolean }[],
 }))
 vi.mock('./lib/convex', () => ({
   convex: {
-    onUpdate: (_ref: unknown, _args: unknown, receive: (value: unknown) => void) => {
-      const sub = { receive, open: true }
-      weekly.subscriptions.push(sub)
+    onUpdate: (_ref: unknown, { date }: { date: string }, receive: (value: unknown) => void) => {
+      const sub = { date, receive, open: true }
+      library.subscriptions.push(sub)
       return () => {
         sub.open = false
       }
     },
   },
 }))
-const demo = vi.hoisted(() => ({ on: false, polls: 0, stops: 0 }))
+const demo = vi.hoisted(() => ({ on: false, dates: [] as string[], stops: 0 }))
 vi.mock('./lib/demoMode', async (original) => ({
   ...(await original<typeof import('./lib/demoMode')>()),
   get DEMO_MODE() {
@@ -91,9 +91,9 @@ vi.mock('./lib/demoMode', async (original) => ({
   },
 }))
 vi.mock('./lib/demoCanvas', () => ({
-  watchDemoCanvas: (_date: string, receive: (value: DailyImage | null) => void) => {
-    demo.polls++
-    receive(daily('week-1', 'https://public.test/preview.webp'))
+  watchDemoCanvas: (date: string, receive: (value: DailyImage | null) => void) => {
+    demo.dates.push(date)
+    receive(daily('scene-1', 'https://public.test/preview.webp'))
     return () => {
       demo.stops++
     }
@@ -213,9 +213,9 @@ beforeEach(() => {
   downloads = []
   corrupt.clear()
   stalled.clear()
-  weekly.subscriptions = []
+  library.subscriptions = []
   demo.on = false
-  demo.polls = 0
+  demo.dates = []
   demo.stops = 0
   store.mint.mockReset()
   Object.assign(store.state, { connection: 1, fresh: 0, opened: 0 })
@@ -265,24 +265,24 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   vi.restoreAllMocks()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   Reflect.deleteProperty(document, 'visibilityState')
 })
 
-/* The weekly image's subscription delivering `image`. */
-const deliverWeek = (image: DailyImage | null) =>
+const deliverImage = (image: DailyImage | null) =>
   act(async () =>
-    weekly.subscriptions
+    library.subscriptions
       .filter((s) => s.open)
       .at(-1)
       ?.receive(image),
   )
 
 describe('the Canvas background and its preview', () => {
-  it('reads the weekly preview from the derivative only, while Settings shows it, and stops it when Settings closes while the canvas loads on', async () => {
+  it('reads the monthly preview from the derivative only, while Settings shows it, and stops it when Settings closes while the canvas loads on', async () => {
     await render(true)
     await act(async () => store.deliver(preferences('daily')))
-    await deliverWeek(daily('week-1', 'https://storage.test/week-1/preview.webp'))
+    await deliverImage(daily('scene-1', 'https://storage.test/scene-1/preview.webp'))
     await settle()
     // the canvas asks for the original, the preview for the derivative
     expect(fetched('original').length).toBe(1)
@@ -301,7 +301,7 @@ describe('the Canvas background and its preview', () => {
   it('goes on reading the preview while the canvas loads beside it', async () => {
     await render(true)
     await act(async () => store.deliver(preferences('daily')))
-    await deliverWeek(daily('week-1', 'https://storage.test/week-1/preview.webp'))
+    await deliverImage(daily('scene-1', 'https://storage.test/scene-1/preview.webp'))
     await settle()
     const preview = fetched('preview')[0] as Download
     fetched('original')[0]?.answer()
@@ -311,17 +311,17 @@ describe('the Canvas background and its preview', () => {
     expect(fetched('preview')).toHaveLength(1)
     preview.answer()
     await settle()
-    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:week-1' })
+    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:scene-1' })
   })
 
   it('shows the cached preview again on a second visit with no download', async () => {
     await render(true)
     await act(async () => store.deliver(preferences('daily')))
-    await deliverWeek(daily('week-1', 'https://storage.test/week-1/preview.webp'))
+    await deliverImage(daily('scene-1', 'https://storage.test/scene-1/preview.webp'))
     await settle()
     fetched('preview')[0]?.answer()
     await settle()
-    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:week-1' })
+    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:scene-1' })
     const first = shown().url
     await render(false)
     await render(true)
@@ -332,12 +332,12 @@ describe('the Canvas background and its preview', () => {
   it('replaces a cached preview whose bytes no longer decode with the derivative read again', async () => {
     await render(true)
     await act(async () => store.deliver(preferences('daily')))
-    await deliverWeek(daily('week-1', 'https://storage.test/week-1/preview.webp'))
+    await deliverImage(daily('scene-1', 'https://storage.test/scene-1/preview.webp'))
     await settle()
     fetched('preview')[0]?.answer()
     await settle()
     const first = shown().url as string
-    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:week-1' })
+    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:scene-1' })
     // the cached bytes stop decoding; Settings opens again
     corrupt.add(first)
     await render(false)
@@ -346,7 +346,7 @@ describe('the Canvas background and its preview', () => {
     expect(fetched('preview')).toHaveLength(2)
     fetched('preview')[1]?.answer()
     await settle()
-    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:week-1' })
+    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:scene-1' })
     expect(shown().url).not.toBe(first)
   })
 
@@ -355,12 +355,12 @@ describe('the Canvas background and its preview', () => {
     try {
       await render(true)
       await act(async () => store.deliver(preferences('daily')))
-      await deliverWeek(daily('week-1', 'https://storage.test/week-1/preview.webp'))
+      await deliverImage(daily('scene-1', 'https://storage.test/scene-1/preview.webp'))
       await settle()
       fetched('preview')[0]?.answer()
       await settle()
       const first = shown().url as string
-      expect(shown()).toMatchObject({ status: 'ready', key: 'daily:week-1' })
+      expect(shown()).toMatchObject({ status: 'ready', key: 'daily:scene-1' })
       // the cached bytes' decode stops answering; Settings opens again
       stalled.add(first)
       await render(false)
@@ -378,62 +378,64 @@ describe('the Canvas background and its preview', () => {
       expect(fetched('preview')).toHaveLength(2)
       fetched('preview')[1]?.answer()
       await settle()
-      expect(shown()).toMatchObject({ status: 'ready', key: 'daily:week-1' })
+      expect(shown()).toMatchObject({ status: 'ready', key: 'daily:scene-1' })
       expect(shown().url).not.toBe(first)
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('shows the canvas’s own image for a weekly image without a derivative, and unavailable while the canvas has none', async () => {
+  it('shows the canvas’s own image for a library image without a derivative, and unavailable while the canvas has none', async () => {
     await render(true)
     await act(async () => store.deliver(preferences('daily')))
-    await deliverWeek(daily('broken', null))
+    await deliverImage(daily('broken', null))
     await settle()
     expect(shown().status).toBe('loading')
     fetched('original')[0]?.answer(false)
     await settle()
     // the original failed and there is no derivative: nothing to show
     expect(shown().status).toBe('unavailable')
-    await deliverWeek(daily('week-2', null))
+    await deliverImage(daily('scene-2', null))
     await settle()
-    fetched('week-2/original')[0]?.answer()
+    fetched('scene-2/original')[0]?.answer()
     await settle()
-    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:week-2', url: background() })
+    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:scene-2', url: background() })
     expect(fetched('preview')).toEqual([])
   })
 
   it('never shows an older selection’s preview that answers after a newer selection', async () => {
     await render(true)
     await act(async () => store.deliver(preferences('daily')))
-    await deliverWeek(daily('week-1', 'https://storage.test/week-1/preview.webp'))
+    await deliverImage(daily('scene-1', 'https://storage.test/scene-1/preview.webp'))
     await settle()
-    const old = fetched('week-1/preview')[0] as Download
-    await deliverWeek(daily('week-2', 'https://storage.test/week-2/preview.webp'))
+    const old = fetched('scene-1/preview')[0] as Download
+    await deliverImage(daily('scene-2', 'https://storage.test/scene-2/preview.webp'))
     await settle()
     old.answer()
     await settle()
-    expect(shown()).toMatchObject({ status: 'loading', key: 'daily:week-2' })
-    fetched('week-2/preview')[0]?.answer()
+    expect(shown()).toMatchObject({ status: 'loading', key: 'daily:scene-2' })
+    fetched('scene-2/preview')[0]?.answer()
     await settle()
-    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:week-2' })
+    expect(shown()).toMatchObject({ status: 'ready', key: 'daily:scene-2' })
   })
 
-  it('stops the weekly image’s read while hidden, keeping the background, and reads again on return', async () => {
+  it('stops the library image’s read while hidden, keeping the background, and reads today’s image on return', async () => {
+    vi.setSystemTime(new Date('2026-09-22T12:00:00Z'))
     await render(false)
     await act(async () => store.deliver(preferences('daily')))
-    await deliverWeek(daily('week-1', null))
+    await deliverImage(daily('scene-1', null))
     await settle()
     fetched('original')[0]?.answer()
     await settle()
     const painted = background()
     expect(painted).toMatch(/^blob:/)
     await turn('hidden')
-    expect(weekly.subscriptions.filter((s) => s.open)).toHaveLength(0)
+    expect(library.subscriptions.filter((s) => s.open)).toHaveLength(0)
     expect(background()).toBe(painted)
+    vi.setSystemTime(new Date('2026-09-23T09:00:00Z'))
     await turn('visible')
-    expect(weekly.subscriptions.filter((s) => s.open)).toHaveLength(1)
-    await deliverWeek(daily('week-1', null))
+    expect(library.subscriptions.filter((s) => s.open).map((s) => s.date)).toEqual(['2026-09-23'])
+    await deliverImage(daily('scene-1', null))
     expect(background()).toBe(painted)
   })
 
@@ -658,16 +660,18 @@ describe('the Canvas background and its preview', () => {
   })
 
   it('hands the demo’s derivative URL to the preview and pauses its public feed while hidden', async () => {
+    vi.setSystemTime(new Date('2026-09-22T12:00:00Z'))
     demo.on = true
     await render(true)
     await act(async () => store.deliver(preferences('daily')))
     await settle()
     expect(shown()).toMatchObject({ status: 'ready', url: 'https://public.test/preview.webp' })
-    expect(demo.polls).toBe(1)
+    expect(demo.dates).toEqual(['2026-09-22'])
     await turn('hidden')
     expect(demo.stops).toBe(1)
+    vi.setSystemTime(new Date('2026-09-23T09:00:00Z'))
     await turn('visible')
-    expect(demo.polls).toBe(2)
+    expect(demo.dates).toEqual(['2026-09-22', '2026-09-23'])
   })
 })
 

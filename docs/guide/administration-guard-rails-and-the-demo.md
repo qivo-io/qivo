@@ -679,10 +679,24 @@ Review images before assigning them in **Calendar**. **Approve and next** in
 **Board preview** approves the current image and opens the oldest pending
 image matching the agent-precheck filter. It reports when the queue is empty.
 If loading stalls, retry or close after ten seconds; the approval remains.
-Approval makes an image available for selection but does not assign a week.
+Approval makes an image available for selection without scheduling it.
 
-The calendar offers Week 1 through Week 53. Each Monday–Sunday assignment
-repeats yearly until replaced; Week 53 applies in years that contain it.
+In **Calendar → Image of the month**, choose **Assign image** beside a month,
+select an approved image and choose **Save assignment**. It repeats every
+year for that whole month. **Unassign image** clears just that month.
+
+For a special occasion, choose **Add override** under **Image overrides**.
+Enter a **Start date** and **End date**, select an approved image and choose
+**Save override**. Both dates are included in UTC. For one day, enter the
+same date twice. Each override runs once and can cross months or years.
+You can schedule several as long as they share no dates. Use **Edit** or
+**Remove** beside an override to change or cancel it.
+
+Canvas uses the active override first. Back-to-back overrides switch
+directly from one image to the next. On other dates, Canvas uses the
+current month's image, then **Default background**. If none is available,
+the background is solid.
+
 Images show their original and preview dimensions and file sizes, credits and
 available license links. Use **Preview in board** to inspect a selection.
 There is no automatic provider import or scheduled refill.

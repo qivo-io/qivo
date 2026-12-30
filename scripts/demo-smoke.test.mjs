@@ -12,6 +12,7 @@ import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createDemoSmokeOwnerJournal,
+  demoSmokeCanvas,
   demoSmokeCanvasRequestAllowed,
   demoSmokeConfiguration,
   demoSmokeRequestAllowed,
@@ -295,6 +296,50 @@ describe('approved Canvas photo boundary', () => {
       `${config.canvasFeed}?date=${date}`,
       expect.objectContaining({ credentials: 'omit', redirect: 'error' }),
     )
+  })
+
+  it('allows only the current UTC selection for new requests across midnight', async () => {
+    const tomorrow = `${config.canvasFeed}?date=2026-09-15`
+    const override = {
+      id: 'one-day-override',
+      image_url: 'https://normal-fixture-123.convex.cloud/api/storage/override',
+      preview_url: null,
+    }
+    const fetcher = vi.fn(async (url) => ({
+      ok: true,
+      json: async () => (url === tomorrow ? override : image),
+    }))
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-09-14T23:59:59Z'))
+      const feed = await demoSmokeCanvas(config, fetcher)
+      expect(await feed.current()).toEqual(canvas)
+      expect(await feed.allows(tomorrow, 'GET')).toBe(false)
+      expect(await feed.allows(override.image_url, 'GET')).toBe(false)
+      const inFlight = feed.allows(image.image_url, 'GET')
+
+      vi.setSystemTime(new Date('2026-09-15T00:00:00Z'))
+      const [allowed, current] = await Promise.all([feed.allows(tomorrow, 'GET'), feed.current()])
+      expect(allowed).toBe(true)
+      expect(current).toEqual({
+        date: '2026-09-15',
+        imageId: override.id,
+        imageUrls: [override.image_url],
+      })
+      expect(await feed.allows(override.image_url, 'GET')).toBe(true)
+      expect(await inFlight).toBe(true)
+      expect(await feed.allows(`${config.canvasFeed}?date=${date}`, 'GET')).toBe(false)
+      expect(await feed.allows(image.image_url, 'GET')).toBe(false)
+      expect(await feed.allows(image.preview_url, 'GET')).toBe(false)
+      expect(await feed.allows(tomorrow, 'POST')).toBe(false)
+      expect(await feed.allows(`${override.image_url}?extra=1`, 'GET')).toBe(false)
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+        `${config.canvasFeed}?date=${date}`,
+        tomorrow,
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('refuses unavailable, missing or unsafe photos before browser identity allocation', async () => {

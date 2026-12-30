@@ -80,10 +80,10 @@ const defaultImage = (t: T, image_id: string) =>
       default_image_id: image_id,
     }),
   )
-const weeklyImage = (t: T, image_id: string) =>
+const monthlyImage = (t: T, image_id: string) =>
   t.run((ctx) =>
     ctx.db.insert('panorama_calendar', {
-      day: 'W38',
+      day: 'M09',
       image_id,
       updated_at: NOW,
       updated_by: 'private-operator-account',
@@ -97,10 +97,16 @@ async function read(t: T, query?: string) {
 }
 
 describe('public approved Canvas feed', () => {
-  it('returns the app display DTO without authentication or operator metadata', async () => {
+  it('returns the app’s special occasion image without authentication or operator metadata', async () => {
     const t = newT()
     const image = await libraryImage(t)
-    await weeklyImage(t, image.id)
+    await t.run((ctx) =>
+      ctx.db.insert('panorama_overrides', {
+        start_date: '2026-09-14',
+        end_date: '2026-09-14',
+        image_id: image.id,
+      }),
+    )
     // The anonymous endpoint needs no Better Auth component or user to exist.
     const response = await request(t, undefined, 'GET', {
       Cookie: 'untrusted=ignored',
@@ -155,16 +161,16 @@ describe('public approved Canvas feed', () => {
     )
   })
 
-  it('uses the same ISO week, falls back to the approved default, and observes withdrawal', async () => {
+  it('uses the same calendar month, falls back to the approved default, and observes withdrawal', async () => {
     const t = newT()
     const scheduled = await libraryImage(t)
     const fallback = await libraryImage(t)
     await libraryImage(t) // An unselected approved photo cannot fill a gap.
-    await weeklyImage(t, scheduled.id)
+    await monthlyImage(t, scheduled.id)
     await defaultImage(t, fallback.id)
     expect((await read(t)).id).toBe(scheduled.id)
-    expect((await read(t, '?date=2026-09-20')).id).toBe(scheduled.id)
-    expect((await read(t, '?date=2026-09-21')).id).toBe(fallback.id)
+    expect((await read(t, '?date=2026-09-30')).id).toBe(scheduled.id)
+    expect((await read(t, '?date=2026-10-01')).id).toBe(fallback.id)
     await t.run((ctx) => ctx.db.patch(scheduled._id, { status: 'pending' }))
     expect((await read(t)).id).toBe(fallback.id)
     await t.run((ctx) => ctx.db.patch(scheduled._id, { status: 'removed' }))
@@ -204,7 +210,7 @@ describe('public approved Canvas feed', () => {
         updated_at: NOW,
       })
     })
-    await weeklyImage(t, privateId)
+    await monthlyImage(t, privateId)
     await defaultImage(t, privateId)
     expect(await read(t)).toBeNull()
     expect(await t.run((ctx) => ctx.db.query('custom_backgrounds').collect())).toHaveLength(1)

@@ -67,8 +67,8 @@ can take several seconds. If you leave before it is ready, returning in the
 same browser continues where it stopped.
 
 You can edit the sample work, scheduling and team. Demos start with the Dark
-theme and **Image of the week** as the Canvas background, using the default
-photo if no weekly image is assigned. Change these in **Settings →
+theme and **Image of the month** as the Canvas background. If no image is
+scheduled for today, Qivo uses the default photo. Change these in **Settings →
 Preferences → Appearance**.
 
 The banner shows the time left in your 24-hour demo. Returning in the same

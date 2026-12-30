@@ -1,22 +1,24 @@
 /* Operator-only curation. No ordinary client receives pending images, and no
  * upload or approval assigns dates. Personal Canvas appearance reads only the
  * explicit approved calendar or default image. Files live in Convex storage. */
-import { v } from 'convex/values'
+import { type Infer, v } from 'convex/values'
 import { components } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { internalMutation } from './_generated/server'
 import { storageIdInUse } from './files'
-import { conflict, notFound, platformMutation, platformQuery, rule } from './lib/functions'
+import {
+  badRequest,
+  conflict,
+  notFound,
+  platformMutation,
+  platformQuery,
+  rule,
+} from './lib/functions'
 import { limitedText } from './lib/limitRules'
 import { LIMITS } from './lib/limits'
-import {
-  calendarDayForDate,
-  calendarDays,
-  validateCalendarDay,
-  vPanoramaStatus,
-} from './lib/panorama'
-import { calendarWeekForKey } from './lib/panoramaWeeks'
+import { calendarMonthForDate, vPanoramaStatus } from './lib/panorama'
+import { calendarMonthForKey, calendarMonths, isCalendarDate } from './lib/panoramaMonths'
 import { audit } from './model/admin'
 import { eraseFile } from './model/fileHolds'
 
@@ -173,17 +175,16 @@ export const remove = platformMutation({
     const image = await imageFor(ctx, id)
     if (!image) throw notFound('image not found')
     if (image.status === 'removed') return
-    const calendarRows = await ctx.db.query('panorama_calendar').collect()
-    const clearedWeeks = new Set(
-      [...assignmentsByWeek(calendarRows)]
-        .filter(([, row]) => row.image_id === id)
-        .map(([week]) => week),
-    )
-    // Removing a winning legacy assignment must not reveal its superseded photo.
-    const dates = calendarRows.filter(
-      (row) => row.image_id === id || clearedWeeks.has(calendarWeekForKey(row.day)),
-    )
+    const dates = await ctx.db
+      .query('panorama_calendar')
+      .withIndex('by_image', (q) => q.eq('image_id', id))
+      .collect()
+    const overrides = await ctx.db
+      .query('panorama_overrides')
+      .withIndex('by_image', (q) => q.eq('image_id', id))
+      .collect()
     for (const date of dates) await ctx.db.delete(date._id)
+    for (const override of overrides) await ctx.db.delete(override._id)
     // A removed library image is erased at once, never held
     // (model/fileHolds.ts). Its storage URLs are permanent and need no sign
     // in, and removal can be a takedown, so a hold would keep the photo
@@ -214,6 +215,7 @@ export const remove = platformMutation({
         image_id: id,
         title: image.title,
         cleared_dates: dates.map((d) => d.day),
+        cleared_overrides: overrides.map((row) => row._id),
         cleared_default: state.default_image_id === id,
         note: reason,
       },
@@ -221,51 +223,40 @@ export const remove = platformMutation({
   },
 })
 
-/** Newest legacy daily assignment wins when several fall in the same week.
- * Saving or clearing that week consolidates all its old rows atomically. */
-function assignmentsByWeek(rows: Doc<'panorama_calendar'>[]) {
-  const byWeek = new Map<string, Doc<'panorama_calendar'>>()
-  for (const row of [...rows].sort(
-    (a, b) =>
-      a.updated_at.localeCompare(b.updated_at) ||
-      a._creationTime - b._creationTime ||
-      a.day.localeCompare(b.day),
-  ))
-    byWeek.set(calendarWeekForKey(row.day), row)
-  return byWeek
+export function assignmentForMonth(ctx: QueryCtx, key: string) {
+  const day = calendarMonthForKey(key)
+  return ctx.db
+    .query('panorama_calendar')
+    .withIndex('by_day', (q) => q.eq('day', day))
+    .unique()
 }
 
-export async function assignmentForWeek(ctx: QueryCtx, key: string) {
-  return (
-    assignmentsByWeek(await ctx.db.query('panorama_calendar').collect()).get(
-      calendarWeekForKey(key),
-    ) ?? null
-  )
-}
-
-export async function writeCalendarWeek(
+export async function writeCalendarMonth(
   ctx: MutationCtx,
   key: string,
   imageId: string | null,
   authUserId: string,
 ) {
-  const week = calendarWeekForKey(key)
-  const rows = (await ctx.db.query('panorama_calendar').collect()).filter(
-    (row) => calendarWeekForKey(row.day) === week,
-  )
-  for (const row of rows) await ctx.db.delete(row._id)
-  if (imageId !== null)
-    await ctx.db.insert('panorama_calendar', {
-      day: week,
+  const day = calendarMonthForKey(key)
+  const existing = await assignmentForMonth(ctx, day)
+  if (imageId === null) {
+    if (existing) await ctx.db.delete(existing._id)
+  } else {
+    const row = {
+      day,
       image_id: imageId,
       updated_at: new Date().toISOString(),
       updated_by: authUserId,
-    })
+    }
+    if (existing) await ctx.db.patch(existing._id, row)
+    else await ctx.db.insert('panorama_calendar', row)
+  }
+  return existing?.image_id ?? null
 }
 
 export const calendar = platformQuery({
-  args: {},
-  handler: async (ctx) => {
+  args: { monthly: v.optional(v.boolean()) },
+  handler: async (ctx, { monthly }) => {
     const approved = await ctx.db
       .query('panorama_images')
       .withIndex('by_status', (q) => q.eq('status', 'approved'))
@@ -273,14 +264,26 @@ export const calendar = platformQuery({
     const images = await Promise.all(approved.map((row) => imageRow(ctx, row)))
     images.sort((a, b) => a.title.localeCompare(b.title))
     const byId = new Map(images.map((row) => [row.id, row]))
-    const dates = await ctx.db.query('panorama_calendar').collect()
-    const byDay = assignmentsByWeek(dates)
+    const months = monthly ? calendarMonths() : []
+    const slots = await Promise.all(
+      months.map(async (day) => {
+        const assignment = await assignmentForMonth(ctx, day)
+        return { day, image: byId.get(assignment?.image_id ?? '') ?? null }
+      }),
+    )
+    const overrides = monthly
+      ? await ctx.db.query('panorama_overrides').withIndex('by_start').collect()
+      : []
     const state = await stateFor(ctx)
     const defaultImage = await availableApprovedImage(ctx, state?.default_image_id)
     return {
-      slots: calendarDays().map((day) => ({
-        day,
-        image: byId.get(byDay.get(day)?.image_id ?? '') ?? null,
+      slots,
+      overrides: overrides.map(({ _id, start_date, end_date, image_id }) => ({
+        id: _id,
+        start_date,
+        end_date,
+        image_id,
+        image: byId.get(image_id) ?? null,
       })),
       approved_images: images,
       default_image_id: state?.default_image_id ?? null,
@@ -292,17 +295,81 @@ export const calendar = platformQuery({
 export const assignDate = platformMutation({
   args: { day: v.string(), image_id: v.union(v.string(), v.null()) },
   handler: async (ctx, { day, image_id }) => {
-    validateCalendarDay(day)
-    const week = calendarWeekForKey(day)
-    const existing = await assignmentForWeek(ctx, week)
+    if (!calendarMonths().includes(day))
+      throw badRequest('reload Qivo Admin to edit the monthly schedule')
     if (image_id !== null && !(await availableApprovedImage(ctx, image_id)))
       throw rule('choose an approved image with an available file')
-    await writeCalendarWeek(ctx, week, image_id, ctx.authUserId)
+    const previous_image_id = await writeCalendarMonth(ctx, day, image_id, ctx.authUserId)
     await audit(ctx, {
       actor_auth_id: ctx.authUserId,
       actor_email: await operatorEmail(ctx, ctx.authUserId),
       action: 'panorama_date_assigned',
-      detail: { day: week, image_id, previous_image_id: existing?.image_id ?? null },
+      detail: { day, image_id, previous_image_id },
+    })
+  },
+})
+
+const overrideFields = { start_date: v.string(), end_date: v.string(), image_id: v.string() }
+const vExistingOverride = v.object({ id: v.string(), ...overrideFields })
+
+async function overrideFor(ctx: QueryCtx, expected: Infer<typeof vExistingOverride>) {
+  const key = ctx.db.normalizeId('panorama_overrides', expected.id)
+  const row = key && (await ctx.db.get(key))
+  if (!row) throw notFound('This override no longer exists. Close this dialog to see the calendar.')
+  if (
+    row.start_date !== expected.start_date ||
+    row.end_date !== expected.end_date ||
+    row.image_id !== expected.image_id
+  )
+    throw conflict(
+      'This override changed. Close this dialog and review the updated dates and image.',
+      'override_changed',
+    )
+  return row
+}
+
+function startingBy(ctx: QueryCtx, date: string) {
+  return ctx.db
+    .query('panorama_overrides')
+    .withIndex('by_start', (q) => q.lte('start_date', date))
+    .order('desc')
+}
+
+export const saveOverride = platformMutation({
+  args: { expected: v.optional(vExistingOverride), ...overrideFields },
+  handler: async (ctx, { expected, start_date, end_date, image_id }) => {
+    if (!isCalendarDate(start_date) || !isCalendarDate(end_date))
+      throw badRequest('choose valid start and end dates in YYYY-MM-DD format')
+    if (end_date < start_date) throw badRequest('end date must be on or after the start date')
+    const existing = expected ? await overrideFor(ctx, expected) : null
+    if (!(await availableApprovedImage(ctx, image_id)))
+      throw rule('choose an approved image with an available file')
+    // Disjoint ranges end in start order. Only the latest other range can overlap.
+    const candidates = await startingBy(ctx, end_date).take(existing ? 2 : 1)
+    if (candidates.some((row) => row._id !== existing?._id && row.end_date >= start_date))
+      throw rule('image overrides cannot overlap. Choose different dates.')
+    const row = { start_date, end_date, image_id }
+    const override_id = existing?._id ?? (await ctx.db.insert('panorama_overrides', row))
+    if (existing) await ctx.db.patch(existing._id, row)
+    await audit(ctx, {
+      actor_auth_id: ctx.authUserId,
+      actor_email: await operatorEmail(ctx, ctx.authUserId),
+      action: 'panorama_override_saved',
+      detail: { override_id, ...row },
+    })
+  },
+})
+
+export const removeOverride = platformMutation({
+  args: vExistingOverride.fields,
+  handler: async (ctx, expected) => {
+    const { _id, start_date, end_date, image_id } = await overrideFor(ctx, expected)
+    await ctx.db.delete(_id)
+    await audit(ctx, {
+      actor_auth_id: ctx.authUserId,
+      actor_email: await operatorEmail(ctx, ctx.authUserId),
+      action: 'panorama_override_removed',
+      detail: { override_id: _id, start_date, end_date, image_id },
     })
   },
 })
@@ -325,13 +392,14 @@ export const setDefaultImage = platformMutation({
   },
 })
 
-/* Shared resolution for the account renderer and internal calendar checks.
- * Calendar assignments take precedence over the explicit default. Both must
- * remain approved and retain their file; an arbitrary library image never fills
- * a gap. Every UTC date in an ISO Monday–Sunday week resolves the same slot. */
 export async function approvedImageForDate(ctx: QueryCtx, date: string) {
-  const day = calendarDayForDate(date)
-  const slot = await assignmentForWeek(ctx, day)
+  const day = calendarMonthForDate(date)
+  const override = await startingBy(ctx, date).first()
+  if (override && override.end_date >= date) {
+    const special = await availableApprovedImage(ctx, override.image_id)
+    if (special) return special
+  }
+  const slot = await assignmentForMonth(ctx, day)
   const image = await availableApprovedImage(ctx, slot?.image_id)
   if (image) return image
   const state = await stateFor(ctx)

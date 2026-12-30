@@ -227,6 +227,7 @@ async function noLibraryChanges(t: T) {
     'panorama_images',
     'panorama_library',
     'panorama_calendar',
+    'panorama_overrides',
     'panorama_submissions',
   ] as const)
     expect(await t.run((ctx) => ctx.db.query(table).collect())).toEqual([])
@@ -264,7 +265,7 @@ afterEach(() => {
 })
 
 describe('account appearance preferences', () => {
-  it('defaults to image mode and the weekly image without creating rows', async () => {
+  it('defaults to image mode and the monthly image without creating rows', async () => {
     const { t, owner } = await setup()
     expect(await settings(owner.caller)).toEqual(DEFAULT)
     expect(await owner.caller.query(api.appearance.mintCustomUrl, {})).toBeNull()
@@ -473,7 +474,7 @@ describe('account appearance preferences', () => {
   })
 })
 
-describe('approved weekly Canvas images', () => {
+describe('approved monthly Canvas images', () => {
   async function scheduled(t: T, status: 'pending' | 'approved' = 'approved') {
     return t.run(async (ctx) => {
       const bytes = jpeg(1672, 941)
@@ -506,7 +507,7 @@ describe('approved weekly Canvas images', () => {
         removed: 0,
       })
       await ctx.db.insert('panorama_calendar', {
-        day: '09-07',
+        day: 'M09',
         image_id: id,
         updated_at: '2026-09-01T00:00:00Z',
         updated_by: 'test-operator',
@@ -538,13 +539,9 @@ describe('approved weekly Canvas images', () => {
       attribution: 'Austrian meadows with cows and a river · Qivo · Example license',
       source_url: 'https://example.org/source',
     })
-    for (const date of ['2026-09-08', '2026-09-13'])
+    for (const date of ['2026-09-01', '2026-09-30', '2027-09-13'])
       expect(await owner.caller.query(api.appearance.dailyImage, { date })).toEqual(result)
-    // An approved library image is not an implicit default for an unassigned week.
-    expect(await owner.caller.query(api.appearance.dailyImage, { date: '2026-09-14' })).toBeNull()
-    expect(await owner.caller.query(api.appearance.dailyImage, { date: '2027-09-13' })).toEqual(
-      result,
-    )
+    expect(await owner.caller.query(api.appearance.dailyImage, { date: '2026-10-01' })).toBeNull()
   })
 
   it('fails closed for a pending slot or an approved image whose file disappeared', async () => {
@@ -558,7 +555,7 @@ describe('approved weekly Canvas images', () => {
     expect(await owner.caller.query(api.appearance.dailyImage, { date: '2026-09-07' })).toBeNull()
   })
 
-  it('returns the explicit default with public credits for an empty week and withdraws it on removal', async () => {
+  it('returns the explicit default with public credits for an empty month and withdraws it on removal', async () => {
     const { t, owner } = await setup()
     const image = await scheduled(t)
     await t.run((ctx) =>
@@ -569,16 +566,17 @@ describe('approved weekly Canvas images', () => {
       }),
     )
     const assigned = await owner.caller.query(api.appearance.dailyImage, { date: '2026-09-07' })
+    expect(assigned).toMatchObject({ id: image.id })
     await owner.caller.mutation(api.panoramaImages.setDefaultImage, { image_id: image.id })
-    expect(await owner.caller.query(api.appearance.dailyImage, { date: '2026-09-14' })).toEqual(
+    expect(await owner.caller.query(api.appearance.dailyImage, { date: '2026-10-01' })).toEqual(
       assigned,
     )
     await owner.caller.mutation(api.panoramaImages.remove, { id: image.id })
-    expect(await owner.caller.query(api.appearance.dailyImage, { date: '2026-09-14' })).toBeNull()
+    expect(await owner.caller.query(api.appearance.dailyImage, { date: '2026-10-01' })).toBeNull()
     expect(await settings(owner.caller)).toEqual(DEFAULT)
   })
 
-  it('removes the weekly image as soon as an operator withdraws it', async () => {
+  it('removes the monthly image as soon as an operator withdraws it', async () => {
     const { t, owner } = await setup()
     const image = await scheduled(t)
     await t.run((ctx) =>
@@ -590,7 +588,7 @@ describe('approved weekly Canvas images', () => {
     )
     expect(
       await owner.caller.query(api.appearance.dailyImage, { date: '2026-09-07' }),
-    ).not.toBeNull()
+    ).toMatchObject({ id: image.id })
     await owner.caller.mutation(api.panoramaImages.remove, { id: image.id })
     expect(await owner.caller.query(api.appearance.dailyImage, { date: '2026-09-07' })).toBeNull()
   })
