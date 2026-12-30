@@ -182,6 +182,7 @@
   "clear": "清空",
   "overrideMissing": "此临时替换已不存在。请关闭对话框查看日历。",
   "overrideChanged": "此临时替换已更改。请关闭对话框，查看更新后的日期和图片。",
+  "overrideOverlap": "图片的临时替换时段不能重叠。请选择其他日期。",
   "monthChanged": "审核期间，该月的图片已更改。请先查看当前图片，再进行替换。",
   "precheckChanged": "智能体的预审结果已更改。请先查看最新结果，再批准图片。",
   "sourceFileChanged": "此源图片已存有其他文件。",

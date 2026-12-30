@@ -194,6 +194,7 @@
   "clear": "Effacer",
   "overrideMissing": "Ce remplacement n’existe plus. Fermez cette boîte de dialogue pour voir le calendrier.",
   "overrideChanged": "Ce remplacement a changé. Fermez cette boîte de dialogue et vérifiez les dates et l’image mises à jour.",
+  "overrideOverlap": "Les périodes de remplacement d’image ne peuvent pas se chevaucher. Choisissez d’autres dates.",
   "monthChanged": "L’image de ce mois a changé pendant votre examen. Vérifiez l’image actuelle avant de la remplacer.",
   "precheckChanged": "La vérification préalable par l’agent a changé. Vérifiez la dernière décision avant d’approuver l’image.",
   "sourceFileChanged": "Un autre fichier est déjà enregistré pour cette image source.",

@@ -566,8 +566,10 @@ describe('special occasions', () => {
       ['2026-09-14', '2026-09-15'],
       ['2026-09-11', '2026-09-11'],
       ['2026-09-09', '2026-09-15'],
-    ])
-      await expectRefusal(save(start, end), 'rule', /overlap/)
+    ]) {
+      const refusal = await expectRefusal(save(start, end), 'rule', /overlap/)
+      expect(refusal.data.reason).toBe('override_overlap')
+    }
     await expectRefusal(save('2026-09-12', '2026-09-14', rows[1]), 'rule', /overlap/)
     await expectRefusal(save('2026-09-10', '2026-09-13', rows[0]), 'rule', /overlap/)
     expect(await list()).toEqual(rows)

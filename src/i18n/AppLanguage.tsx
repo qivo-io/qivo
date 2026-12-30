@@ -5,6 +5,7 @@ import { I18nextProvider } from 'react-i18next'
 import { Button } from '../components/ui/button'
 import { reloadPage } from '../lib/pageHistory'
 import { setAppI18n } from './active'
+import { pendingDemoLanguage } from './demoLanguage'
 import { type Catalogs, createLanguageLoader, type LanguageScope } from './index'
 import { LanguageContext } from './languageContext'
 import { consumeLanguageHint, initialLanguage, isLocale, type Locale } from './locales'
@@ -25,7 +26,7 @@ export function AppLanguage({ children, preserveLanding = false, catalogs }: Pro
   useEffect(() => {
     if (language !== 'loading' && language !== 'retrying') return
     let active = true
-    void load([initialLanguage()], 'gate').then(
+    void load([pendingDemoLanguage() ?? initialLanguage()], 'gate').then(
       (result) => {
         if (!active) return
         consumeLanguageHint()

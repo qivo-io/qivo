@@ -7,8 +7,13 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { api } from '../convex/_generated/api'
 import { DEMO_UNAVAILABLE } from '../convex/lib/demoRefusals'
 import { TooltipProvider } from './components/ui/tooltip'
+import type { Catalogs } from './i18n'
 import { AppLanguage } from './i18n/AppLanguage'
 import { LanguageAccount } from './i18n/LanguageAccount'
+import common from './i18n/locales/en/common.json'
+import english from './i18n/locales/en/workspace.json'
+import spanish from './i18n/locales/es/workspace.json'
+import french from './i18n/locales/fr/workspace.json'
 import { DEMO_ENDED_EVENT } from './lib/demoMode'
 import { DEMO_MARKER_KEY, DemoSessionEnded } from './lib/demoSession'
 
@@ -37,9 +42,6 @@ const network = vi.hoisted(() => ({
   signIn: vi.fn(async () => ({ error: null })),
   loadStore: vi.fn(async () => true),
 }))
-vi.mock('./i18n/locales/fr/workspace.json', () => {
-  throw new Error('Offline')
-})
 vi.mock('./lib/convex', () => ({ convex: network }))
 vi.mock('./lib/auth', () => ({
   armConvexAuth: async () => true,
@@ -85,11 +87,27 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   localStorage.clear()
+  sessionStorage.clear()
   history.replaceState(null, '', '/')
   vi.unstubAllGlobals()
 })
 
-async function showDemo(saved: 'es' | null = null) {
+function demoCatalogs(overrides: Catalogs['loaders']): Catalogs {
+  return {
+    locales: ['en', 'fr', 'es'],
+    loaders: {
+      './locales/en/common.json': async () => common,
+      './locales/es/common.json': async () => common,
+      './locales/fr/common.json': async () => common,
+      './locales/en/workspace.json': async () => english,
+      './locales/es/workspace.json': async () => spanish,
+      './locales/fr/workspace.json': async () => french,
+      ...overrides,
+    },
+  }
+}
+
+async function showDemo(saved: 'es' | null = null, catalogs?: Catalogs) {
   const { DemoGate } = await import('./DemoGate')
   const save = vi.fn().mockResolvedValue(null)
   const client: ComponentProps<typeof LanguageAccount>['client'] = {
@@ -98,7 +116,7 @@ async function showDemo(saved: 'es' | null = null) {
   }
   await act(async () =>
     root.render(
-      <AppLanguage>
+      <AppLanguage catalogs={catalogs}>
         <TooltipProvider>
           <LanguageAccount
             client={client}
@@ -114,10 +132,10 @@ async function showDemo(saved: 'es' | null = null) {
   return save
 }
 
-async function startFreshDemo() {
+async function startFreshDemo(catalogs?: Catalogs) {
   localStorage.removeItem(DEMO_MARKER_KEY)
   network.getSession.mockResolvedValueOnce({ data: null, error: null })
-  const save = await showDemo()
+  const save = await showDemo(null, catalogs)
   const language = container.querySelector('select')!
   const start = container.querySelector<HTMLButtonElement>('[data-slot="button"]')!
   await act(async () => start.click())
@@ -180,7 +198,7 @@ describe('demo language', () => {
     expect(network.loadStore).toHaveBeenCalledOnce()
   })
 
-  it('uses the preselected browser language for a new demo without requiring a change', async () => {
+  it('uses the last choice over a website suggestion for a new demo without requiring a change', async () => {
     history.replaceState(null, '', '/app?lang=es')
     localStorage.setItem('qivo-language', 'de')
     const { language, save } = await startFreshDemo()
@@ -200,12 +218,197 @@ describe('demo language', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
+  it.each(['website', 'browser'])(
+    'does not adopt the %s language on resuming a demo without a saved choice',
+    async (source) => {
+      if (source === 'website') history.replaceState(null, '', '/app?lang=es')
+      else localStorage.setItem('qivo-language', 'de')
+      const save = await showDemo()
+      expect((await signupLink()).textContent).toBe('Sign up for Qivo')
+      expect(save).not.toHaveBeenCalled()
+    },
+  )
+
+  it('accepts the website language once when a new demo reloads during setup', async () => {
+    history.replaceState(null, '', '/app?lang=es')
+    network.loadStore.mockReturnValueOnce(new Promise(() => {}))
+    const { save } = await startFreshDemo()
+    expect(container.querySelector('h1')?.textContent).toBe('Preparando tu demo privada…')
+    expect(save).not.toHaveBeenCalled()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    const retry = await showDemo()
+    expect((await signupLink()).textContent).toBe('Registrarse en Qivo')
+    expect(retry).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'es',
+      onlyIfUnset: true,
+    })
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    const resume = await showDemo()
+    expect((await signupLink()).textContent).toBe('Sign up for Qivo')
+    expect(resume).not.toHaveBeenCalled()
+    expect(network.signIn).toHaveBeenCalledOnce()
+  })
+
+  it('retains the English fallback and retries a failed preparation choice only on request', async () => {
+    let open!: () => void
+    network.loadStore.mockReturnValueOnce(
+      new Promise((resolve) => {
+        open = () => resolve(true)
+      }),
+    )
+    const download = vi.fn(async () => french).mockRejectedValueOnce(new Error('Offline'))
+    const save = await showDemo('es', demoCatalogs({ './locales/fr/workspace.json': download }))
+    await choose(container.querySelector('select')!, 'fr')
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
+    await act(async () => open())
+    expect((await signupLink()).textContent).toBe('Sign up for Qivo')
+    expect(download).toHaveBeenCalledOnce()
+    expect(save).not.toHaveBeenCalled()
+    expect(localStorage.getItem('qivo-language')).toBeNull()
+    await act(async () => document.querySelector<HTMLButtonElement>('[role=alert] button')!.click())
+    expect((await signupLink()).textContent).toBe('S’inscrire à Qivo')
+    expect(save).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'fr',
+    })
+    expect(document.querySelector('[role=alert]')).toBeNull()
+  })
+
+  it('keeps the previous choice if only the workspace translation fails', async () => {
+    localStorage.setItem('qivo-language', 'es')
+    let open!: () => void
+    network.loadStore.mockReturnValueOnce(
+      new Promise((resolve) => {
+        open = () => resolve(true)
+      }),
+    )
+    const board = vi
+      .fn(async () => ({ title: 'Tableau' }))
+      .mockRejectedValueOnce(new Error('Offline'))
+    const save = await showDemo(
+      'es',
+      demoCatalogs({
+        './locales/en/board.json': async () => ({ title: 'Board' }),
+        './locales/fr/board.json': board,
+      }),
+    )
+    await choose(container.querySelector('select')!, 'fr')
+    expect(container.querySelector('h1')?.textContent).toBe('Préparation de votre démo privée…')
+    await act(async () => open())
+    expect((await signupLink()).textContent).toBe('Sign up for Qivo')
+    expect(localStorage.getItem('qivo-language')).toBe('es')
+    expect(save).not.toHaveBeenCalled()
+    await act(async () => document.querySelector<HTMLButtonElement>('[role=alert] button')!.click())
+    expect((await signupLink()).textContent).toBe('S’inscrire à Qivo')
+    expect(localStorage.getItem('qivo-language')).toBe('fr')
+  })
+
+  it('keeps an explicit choice through a refresh while a returning demo is preparing', async () => {
+    localStorage.setItem('qivo-language', 'es')
+    network.getSession.mockReturnValueOnce(new Promise(() => {}))
+    const save = await showDemo('es')
+    await choose(container.querySelector('select')!, 'de')
+    expect(container.querySelector('h1')?.textContent).toBe('Deine private Demo wird vorbereitet…')
+    expect(save).not.toHaveBeenCalled()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    const retry = await showDemo('es')
+    expect((await signupLink()).textContent).toBe('Bei Qivo registrieren')
+    expect(retry).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'de',
+    })
+  })
+
+  it('keeps progress and accepts a late choice while the workspace language downloads', async () => {
+    let finish!: () => void
+    const board = new Promise<{ title: string }>((resolve) => {
+      finish = () => resolve({ title: 'Board' })
+    })
+    network.query
+      .mockResolvedValueOnce({ mode: 'demo', admissionOpen: true })
+      .mockResolvedValueOnce({ status: 'unprovisioned', progress: { step: 1, steps: 4 } })
+    network.mutation.mockResolvedValueOnce(ready)
+    const { language, save } = await startFreshDemo(
+      demoCatalogs({
+        './locales/en/board.json': () => board,
+        './locales/es/board.json': async () => ({ title: 'Tablero' }),
+      }),
+    )
+    expect(container.querySelector('h1')?.textContent).toBe('Preparing your private demo…')
+    expect(container.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe('100')
+    expect(container.querySelector('select')).toBe(language)
+    expect(container.querySelector('[data-demo-banner]')).toBeNull()
+    await choose(language, 'es')
+    await act(async () => finish())
+    expect((await signupLink()).textContent).toBe('Registrarse en Qivo')
+    expect(save).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'es',
+    })
+    expect(network.loadStore).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a failed choice out of the next demo if the first ends during preparation', async () => {
+    network.getSession.mockReturnValueOnce(new Promise(() => {}))
+    const download = vi.fn(async () => french).mockRejectedValueOnce(new Error('Offline'))
+    const save = await showDemo(null, demoCatalogs({ './locales/fr/workspace.json': download }))
+    await choose(container.querySelector('select')!, 'fr')
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
+    await endWith(new DemoSessionEnded('lost'))
+    network.getSession.mockResolvedValueOnce({ data: null, error: null })
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=lost]')!.click(),
+    )
+    expect((await signupLink()).textContent).toBe('Sign up for Qivo')
+    expect(document.querySelector('[role=alert]')).toBeNull()
+    expect(download).toHaveBeenCalledOnce()
+    expect(save).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'en',
+      onlyIfUnset: true,
+    })
+  })
+
+  it('retries missing English files without also retrying French or starting the demo again', async () => {
+    history.replaceState(null, '', '/app?lang=fr')
+    const download = vi.fn(async () => french).mockRejectedValueOnce(new Error('Offline'))
+    const board = vi
+      .fn(async () => ({ title: 'Board' }))
+      .mockRejectedValueOnce(new Error('Offline'))
+    const { save } = await startFreshDemo(
+      demoCatalogs({
+        './locales/fr/workspace.json': download,
+        './locales/en/board.json': board,
+        './locales/fr/board.json': async () => ({ title: 'Tableau' }),
+      }),
+    )
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('language files')
+    expect(container.querySelector('[data-demo-banner]')).toBeNull()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-language-retry]')!.click(),
+    )
+    expect((await signupLink()).textContent).toBe('Sign up for Qivo')
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
+    expect(download).toHaveBeenCalledOnce()
+    expect(network.loadStore).toHaveBeenCalledOnce()
+    expect(save).not.toHaveBeenCalled()
+  })
+
   it('does not save English when the suggested demo language fails to load', async () => {
     history.replaceState(null, '', '/app?lang=fr')
-    const { language, save } = await startFreshDemo()
+    const download = vi.fn(async () => french).mockRejectedValueOnce(new Error('Offline'))
+    const { language, save } = await startFreshDemo(
+      demoCatalogs({ './locales/fr/workspace.json': download }),
+    )
     expect(language.value).toBe('en')
     expect((await signupLink()).textContent).toBe('Sign up for Qivo')
     expect(save).not.toHaveBeenCalled()
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
+    expect(download).toHaveBeenCalledOnce()
   })
 })
 

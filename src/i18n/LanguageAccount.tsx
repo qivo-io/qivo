@@ -9,12 +9,14 @@ import { asciiEmail } from '../../convex/lib/email'
 import { NoticeCard } from '../components/NoticeCard'
 import { Button } from '../components/ui/button'
 import { withinRequestBudget } from '../lib/authSession'
+import { DEMO_MODE } from '../lib/demoMode'
 import { floatSlot } from '../lib/floatStack'
 import { PROVIDER_SIGN_IN_MS } from '../lib/providerSignIn'
 import { syncStatus } from '../lib/syncStatus'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { useLatest } from '../lib/useLatest'
 import { LanguageStartup } from './AppLanguage'
+import { keepDemoLanguage, pendingDemoLanguage } from './demoLanguage'
 import { useLanguage } from './languageContext'
 import {
   clearLanguageHint,
@@ -35,6 +37,16 @@ type SetLanguage = typeof api.preferences.setLanguage
 type Client = {
   query: (ref: typeof api.preferences.language, args: Record<string, never>) => Promise<Preference>
   connectionState: () => Pick<ConnectionState, 'isWebSocketConnected' | 'connectionCount'>
+}
+
+type DemoPreference = {
+  connection: number
+  preference: Promise<Preference | null>
+  loaded: Promise<boolean>
+}
+
+function readPreference(client: Client) {
+  return withinRequestBudget(() => client.query(api.preferences.language, {}))
 }
 
 function savingConnection(client: Client, expected?: number) {
@@ -146,7 +158,12 @@ export function LanguageAccount({
   const [retryStartup, setRetryStartup] = useState<() => void>()
   const account = useRef<string | null>(null)
   const draft = useRef<LanguageSelection | null>(null)
-  const confirmed = useRef<{ id: string; choice: LanguageSelection } | null>(null)
+  const demoSelection = useRef<{ choice: LanguageSelection; loaded: Promise<boolean> } | null>(null)
+  const confirmed = useRef<{
+    id: string
+    choice: LanguageSelection | null
+    demo?: DemoPreference
+  } | null>(null)
   const sequence = useRef(0)
   useUpdateBlocker(busy || pending)
 
@@ -160,32 +177,47 @@ export function LanguageAccount({
   const apply = useLatest(async function apply(
     id: string | null,
     choice: LanguageSelection | null,
+    demo?: DemoPreference,
   ) {
     const request = ++sequence.current
     if (!id) draft.current = choice
     const current = () => sequence.current === request
-    const retry = () => {
-      if (current()) void apply(id, choice)
+    const retry = (opening?: DemoPreference) => {
+      if (current()) void apply(id, choice, opening)
     }
     const fail = (reason: Failure['reason']) => {
-      if (current()) setFailure({ request, reason, retry })
+      if (current()) setFailure({ request, reason, retry: () => retry() })
     }
     const change = async (target: Locale) => {
-      const loaded = await choose(target, id ? 'workspace' : 'gate')
-      if (current() && id) setReadyAccount(id)
+      const loading = choose(target, id ? 'workspace' : 'gate')
+      if (!id && choice && DEMO_MODE) demoSelection.current = { choice, loaded: loading }
+      const loaded = await loading
+      if (current() && id) {
+        if (DEMO_MODE) clearLanguageHint()
+        setReadyAccount(id)
+      }
       return loaded
     }
     setFailure(null)
     setPending(true)
+    let fallback: DemoPreference | undefined
     try {
+      if (demo && choice && !(await demo.loaded)) {
+        if (!current()) return
+        fallback = demo
+        await change('en')
+        fail('loadFailed')
+        return
+      }
+      if (!current()) return
       let saved: Locale | null = null
       let connection: number | undefined
       if (id) {
         try {
-          if (choice) connection = savingConnection(client)
-          const value = await withinRequestBudget(() => client.query(api.preferences.language, {}))
+          if (choice) connection = savingConnection(client, demo?.connection)
+          const value = await (demo?.preference ?? readPreference(client))
           if (!current()) return
-          if (value.accountId !== id) throw new Error('Account changed')
+          if (value?.accountId !== id) throw new Error('Account changed')
           if (choice) savingConnection(client, connection)
           if (isLocale(value.locale)) saved = value.locale
         } catch {
@@ -233,20 +265,21 @@ export function LanguageAccount({
         fail('loadFailed')
         return
       }
-      if (selection || saved) rememberLanguage(target)
+      if ((selection || saved) && (id || !DEMO_MODE)) rememberLanguage(target)
     } catch {
-      if (current()) setRetryStartup(() => retry)
+      if (current()) setRetryStartup(() => () => retry(fallback))
     } finally {
       if (current()) setPending(false)
     }
   })
 
-  const connect = useLatest((id: string | null) => {
-    if (account.current === id) return
+  const connect = useLatest((id: string | null, reset: boolean) => {
+    if (account.current === id && !reset) return
     account.current = id
     setReadyAccount(null)
     setRetryStartup(undefined)
     draft.current = null
+    demoSelection.current = null
     const login = confirmed.current
     confirmed.current = null
     if (!id) {
@@ -256,8 +289,32 @@ export function LanguageAccount({
       void choose(readLastLanguage() ?? 'en')
       return
     }
-    clearLanguageHint()
-    void apply(id, login?.id === id ? login.choice : null)
+    if (!DEMO_MODE) clearLanguageHint()
+    if (login?.id === id) void apply(id, login.choice, login.demo)
+    else void apply(id, null)
+  })
+
+  const openDemo = useLatest(
+    (id: string, creating: boolean, read: Omit<DemoPreference, 'loaded'>) => {
+      const requested = i18n.options.lng
+      const restored = pendingDemoLanguage()
+      const suggestion =
+        creating && isLocale(requested) ? { locale: requested, onlyIfUnset: true } : null
+      const selection = demoSelection.current
+      confirmed.current = {
+        id,
+        choice:
+          selection?.choice ?? (restored ? { locale: restored, onlyIfUnset: false } : suggestion),
+        demo: { ...read, loaded: selection?.loaded ?? Promise.resolve(requested === locale) },
+      }
+    },
+  )
+  const prepareDemo = useLatest((id: string) => {
+    const read = {
+      connection: client.connectionState().connectionCount,
+      preference: readPreference(client).catch(() => null),
+    }
+    return (creating: boolean) => openDemo(id, creating, read)
   })
 
   const signupLanguage = useLatest(() => {
@@ -308,6 +365,7 @@ export function LanguageAccount({
     if (choice && !confirmed.current) confirmed.current = { id, choice }
   })
   const select = (value: Locale) => {
+    if (DEMO_MODE && !readyAccount) keepDemoLanguage(value)
     void apply(account.current, { locale: value, onlyIfUnset: false })
   }
 
@@ -317,7 +375,9 @@ export function LanguageAccount({
         connect,
         readyAccount,
         startup: <LanguageStartup retry={retryStartup} retrying={pending} />,
+        startupFailed: !!retryStartup,
         signIn: {
+          prepareDemo,
           signupLanguage,
           signedIn,
           awaitingVerification,
@@ -329,7 +389,9 @@ export function LanguageAccount({
         },
       }}
     >
-      <LanguageChoice.Provider value={{ locale, busy: busy || pending, select }}>
+      <LanguageChoice.Provider
+        value={{ locale, busy: (busy || pending) && !(DEMO_MODE && !readyAccount), select }}
+      >
         {children}
       </LanguageChoice.Provider>
       {failure &&

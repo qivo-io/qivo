@@ -194,6 +194,7 @@
   "clear": "Borrar",
   "overrideMissing": "Esta sustitución ya no existe. Cierra el cuadro de diálogo para ver el calendario.",
   "overrideChanged": "Esta sustitución ha cambiado. Cierra el cuadro de diálogo y revisa las fechas y la imagen actualizadas.",
+  "overrideOverlap": "Las sustituciones de imagen no pueden solaparse. Elige otras fechas.",
   "monthChanged": "La imagen de este mes ha cambiado durante la revisión. Comprueba la imagen actual antes de reemplazarla.",
   "precheckChanged": "La verificación previa del agente ha cambiado. Revisa la decisión más reciente antes de aprobar la imagen.",
   "sourceFileChanged": "Ya se ha guardado un archivo diferente para esta imagen de origen.",

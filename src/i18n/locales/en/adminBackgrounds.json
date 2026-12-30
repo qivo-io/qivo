@@ -188,6 +188,7 @@
   "clear": "Clear",
   "overrideMissing": "This override no longer exists. Close this dialog to see the calendar.",
   "overrideChanged": "This override changed. Close this dialog and review the updated dates and image.",
+  "overrideOverlap": "image overrides cannot overlap. Choose different dates.",
   "monthChanged": "this month changed while you were reviewing. Check its current image before replacing it",
   "precheckChanged": "the agent precheck changed; review the latest decision before approving",
   "sourceFileChanged": "a different file is already stored for this source image",

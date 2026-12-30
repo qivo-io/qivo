@@ -188,6 +188,7 @@
   "clear": "Tøm",
   "overrideMissing": "Dette bildebyttet finnes ikke lenger. Lukk dialogboksen for å se kalenderen.",
   "overrideChanged": "Dette bildebyttet er endret. Lukk dialogboksen og kontroller de oppdaterte datoene og bildet.",
+  "overrideOverlap": "Periodene for bildebytter kan ikke overlappe. Velg andre datoer.",
   "monthChanged": "Bildet for denne måneden ble endret mens du vurderte forslaget. Sjekk det gjeldende bildet før du erstatter det.",
   "precheckChanged": "Agentens forhåndskontroll er endret. Se gjennom den siste avgjørelsen før du godkjenner bildet.",
   "sourceFileChanged": "En annen fil er allerede lagret for dette kildebildet.",

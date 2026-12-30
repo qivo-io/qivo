@@ -182,6 +182,7 @@
   "clear": "清除",
   "overrideMissing": "此暫時替換已不存在。請關閉對話方塊以查看行事曆。",
   "overrideChanged": "此暫時替換已變更。請關閉對話方塊，查看更新後的日期和圖片。",
+  "overrideOverlap": "圖片的暫時替換時段不可重疊。請選擇其他日期。",
   "monthChanged": "審核期間，該月的圖片已變更。請先查看目前的圖片，再進行替換。",
   "precheckChanged": "代理程式的預審結果已變更。請先查看最新結果，再核准圖片。",
   "sourceFileChanged": "此來源圖片已有其他檔案。",

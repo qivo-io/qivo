@@ -188,6 +188,7 @@
   "clear": "Zurücksetzen",
   "overrideMissing": "Dieser Bildwechsel ist nicht mehr vorhanden. Schließe das Dialogfeld, um den Kalender zu sehen.",
   "overrideChanged": "Dieser Bildwechsel wurde geändert. Schließe das Dialogfeld und prüfe den aktualisierten Zeitraum und das Bild.",
+  "overrideOverlap": "Die Zeiträume für Bildwechsel dürfen sich nicht überschneiden. Wähle einen anderen Zeitraum.",
   "monthChanged": "Das Bild für diesen Monat wurde während deiner Prüfung geändert. Prüfe das aktuelle Bild, bevor du es ersetzt.",
   "precheckChanged": "Die Vorprüfung durch den Agenten hat sich geändert. Prüfe vor der Freigabe die neueste Entscheidung.",
   "sourceFileChanged": "Für dieses Quellbild ist bereits eine andere Datei gespeichert.",

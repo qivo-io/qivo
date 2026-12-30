@@ -1,7 +1,7 @@
 /* Operator-only curation. No ordinary client receives pending images, and no
  * upload or approval assigns dates. Personal Canvas appearance reads only the
  * explicit approved calendar or default image. Files live in Convex storage. */
-import { type Infer, v } from 'convex/values'
+import { ConvexError, type Infer, v } from 'convex/values'
 import { components } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
@@ -13,6 +13,7 @@ import {
   notFound,
   platformMutation,
   platformQuery,
+  type Refusal,
   rule,
 } from './lib/functions'
 import { limitedText } from './lib/limitRules'
@@ -347,7 +348,11 @@ export const saveOverride = platformMutation({
     // Disjoint ranges end in start order. Only the latest other range can overlap.
     const candidates = await startingBy(ctx, end_date).take(existing ? 2 : 1)
     if (candidates.some((row) => row._id !== existing?._id && row.end_date >= start_date))
-      throw rule('image overrides cannot overlap. Choose different dates.')
+      throw new ConvexError<Refusal>({
+        code: 'rule',
+        reason: 'override_overlap',
+        message: 'image overrides cannot overlap. Choose different dates.',
+      })
     const row = { start_date, end_date, image_id }
     const override_id = existing?._id ?? (await ctx.db.insert('panorama_overrides', row))
     if (existing) await ctx.db.patch(existing._id, row)

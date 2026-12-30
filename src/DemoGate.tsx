@@ -7,6 +7,7 @@ import { LegalLink } from './components/LegalLink'
 import { Button } from './components/ui/button'
 import { Progress } from './components/ui/progress'
 import { Wordmark } from './components/Wordmark'
+import { keepDemoLanguage, preparingDemo } from './i18n/demoLanguage'
 import { LanguageSelect } from './i18n/LanguageSelect'
 import { useText } from './i18n/text'
 import { useLanguageAccount } from './i18n/useLanguageAccount'
@@ -47,12 +48,16 @@ function startupFailure(error: unknown) {
 
 export function DemoGate() {
   const t = useText('workspace')
-  const [phase, setPhase] = useState<Phase>(() =>
+  const [startupPhase, setPhase] = useState<Phase>(() =>
     readDemoMarker(localStorage) ? 'preparing' : 'intro',
   )
   const [error, setError] = useState<ReturnType<typeof startupFailure> | null>(null)
   const [accountId, setAccountId] = useState<string | null>(null)
-  const { signedIn, signupLanguage, languageStartup } = useLanguageAccount(accountId)
+  const { prepareDemo, languageStartup, languageStartupFailed } = useLanguageAccount(
+    accountId,
+    startupPhase === 'expired' || startupPhase === 'lost',
+  )
+  const phase = startupPhase === 'ready' && languageStartup ? 'preparing' : startupPhase
   // the demo backend's own sentence for a lost demo (lib/demoSession.ts demoEnding)
   const [refusal, setRefusal] = useState('')
   const [remaining, setRemaining] = useState(0)
@@ -121,6 +126,7 @@ export function DemoGate() {
     setProgress(null)
     void runDemoStartup(async (signal, progressed) => {
       if (cancelled) return
+      let creating = readDemoMarker(localStorage)?.expiresAt === null
       const result = await startDemo(
         {
           storage: localStorage,
@@ -135,6 +141,7 @@ export function DemoGate() {
             return !!session.data?.session
           },
           signIn: async () => {
+            creating = true
             const result = await authClient.signIn.anonymous({
               ...NO_QUERY,
               fetchOptions: { signal },
@@ -163,6 +170,7 @@ export function DemoGate() {
       signal.throwIfAborted()
       acceptLifecycle(result)
       if (ended.current) return
+      creating = preparingDemo(creating, result.orgId, result.expiresAt)
       stopLifecycle.current = convex.onUpdate(api.demo.current, {}, acceptLifecycle, (error) => {
         // A connection drop normally stays pending in Convex. A reported
         // lifecycle refusal must never preserve editable workspace data.
@@ -173,11 +181,14 @@ export function DemoGate() {
         : location.pathname
       preloadWorkspacePage(openingPath, location.hash)
       let authenticatedId: string | undefined
+      let openLanguage: ReturnType<typeof prepareDemo> | undefined
       const [ready] = await demoStartupStep(
         () =>
           Promise.all([
             initStore((id) => {
+              if (cancelled || ended.current || signal.aborted) return
               authenticatedId = id
+              openLanguage = prepareDemo(id)
             }),
             loadWorkspace(),
           ]),
@@ -185,8 +196,8 @@ export function DemoGate() {
       )
       if (cancelled || ended.current) return
       signal.throwIfAborted()
-      if (!ready || !authenticatedId) throw new DemoSessionEnded('lost')
-      signedIn(authenticatedId, signupLanguage())
+      if (!ready || !authenticatedId || !openLanguage) throw new DemoSessionEnded('lost')
+      openLanguage(creating)
       setAccountId(authenticatedId)
       if (['/', '/app', '/app/'].includes(location.pathname))
         history.replaceState(null, '', `/app/${result.orgSlug}`)
@@ -218,7 +229,12 @@ export function DemoGate() {
       stopLifecycle.current?.()
       stopLifecycle.current = null
     }
-  }, [attempt, end, signedIn, signupLanguage])
+  }, [attempt, end, prepareDemo])
+
+  useEffect(() => {
+    if (phase !== 'ready' && phase !== 'expired' && phase !== 'lost') return
+    keepDemoLanguage(null)
+  }, [phase])
 
   useEffect(() => {
     const tick = () => {
@@ -280,7 +296,7 @@ export function DemoGate() {
     }
   }, [end])
 
-  if (phase === 'ready' && languageStartup) return languageStartup
+  if (startupPhase === 'ready' && languageStartupFailed && languageStartup) return languageStartup
   if (phase === 'ready')
     return (
       <AppearanceProvider>

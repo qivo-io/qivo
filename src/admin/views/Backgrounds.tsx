@@ -111,11 +111,15 @@ function errorMessage(error: unknown): string {
   if (error instanceof ConvexError) {
     const data = error.data
     if (typeof data === 'object' && data !== null && 'message' in data) {
-      if ('code' in data && data.code === 'conflict' && 'reason' in data) {
-        if (data.reason === 'override_changed') return translate('overrideChanged')
-        if (data.reason === 'calendar_changed') return translate('monthChanged')
-        if (data.reason === 'agent_review_changed') return translate('precheckChanged')
-        if (data.reason === 'source_file_changed') return translate('sourceFileChanged')
+      if ('code' in data && 'reason' in data) {
+        if (data.code === 'rule' && data.reason === 'override_overlap')
+          return translate('overrideOverlap')
+        if (data.code === 'conflict') {
+          if (data.reason === 'override_changed') return translate('overrideChanged')
+          if (data.reason === 'calendar_changed') return translate('monthChanged')
+          if (data.reason === 'agent_review_changed') return translate('precheckChanged')
+          if (data.reason === 'source_file_changed') return translate('sourceFileChanged')
+        }
       }
       return String(data.message)
     }

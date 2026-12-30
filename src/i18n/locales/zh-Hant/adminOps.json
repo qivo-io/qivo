@@ -289,7 +289,7 @@
   "auditPanoramaManualImageAdded": "已將圖片上傳至圖庫",
   "auditPanoramaImageApproved": "已核准背景圖片",
   "auditPanoramaImageRemoved": "已移除背景圖片",
-  "auditPanoramaDateAssigned": "已更新日曆中的圖片安排",
+  "auditPanoramaDateAssigned": "已更新行事曆中的圖片安排",
   "auditPanoramaOverrideSaved": "已儲存暫時替換圖片設定",
   "auditPanoramaOverrideRemoved": "已移除暫時替換圖片設定",
   "auditPanoramaDefaultImageSet": "已變更預設背景圖片",

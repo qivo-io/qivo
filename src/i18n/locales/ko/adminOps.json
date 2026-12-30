@@ -289,7 +289,7 @@
   "auditPanoramaManualImageAdded": "라이브러리에 이미지 업로드",
   "auditPanoramaImageApproved": "배경 이미지 승인",
   "auditPanoramaImageRemoved": "배경 이미지 삭제",
-  "auditPanoramaDateAssigned": "달력 이미지 지정 업데이트",
+  "auditPanoramaDateAssigned": "캘린더 이미지 지정 업데이트",
   "auditPanoramaOverrideSaved": "이미지 임시 변경 저장",
   "auditPanoramaOverrideRemoved": "이미지 임시 변경 삭제",
   "auditPanoramaDefaultImageSet": "기본 배경 이미지 변경",

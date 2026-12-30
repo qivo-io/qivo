@@ -188,6 +188,7 @@
   "clear": "Rensa",
   "overrideMissing": "Det här bildbytet finns inte längre. Stäng dialogrutan för att se kalendern.",
   "overrideChanged": "Det här bildbytet har ändrats. Stäng dialogrutan och granska de uppdaterade datumen och bilden.",
+  "overrideOverlap": "Perioderna för bildbyten får inte överlappa varandra. Välj andra datum.",
   "monthChanged": "Bilden för den här månaden ändrades under granskningen. Kontrollera den nuvarande bilden innan du ersätter den.",
   "precheckChanged": "Agentens förhandskontroll har ändrats. Granska det senaste beslutet innan du godkänner bilden.",
   "sourceFileChanged": "En annan fil har redan sparats för den här källbilden.",
