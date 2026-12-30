@@ -318,14 +318,14 @@ const invitation = {
 
 async function renderStrict(landing = captureAuthLanding()) {
   const { AuthGate } = await import('./AuthGate')
-  await act(async () =>
-    root.render(
-      <StrictMode>
-        <TooltipProvider>
-          <AuthGate landing={landing} />
-        </TooltipProvider>
-      </StrictMode>,
-    ),
+  const { renderInEnglish } = await import('./i18n/english.setup')
+  await renderInEnglish(
+    root,
+    <StrictMode>
+      <TooltipProvider>
+        <AuthGate landing={landing} />
+      </TooltipProvider>
+    </StrictMode>,
   )
 }
 
@@ -381,16 +381,7 @@ describe('private links while startup waits for language files', () => {
       const replace = vi.fn()
       vi.stubGlobal('location', { ...original, replace })
       auth.handleOAuthReturn.mockClear()
-      const { AuthGate } = await import('./AuthGate')
-      const { renderInEnglish } = await import('./i18n/english.setup')
-      await renderInEnglish(
-        root,
-        <StrictMode>
-          <TooltipProvider>
-            <AuthGate landing={landing} />
-          </TooltipProvider>
-        </StrictMode>,
-      )
+      await renderStrict(landing)
       const callback = `qivo://auth?state=${state}&${result}`
       expect(replace).toHaveBeenCalledExactlyOnceWith(callback)
       expect(isUpdateBlocked()).toBe(true)
@@ -412,6 +403,50 @@ describe('private links while startup waits for language files', () => {
         expect.objectContaining({ query: { token: 'second' } }),
       )
       expect(container.textContent).not.toContain('Open Qivo')
+    },
+  )
+
+  it.each(['/board/mine', 'signup', 'Back'])(
+    'checks the browser session when leaving the desktop prompt via %s',
+    async (destination) => {
+      const state = 'abcdef01'.repeat(4)
+      history.pushState(null, '', `/app?desktop_auth=${state}&ott=private-provider`)
+      const landing = captureAuthLanding()
+      const original = location
+      const replace = vi.fn()
+      vi.stubGlobal('location', {
+        ...original,
+        replace,
+        get hash() {
+          return original.hash
+        },
+      })
+      auth.handleOAuthReturn.mockClear()
+      if (destination !== 'signup') {
+        signIn()
+        planner.initStore.mockImplementation(async (onAuthenticated) => {
+          onAuthenticated?.('ada')
+          return true
+        })
+      }
+      await renderStrict(landing)
+      expect(auth.getSession).not.toHaveBeenCalled()
+      if (destination === 'Back') {
+        await act(async () => {
+          const popped = new Promise((resolve) =>
+            window.addEventListener('popstate', resolve, { once: true }),
+          )
+          history.back()
+          await popped
+        })
+      } else await followHash(destination)
+      expect(auth.getSession).toHaveBeenCalledOnce()
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        `qivo://auth?state=${state}&ott=private-provider`,
+      )
+      expect(auth.handleOAuthReturn).not.toHaveBeenCalled()
+      if (destination === 'signup') expect(button('Create account').disabled).toBe(true)
+      else expect(container.querySelector('main')?.textContent).toBe('Project board')
     },
   )
 
@@ -1702,6 +1737,25 @@ describe('password signup and email verification', () => {
   const passwordRequired = (email: string) => ({
     data: { status: false, passwordRequired: true, user: { email } },
     error: null,
+  })
+
+  it('retries the session for a new verification link after the workspace code failed', async () => {
+    signIn()
+    vi.mocked(loadWorkspace).mockRejectedValueOnce(new TypeError('Failed to fetch module'))
+    await render()
+    expect(container.textContent).toContain("Couldn't load your workspace")
+
+    auth.verifyEmail.mockResolvedValueOnce(passwordRequired('sam@example.com'))
+    auth.getSession.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await followHash('verify?token=private-proof')
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(container.textContent).not.toContain('ada@example.com')
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => button('Try again').click())
+    expect(container.textContent).toContain('This link is for sam@example.com')
+    expect(container.textContent).toContain('You’re signed in as ada@example.com')
+    expect(auth.verifyEmail).toHaveBeenCalledOnce()
+    expect(isUpdateBlocked()).toBe(true)
   })
 
   it('blocks updates through session retries until password verification succeeds', async () => {

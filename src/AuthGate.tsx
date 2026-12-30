@@ -126,7 +126,9 @@ type Phase =
   | 'switchFailed'
   | { company: keyof typeof COMPANY_GUIDANCE }
   | 'noProfile'
-  | 'loadFailed'
+  | 'sessionFailed'
+  | 'workspaceFailed'
+  | 'workspaceCodeFailed'
   | 'ready'
 
 type CompanyChoice = 'checkInvitation' | 'startSeparate' | 'createSeparate' | 'refresh'
@@ -404,9 +406,10 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
   const authReturnURL = connection?.returnURL ?? `${location.origin}/app`
   const [phase, setPhase] = useState<Phase>('loading')
   const handingOff = typeof phase === 'object' && 'openDesktop' in phase
+  const loadFailed =
+    phase === 'sessionFailed' || phase === 'workspaceFailed' || phase === 'workspaceCodeFailed'
   const [appearanceAccount, setAppearanceAccount] = useState<string | null>(null)
   const loadAttempt = useRef(0)
-  const reloadAfterCodeFailure = useRef(false)
   // the organization the form created and where it opens, until a load of
   // the workspace succeeds
   const opening = useRef<{
@@ -417,12 +420,6 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
   const signingOut = useRef(false)
   // a sign-out under way, which disables the screen's other controls
   const [signOutPending, setSignOutPending] = useState(false)
-  /* Which failure reached the loadFailed screen. The two are not the same
-     story: a snapshot that failed to load leaves the account untouched and is
-     worth saying so, while a session read that brought no answer about the
-     session cannot claim anything about the account, and nothing was fetched
-     at all. */
-  const [bootFailed, setBootFailed] = useState(false)
   /* Who the session belongs to, read from getSession. A ref, not state:
      load() consults it in the same tick the mount effect writes it, and a
      setState would still read the old value there. */
@@ -527,7 +524,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
       phase === 'accountChoice' ||
       phase === 'sessionChanged' ||
       phase === 'invitationFailed' ||
-      (phase === 'loadFailed' && !!(pending?.verificationToken || pending?.verifiedLinkToken)) ||
+      (loadFailed && !!(pending?.verificationToken || pending?.verifiedLinkToken)) ||
       (phase === 'signedOut' && !!(email || password || resetToken || connectionProof.current)) ||
       (phase === 'noProfile' && !!orgName),
   )
@@ -594,8 +591,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
      limit, so that the connection is not blamed for it. */
   function showUnreachable(answered: boolean) {
     showError(answered ? LOAD_FAULT_TEXT : UNANSWERED_TEXT, 'form')
-    setBootFailed(true)
-    setPhase('loadFailed')
+    setPhase('sessionFailed')
   }
 
   function sessionUnread(e: unknown) {
@@ -764,7 +760,6 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
     if (action) pendingChoice.current = action
     clearMessages()
     setAppearanceAccount(null)
-    setBootFailed(false)
     setPhase('loading')
     const attempt = loadAttempt.current
     const active = () => mounted.current && attempt === loadAttempt.current
@@ -847,7 +842,6 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
   }) {
     if (!mounted.current || signingOut.current) return
     const attempt = ++loadAttempt.current
-    reloadAfterCodeFailure.current = false
     setAppearanceAccount(null)
     setAcceptGuest(false)
     setPhase('loading')
@@ -855,6 +849,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
     // load that Try again starts.
     if (createdOrgId) opening.current = { orgId: createdOrgId, landing }
     const open = opening.current
+    let failure: 'workspaceFailed' | 'workspaceCodeFailed' = 'workspaceFailed'
     try {
       // Download the shell and addressed page while authentication and data
       // loading run. Consent-only visits do not need the planner UI.
@@ -875,7 +870,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
       ])
       if (attempt !== loadAttempt.current) return
       if (workspaceResult.status === 'rejected') {
-        reloadAfterCodeFailure.current = true
+        failure = 'workspaceCodeFailed'
         throw workspaceResult.reason
       }
       if (storeResult.status === 'rejected') throw storeResult.reason
@@ -1002,8 +997,8 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
       // the page's own next load cut off is no failure to report.
       if (!pageLeaving()) console.error('[qivo] workspace load failed:', e)
       setAppearanceAccount(null)
-      showError(reloadAfterCodeFailure.current ? UNANSWERED_TEXT : loadFailureText(e), 'form')
-      setPhase('loadFailed')
+      showError(failure === 'workspaceCodeFailed' ? UNANSWERED_TEXT : loadFailureText(e), 'form')
+      setPhase(failure)
     }
   }
 
@@ -1248,7 +1243,8 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
         setLink(next)
       } else if (location.hash === '#signup' || handingOff) {
         moveToForm(location.hash === '#signup' ? 'up' : 'in')
-        if (phase === 'inbox' || handingOff) setPhase('signedOut')
+        if (handingOff) recheckSession()
+        else if (phase === 'inbox') setPhase('signedOut')
       }
     }
     const onPop = () => {
@@ -1981,15 +1977,13 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
     )
   }
 
-  // the snapshot failed to load — say THAT, and offer a retry. Never the
-  // create-an-organization form: this login may well already have one.
-  if (phase === 'switchFailed' || phase === 'loadFailed') {
+  if (phase === 'switchFailed' || loadFailed) {
     return shell(
       <div>
         <div className="[font-size:var(--fs-md)] [font-weight:600] [margin-bottom:8px]">
           {phase === 'switchFailed'
             ? 'Couldn’t change your sign-in method'
-            : bootFailed
+            : phase === 'sessionFailed'
               ? "Couldn't reach Qivo"
               : "Couldn't load your workspace"}
         </div>
@@ -2014,7 +2008,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
           onClick={() => {
             // Browsers can retain a failed module import for this document.
             // A fresh document can request the repaired workspace code again.
-            if (reloadAfterCodeFailure.current) {
+            if (phase === 'workspaceCodeFailed') {
               if (!isUpdateBlocked()) reloadPage()
               return
             }
