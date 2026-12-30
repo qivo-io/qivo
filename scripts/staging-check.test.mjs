@@ -19,7 +19,7 @@ import { moveSubtreeHolderRule, TASK_FIELDS } from '../convex/model/issues'
 import { messages } from '../src/i18n/text'
 import { KEEP_OPEN } from '../src/lib/batchRunner'
 import { billingBytes, CALLS_COUNTING, STORAGE_COUNTING } from '../src/lib/billingDisplay'
-import { endText } from '../src/lib/deletedItems'
+import { endNotice } from '../src/lib/deletedItems'
 import { LABEL_COLORS } from '../src/lib/labelColors'
 import { creatorPhrase } from '../src/lib/projectCreators'
 import { syncSentence } from '../src/lib/teamSync'
@@ -1501,12 +1501,12 @@ describe('staging check REST contract', () => {
     // the end toast the store words, also with tasks that finish in the
     // background, and never one that counts a refusal
     const tasks = Array.from({ length: 26 }, (_, n) => ({ id: `t${n}`, org_id: 'o', kind: 'task' }))
-    const tally = { kind: 'restore', asked: tasks, following: [], unsent: [] }
+    const tally = { kind: 'restore', asked: tasks, following: 0, unsent: [] }
     for (const stepping of [0, 1, 3])
-      expect(endText({ ...tally, done: 26, stepping, refused: 0 }).text).toMatch(
+      expect(endNotice({ ...tally, done: 26, stepping, refused: 0 }).getText()).toMatch(
         DELETED_ITEMS_EXPECTED.toast,
       )
-    expect(endText({ ...tally, done: 25, stepping: 0, refused: 1 }).text).not.toMatch(
+    expect(endNotice({ ...tally, done: 25, stepping: 0, refused: 1 }).getText()).not.toMatch(
       DELETED_ITEMS_EXPECTED.toast,
     )
     // the step reads the visible toast, never the screen reader's copy

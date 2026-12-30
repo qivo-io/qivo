@@ -12462,7 +12462,7 @@ export const DELETED_ITEMS_EXPECTED = {
   tasks: 26,
   selected: '26 selected, 25 on other pages',
   /** the end toast, which adds how many tasks finish restoring in the
-   *  background (src/lib/deletedItems.ts endText) */
+   *  background (src/lib/deletedItems.ts endNotice) */
   toast:
     /^Restored 26 tasks\.( (1 of them finishes|\d+ of them finish) restoring in the background\.)?$/,
   keepOpen:
