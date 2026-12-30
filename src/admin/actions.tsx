@@ -11,6 +11,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
+import { useText } from '../i18n/text'
 import { banLogin, promoteOrgAdmin, recoveryLink, type SeatRow, unbanLogin } from './api'
 import type { BeginRecoveryLink } from './recoveryLink'
 import { StableLabel } from './ui'
@@ -38,6 +39,8 @@ export function UserActions({
   onChanged: () => void
   onError: (message: string) => void
 }) {
+  const t = useText('adminShell')
+  const banLabel = t(banned ? 'unban' : 'ban')
   const [busy, setBusy] = useState('')
   useUpdateBlocker(!!busy)
 
@@ -80,8 +83,8 @@ export function UserActions({
           }}
         >
           <StableLabel
-            labels={['Make org admin', '…']}
-            current={busy === 'promote' ? '…' : 'Make org admin'}
+            labels={[t('makeOrgAdmin'), '…']}
+            current={busy === 'promote' ? '…' : t('makeOrgAdmin')}
           />
         </Button>
       )}
@@ -92,7 +95,7 @@ export function UserActions({
           className="px-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
           disabled={busy !== '' && busy !== 'link'}
           aria-disabled={busy === 'link' || undefined}
-          title="One-time password reset link"
+          title={t('resetLinkTitle')}
           onClick={(event) => {
             if (busy) return
             const request = beginLink(event.currentTarget)
@@ -106,8 +109,8 @@ export function UserActions({
           }}
         >
           <StableLabel
-            labels={['Recovery link', '…']}
-            current={busy === 'link' ? '…' : 'Recovery link'}
+            labels={[t('recoveryLink'), '…']}
+            current={busy === 'link' ? '…' : t('recoveryLink')}
           />
         </Button>
       )}
@@ -118,7 +121,7 @@ export function UserActions({
           variant="default"
           className={banned ? 'px-2' : 'px-2 text-danger'}
           disabled={busy !== ''}
-          title={banned ? 'Lift the sign-in ban' : 'Block this account from signing in'}
+          title={t(banned ? 'liftBan' : 'blockSignIn')}
           onClick={() =>
             run('ban', async () => {
               await (banned ? unbanLogin : banLogin)({ email, ...row })
@@ -126,10 +129,7 @@ export function UserActions({
             })
           }
         >
-          <StableLabel
-            labels={[banned ? 'Unban' : 'Ban', '…']}
-            current={busy === 'ban' ? '…' : banned ? 'Unban' : 'Ban'}
-          />
+          <StableLabel labels={[banLabel, '…']} current={busy === 'ban' ? '…' : banLabel} />
         </Button>
       )}
     </span>

@@ -1,7 +1,10 @@
+import { messages } from '../i18n/text'
 import { unsentList } from './discardQuestion'
 import type { UnsentScope } from './leaveGuard'
 import { personalSettingsPage } from './personalSettings'
 import type { UiState } from './router'
+
+const t = messages('helpers')
 
 /* Which windows a move in the app closes. The task window (floating, or the
    Inbox with its pane) and the page under it each keep the leases of the
@@ -61,5 +64,5 @@ export function dropRefusedTask(scope: UnsentScope, key: string): string | null 
   const lost = scope.held()
   if (!lost.length) return null
   scope.discard()
-  return `${key} was not created, so its window closed and your unsent ${unsentList(lost)} went with it.`
+  return t('unsentLost', { key, fields: unsentList(lost) })
 }

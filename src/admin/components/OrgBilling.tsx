@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import {
   afterFree,
   BILLING_STATUS_LABELS,
@@ -36,6 +37,11 @@ import type { BillingPlan } from '../../../convex/lib/billingTypes'
 import { LIMITS } from '../../../convex/lib/limits'
 import { runAction, sendMutation } from '../convex'
 
+type Translate = ReturnType<typeof useText<'adminOps'>>
+type BillingMessage =
+  | { key: 'freeEnded'; name: string }
+  | { key: 'freeAssigned' | 'planAssigned' | 'granted' }
+
 type Summary = FunctionReturnType<typeof api.adminBilling.orgBilling>
 
 type Assignment = {
@@ -47,30 +53,29 @@ type Assignment = {
   replacesGrant: boolean
 }
 
-function freeAssignmentHint(summary: Summary, connected: boolean) {
-  if (summary.deletion) return 'This organization is scheduled for deletion.'
-  if (!summary.enabled) return 'Billing must be enabled before you can end Free.'
-  if (!connected) return 'Connect a paid plan to Polar in Billing plans before ending Free.'
+function freeAssignmentHint(summary: Summary, connected: boolean, t: Translate) {
+  if (summary.deletion) return t('deletionScheduled')
+  if (!summary.enabled) return t('enableBilling')
+  if (!connected) return t('connectPaid')
   if (summary.billable_users > LIMITS.billingSeats.max) return limitSentence(LIMITS.billingSeats)
-  if (!summary.can_assign_plan)
-    return grantHint(summary) ?? 'Check the Polar configuration before ending Free.'
-  return 'Assigning a paid plan ends Free and makes the organization read-only until it subscribes.'
+  if (!summary.can_assign_plan) return grantHint(summary, t) ?? t('checkPolar')
+  return t('endingFree')
 }
 
-function grantHint({ grant_block: block, plan }: Summary) {
-  if (!block) return plan ? null : 'Assign a plan before granting complimentary access.'
-  if (block.reason === 'preparing')
-    return 'Checkout is being prepared. Reopen this organization in a moment.'
+function grantHint({ grant_block: block, plan }: Summary, t: Translate) {
+  if (!block) return plan ? null : t('assignFirst')
+  if (block.reason === 'preparing') return t('preparing')
   const expiry = block.expires_at
-    ? `Checkout expiry: ${billingDate(block.expires_at)} at ${fmtTime(new Date(block.expires_at))} (local time).`
+    ? t('expiry', {
+        date: billingDate(block.expires_at),
+        time: fmtTime(new Date(block.expires_at)),
+      })
     : null
   if (block.reason === 'subscription') {
-    const reason = 'This organization has already subscribed through Polar.'
-    return expiry
-      ? `${reason} Complimentary access stays unavailable even after checkout expires. ${expiry}`
-      : reason
+    const reason = t('subscribed')
+    return expiry ? [reason, t('unavailableAfterExpiry'), expiry].join(' ') : reason
   }
-  return `${expiry ?? 'Checkout is pending.'} Qivo needs Polar to confirm that checkout ended without a subscription. Reopen this organization to check again. If the button stays disabled, review the checkout in Polar.`
+  return [expiry ?? t('checkoutPending'), t('confirmCheckout')].join(' ')
 }
 
 /* `seatsVersion` changes when the page reloads its people. The summary then
@@ -85,15 +90,17 @@ export function OrgBilling({
   orgId: string
   orgName: string
   seatsVersion?: number
-  onAssigned?: (name: string) => void
+  onAssigned?: (name: string, free: boolean) => void
 }) {
+  const t = useText('adminOps')
+  const locale = useCurrentLocale()
   const [summary, setSummary] = useState<Summary | null>(null)
   const [plans, setPlans] = useState<BillingPlan[]>([])
   const [planId, setPlanId] = useState('')
   const [assignment, setAssignment] = useState<Assignment | null>(null)
   const question = useClosingWords(!!assignment, assignment)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const [error, setError] = useState<{ cause: unknown } | null>(null)
+  const [message, setMessage] = useState<BillingMessage | null>(null)
   const [busy, setBusy] = useState(false)
   const activeWrite = useRef(false)
   useUpdateBlocker(busy || (!!summary && !!planId && planId !== summary.plan?.id))
@@ -128,7 +135,7 @@ export function OrgBilling({
     setPlanId(billing.plan?.id ?? '')
   }, [orgId])
   useEffect(() => {
-    void reload().catch((cause: unknown) => setError(billingError(cause)))
+    void reload().catch((cause: unknown) => setError({ cause }))
   }, [reload])
   const countedVersion = useRef(seatsVersion)
   useEffect(() => {
@@ -141,7 +148,7 @@ export function OrgBilling({
         if (active) setSummary(billing)
       })
       .catch((cause: unknown) => {
-        if (active) setError(billingError(cause))
+        if (active) setError({ cause })
       })
     return () => {
       active = false
@@ -153,13 +160,13 @@ export function OrgBilling({
     activeWrite.current = true
     const release = beginUpdateBlock()
     setBusy(true)
-    setError('')
-    setMessage('')
+    setError(null)
+    setMessage(null)
     try {
       await work()
       await reload()
     } catch (cause) {
-      setError(billingError(cause))
+      setError({ cause })
     } finally {
       activeWrite.current = false
       setBusy(false)
@@ -168,7 +175,7 @@ export function OrgBilling({
   }
 
   const canGrant = summary?.can_grant_complimentary
-  const hint = summary && !canGrant && grantHint(summary)
+  const hint = summary && !canGrant && grantHint(summary, t)
   const free = summary?.status === 'free'
   const assigningFree = planId === FREE_PLAN_ID
   const recovery = !!summary && afterFree(summary)
@@ -204,22 +211,22 @@ export function OrgBilling({
       } else {
         await sendMutation(api.adminBilling.assignPlan, args)
       }
-      onAssigned?.(plan.name)
+      onAssigned?.(plan.name, plan.id === FREE_PLAN_ID)
       setMessage(
         endFree
-          ? `Free ended. ${plan.name} assigned. No automatic charge.`
+          ? { key: 'freeEnded', name: plan.name }
           : plan.id === FREE_PLAN_ID
-            ? 'Free assigned.'
-            : 'Plan assigned. It will be preserved when this organization subscribes.',
+            ? { key: 'freeAssigned' }
+            : { key: 'planAssigned' },
       )
     })
   }
   return (
-    <SettingsSection title="Billing" className="mb-6" data-org-billing="">
+    <SettingsSection title={t('billing')} className="mb-6" data-org-billing="">
       {error && (
         <div className="mb-3">
           <p role="alert" className="text-sm text-danger">
-            {error}
+            {billingError(error.cause)}
           </p>
           <Button
             type="button"
@@ -227,117 +234,122 @@ export function OrgBilling({
             size="sm"
             disabled={busy}
             onClick={() => {
-              setError('')
-              void reload().catch((cause: unknown) => setError(billingError(cause)))
+              setError(null)
+              void reload().catch((cause: unknown) => setError({ cause }))
             }}
           >
-            Refresh billing
+            {t('refreshBilling')}
           </Button>
         </div>
       )}
       {message && (
         <p role="status" className="mb-3 text-sm text-text-2">
-          {message}
+          {message.key === 'freeEnded' ? t(message.key, { name: message.name }) : t(message.key)}
         </p>
       )}
       {!summary && !error && (
         <p role="status" className="text-sm text-text-2">
-          Loading billing…
+          {t('loadingBilling')}
         </p>
       )}
       {summary && (
         <>
-          <SettingsField label="Assigned plan" width={550}>
+          <SettingsField label={t('assignedPlan')} width={550}>
             <p ref={assignedPlan} tabIndex={-1} className="text-base font-semibold">
-              {summary.plan?.name ?? 'No plan assigned'}
-              {summary.plan && !summary.plan_assigned ? ' (default; not assigned yet)' : ''}
+              {!summary.plan
+                ? t('noPlan')
+                : free
+                  ? BILLING_STATUS_LABELS.free
+                  : !summary.plan_assigned
+                    ? t('unassignedDefault', { name: summary.plan.name })
+                    : summary.plan.name}
             </p>
-            {free && <FieldHint>{FREE_PLAN_TERMS}</FieldHint>}
+            {free && <FieldHint>{FREE_PLAN_TERMS()}</FieldHint>}
             {!free && summary.plan && (
               <FieldHint>
-                {billingUserPrice(summary.plan)}, {summary.plan.minimum_seats}-user minimum.
+                {t('assignedMinimum', {
+                  price: billingUserPrice(summary.plan),
+                  minimum: summary.plan.minimum_seats.toLocaleString(locale),
+                })}
               </FieldHint>
             )}
           </SettingsField>
-          <SettingsField label={free ? 'Access' : 'Subscription status'} width={550}>
+          <SettingsField label={free ? t('access') : t('subscriptionStatus')} width={550}>
             {!free && (
               <p className="text-base">
-                {summary.enabled ? BILLING_STATUS_LABELS[summary.status] : 'Billing not enabled'}
+                {summary.enabled ? BILLING_STATUS_LABELS[summary.status] : t('billingDisabled')}
               </p>
             )}
             <FieldHint>
-              {summary.writable ? 'Organization can edit.' : 'Organization is read-only.'}
-              {summary.cancel_at_period_end ? ' Cancels at period end.' : ''}
+              {summary.writable ? t('canEdit') : t('readOnly')}
+              {summary.cancel_at_period_end ? ` ${t('cancels')}` : ''}
             </FieldHint>
             {recovery && summary.deletion && (
               <FieldHint>
-                Deletion is scheduled for {deletionDeadline(summary.deletion.delete_after)}. Admins
-                can subscribe to keep the organization or export its data before then.
+                {t('scheduledDeletion', {
+                  deadline: deletionDeadline(summary.deletion.delete_after),
+                })}
               </FieldHint>
             )}
           </SettingsField>
-          <SettingsField label="Current count" width={550}>
+          <SettingsField label={t('currentCount')} width={550}>
             {free ? (
-              <p className="text-base">
-                {summary.active_users} active user{summary.active_users === 1 ? '' : 's'}
-              </p>
+              <p className="text-base">{t('activeUsers', { count: summary.active_users })}</p>
             ) : (
               <p className="text-base">
-                {summary.billable_users} billable users · {summary.next_seats} users on the next
-                invoice
+                {t('billableUsers', { count: summary.billable_users })} ·{' '}
+                {t('invoiceUsers', { count: summary.next_seats })}
               </p>
             )}
             {!free && summary.plan && (
               <FieldHint>
-                Monthly user charge at this count:{' '}
-                {billingMoney(summary.next_seat_amount_cents, summary.plan.currency)} before tax and
-                extra usage.
+                {t('monthlyCharge', {
+                  amount: billingMoney(summary.next_seat_amount_cents, summary.plan.currency),
+                })}
               </FieldHint>
             )}
           </SettingsField>
           {summary.current_period_end && (
-            <SettingsField label="Current period ends">
+            <SettingsField label={t('periodEnds')}>
               <p className="text-base">{billingDate(summary.current_period_end)}</p>
             </SettingsField>
           )}
           {summary.complimentary_until && (
-            <SettingsField label="Complimentary access ends">
+            <SettingsField label={t('complimentaryEnds')}>
               <p className="text-base">{billingDate(summary.complimentary_until)}</p>
             </SettingsField>
           )}
-          {summary.sync_pending && (
-            <p className="mb-4 text-sm text-text-2">Seat quantity synchronization is pending.</p>
-          )}
+          {summary.sync_pending && <p className="mb-4 text-sm text-text-2">{t('syncPending')}</p>}
           {summary.sync_error && (
             <p role="alert" className="mb-4 text-sm text-danger">
-              Latest payment synchronization error: {summary.sync_error}
+              {t('syncError', { error: summary.sync_error })}
             </p>
           )}
           <SettingsGroup
-            legend="Plan assignment"
+            legend={t('planAssignment')}
             description={
               free
-                ? freeAssignmentHint(summary, available.length > 0)
+                ? freeAssignmentHint(summary, available.length > 0, t)
                 : assigningFree
-                  ? FREE_PLAN_TERMS
-                  : 'Assign a plan before the organization starts checkout. Existing subscriptions keep their terms.'
+                  ? FREE_PLAN_TERMS()
+                  : t('assignDescription')
             }
           >
             <div className="flex flex-wrap items-center gap-2">
               <NativeSelect
-                aria-label="Organization billing plan"
+                aria-label={t('orgPlan')}
                 value={planId}
                 disabled={busy || !canAssign}
                 onChange={(event) => setPlanId(event.target.value)}
                 className="min-w-0 max-w-full flex-1 bg-surface-1"
               >
-                <option value="">Choose a plan</option>
+                <option value="">{t('choosePlan')}</option>
                 {available.map((plan) => (
                   <option key={plan.id} value={plan.id}>
                     {plan.name}
                   </option>
                 ))}
-                <option value={FREE_PLAN_ID}>Free</option>
+                <option value={FREE_PLAN_ID}>{BILLING_STATUS_LABELS.free}</option>
               </NativeSelect>
               <AlertDialog
                 open={!!assignment}
@@ -358,7 +370,7 @@ export function OrgBilling({
               >
                 <AlertDialogTrigger asChild>
                   <Button ref={assignButton} type="button" disabled={!canSubmit}>
-                    Assign plan
+                    {t('assignPlan')}
                   </Button>
                 </AlertDialogTrigger>
                 {question && (
@@ -370,37 +382,37 @@ export function OrgBilling({
                     <AlertDialogHeader>
                       <AlertDialogTitle>
                         {question.endFree
-                          ? `End Free for ${question.orgName}?`
+                          ? t('endFreeQuestion', { name: question.orgName })
                           : question.plan.id === FREE_PLAN_ID
-                            ? 'Assign Free?'
-                            : 'Assign this billing plan?'}
+                            ? t('assignFreeQuestion')
+                            : t('assignQuestion')}
                       </AlertDialogTitle>
                       <AlertDialogDescription>
                         {question.endFree
-                          ? `Assigning ${question.plan.name} makes the organization read-only for 30 days, starting now. Deletion is scheduled for the end of that period unless an admin subscribes. Admins can export its data before then. There is no automatic charge.`
+                          ? t('endFreeExplanation', { name: question.plan.name })
                           : question.plan.id === FREE_PLAN_ID
-                            ? FREE_PLAN_TERMS
-                            : 'This sets the terms used when the organization subscribes. Existing subscriptions keep their current terms.'}
+                            ? FREE_PLAN_TERMS()
+                            : t('assignExplanation')}
                         {question.plan.id === FREE_PLAN_ID && question.replacesGrant
-                          ? ' Free replaces the current grant of complimentary access.'
+                          ? ` ${t('replaceGrant')}`
                           : ''}
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     {stale && (
                       <p role="alert" className="text-sm text-danger">
-                        Billing details changed. Close this dialog and review the plan again.
+                        {t('billingChanged')}
                       </p>
                     )}
                     <AlertDialogFooter>
                       <AlertDialogCancel>
-                        {question.endFree ? 'Keep Free' : 'Cancel'}
+                        {question.endFree ? t('keepFree') : t('cancel')}
                       </AlertDialogCancel>
                       <AlertDialogAction
                         variant={question.endFree ? 'destructive' : 'default'}
                         disabled={!!stale}
                         onClick={assign}
                       >
-                        {question.endFree ? 'End Free' : 'Assign plan'}
+                        {question.endFree ? t('endFree') : t('assignPlan')}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -409,31 +421,26 @@ export function OrgBilling({
             </div>
           </SettingsGroup>
           {!free && !assigningFree && (
-            <SettingsGroup
-              legend="Complimentary access"
-              description="Grant six calendar months without a card. User charges and extra usage are waived during the grant. Admins receive automatic reminders and can subscribe themselves."
-            >
+            <SettingsGroup legend={t('complimentary')} description={t('grantDescription')}>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button
                     ref={grantButton}
                     type="button"
+                    className="h-auto min-h-control max-w-full whitespace-normal"
                     data-grant-complimentary
                     disabled={busy || !canGrant}
                   >
-                    {busy ? 'Saving…' : 'Grant six months of complimentary access'}
+                    {busy ? t('saving') : t('grantSixMonths')}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent size="sm" onCloseAutoFocus={giveFocusBack(grantButton)}>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Grant six months of complimentary access?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      User charges and extra usage are waived until the grant ends. The assigned
-                      plan remains unchanged.
-                    </AlertDialogDescription>
+                    <AlertDialogTitle>{t('grantQuestion')}</AlertDialogTitle>
+                    <AlertDialogDescription>{t('grantExplanation')}</AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogCancel>{t('cancel')}</AlertDialogCancel>
                     <AlertDialogAction
                       onClick={() =>
                         void write(async () => {
@@ -441,13 +448,11 @@ export function OrgBilling({
                             org_id: orgId,
                             months: 6,
                           })
-                          setMessage(
-                            'Six months of complimentary access granted. The assigned plan is unchanged.',
-                          )
+                          setMessage({ key: 'granted' })
                         })
                       }
                     >
-                      Grant access
+                      {t('grantAccess')}
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>

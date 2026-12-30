@@ -12,12 +12,14 @@
    shows the secret once. The browser mints the secret (P.createMcpToken),
    and nothing keeps it after the dialog closes. Access and expiry are fixed
    at creation; the server alone decides whether a token still works. */
+
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
+import { useText } from '@/i18n/text'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../../convex/lib/limits'
 import { CopyValue } from '../../components/CopyValue'
@@ -25,7 +27,7 @@ import { FilterSearch } from '../../components/FilterSearch'
 import { LimitedInput } from '../../components/LimitedField'
 import { Icon } from '../../components/qivo'
 import { SettingsGroup } from '../../components/settingsPage'
-import { PERSONAL_TOKEN_REVOKE } from '../../lib/apiAccess'
+import { ACCESS_LABEL } from '../../lib/apiAccess'
 import { TOKEN_LIST } from '../../lib/credentialLists'
 import { isoFromDate } from '../../lib/dates'
 import { limitSentence, overLimit } from '../../lib/fieldLimits'
@@ -49,11 +51,6 @@ import { useMcpDialog } from './useMcpDialog'
 /** One token as the list shows it (tokens.personalTokens). */
 type Token = PersonalTokenBatch['rows'][number]
 
-const ACCESS_LABEL: Record<McpTokenChoice['access'], string> = {
-  read: 'Read only',
-  write: 'Can make changes',
-}
-
 /* Column widths, shared by the headings and every row. The columns need
    about 560px, so in a narrower token list (a phone, or a tablet beside the
    settings menu) a container query in styles/mobile-settings.css hides the
@@ -62,8 +59,8 @@ const ACCESS_COL = 'w-[126px]'
 const EXPIRES_COL = 'w-[82px]'
 const USED_COL = 'w-[60px]'
 const ACTION_COL = 'w-[72px]'
-const HEADING = 'shrink-0 text-xs leading-none font-semibold text-text-2'
-const CELL = 'shrink-0 text-sm'
+const HEADING = 'wrap-anywhere shrink-0 text-xs leading-none font-semibold text-text-2'
+const CELL = 'wrap-anywhere shrink-0 text-sm'
 const noteClass = 'px-0.5 py-1 text-sm text-text-2'
 
 const tokenId = (t: Token) => t.id
@@ -77,6 +74,7 @@ const newTokenButton = () => document.querySelector<HTMLElement>('[data-mcp-new-
 /** The Personal access tokens group: the search, the token list with its
     end line, and New token. */
 export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
+  const t = useText('access')
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const key = JSON.stringify([search.settled])
@@ -187,8 +185,8 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
   }
   const deleteToken = async (id: string) => {
     trackFocus(id)
-    if (await P.deleteMcpToken(id)) window.showToast?.('MCP token deleted')
-    else window.showToast?.("That didn't go through", 'error')
+    if (await P.deleteMcpToken(id)) window.showToast?.(t('tokenDeleted'))
+    else window.showToast?.(t('actionFailed'), 'error')
     refresh()
   }
   // New token shows once the list has answered in this visit, and stays
@@ -203,18 +201,15 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
   const shows = list.rows.length > 0 || !['end', 'partial', 'held'].includes(end)
 
   return (
-    <SettingsGroup legend="Personal access tokens" data-mcp-tokens="">
-      <p className="mb-4 text-sm text-text-2">
-        Use a token when your client needs one or you want to configure access manually. Revoke it
-        here when you no longer need it.
-      </p>
+    <SettingsGroup legend={t('accessTokens')} data-mcp-tokens="">
+      <p className="mb-4 text-sm text-text-2">{t('tokenUsage')}</p>
       {showSearch && (
         <FilterSearch
           limited
           ref={searchBox}
-          aria-label="Search tokens"
+          aria-label={t('searchTokens')}
           data-mcp-tokens-search=""
-          placeholder="Search tokens"
+          placeholder={t('searchTokens')}
           value={text}
           onValue={setText}
           className="mb-3"
@@ -235,9 +230,9 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
               className="-mb-0.5 flex items-end gap-2 px-[9px]"
             >
               <div className="min-w-0 flex-1" />
-              <div className={cn(HEADING, ACCESS_COL)}>Access</div>
-              <div className={cn(HEADING, EXPIRES_COL)}>Expires</div>
-              <div className={cn(HEADING, USED_COL)}>Last used</div>
+              <div className={cn(HEADING, ACCESS_COL)}>{t('access')}</div>
+              <div className={cn(HEADING, EXPIRES_COL)}>{t('expires')}</div>
+              <div className={cn(HEADING, USED_COL)}>{t('lastUsed')}</div>
               <div className={cn('shrink-0', ACTION_COL)} />
             </div>
             {list.rows.map((t) => (
@@ -276,7 +271,7 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
           }}
         >
           <Icon name="plus" size={16} />
-          New token
+          {t('newToken')}
         </Button>
       )}
       {revoking && (
@@ -284,7 +279,7 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
           name={revoking.name}
           kind="mcp_tokens"
           prefix={revoking.prefix}
-          message={PERSONAL_TOKEN_REVOKE}
+          message={t('ownTokenStops')}
           revoke={() => P.revokeMcpToken(revoking.id)}
           onClose={(attempted) => {
             if (attempted) trackFocus(revoking.id)
@@ -329,6 +324,7 @@ function TokensEnd({
   onMore: () => void
   onRetry: () => void
 }) {
+  const t = useText('access')
   const busy = loading || refreshing
   const line = (text: string, status = false) => (
     <p data-mcp-tokens-note={end} role={status ? 'status' : undefined} className={noteClass}>
@@ -352,7 +348,7 @@ function TokensEnd({
     case 'too_long':
       return line(limitSentence(LIMITS.search))
     case 'loading':
-      return line('Loading…', true)
+      return line(t('loading'), true)
     case 'failed':
       return (
         <div
@@ -360,27 +356,21 @@ function TokensEnd({
           data-mcp-tokens-note={end}
           className="flex flex-wrap items-center gap-2 px-0.5 py-1 text-sm text-danger"
         >
-          {first ? "Couldn't load MCP tokens." : "Couldn't load more tokens."}
-          {button('Retry', onRetry)}
+          {first ? t('tokensFailed') : t('moreTokensFailed')}
+          {button(t('retry'), onRetry)}
         </div>
       )
     case 'full':
-      return line('Search to find more tokens.')
+      return line(t('findTokens'))
     case 'more':
       return (
         <div data-mcp-tokens-note={end} className="mt-1 flex flex-col items-start gap-1">
-          {stopped && (
-            <p className={noteClass}>
-              {none
-                ? 'Qivo checked part of the list and found no matches there. Load more continues.'
-                : 'Qivo checked part of the list. Load more continues.'}
-            </p>
-          )}
-          {button(loading ? 'Loading…' : 'Load more', onMore, true)}
+          {stopped && <p className={noteClass}>{none ? t('checkedNoMatch') : t('checkedPart')}</p>}
+          {button(loading ? t('loading') : t('loadMore'), onMore, true)}
         </div>
       )
     case 'none':
-      return line('No tokens match.')
+      return line(t('noTokensMatch'))
     case 'held':
     case 'partial':
     case 'end':
@@ -389,7 +379,7 @@ function TokensEnd({
 }
 
 function TokenRow({
-  token: t,
+  token,
   now,
   armed,
   onDelete,
@@ -401,52 +391,53 @@ function TokenRow({
   onDelete: () => void
   onRevoke: () => void
 }) {
-  const revoked = !!t.revokedAt || !!t.signInChanged
-  const expired = !revoked && isExpired(t.expiresAt, now)
+  const t = useText('access')
+  const revoked = !!token.revokedAt || !!token.signInChanged
+  const expired = !revoked && isExpired(token.expiresAt, now)
   const ended = revoked || expired
-  const expiry = expiryLabel(t.expiresAt, now)
-  const lastUsed = t.lastUsedAt ? P.fmtDate(new Date(t.lastUsedAt)) : null
+  const expiry = expiryLabel(token.expiresAt, now)
+  const lastUsed = token.lastUsedAt ? P.fmtDate(new Date(token.lastUsedAt)) : null
   const summary = [
-    { text: ACCESS_LABEL[t.access], soon: false },
-    ...(revoked ? [] : [{ text: expiryPhrase(t.expiresAt, now), soon: expiry.soon }]),
-    { text: lastUsed ? `last used ${lastUsed}` : 'never used', soon: false },
+    { text: ACCESS_LABEL[token.access], soon: false },
+    ...(revoked ? [] : [{ text: expiryPhrase(token.expiresAt, now), soon: expiry.soon }]),
+    { text: lastUsed ? t('usedOn', { date: lastUsed }) : t('neverUsed'), soon: false },
   ]
   const action = ended
     ? armed
-      ? 'Confirm token deletion'
-      : `Delete ${revoked ? 'revoked' : 'expired'} token`
-    : `Revoke ${t.name}`
+      ? t('confirmDelete')
+      : t(revoked ? 'deleteRevoked' : 'deleteExpired')
+    : t('revokeNamed', { name: token.name })
   return (
     <div
-      data-mcp-token={t.id}
+      data-mcp-token={token.id}
       className={cn(
         '[display:flex] [align-items:center] [gap:8px] [padding:8px] [border-radius:var(--r-md)] [border:1px_solid_var(--border)] [background:var(--surface-1)]',
-        ended && !t.signInChanged && 'opacity-60',
+        ended && !token.signInChanged && 'opacity-60',
       )}
     >
       <Icon name="command" size={16} color="var(--text-2)" />
       <div className="[flex:1] [min-width:0]">
         <div className="[font-size:var(--fs-base)] [font-weight:600] [overflow-wrap:anywhere]">
-          {t.name}
-          {t.signInChanged ? (
-            <span className="block text-xs font-normal text-danger">
-              Sign-in requirements changed. Create a new token.
-            </span>
+          {token.name}
+          {token.signInChanged ? (
+            <span className="block text-xs font-normal text-danger">{t('tokenSignIn')}</span>
           ) : ended ? (
             <span className="[margin-left:7px] [font-size:var(--fs-xs)] [font-weight:700] [color:var(--danger)]">
-              {revoked ? (t.revokedByAdmin ? 'revoked by an admin' : 'revoked') : 'expired'}
+              {t(revoked ? (token.revokedByAdmin ? 'revokedByAdmin' : 'revoked') : 'expired')}
             </span>
           ) : null}
         </div>
         <div className="[font-size:var(--fs-xs)] [color:var(--text-2)] !font-mono [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
-          {t.prefix}…, created {P.fmtDate(new Date(t.createdAt))}
+          {t('createdDate', { prefix: token.prefix, date: P.fmtDate(new Date(token.createdAt)) })}
         </div>
         {/* the phone's stand-in for the columns; each fact wraps whole */}
         <div data-mcp-token-summary="" className="text-xs text-text-2">
           {summary.map((part, i) => (
             <Fragment key={part.text}>
               {i > 0 && ', '}
-              <span className={cn('whitespace-nowrap', part.soon && 'text-warning')}>
+              <span
+                className={cn('inline-block max-w-full wrap-anywhere', part.soon && 'text-warning')}
+              >
                 {part.text}
               </span>
             </Fragment>
@@ -454,8 +445,8 @@ function TokenRow({
         </div>
       </div>
       <div data-mcp-token-cell="access" className={cn(CELL, ACCESS_COL)}>
-        <span className="sr-only">Access </span>
-        {ACCESS_LABEL[t.access]}
+        <span className="sr-only">{t('access')} </span>
+        {ACCESS_LABEL[token.access]}
       </div>
       <div
         data-mcp-token-cell="expires"
@@ -463,26 +454,30 @@ function TokenRow({
       >
         {!revoked && (
           <>
-            <span className="sr-only">Expires </span>
+            <span className="sr-only">{t('expires')} </span>
             {expiry.text}
           </>
         )}
       </div>
       <div data-mcp-token-cell="used" className={cn(CELL, USED_COL, 'text-text-2')}>
-        <span className="sr-only">Last used </span>
-        {lastUsed ?? 'Never'}
+        <span className="sr-only">{t('lastUsed')} </span>
+        {lastUsed ?? t('never')}
       </div>
       <div className={cn('flex shrink-0 justify-end', ACTION_COL)}>
         <Button
           type="button"
           variant="ghost"
           size={ended ? 'icon-sm' : 'default'}
-          className={cn(armed && 'text-danger')}
+          className={cn(
+            !ended &&
+              'h-auto min-h-control max-w-full [&:not(:lang(en))]:px-1 whitespace-normal wrap-anywhere',
+            armed && 'text-danger',
+          )}
           aria-label={action}
           title={ended ? action : undefined}
           onClick={ended ? onDelete : onRevoke}
         >
-          {ended ? <Icon name="trash" size={16} /> : 'Revoke'}
+          {ended ? <Icon name="trash" size={16} /> : t('revoke')}
         </Button>
       </div>
     </div>
@@ -504,6 +499,7 @@ function NewTokenDialog({
   onCreated: () => void
   onClose: () => void
 }) {
+  const t = useText('access')
   const id = useId()
   const [name, setName] = useState('')
   const [allowChanges, setAllowChanges] = useState(true)
@@ -531,7 +527,7 @@ function NewTokenDialog({
     const res = await P.createMcpToken(name.trim(), choice)
     setBusy(false)
     if (!res) {
-      window.showToast?.("Couldn't create the MCP token", 'error')
+      window.showToast?.(t('createFailed'), 'error')
       return
     }
     setCreated({ name: name.trim(), secret: res.secret, choice })
@@ -555,7 +551,7 @@ function NewTokenDialog({
     return (
       <ModalShell
         icon="command"
-        title="Token created"
+        title={t('tokenCreated')}
         onClose={close}
         width={520}
         keepOnOutsideClick
@@ -563,7 +559,7 @@ function NewTokenDialog({
           <>
             <div className="min-w-0 flex-1" />
             <Button type="button" variant="primary" className="font-semibold" onClick={close}>
-              Done
+              {t('done')}
             </Button>
           </>
         }
@@ -574,9 +570,9 @@ function NewTokenDialog({
             {ACCESS_LABEL[created.choice.access]},{' '}
             {expiryPhrase(created.choice.expiresAt ?? null, now)}
           </div>
-          <div className="text-sm text-text-2">Copy the token now. It cannot be shown again.</div>
+          <div className="text-sm text-text-2">{t('copyTokenNow')}</div>
           <div className="mt-1">
-            <CopyValue value={created.secret} label="Copy token" data-fresh-token="" />
+            <CopyValue value={created.secret} label={t('copyToken')} data-fresh-token="" />
           </div>
           <SetupInstructions mcpUrl={mcpUrl} secret={created.secret} />
         </div>
@@ -587,23 +583,23 @@ function NewTokenDialog({
   return (
     <ModalShell
       icon="command"
-      title="New token"
+      title={t('newToken')}
       onClose={close}
       busy={busy}
-      unsent={[!!name.trim() && 'token name']}
+      unsent={[!!name.trim() && t('draftToken')]}
       onSubmit={() => void create()}
       canSubmit={canCreate}
-      submitLabel={busy ? 'Creating…' : 'Create token'}
+      submitLabel={busy ? t('creating') : t('createToken')}
       width={520}
     >
       <div data-new-mcp-token="form">
-        <MField label="Name">
+        <MField label={t('name')}>
           <LimitedInput
             limit={LIMITS.tokenName}
-            aria-label="Name"
+            aria-label={t('name')}
             data-autofocus=""
             value={name}
-            placeholder="e.g. Claude on my laptop"
+            placeholder={t('exampleToken')}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
               // The Enter that confirms an IME candidate must not create the
@@ -614,7 +610,7 @@ function NewTokenDialog({
             className="h-control w-full bg-surface-1 font-sans text-base"
           />
         </MField>
-        <MField label="Access" role="group" aria-label="Access">
+        <MField label={t('access')} role="group" aria-label={t('access')}>
           <ul className="mb-3 list-disc pl-5 text-sm text-text-2">
             <li>{connectionScopeLabel('qivo:read')}</li>
           </ul>
@@ -626,12 +622,12 @@ function NewTokenDialog({
               onCheckedChange={(checked) => setAllowChanges(checked === true)}
             />
             <div>
-              <Label htmlFor={`${id}-changes`}>Allow changes</Label>
+              <Label htmlFor={`${id}-changes`}>{t('allowChanges')}</Label>
               <p className="mt-1 text-sm text-text-2">{connectionScopeLabel('qivo:write')}</p>
             </div>
           </div>
         </MField>
-        <MField label="Expires" role="radiogroup" aria-label="Expires">
+        <MField label={t('expires')} role="radiogroup" aria-label={t('expires')}>
           <div className="flex flex-col gap-2">
             <Label className="flex min-h-8 items-center gap-2 text-sm">
               <Input
@@ -642,7 +638,7 @@ function NewTokenDialog({
                 data-new-mcp-token-expires="never"
                 onChange={() => setExpires('never')}
               />
-              Never
+              {t('neverExpires')}
             </Label>
             <div className="flex items-center gap-2">
               <Label className="flex min-h-8 items-center gap-2 text-sm">
@@ -654,11 +650,11 @@ function NewTokenDialog({
                   data-new-mcp-token-expires="on"
                   onChange={() => setExpires('on')}
                 />
-                On
+                {t('onDate')}
               </Label>
               <Input
                 type="date"
-                aria-label="Expires on"
+                aria-label={t('expiresOn')}
                 min={isoFromDate(now)}
                 value={day}
                 data-new-mcp-token-day=""
@@ -671,9 +667,7 @@ function NewTokenDialog({
             </div>
           </div>
         </MField>
-        <p className="text-sm text-text-2">
-          You cannot change access or expiry after you create the token.
-        </p>
+        <p className="text-sm text-text-2">{t('fixedToken')}</p>
       </div>
     </ModalShell>
   )
@@ -683,22 +677,22 @@ const SETUP_CLIENTS = [
   {
     id: 'claude',
     name: 'Claude Code',
-    copyLabel: 'Copy Claude Code setup command',
+    copyLabel: 'copyClaude' as const,
     format: (mcpUrl: string, secret: string) =>
       `claude mcp add --transport http qivo "${mcpUrl}" --header "Authorization: Bearer ${secret}"`,
   },
   {
     id: 'codex',
     name: 'Codex',
-    copyLabel: 'Copy Codex setup command',
-    hint: 'Set the QIVO_TOKEN environment variable to your token before starting Codex.',
+    copyLabel: 'copyCodex' as const,
+    hint: 'codexHint' as const,
     format: (mcpUrl: string) =>
       `codex mcp add qivo --url ${mcpUrl} --bearer-token-env-var QIVO_TOKEN`,
   },
   {
     id: 'json',
-    name: 'Other MCP clients (JSON)',
-    copyLabel: 'Copy JSON configuration',
+    name: null,
+    copyLabel: 'copyJson' as const,
     format: (mcpUrl: string, secret: string) => {
       const qivo = { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${secret}` } }
       return JSON.stringify({ mcpServers: { qivo } }, null, 2)
@@ -707,13 +701,14 @@ const SETUP_CLIENTS = [
 ]
 
 function SetupInstructions({ mcpUrl, secret }: { mcpUrl: string; secret: string }) {
+  const t = useText('access')
   const id = useId()
   const [client, setClient] = useState(SETUP_CLIENTS[0])
   return (
     <div className="mt-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Label htmlFor={id} className="font-normal text-text-2">
-          Setup instructions
+          {t('setup')}
         </Label>
         <NativeSelect
           id={id}
@@ -724,21 +719,21 @@ function SetupInstructions({ mcpUrl, secret }: { mcpUrl: string; secret: string 
         >
           {SETUP_CLIENTS.map((option) => (
             <option key={option.id} value={option.id}>
-              {option.name}
+              {option.name ?? t('otherClients')}
             </option>
           ))}
         </NativeSelect>
       </div>
       {client.hint && (
         <p id={`${id}-hint`} className="mt-2 text-sm text-text-2">
-          {client.hint}
+          {t(client.hint)}
         </p>
       )}
       <div className="mt-1">
         <CopyValue
           key={client.id}
           value={client.format(mcpUrl, secret)}
-          label={client.copyLabel}
+          label={t(client.copyLabel)}
           data-fresh-token-command=""
         />
       </div>

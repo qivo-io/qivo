@@ -11,6 +11,9 @@
 
 import type { FunctionReturnType } from 'convex/server'
 import type { api } from '../../convex/_generated/api'
+import { currentLocale, messages } from '../i18n/text'
+
+const t = messages('inbox')
 
 /** One answer of inbox.page. */
 export type InboxPageAnswer = FunctionReturnType<typeof api.inbox.page>
@@ -20,9 +23,15 @@ export type InboxPageRow = InboxPageAnswer['rows'][number]
 export type InboxKind = InboxPageRow['kinds'][number]
 
 export const KIND_LABELS: Record<InboxKind, string> = {
-  mention: 'Mentions',
-  comment: 'Comment',
-  change: 'Changes',
+  get mention() {
+    return t('mention')
+  },
+  get comment() {
+    return t('comment')
+  },
+  get change() {
+    return t('change')
+  },
 }
 
 export type InboxFilters = {
@@ -68,10 +77,9 @@ export function inboxBatch(
   return { rows: answer.rows, next: answer.next, stopped: answer.stopped }
 }
 
-/** "A", "A and B", "A, B and C". */
-function andList(parts: readonly string[]): string {
-  if (parts.length < 2) return parts[0] ?? ''
-  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+export function inboxList(parts: readonly string[]): string {
+  const language = currentLocale()
+  return new Intl.ListFormat(language === 'en' ? 'en-GB' : language).format(parts)
 }
 
 /** The note for the seats whose messages the page leaves out while they
@@ -81,7 +89,7 @@ export function notReadyLine(
   nameOf: (org: string) => string,
 ): string | null {
   if (answer === null || answer.not_ready.length === 0) return null
-  return `Messages in ${andList(answer.not_ready.map(nameOf))} are still being prepared and are not listed yet.`
+  return t('preparing', { orgs: inboxList(answer.not_ready.map(nameOf)) })
 }
 
 /** What an answer with no rows says, and whether Retry shows beside it
@@ -100,19 +108,16 @@ type InboxWords = {
   stuck: string
 }
 
-/** The note for a group a check of the person's access left out. */
-export const UNCHECKED_LINE = 'Some messages could not be checked and are not listed.'
-
 /** What an answer with no rows says in place of the page (`held`), its
     notes as one line, with Retry, which reads the page again. */
 export function heldLine(
   answer: Pick<InboxPageAnswer, 'not_ready' | 'unchecked'> | null,
   nameOf: (org: string) => string,
 ): InboxHeldLine {
-  const lines = [notReadyLine(answer, nameOf), answer?.unchecked ? UNCHECKED_LINE : null].filter(
+  const lines = [notReadyLine(answer, nameOf), answer?.unchecked ? t('unchecked') : null].filter(
     (line): line is string => line !== null,
   )
-  return { line: lines.join(' ') || "Couldn't load your messages.", retry: true }
+  return { line: lines.join(' ') || t('loadFailed'), retry: true }
 }
 
 /**
@@ -138,27 +143,27 @@ export function inboxWords(
   },
 ): InboxWords {
   const checked = answer?.checked_to ?? null
-  const further = 'Next looks further.'
-  const blind = `Qivo looked through part of your Inbox. ${further}`
-  const span =
-    checked === null ? '' : `${o.order === 'newest' ? 'back to' : 'up to'} ${o.timeOf(checked)}`
+  const back = o.order === 'newest'
+  const time = checked === null ? null : o.timeOf(checked)
   return {
-    loading: 'Loading messages…',
-    failed: "Couldn't load your messages.",
-    none: 'No messages match the filters.',
+    loading: t('loadingMessages'),
+    failed: t('loadFailed'),
+    none: t('noMatches'),
     empty: o.empty,
-    nomore: 'No more messages.',
+    nomore: t('noMoreMessages'),
     stopped:
-      checked === null
-        ? blind
-        : `Qivo ${o.search ? 'searched' : 'looked through'} your messages ${span}. ${further}`,
+      time === null
+        ? t('partial')
+        : o.search
+          ? t(back ? 'searchedBack' : 'searchedUp', { time })
+          : t(back ? 'checkedBack' : 'checkedUp', { time }),
     stoppedEmpty:
-      checked === null
-        ? blind
+      time === null
+        ? t('partial')
         : o.filtered
-          ? `No matches yet in your messages ${span}. ${further}`
-          : `Qivo looked through your messages ${span} and has nothing to list there. ${further}`,
-    stuck: "Qivo couldn't look further through your Inbox.",
+          ? t(back ? 'noMatchBack' : 'noMatchUp', { time })
+          : t(back ? 'nothingBack' : 'nothingUp', { time }),
+    stuck: t('stuck'),
   }
 }
 
@@ -167,8 +172,8 @@ export function inboxWords(
     Show snoozed is off and snoozed groups may exist (`snoozed`), which
     the page cannot list then, so it never calls the Inbox empty. */
 export function emptyLine(o: { snoozed: boolean; hint: string | null }): string {
-  if (o.snoozed) return 'No messages to show. Snoozed ones show with Show snoozed.'
-  return o.hint ? `No messages yet. ${o.hint}` : 'No messages yet.'
+  if (o.snoozed) return t('emptySnoozed')
+  return o.hint ? t('emptyHint', { hint: o.hint }) : t('empty')
 }
 
 /** Whether an answer of the first page read with Show snoozed on, while

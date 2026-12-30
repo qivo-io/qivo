@@ -6,6 +6,7 @@
 import { api } from '../../../convex/_generated/api'
 import type { NavChildRow } from '../../../convex/model/projectNavReads'
 import type { SettingsListAnswer } from '../../../convex/model/projectSettingsLists'
+import { uncheckedAccess } from '../../components/pickerWords'
 import { sentence } from '../../lib/fieldLimits'
 import { type BatchAt, usePagedList } from '../../lib/pagedList'
 import { duplicateNameTags } from '../../store/viewModels'
@@ -30,6 +31,8 @@ export function heldSentence(
   words: { notReady: string; unavailable: string },
 ): string {
   if (answer?.state !== 'unavailable') return words.notReady
+  if (answer.reason === 'access_unchecked' && answer.message)
+    return sentence(uncheckedAccess(answer.message))
   return answer.message ? sentence(answer.message) : words.unavailable
 }
 

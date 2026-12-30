@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { api } from '../../convex/_generated/api'
 import { LIST_BATCH } from '../../convex/lib/limits'
 import type { NavChildRow, NavChildren } from '../../convex/model/projectNavReads'
+import { useCurrentLocale, useText } from '../i18n/text'
 import { SYNC_LIMIT } from '../lib/boardGroups'
 import { menuTrigger } from '../lib/focusWhenGone'
 import { inboxBadge } from '../lib/inboxBadge'
@@ -89,20 +90,22 @@ export function MobileHeader({
   syncOpen: boolean
   actions: Actions
 }) {
+  const t = useText('workspace')
+  const common = useText('common')
   const info = scope ? P.scopeInfo(scope) : null
   // Team sync is always about the home organization; a project scope's
   // facts come from the project cache, which App names the scope with
   const project = syncOpen || !scope ? undefined : P.project(scope)
   const organization = P.orgs.find((org) => org.id === project?.org)?.name || P.org.name
   const title = inboxOpen
-    ? 'Inbox'
+    ? t('inbox')
     : projectsOpen
-      ? 'Projects'
+      ? t('projects')
       : syncOpen
-        ? 'Team sync'
+        ? t('teamSync')
         : info?.mine
-          ? 'My tasks'
-          : info?.name || 'Projects'
+          ? t('myTasks')
+          : info?.name || t('projects')
   const oneSub = useOneSubProject(info)
   return (
     <header className="mobile-workspace-header">
@@ -114,7 +117,8 @@ export function MobileHeader({
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Search tasks and projects"
+          data-mobile-search
+          aria-label={t('searchTasks')}
           onClick={actions.openPalette}
         >
           <Icon name="search" size={20} />
@@ -123,7 +127,7 @@ export function MobileHeader({
           variant="ghost"
           size="icon"
           data-mobile-settings
-          aria-label="Open settings"
+          aria-label={common('settings.open')}
           onClick={() => actions.openSettings('menu')}
         >
           <Avatar id={P.CURRENT_USER} size={28} />
@@ -138,9 +142,9 @@ export function MobileHeader({
               value={view}
               onChange={actions.setView}
               options={[
-                { value: 'overview', label: 'Overview', icon: 'chart' },
-                { value: 'kanban', label: 'Tasks', icon: 'board' },
-                { value: 'roadmap', label: 'Roadmap', icon: 'timeline' },
+                { value: 'overview', label: t('overview'), icon: 'chart' },
+                { value: 'kanban', label: t('tasks'), icon: 'board' },
+                { value: 'roadmap', label: t('roadmap'), icon: 'timeline' },
               ]}
             />
           </div>
@@ -154,10 +158,10 @@ export function MobileHeader({
                     <Button
                       variant="ghost"
                       onClick={toggle}
-                      aria-label="Project actions"
+                      aria-label={t('projectActions')}
                       data-mobile-project-actions
                     >
-                      <Icon name="more" size={16} /> Project
+                      <Icon name="more" size={16} /> {t('project')}
                     </Button>
                   )}
                 >
@@ -169,7 +173,7 @@ export function MobileHeader({
                           actions.openSettings(`project:${project.id}`)
                         }}
                       >
-                        <Icon name="cog" size={16} /> Project settings
+                        <Icon name="cog" size={16} /> {t('projectSettings')}
                       </MenuItem>
                       <MenuItem
                         onClick={() => {
@@ -177,7 +181,7 @@ export function MobileHeader({
                           actions.openArchivedTasks(project.id)
                         }}
                       >
-                        <Icon name="inbox" size={16} /> Archived tasks
+                        <Icon name="inbox" size={16} /> {t('archivedTasks')}
                       </MenuItem>
                       {project.type === 'meta' && P.canManageOwnProjectAccess(project.id) && (
                         <MenuItem
@@ -187,7 +191,7 @@ export function MobileHeader({
                             actions.newProject({ parent: project.id }, () => trigger)
                           }}
                         >
-                          <Icon name="plus" size={16} /> New sub-project…
+                          <Icon name="plus" size={16} /> {t('newSubproject')}
                         </MenuItem>
                       )}
                       {project.parent && (
@@ -205,7 +209,7 @@ export function MobileHeader({
                 </Popover>
               ) : (
                 <span className="text-xs text-text-2">
-                  {info.mine ? 'Assigned to you' : 'Across your projects'}
+                  {info.mine ? t('assignedToYou') : t('acrossProjects')}
                 </span>
               )}
               {oneSub !== null && P.canWrite(oneSub) && (
@@ -213,7 +217,7 @@ export function MobileHeader({
                   data-mobile-new-task={oneSub}
                   onClick={() => actions.newIssue({ project: oneSub })}
                 >
-                  <Icon name="plus" size={16} /> New task
+                  <Icon name="plus" size={16} /> {t('newTask')}
                 </Button>
               )}
             </div>
@@ -244,14 +248,15 @@ export function MobileNavigation({
 }) {
   // the unread summary answers on the Inbox's channel
   usePlannerVersion('inbox')
+  const t = useText('workspace')
   const inbox = inboxBadge(P.inboxSummary)
   const mine = !inboxOpen && !projectsOpen && !syncOpen && P.isMineScope(scope)
   const projects = !inboxOpen && !syncOpen && !mine
   return (
-    <nav className="mobile-bottom-navigation" aria-label="Main navigation">
+    <nav className="mobile-bottom-navigation" aria-label={t('mainNavigation')}>
       {[
         {
-          label: 'Inbox',
+          label: t('inbox'),
           icon: 'mail',
           active: inboxOpen,
           action: actions.openInbox,
@@ -259,7 +264,7 @@ export function MobileNavigation({
           hook: 'data-inbox-nav',
         },
         {
-          label: 'My tasks',
+          label: t('myTasks'),
           icon: 'user',
           active: mine,
           action: actions.openMine,
@@ -267,7 +272,7 @@ export function MobileNavigation({
           hook: 'data-mine-nav',
         },
         {
-          label: 'Projects',
+          label: t('projects'),
           icon: 'layers',
           active: projects,
           action: actions.openProjects,
@@ -277,7 +282,7 @@ export function MobileNavigation({
         ...(P.homeOrg
           ? [
               {
-                label: 'Sync',
+                label: t('sync'),
                 icon: 'people',
                 active: syncOpen,
                 action: actions.openSync,
@@ -288,9 +293,9 @@ export function MobileNavigation({
           : []),
       ].map((item) => (
         <Button
-          key={item.label}
+          key={item.hook}
           variant="ghost"
-          className="menu-control mobile-nav-item"
+          className="menu-control mobile-nav-item min-w-0 px-1"
           data-on={item.active ? '' : undefined}
           aria-current={item.active ? 'page' : undefined}
           onClick={item.action}
@@ -310,7 +315,9 @@ export function MobileNavigation({
               </span>
             )}
           </span>
-          <span>{item.label}</span>
+          <span className="max-w-full leading-tight wrap-anywhere whitespace-normal">
+            {item.label}
+          </span>
         </Button>
       ))}
     </nav>
@@ -327,10 +334,9 @@ const ROW_MIN_PX = 64
 const SECTION_HEAD_PX = 44 + 24
 const rowEstimate = () => ROW_ESTIMATE_PX
 const taskKey = (task: IssueVM) => `${task.org}:${task.uuid}`
-const pendingRows = (n: number) => `Loading ${n} more ${n === 1 ? 'task' : 'tasks'}`
 
 /** One task of the phone's task list. It renders again only when its task
-    object or the store's context changes (P.contextVersion, which covers
+    object, the language or the store's context changes (P.contextVersion, which covers
     today's date and the names it reads), and mounts no tooltip roots until
     a mouse points at it or keyboard focus reaches it, so touch phones never
     mount them. */
@@ -342,6 +348,7 @@ const MobileTaskRow = memo(function MobileTaskRow({
   context: StoreVersion
   onOpen: (id: string) => void
 }) {
+  const t = useText('workspace')
   const root = useRef<HTMLButtonElement>(null)
   const controls = useLiveControls(root)
   const sub = P.project(task.project)
@@ -373,11 +380,10 @@ const MobileTaskRow = memo(function MobileTaskRow({
           <span className="mobile-task-meta">
             <PriorityIcon priority={task.priority} size={13} />
             <span>{P.PRIORITIES[task.priority]?.name}</span>
-            {P.isGroup(task) && <span>Parent task</span>}
+            {P.isGroup(task) && <span>{t('parentTask')}</span>}
             {task.due && (
               <span className={overdue ? 'text-danger' : ''}>
-                {overdue ? 'Overdue, ' : 'Due '}
-                {P.fmtISO(task.due)}
+                {t(overdue ? 'overdue' : 'due', { date: P.fmtISO(task.due) })}
               </span>
             )}
           </span>
@@ -420,6 +426,8 @@ function MobileTaskBoard({
   onRevealConsumed,
   view,
 }: MobileTaskListProps & { view: BoardView }) {
+  const t = useText('workspace')
+  const locale = useCurrentLocale()
   const [status, setStatus] = useState('all')
   const [filterOpen, setFilterOpen] = useState(false)
   const closeFilters = useMobileBackLayer(filterOpen, () => setFilterOpen(false))
@@ -483,14 +491,14 @@ function MobileTaskBoard({
   const emptyHint = noProjects
     ? noProjectsHint()
     : activeFilters || selectedStatus !== 'all'
-      ? 'Try another status or adjust your filters.'
+      ? t('changeFilters')
       : info.mine
-        ? 'Tasks assigned to you will appear here.'
+        ? t('assignedHint')
         : !selection.some((id) => P.canWrite(id))
           ? null
           : selection.length > 1
-            ? 'Open a sub-project to add tasks.'
-            : 'Create a task to get started.'
+            ? t('subprojectHint')
+            : t('createTaskHint')
   // Focus stays on a task's row when a change moves it to another section.
   const listRef = useRef<HTMLDivElement>(null)
   const followFocus = useFollowTaskFocus(listRef)
@@ -564,10 +572,10 @@ function MobileTaskBoard({
         <NativeSelect
           value={selectedStatus}
           onChange={(event) => setStatus(event.target.value)}
-          aria-label="Task status"
+          aria-label={t('taskStatus')}
           className="min-w-0 flex-1"
         >
-          <option value="all">All statuses</option>
+          <option value="all">{t('allStatuses')}</option>
           {statuses.map((item) => (
             <option key={item.id} value={item.id}>
               {item.name}
@@ -581,8 +589,10 @@ function MobileTaskBoard({
           data-on={activeFilters ? '' : undefined}
         >
           <Icon name="filter" size={16} />
-          <MenuLabel reserve="Filters, 4">
-            {activeFilters > 0 ? `Filters, ${activeFilters}` : 'Filters'}
+          <MenuLabel reserve={t('activeFilters', { number: (4).toLocaleString(locale) })}>
+            {activeFilters > 0
+              ? t('activeFilters', { number: activeFilters.toLocaleString(locale) })
+              : t('filters')}
           </MenuLabel>
         </Button>
       </div>
@@ -601,9 +611,9 @@ function MobileTaskBoard({
         >
           <div className="flex items-center gap-2">
             <Button variant="ghost" onClick={closeFilters}>
-              <Icon name="chevronLeft" size={16} /> Back
+              <Icon name="chevronLeft" size={16} /> {t('back')}
             </Button>
-            <DialogTitle>Task filters</DialogTitle>
+            <DialogTitle>{t('taskFilters')}</DialogTitle>
           </div>
           <div className="mobile-filter-controls">
             <ViewFilters
@@ -615,9 +625,9 @@ function MobileTaskBoard({
             />
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={actions.clearFilters}>Clear filters</Button>
+            <Button onClick={actions.clearFilters}>{t('clearFilters')}</Button>
             <Button variant="primary" onClick={closeFilters}>
-              Show tasks
+              {t('showTasks')}
             </Button>
           </div>
         </DialogContent>
@@ -630,7 +640,7 @@ function MobileTaskBoard({
             <StatusDot status={group.id} /> {group.name}
             <span className="text-xs text-text-2">
               {/* a count waits for the Board's answer */}
-              {view.counted ? group.tasks.length : '…'}
+              {view.counted ? group.tasks.length.toLocaleString(locale) : '…'}
             </span>
           </h2>
           {/* the phone's Board cell for one status, as taskFocus reads it */}
@@ -644,7 +654,7 @@ function MobileTaskBoard({
               gap={0}
               initial={initialOf(group.id)}
               scheduler={scheduler}
-              label={pendingRows}
+              label={(count) => t('pendingRows', { count })}
             />
           </div>
         </section>
@@ -658,12 +668,12 @@ function MobileTaskBoard({
       {empty && (
         <div className="mobile-task-empty" data-empty-state>
           <Icon name="board" size={24} />
-          <h2 data-empty-state-title>{waiting ? 'Loading tasks…' : 'No tasks here'}</h2>
+          <h2 data-empty-state-title>{waiting ? t('loadingTasks') : t('noTasks')}</h2>
           {/* the frame says only that it loads: no task is arriving */}
           {!waiting && emptyHint && <p>{emptyHint}</p>}
           {noProjects && P.canCreateProject() && (
             <Button onClick={() => actions.newProject({ kind: 'program' })}>
-              <Icon name="plus" size={16} /> New project
+              <Icon name="plus" size={16} /> {t('newProject')}
             </Button>
           )}
           {!noProjects && (activeFilters > 0 || selectedStatus !== 'all') && (
@@ -675,7 +685,7 @@ function MobileTaskBoard({
                 setStatus('all')
               }}
             >
-              Show all tasks
+              {t('showAllTasks')}
             </Button>
           )}
         </div>

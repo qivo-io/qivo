@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import {
   BILLING_STATUS_LABELS,
   billingDate,
+  billingError,
   billingMoney,
   billingUserPrice,
   deletionDeadline,
@@ -26,33 +27,36 @@ import { restoreFocus } from '@/lib/focusVisibility'
 import { useFocusWhenGone } from '@/lib/focusWhenGone'
 import type { BillingDetails } from '../../convex/lib/billingTypes'
 import { LIMITS } from '../../convex/lib/limits'
+import { useCurrentLocale, useText } from '../i18n/text'
 import { type AccountListKind, BillingAccountNames } from './BillingAccountNames'
+
+export type CancellationResult = string | { cause: unknown } | null
 
 /** The sentence under the status: what the organization can do now and
  * what happens next. */
-function statusExplanation(billing: BillingDetails): string {
-  if (billing.deletion)
-    return `Your organization is read-only. Deletion is scheduled for ${deletionDeadline(billing.deletion.delete_after)}. ${
-      billing.deletion.reason === 'requested'
-        ? 'An organization admin can stop the deletion in Organization settings.'
-        : 'Subscribe before then to keep it.'
-    }`
-  if (!billing.enabled)
-    return 'Billing is not enabled. You can continue using your organization and adding users.'
-  if (billing.status === 'complimentary')
-    return 'Your organization has complimentary access without a payment card.'
+function statusExplanation(
+  billing: BillingDetails,
+  t: ReturnType<typeof useText<'billing'>>,
+): string {
+  if (billing.deletion) {
+    const scheduled = t('readOnlyDeletion', {
+      deadline: deletionDeadline(billing.deletion.delete_after),
+    })
+    const action =
+      billing.deletion.reason === 'requested' ? t('stopDeletion') : t('subscribeToKeep')
+    return [scheduled, action].join(' ')
+  }
+  if (!billing.enabled) return t('billingOff')
+  if (billing.status === 'complimentary') return t('complimentary')
   if (billing.cancel_at_period_end && billing.writable)
-    return `Your subscription is cancelled and ends on ${billingDate(billing.current_period_end)}. To keep the subscription, choose Uncancel in Manage billing before then. After it ends, the organization becomes read-only and Qivo schedules deletion for 30 days later. Subscribe again to stop deletion.`
+    return t('cancelledPeriod', { date: billingDate(billing.current_period_end) })
   // Between the period end and Polar's confirmation that the subscription ended
-  if (billing.cancel_at_period_end && billing.status !== 'past_due')
-    return 'Your cancelled subscription has ended. The organization is read-only. Once Polar confirms the cancellation, Qivo schedules deletion for 30 days later. Subscribe again to stop deletion.'
-  if (billing.status === 'past_due')
-    return 'Update your payment method in the customer portal. Polar retries failed payments automatically.'
+  if (billing.cancel_at_period_end && billing.status !== 'past_due') return t('endedPeriod')
+  if (billing.status === 'past_due') return t('pastDue')
   if (!billing.writable && billing.checkout_due_at)
-    return `Your organization is read-only until you subscribe. Without a subscription, it is deleted on ${billingDate(billing.checkout_due_at)}.`
-  if (!billing.writable)
-    return 'Your organization is read-only until you subscribe or restore payment. Your existing work remains available.'
-  return 'Your subscription renews automatically with your current number of billable users.'
+    return t('readOnlyUntil', { date: billingDate(billing.checkout_due_at) })
+  if (!billing.writable) return t('readOnly')
+  return t('renews')
 }
 
 /** The organization's subscription, allowances and payment actions, from
@@ -80,9 +84,11 @@ export function BillingOverview({
   refreshing?: boolean
   onCheckout: () => void
   onManage: () => void
-  onCancel: () => Promise<string | null>
+  onCancel: () => Promise<CancellationResult>
   onExport: () => void
 }) {
+  const t = useText('billing')
+  const locale = useCurrentLocale()
   const plan = billing.plan
   // where focus goes once Cancel subscription has closed without its button
   const portal = useRef<HTMLButtonElement>(null)
@@ -91,7 +97,7 @@ export function BillingOverview({
   if (billing.status === 'free')
     return (
       <SettingsSection
-        title="Plan"
+        title={t('plan')}
         data-billing-subscription=""
         aria-busy={refreshing || undefined}
       >
@@ -104,42 +110,37 @@ export function BillingOverview({
         >
           {BILLING_STATUS_LABELS[billing.status]}
         </p>
-        <FieldHint>{FREE_PLAN_TERMS}</FieldHint>
-        {billing.deletion && <FieldHint>{statusExplanation(billing)}</FieldHint>}
+        <FieldHint>{FREE_PLAN_TERMS()}</FieldHint>
+        {billing.deletion && <FieldHint>{statusExplanation(billing, t)}</FieldHint>}
       </SettingsSection>
     )
   return (
     <>
       <SettingsSection
-        title="Subscription"
+        title={t('subscription')}
         data-billing-subscription=""
         aria-busy={refreshing || undefined}
       >
-        <SettingsField label="Plan" width={550}>
+        <SettingsField label={t('plan')} width={550}>
           <p data-billing-plan className="text-base font-semibold">
-            {plan?.name ?? 'No plan assigned'}
+            {plan?.name ?? t('noPlan')}
           </p>
           {plan && (
             <FieldHint>
-              {billingUserPrice(plan)}, with a {plan.minimum_seats}-user minimum.{' '}
-              {billing.plan_assigned
-                ? 'Your organization keeps these plan terms when new customer pricing changes.'
-                : 'The available plan will be assigned when your subscription is set up.'}
+              {t('minimumSeats', { price: billingUserPrice(plan), count: plan.minimum_seats })}{' '}
+              {billing.plan_assigned ? t('planAssigned') : t('futurePlan')}
             </FieldHint>
           )}
         </SettingsField>
-        <SettingsField label="Status" width={550} hint={statusExplanation(billing)}>
+        <SettingsField label={t('status')} width={550} hint={statusExplanation(billing, t)}>
           <p ref={status} tabIndex={-1} data-billing-status className="text-base">
-            {billing.enabled ? BILLING_STATUS_LABELS[billing.status] : 'Billing not enabled'}
+            {billing.enabled ? BILLING_STATUS_LABELS[billing.status] : t('notEnabled')}
           </p>
         </SettingsField>
         {billing.complimentary_until && billing.status === 'complimentary' && (
-          <SettingsField label="Complimentary access ends" width={550}>
+          <SettingsField label={t('complimentaryEnds')} width={550}>
             <p className="text-base">{billingDate(billing.complimentary_until)}</p>
-            <FieldHint>
-              No card is required during complimentary access. Subscribe when it ends to continue
-              editing. Usage during complimentary access will not be charged later.
-            </FieldHint>
+            <FieldHint>{t('complimentaryTerms')}</FieldHint>
           </SettingsField>
         )}
         {/* An ended subscription renews nothing, and a pending deletion shows its own date. */}
@@ -147,32 +148,35 @@ export function BillingOverview({
           !billing.deletion &&
           (billing.status !== 'canceled' || billing.cancel_at_period_end) && (
             <SettingsField
-              label={billing.cancel_at_period_end ? 'Subscription ends' : 'Next renewal'}
+              label={billing.cancel_at_period_end ? t('subscriptionEnds') : t('nextRenewal')}
               width={550}
             >
               <p className="text-base">{billingDate(billing.current_period_end)}</p>
             </SettingsField>
           )}
         {plan && (
-          <SettingsGroup legend="Shared usage allowances">
+          <SettingsGroup legend={t('sharedAllowances')}>
             <p className="text-sm text-text-2">
-              {plan.storage_gb_per_seat} GB of storage and{' '}
-              {plan.api_calls_per_seat.toLocaleString()} API calls per billed user, pooled across
-              your organization, with at least {plan.minimum_storage_gb} GB of storage.
+              {t('allowances', {
+                storage: plan.storage_gb_per_seat.toLocaleString(locale),
+                count: plan.api_calls_per_seat,
+                minimum: plan.minimum_storage_gb.toLocaleString(locale),
+              })}
             </p>
             <FieldHint>
-              Extra storage costs {billingMoney(plan.storage_block_price_cents, plan.currency)} per
-              started GB. Extra API calls cost{' '}
-              {billingMoney(plan.api_block_price_cents, plan.currency)} per started{' '}
-              {plan.api_block_size.toLocaleString()} calls.
+              {t('extraCosts', {
+                storagePrice: billingMoney(plan.storage_block_price_cents, plan.currency),
+                apiPrice: billingMoney(plan.api_block_price_cents, plan.currency),
+                count: plan.api_block_size,
+              })}
             </FieldHint>
           </SettingsGroup>
         )}
-        <SettingsGroup legend="Payment and invoices">
+        <SettingsGroup legend={t('paymentInvoices')}>
           <div className="flex flex-wrap items-center gap-2">
             {billing.checkout_available && (
               <Button type="button" data-billing-checkout disabled={busy} onClick={onCheckout}>
-                {busy ? 'Opening…' : 'Subscribe'}
+                {busy ? t('opening') : t('subscribe')}
               </Button>
             )}
             {billing.portal_available && (
@@ -183,7 +187,7 @@ export function BillingOverview({
                 disabled={busy}
                 onClick={onManage}
               >
-                {busy ? 'Opening…' : 'Manage billing'}
+                {busy ? t('opening') : t('manageBilling')}
               </Button>
             )}
             {/* mounted also once cancelling is no longer available, so a
@@ -200,51 +204,42 @@ export function BillingOverview({
           </div>
           <FieldHint>
             {billing.status === 'complimentary'
-              ? `Subscribe from ${billingDate(billing.complimentary_until)}. Your organization admins will receive reminders before complimentary access ends.`
+              ? t('subscribeFrom', { date: billingDate(billing.complimentary_until) })
               : !billing.configured
-                ? 'Payment setup is not available yet.'
-                : 'Pay by card through Polar. Manage payment details and invoices in the customer portal. Applicable taxes are shown at checkout.'}
+                ? t('paymentUnavailable')
+                : t('paymentDetails')}
           </FieldHint>
         </SettingsGroup>
       </SettingsSection>
-      <SettingsSection
-        title="Users"
-        description="Active people and organization agents count, including Viewers and pending invitations. Guests with an active home membership are exempt. Personal agents share their owner’s seat."
-        data-billing-users=""
-      >
-        <SettingsField label="Current billable users" width={550}>
+      <SettingsSection title={t('users')} description={t('usersDescription')} data-billing-users="">
+        <SettingsField label={t('billableUsers')} width={550}>
           <p data-seat-count className="text-base font-semibold">
-            {billing.billable_users} active user{billing.billable_users === 1 ? '' : 's'}
+            {t('activeCount', { count: billing.billable_users })}
           </p>
         </SettingsField>
-        <SettingsField label="Inactive users" width={550}>
+        <SettingsField label={t('inactiveUsers')} width={550}>
           <p data-billing-inactive-count className="text-base font-semibold">
-            {billing.inactive_users} inactive user{billing.inactive_users === 1 ? '' : 's'}
+            {t('inactiveCount', { count: billing.inactive_users })}
           </p>
         </SettingsField>
         {billing.invited_users_with_own_billing > 0 && (
-          <SettingsField label="Invited users with their own billing" width={550}>
+          <SettingsField label={t('ownBilling')} width={550}>
             <p data-billing-own-count className="text-base">
-              {billing.invited_users_with_own_billing}
+              {billing.invited_users_with_own_billing.toLocaleString(locale)}
             </p>
           </SettingsField>
         )}
         {plan && (
-          <SettingsField
-            label="Monthly user charge at this count"
-            width={550}
-            hint="The current active count at renewal sets the next month’s charge. Adding or deactivating users during the month does not create prorated charges or credits. Taxes and extra usage are separate."
-          >
+          <SettingsField label={t('monthlyCharge')} width={550} hint={t('chargeHint')}>
             <p data-billing-estimate className="text-base">
-              {billingMoney(billing.next_seat_amount_cents, plan.currency)} for {billing.next_seats}{' '}
-              users
-              {billing.next_seats > billing.billable_users ? ' (plan minimum)' : ''}
+              {t(billing.next_seats > billing.billable_users ? 'minimumCharge' : 'charge', {
+                price: billingMoney(billing.next_seat_amount_cents, plan.currency),
+                count: billing.next_seats,
+              })}
             </p>
           </SettingsField>
         )}
-        {billing.sync_pending && (
-          <FieldHint>Your next renewal quantity is being updated.</FieldHint>
-        )}
+        {billing.sync_pending && <FieldHint>{t('syncPending')}</FieldHint>}
         {/* past the online billing ceiling a retry cannot succeed, so the
             registry's sentence says what to do instead */}
         {billing.sync_error === LIMITS.billingSeats.refusal ||
@@ -255,19 +250,18 @@ export function BillingOverview({
         ) : (
           billing.sync_error && (
             <p role="status" className="mt-2 text-sm text-text-2">
-              Your next renewal quantity has not been confirmed yet. The update will be retried
-              automatically.
+              {t('syncError')}
             </p>
           )
         )}
-        <SettingsGroup legend="Billable accounts">
+        <SettingsGroup legend={t('billableAccounts')}>
           <NameList kind="billable" orgId={orgId} refresh={refresh}>
-            Who counts toward your bill
+            {t('whoCounts')}
           </NameList>
         </SettingsGroup>
-        <SettingsGroup legend="Non-billable accounts">
+        <SettingsGroup legend={t('nonBillableAccounts')}>
           <NameList kind="non_billable" orgId={orgId} refresh={refresh}>
-            Who does not count toward your bill
+            {t('whoDoesNotCount')}
           </NameList>
         </SettingsGroup>
       </SettingsSection>
@@ -319,12 +313,13 @@ function CancelSubscription({
   endsAt: string | null
   lastExportAt: string | null
   busy: boolean
-  onCancel: () => Promise<string | null>
+  onCancel: () => Promise<CancellationResult>
   onExport: () => void
   focusAfter: () => HTMLElement | null
 }) {
+  const t = useText('billing')
   const [open, setOpen] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<CancellationResult>(null)
   // from the press until a refusal, or the next opening after the
   // cancellation, so the busy words never wait on the page's busy
   const [cancelling, setCancelling] = useState(false)
@@ -346,19 +341,20 @@ function CancelSubscription({
         if (busy) return
         setOpen(next)
         if (next) setCancelling(false)
-        else setError('')
+        else setError(null)
       }}
     >
       {/* the trigger takes focus back once the dialog has closed */}
       {available && (
         <AlertDialogTrigger asChild>
           <Button ref={opener} type="button" variant="outline" data-billing-cancel disabled={busy}>
-            Cancel subscription
+            {t('cancelSubscription')}
           </Button>
         </AlertDialogTrigger>
       )}
       <AlertDialogContent
         ref={question}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto [overflow-wrap:anywhere]"
         onCloseAutoFocus={(event) => {
           if (opener.current?.isConnected) return
           event.preventDefault()
@@ -366,28 +362,27 @@ function CancelSubscription({
         }}
       >
         <AlertDialogHeader>
-          <AlertDialogTitle>Cancel subscription?</AlertDialogTitle>
+          <AlertDialogTitle>{t('cancelQuestion')}</AlertDialogTitle>
           <AlertDialogDescription>
             {/* oxlint-disable-next-line react/purity -- whether the paid period is still ahead when the dialog opens */}
             {endsAt && Date.parse(endsAt) > Date.now()
-              ? `The subscription stays active until ${billingDate(endsAt)} and does not renew.`
-              : 'The subscription stays active until the paid period ends and does not renew.'}{' '}
-            Nothing is refunded. The organization then becomes read-only and Qivo schedules deletion
-            for 30 days later. Admins can export its data during that time.{' '}
+              ? t('activeUntil', { date: billingDate(endsAt) })
+              : t('activeUntilEnd')}{' '}
+            {t('cancellationTerms')}{' '}
             {lastExportAt
-              ? `The last saved export was confirmed on ${billingDate(lastExportAt)}.`
-              : 'No saved export has been confirmed yet.'}
+              ? t('lastExport', { date: billingDate(lastExportAt) })
+              : t('noExportConfirmed')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {shown.error && (
           <p role="alert" className="text-sm text-danger">
-            {shown.error}
+            {typeof shown.error === 'string' ? shown.error : billingError(shown.error.cause)}
           </p>
         )}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={shown.busy}>Keep subscription</AlertDialogCancel>
+        <AlertDialogFooter className="sm:flex-wrap">
+          <AlertDialogCancel disabled={shown.busy}>{t('keepSubscription')}</AlertDialogCancel>
           <Button type="button" variant="outline" disabled={shown.busy} onClick={onExport}>
-            Export data first
+            {t('exportFirst')}
           </Button>
           <AlertDialogAction
             variant="destructive"
@@ -395,7 +390,7 @@ function CancelSubscription({
             disabled={shown.busy}
             onClick={(event) => {
               event.preventDefault()
-              setError('')
+              setError(null)
               setCancelling(true)
               void onCancel().then((refusal) => {
                 if (refusal === null) return setOpen(false)
@@ -404,7 +399,7 @@ function CancelSubscription({
               })
             }}
           >
-            {shown.busy ? 'Cancelling…' : 'Cancel subscription'}
+            {shown.busy ? t('cancelling') : t('cancelSubscription')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

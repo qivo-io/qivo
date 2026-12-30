@@ -252,6 +252,7 @@ export type ProviderReturn =
 export async function redeemProviderReturn(
   authClient: AuthClient,
   params: URLSearchParams,
+  onAuthenticated?: (accountId: string) => void,
 ): Promise<ProviderReturn> {
   const ott = params.get('ott')
   const carried = params.get(SIGN_IN_PARAM)
@@ -283,5 +284,6 @@ export async function redeemProviderReturn(
     }),
   ).catch(() => null)
   authClient.updateSession()
+  if (session.userId) onAuthenticated?.(session.userId)
   return 'signedIn'
 }

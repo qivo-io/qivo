@@ -118,7 +118,9 @@ describe('console changes', () => {
     expect(() => unchanged()).not.toThrow()
     socket(false)
     socket(true)
-    expect(() => unchanged()).toThrow(gate.DROPPED_TEXT)
+    expect(() => unchanged()).toThrow(
+      'The connection dropped while Qivo checked this, so nothing was changed. Try again.',
+    )
     socket(false)
     sync.syncStatus.interact()
     expect(() => gate.beginChange()).toThrow(RETRY)
@@ -170,7 +172,9 @@ describe('console changes', () => {
     client.action.mockRejectedValue(new Error('Connection lost while action was in flight'))
     await expect(
       gate.runAction(api.adminAuth.banUser, { email: 'a@example.test' }),
-    ).rejects.toThrow(gate.LOST_TEXT)
+    ).rejects.toThrow(
+      'The connection dropped before Qivo heard back, so this may or may not have happened. Check before you try again.',
+    )
     client.action.mockRejectedValue(new Error('This person is already banned.'))
     await expect(
       gate.runAction(api.adminAuth.banUser, { email: 'a@example.test' }),

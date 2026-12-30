@@ -10,7 +10,7 @@ import {
   usageHints,
 } from './billingDisplay'
 
-it('keeps US dollar prices in US format and other prices in the browser’s locale', () => {
+it('formats all prices in English when the browser uses German and Qivo uses English', () => {
   const NumberFormat = Intl.NumberFormat
   const format = vi.spyOn(Intl, 'NumberFormat')
   onTestFinished(() => format.mockRestore())
@@ -22,7 +22,17 @@ it('keeps US dollar prices in US format and other prices in the browser’s loca
     return new NumberFormat(locales ?? 'de-DE', options)
   })
   expect(billingMoney(123_450, 'USD')).toBe('$1,234.50')
-  expect(billingMoney(100, 'eur')).toBe('1,00\u00a0€')
+  expect(billingMoney(100, 'eur')).toBe('€1.00')
+})
+
+it('formats a UTC billing day in English even when the browser uses German', () => {
+  const dateString = Date.prototype.toLocaleDateString
+  const format = vi.spyOn(Date.prototype, 'toLocaleDateString')
+  onTestFinished(() => format.mockRestore())
+  format.mockImplementation(function (this: Date, locales, options) {
+    return dateString.call(this, locales ?? 'de-DE', options)
+  })
+  expect(billingDate('2026-10-01T23:30:00-03:00', 'UTC')).toBe('Oct 2, 2026')
 })
 
 it('keeps fractions of a cent in estimated storage rates', () => {

@@ -103,7 +103,7 @@ describe('roundsOf', () => {
 
   it('pins the shared numbers and the keep-open sentence', () => {
     expect(LANES_AT_ONCE).toBe(2)
-    expect(KEEP_OPEN).toBe(
+    expect(KEEP_OPEN()).toBe(
       'Keep Qivo open until it finishes. Closing or reloading Qivo stops it, and the steps already done stay done.',
     )
   })

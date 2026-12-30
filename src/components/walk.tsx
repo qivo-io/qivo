@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { DropdownChevron } from '@/components/ui/select'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { useFieldUnsaved } from '@/lib/leaveGuard'
 import { remainingPatchFromInput, remainingValue } from '@/lib/remaining'
@@ -37,6 +38,8 @@ export function WalkRail({
   inBar: boolean
   className?: string
 }) {
+  const t = useText('ui')
+  const locale = useCurrentLocale()
   const limit = inBar ? BAR_PORTRAITS : people.length
   const visible = people.slice(0, limit)
   const more = people.slice(limit)
@@ -89,8 +92,8 @@ export function WalkRail({
         variant="unstyled"
         data-sync-jump="team"
         onClick={() => onPick('team')}
-        title="Team"
-        aria-label="Team opening"
+        title={t('team')}
+        aria-label={t('teamOpening')}
         aria-current={current === 'team' ? 'true' : undefined}
         className="mr-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-sm border-none bg-transparent p-0 aria-[current=true]:shadow-[0_0_0_2px_var(--primary)]"
       >
@@ -105,7 +108,7 @@ export function WalkRail({
           {...hook('jump', u.id)}
           onClick={() => onPick(u.id)}
           title={u.name}
-          aria-label={`Open ${u.name}'s page`}
+          aria-label={t('openPersonPage', { name: u.name })}
           aria-current={
             u.id === current || (!inBar && current === 'agents' && u.isAgent) ? 'true' : undefined
           }
@@ -120,7 +123,7 @@ export function WalkRail({
       ))}
       {more.length > 0 && (
         <Popover
-          label="More participants"
+          label={t('moreParticipants')}
           width={260}
           collisionPadding={12}
           button={() => (
@@ -128,10 +131,10 @@ export function WalkRail({
               type="button"
               variant="quiet"
               data-sync-more
-              aria-label={`${more.length} more participant${more.length === 1 ? '' : 's'}`}
+              aria-label={t('additionalParticipants', { count: more.length })}
               className="menu-control ml-2 gap-1.5 border-none px-1.5 text-base tabular-nums has-[>svg]:px-1.5"
             >
-              <MenuLabel reserve="+999">{`+${more.length}`}</MenuLabel>
+              <MenuLabel reserve="+999">{`+${more.length.toLocaleString(locale)}`}</MenuLabel>
               <DropdownChevron />
             </Button>
           )}
@@ -189,6 +192,7 @@ export function RemainingInput({
   readOnly?: boolean
   className?: string
 }) {
+  const t = useText('ui')
   // takes the ELEMENT, not its value: the parse verdict (validity.badInput)
   // only exists on the element, and without it unparseable text arrives as ""
   // and reads as a deliberate clear
@@ -215,7 +219,7 @@ export function RemainingInput({
   return (
     <Input
       {...hook('input')}
-      aria-label={`Remaining hours for ${it.title}`}
+      aria-label={t('remainingHoursFor', { task: it.title })}
       type="number"
       min={LIMITS.remainingHours.min}
       max={LIMITS.remainingHours.max}
@@ -251,6 +255,7 @@ export function ReviewTick({
   on: boolean
   onToggle: () => void
 }) {
+  const t = useText('ui')
   return (
     <Button
       type="button"
@@ -258,11 +263,11 @@ export function ReviewTick({
       size="icon"
       {...hook('tick', it.id)}
       {...hook('reviewed', on ? '1' : '0')}
-      aria-label={`${on ? 'Unmark' : 'Mark'} ${it.title} as reviewed`}
+      aria-label={t(on ? 'unmarkTaskReviewed' : 'markTaskReviewed', { task: it.title })}
       aria-pressed={on}
       onClick={onToggle}
       className="w-control-sm h-control-sm [flex-shrink:0]"
-      title={on ? 'Unmark reviewed' : 'Mark reviewed'}
+      title={on ? t('unmarkReviewed') : t('markReviewed')}
     >
       <Icon
         name="check"
@@ -292,12 +297,12 @@ export function WalkNavigation({
   onPrev: () => void
   onNext: () => void
 }) {
+  const t = useText('ui')
+  const locale = useCurrentLocale()
+  const reviewedOf = (done: number, count: number) =>
+    t('tasksReviewed', { reviewed: done.toLocaleString(locale), count })
   const progress =
-    total === null
-      ? '…'
-      : total === 0
-        ? '0 tasks reviewed'
-        : `${reviewed} of ${total} task${total === 1 ? '' : 's'} reviewed`
+    total === null ? '…' : total === 0 ? t('noTasksReviewed') : reviewedOf(reviewed, total)
   return (
     <>
       {inBar && <span aria-hidden="true" className="workspace-bar-divider" />}
@@ -305,7 +310,7 @@ export function WalkNavigation({
         {...hook('progress')}
         className={cn('text-sm text-text-1 tabular-nums', inBar && 'px-2')}
       >
-        {inBar ? <MenuLabel reserve="1000 of 1000 tasks reviewed">{progress}</MenuLabel> : progress}
+        {inBar ? <MenuLabel reserve={reviewedOf(1000, 1000)}>{progress}</MenuLabel> : progress}
       </span>
       {!inBar && <div className="[flex:1]" />}
       <Button
@@ -317,7 +322,7 @@ export function WalkNavigation({
         className={atStart ? 'cursor-default opacity-40' : undefined}
       >
         <Icon name="chevronLeft" size={16} />
-        Previous
+        {t('previous')}
       </Button>
       <Button
         type="button"
@@ -327,7 +332,7 @@ export function WalkNavigation({
         className="font-semibold"
       >
         {last && <Icon name="check" size={16} />}
-        <MenuLabel reserve="Done">{last ? 'Done' : 'Next'}</MenuLabel>
+        <MenuLabel reserve={t('finishWalk')}>{last ? t('finishWalk') : t('next')}</MenuLabel>
         {!last && <Icon name="chevronRight" size={16} />}
       </Button>
     </>

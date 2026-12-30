@@ -779,9 +779,18 @@ const statusWrites = (page, slot, count, skip = 0) =>
     { slot, count, skip, next: STATUS_WRITES },
   )
 
-/** The view switch's `name` button, for a timed phase to click. */
+// Baseline revisions before localization have only the English name.
+const segment = (page, scope, value, name) => {
+  const group = page.locator(scope)
+  return group
+    .locator(`[role="radio"][data-seg-value="${value}"]`)
+    .or(group.locator(':not([data-seg-value])').and(page.getByRole('radio', { name, exact: true })))
+}
+
 const viewButton = (page, name) =>
-  handle(page.locator('[data-view-switch]').getByRole('radio', { name, exact: true }))
+  handle(
+    segment(page, '[data-view-switch]', name === 'Board' ? 'kanban' : name.toLowerCase(), name),
+  )
 
 /** Waits inside a timed phase until the element that `selector` matches
     `nth` (from 0) shows, with the page's own querySelector on each frame,
@@ -1001,16 +1010,16 @@ async function runSample(origin, tasks, metrics, query = '', searchRows = Math.m
   // the startup without task windows, as the app boots
   metrics.startup.push(await page.evaluate(() => performance.now()))
   const searchButton = await handle(page.locator('[data-sidebar-search]'))
+  const searchField =
+    '[role="dialog"] input:is([data-palette-search], [aria-label="Search tasks and projects"])'
   phase('searchOpen')
   metrics.searchOpen.push(
     await timed(async () => {
       await searchButton.click()
-      await shows(page, '[role="dialog"] input[aria-label="Search tasks and projects"]')
+      await shows(page, searchField)
     }),
   )
-  const search = await handle(
-    page.getByRole('dialog').getByRole('combobox', { name: 'Search tasks and projects' }),
-  )
+  const search = await handle(page.locator(searchField).and(page.getByRole('combobox')))
   // A build whose Search asks the server (search:page) waits 250 ms after
   // the last key and one round trip to the stand-in, so the phase includes
   // both; an older build filtered the loaded tasks in the browser at once.
@@ -1386,7 +1395,7 @@ async function runSample(origin, tasks, metrics, query = '', searchRows = Math.m
   // back.
   // the Board's own filter row: a Roadmap kept hidden holds another field
   const filter = await handle(
-    page.locator('[data-filter-row]').getByPlaceholder('Filter tasks…', { exact: true }),
+    page.locator('[data-filter-row] input:is([data-filter-tasks], [placeholder="Filter tasks…"])'),
   )
   phase('boardFilter')
   metrics.boardFilter.push(
@@ -1557,10 +1566,7 @@ async function runVariedSample(origin, tasks, metrics, query = '') {
   // The phone's Roadmap: its task schedule until the first row shows, then
   // until every row is in.
   await page.setViewportSize({ width: 390, height: 844 })
-  await page
-    .locator('[data-view-switch]')
-    .getByRole('radio', { name: 'Roadmap', exact: true })
-    .click({ timeout: timeout * 10 })
+  await (await viewButton(page, 'Roadmap')).click({ timeout: timeout * 10 })
   // the phone Roadmap shows its schedule button once its answer for the
   // selection arrived (a build from before it read the server, once every
   // task is held), so the timed phase starts after that
@@ -1808,7 +1814,7 @@ async function runThreadSample(origin, figure, kind, metrics) {
   await page.locator('[data-task-close]').waitFor()
   await page.waitForFunction(() => window.PLANNER.commentsLoaded)
   if (all) {
-    await page.getByRole('radio', { name: 'All', exact: true }).click()
+    await segment(page, '.task-activity-head', 'all', 'All').click()
     await page.waitForFunction(() => window.PLANNER.historyLoaded)
   }
   // the phone's window, on its Activity tab
@@ -1925,7 +1931,7 @@ async function runThreadReturnSample(origin, arrivals, metrics) {
   await page.locator('[data-roadmap-task-open]').first().click()
   await page.locator('[data-task-close]').waitFor()
   await page.waitForFunction(() => window.PLANNER.commentsLoaded)
-  await page.getByRole('radio', { name: 'All', exact: true }).click()
+  await segment(page, '.task-activity-head', 'all', 'All').click()
   await page.waitForFunction(() => window.PLANNER.historyLoaded)
   if (phone) await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('[data-earlier-comments]').waitFor()

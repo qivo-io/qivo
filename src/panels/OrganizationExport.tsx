@@ -29,8 +29,8 @@ import {
 } from '@/lib/orgExport'
 import { useUpdateBlocker } from '@/lib/updateSafety'
 import { api } from '../../convex/_generated/api'
-import { LIVE_READ_WARNING } from '../../convex/lib/orgExport'
 import type { ExportSummary } from '../../convex/orgExport'
+import { type TextKey, useCurrentLocale, useText } from '../i18n/text'
 import { useOrgRemovalState } from '../lib/orgRemovalState'
 import { P } from '../store/planner'
 
@@ -48,9 +48,32 @@ import { P } from '../store/planner'
 
 type StatusAnswer = { latest: ExportSummary | null; ready: ExportSummary | null }
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`
+const when = (iso: string, locale: string) =>
+  new Date(iso).toLocaleString(locale === 'en' ? undefined : locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    hourCycle: 'h23',
+  })
+
+const megabytes = (bytes: number, locale: string) =>
+  (bytes / 1_000_000).toLocaleString(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    style: 'unit',
+    unit: 'megabyte',
+    unitDisplay: 'short',
+  })
+
+function availability(
+  job: ExportSummary,
+  locale: string,
+  t: ReturnType<typeof useText<'billing'>>,
+) {
+  const time = when(job.expires_at ?? '', locale)
+  return job.archive_bytes === null
+    ? time
+    : t('timeAndSize', { time, size: megabytes(job.archive_bytes, locale) })
+}
 
 /** Whether `job` is an archive that may still be downloaded at `now`. */
 const downloadable = (job: ExportSummary | null, now: number) =>
@@ -64,16 +87,26 @@ function stateOf(job: ExportSummary | null, now: number): string {
   return job.state
 }
 
-const wayLine: Record<ExportWay, string> = {
-  desktop:
-    'The desktop app saves exports in your Downloads folder and tells Qivo when one is saved.',
-  file: "This browser asks where to save an export and tells Qivo when it's saved.",
-  link: "This browser can't tell Qivo when a download finishes. Chrome and Edge on a computer can.",
+const wayLine: Record<ExportWay, TextKey<'billing'>> = {
+  desktop: 'desktopSave',
+  file: 'browserSave',
+  link: 'browserLink',
+}
+
+const exportErrors: Record<string, TextKey<'billing'>> = {
+  org_deleting: 'orgDeleting',
+  no_admin: 'noAdmin',
+  too_large: 'tooLarge',
+  stalled: 'stalled',
+  incomplete: 'incomplete',
+  deleted_changing: 'deletedChanging',
 }
 
 /** Lets an admin prepare, follow, cancel and save the organization's
  * export, and says what it holds and how a save counts. */
 export function OrganizationExport({ orgId }: { orgId: string }) {
+  const t = useText('billing')
+  const locale = useCurrentLocale()
   const way = exportWay()
   const status = useKeptLiveView<StatusAnswer>(
     api.orgExport.status,
@@ -166,12 +199,11 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
       if (file) holdExportFile(asked.export_id, file)
       // the line of an earlier save goes with the new export
       clearExportDelivery()
-      if (asked.joined)
-        window.showToast?.('An export was already being prepared, so you joined it.', 'info')
+      if (asked.joined) window.showToast?.(t('joined'), 'info')
     } catch (cause) {
       // no export holds the file the picker made, so it goes while empty
       if (file) void discardChosenFile(file)
-      failed(refusal(cause, "Couldn't start the export. Try again."))
+      failed(refusal(cause, t('startFailed')))
     } finally {
       setBusy(false)
     }
@@ -188,7 +220,7 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
       await convex.mutation(api.orgExport.cancel, { org_id: orgId, export_id: exportId })
       setConfirmCancel(null)
     } catch (cause) {
-      failed(refusal(cause, "Couldn't cancel the export. Try again."))
+      failed(refusal(cause, t('cancelFailed')))
     } finally {
       setBusy(false)
     }
@@ -228,8 +260,8 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
 
   return (
     <SettingsSection
-      title="Export organization data"
-      description="Download the organization's data as a ZIP archive: every project and its tasks, archived work included, comments, history, people and roles, teams, project access, labels, milestones, organization settings, agent key details, and the Deleted items Qivo still keeps, in a folder of their own, each marked complete or partial."
+      title={t('exportOrganization')}
+      description={t('exportContents')}
       data-org-export=""
       data-export-state={status.state === 'loading' ? 'unknown' : latestState}
       data-export-id={latestId ?? undefined}
@@ -237,29 +269,22 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
       aria-busy={status.state === 'refreshing' || undefined}
     >
       <div className="space-y-2 text-sm leading-relaxed text-text-2">
-        <p data-export-leaves-out="">
-          It leaves out attachment files, images in descriptions and comments, and profile pictures;
-          their names and references stay. It also leaves out personal inboxes, follows, preferences
-          and favorites, backgrounds, sign-in data and credentials.
-        </p>
-        <p data-export-warning="">{LIVE_READ_WARNING}</p>
-        <p>
-          Qivo has no import or restore for exports, and the export can't bring back the files it
-          leaves out. Qivo prepares the export on its server, so you can leave this page.
-        </p>
+        <p data-export-leaves-out="">{t('excluded')}</p>
+        <p data-export-warning="">{t('liveWarning')}</p>
+        <p>{t('cannotRestore')}</p>
       </div>
 
       <div className="mt-3 space-y-2 text-sm" aria-live="polite">
-        {status.state === 'loading' && <p className="text-text-2">Loading the export…</p>}
+        {status.state === 'loading' && <p className="text-text-2">{t('loadingExport')}</p>}
         {status.state === 'failed' && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-danger">
-            {status.value ? "Couldn't refresh the export." : "Couldn't load the export."}
+            {status.value ? t('refreshFailed') : t('loadFailed')}
             <Button type="button" variant="outline" size="xs" onClick={status.retry}>
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         )}
-        {status.state === 'refreshing' && <p className="text-text-2">Refreshing…</p>}
+        {status.state === 'refreshing' && <p className="text-text-2">{t('refreshing')}</p>}
         {status.value !== null && (
           <JobLines
             job={latest}
@@ -273,11 +298,7 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
         )}
         {older !== null && downloadable(older, now) && (
           <div data-export-older="" className="flex flex-wrap items-center gap-2">
-            <span>
-              An earlier export is ready until {when(older.expires_at ?? '')}
-              {older.archive_bytes !== null ? `, ${megabytes(older.archive_bytes)}` : ''}. A newer
-              export replaces it once it's ready.
-            </span>
+            <span>{t('olderReady', { until: availability(older, locale, t) })}</span>
             <Button
               type="button"
               variant="outline"
@@ -286,7 +307,7 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
               onClick={() => void download(older)}
               data-export-download="older"
             >
-              {way === 'file' ? 'Save export…' : 'Download'}
+              {way === 'file' ? t('saveExport') : t('download')}
             </Button>
           </div>
         )}
@@ -296,12 +317,12 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {status.value !== null && latestState !== 'collecting' && (
           <Button type="button" onClick={() => void start()} disabled={!canAct} data-export-start>
-            {way === 'file' ? 'Export data…' : 'Export data'}
+            {way === 'file' ? t('exportDataFile') : t('exportData')}
           </Button>
         )}
         {latest !== null && latestState === 'collecting' && !latest.requested && (
           <Button type="button" onClick={() => void start()} disabled={!canAct} data-export-join>
-            {way === 'file' ? 'Join export…' : 'Join export'}
+            {way === 'file' ? t('joinFile') : t('join')}
           </Button>
         )}
         {latest !== null && latestState === 'collecting' && confirmCancel !== latest.id && (
@@ -312,13 +333,13 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
             disabled={!canAct}
             data-export-cancel
           >
-            Cancel export
+            {t('cancelExport')}
           </Button>
         )}
       </div>
       {latest !== null && latestState === 'collecting' && confirmCancel === latest.id && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-export-cancel-ask="">
-          This stops the export for every admin who joined it.
+          {t('confirmCancel')}
           <Button
             type="button"
             variant="destructive"
@@ -327,26 +348,23 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
             disabled={!canAct}
             data-export-cancel-confirm
           >
-            Cancel export
+            {t('cancelExport')}
           </Button>
           <Button type="button" variant="outline" size="xs" onClick={() => setConfirmCancel(null)}>
-            Keep exporting
+            {t('keepExporting')}
           </Button>
         </div>
       )}
       {way === 'file' && (latest === null || latestState !== 'collecting') && (
-        <p className="mt-2 text-sm text-text-2">
-          Qivo asks where to save the export when you start it. The file stays empty until the
-          export is saved.
-        </p>
+        <p className="mt-2 text-sm text-text-2">{t('fileWaits')}</p>
       )}
 
       {removal && (
         <p data-org-last-export className="mt-3 text-sm text-text-2">
           {removal.last_export_confirmed_at
-            ? `Last saved export confirmed on ${billingDate(removal.last_export_confirmed_at)}.`
-            : 'No saved export has been confirmed yet.'}{' '}
-          {wayLine[way]} Deletion reminders count only confirmed saves.
+            ? t('confirmed', { date: billingDate(removal.last_export_confirmed_at) })
+            : t('noExportConfirmed')}{' '}
+          {t(wayLine[way])} {t('reminders')}
         </p>
       )}
     </SettingsSection>
@@ -400,25 +418,30 @@ function JobLines(props: {
   onDownload: (job: ExportSummary) => Promise<void>
   canAct: boolean
 }) {
+  const t = useText('billing')
+  const locale = useCurrentLocale()
   const { job, state, way } = props
-  if (job === null) return <p className="text-text-2">No export has been prepared yet.</p>
-  const starter = job.requested_by ?? 'An admin'
+  if (job === null) return <p className="text-text-2">{t('noExport')}</p>
+  const starter = job.requested_by ?? t('admin')
   if (state === 'collecting') {
     const progress = job.progress
     const reading =
       progress.section === ''
-        ? 'Finishing the archive: its README, its manifest and a check of its files.'
-        : `Reading ${SECTION_LABELS[progress.section] ?? progress.section}, section ${Math.min(progress.sections_done + 1, progress.sections_total)} of ${progress.sections_total}. ${progress.records.toLocaleString()} records so far.`
+        ? t('finishing')
+        : t('reading', {
+            section: SECTION_LABELS[progress.section] ?? progress.section,
+            index: Math.min(progress.sections_done + 1, progress.sections_total),
+            total: progress.sections_total,
+            count: progress.records,
+          })
     return (
       <div data-export-progress="">
         <p>{reading}</p>
         <p className="text-text-2">
           {job.requested
-            ? `${starter} started this export at ${when(job.started_at)}. You asked for it.`
-            : `${starter} is preparing an export, started at ${when(job.started_at)}.`}
-          {job.requested && way === 'file' && props.heldFile
-            ? " Keep this page open to save it when it's ready."
-            : ''}
+            ? t('requested', { starter, time: when(job.started_at, locale) })
+            : t('started', { starter, time: when(job.started_at, locale) })}
+          {job.requested && way === 'file' && props.heldFile ? <> {t('keepOpen')}</> : ''}
         </p>
       </div>
     )
@@ -426,15 +449,12 @@ function JobLines(props: {
   if (state === 'ready') {
     const automatic =
       job.auto_download_at !== null && !autoAttempted(job.id)
-        ? `The automatic download started at ${when(job.auto_download_at)}, here or on another device.`
+        ? t('automatic', { time: when(job.auto_download_at, locale) })
         : null
     return (
       <div className="space-y-1" data-export-bytes={job.archive_bytes ?? undefined}>
         <div className="flex flex-wrap items-center gap-2">
-          <span>
-            Ready. Available until {when(job.expires_at ?? '')}
-            {job.archive_bytes !== null ? `, ${megabytes(job.archive_bytes)}` : ''}.
-          </span>
+          <span>{t('ready', { until: availability(job, locale, t) })}</span>
           <Button
             type="button"
             size="xs"
@@ -442,74 +462,72 @@ function JobLines(props: {
             onClick={() => void props.onDownload(job)}
             data-export-download="latest"
           >
-            {way === 'file' ? 'Save export…' : 'Download'}
+            {way === 'file' ? t('saveExport') : t('download')}
           </Button>
         </div>
         {job.skipped_tasks > 0 && (
           <p className="text-text-2" data-export-skipped="">
-            {job.skipped_tasks === 1 ? '1 task was' : `${job.skipped_tasks} tasks were`} moving to
-            or from Deleted items while the export read them, so the tasks folder leaves{' '}
-            {job.skipped_tasks === 1 ? 'it' : 'them'} out. The archive's deleted/items folder says
-            which item holds them.
+            {t('skipped', { count: job.skipped_tasks })}
           </p>
         )}
         {job.served_at !== null && (
           <p className="text-text-2" data-export-served="">
-            Sent by Qivo at {when(job.served_at)}.
+            {t('sent', { time: when(job.served_at, locale) })}
           </p>
         )}
         {automatic && <p className="text-text-2">{automatic}</p>}
       </div>
     )
   }
-  if (state === 'failed')
+  if (state === 'failed') {
+    const key =
+      job.error && Object.hasOwn(exportErrors, job.error.code) ? exportErrors[job.error.code] : null
     return (
       <p className="text-danger" data-export-error={job.error?.code ?? ''}>
-        {job.error?.message ?? 'The export stopped. Start a new export.'}
+        {key ? t(key) : (job.error?.message ?? t('exportFailed'))}
       </p>
     )
+  }
   if (state === 'cancelled')
-    return <p>{job.cancelled_by ? `Cancelled by ${job.cancelled_by}.` : 'Cancelled.'}</p>
+    return <p>{job.cancelled_by ? t('cancelledBy', { name: job.cancelled_by }) : t('cancelled')}</p>
   return (
-    <p>
-      This export expired at {when(job.ended_at ?? job.expires_at ?? job.started_at)}. Prepare a new
-      export.
-    </p>
+    <p>{t('expired', { time: when(job.ended_at ?? job.expires_at ?? job.started_at, locale) })}</p>
   )
 }
 
 /* What the page's latest save of an archive says. */
 function DeliveryLine({ delivery }: { delivery: DeliveryState }) {
+  const t = useText('billing')
+  const locale = useCurrentLocale()
   switch (delivery.state) {
     case 'claiming':
-      return <p className="text-text-2">Starting the download…</p>
+      return <p className="text-text-2">{t('startingDownload')}</p>
     case 'saving':
       return (
         <div className="flex flex-wrap items-center gap-2" data-export-saving="">
-          Saving… {megabytes(delivery.written)} of {megabytes(delivery.total)}
+          {t('saving', {
+            written: megabytes(delivery.written, locale),
+            total: megabytes(delivery.total, locale),
+          })}
           <Button type="button" variant="outline" size="xs" onClick={stopExportSave}>
-            Stop
+            {t('stop')}
           </Button>
         </div>
       )
     case 'downloading':
-      return (
-        <p data-export-saving="">
-          Downloading in the desktop app… The download can't be stopped from this page.
-        </p>
-      )
+      return <p data-export-saving="">{t('downloading')}</p>
     case 'saved':
       return (
         <div data-export-saved="" className="space-y-1">
-          <p>{delivery.file ? `Saved as ${delivery.file}.` : 'Saved.'}</p>
+          <p>{delivery.file ? t('savedAs', { file: delivery.file }) : t('saved')}</p>
           {delivery.record === 'recorded' && (
             <p className="text-text-2" data-export-recorded="true">
-              Qivo recorded the saved export.
+              {t('recorded')}
             </p>
           )}
           {delivery.record === 'refused' && (
             <p role="alert" data-export-recorded="refused" className="text-danger">
-              The export was saved, but Qivo couldn't record it. {delivery.message}
+              {t('notRecorded')} {delivery.message}
             </p>
           )}
           {delivery.record === 'failed' && (
@@ -518,14 +536,14 @@ function DeliveryLine({ delivery }: { delivery: DeliveryState }) {
               data-export-recorded="false"
               className="flex flex-wrap items-center gap-2 text-danger"
             >
-              The export was saved, but Qivo couldn't record it.
+              {t('notRecorded')}
               <Button
                 type="button"
                 variant="outline"
                 size="xs"
                 onClick={() => void retryExportRecord()}
               >
-                Try again
+                {t('tryAgain')}
               </Button>
             </div>
           )}
@@ -533,55 +551,42 @@ function DeliveryLine({ delivery }: { delivery: DeliveryState }) {
       )
     case 'sent':
       return delivery.way === 'desktop' ? (
-        <p data-export-sent="">
-          The desktop app couldn't save this export itself, so it's downloading it as a browser
-          does. Qivo can't tell when that download finishes, so it doesn't count toward deletion
-          reminders.
-        </p>
+        <p data-export-sent="">{t('desktopFallback')}</p>
       ) : delivery.way === 'file' ? (
         // the automatic attempt of a page that holds no file for the job,
         // after a reload or in another tab
-        <p data-export-sent="">
-          Your browser is downloading the export. Qivo can't confirm this download, so it doesn't
-          count toward deletion reminders. Save export… saves a copy that Qivo counts.
-        </p>
+        <p data-export-sent="">{t('browserFallback')}</p>
       ) : (
-        <p data-export-sent="">
-          Your browser is downloading the export. This browser can't tell Qivo when a download
-          finishes, so it doesn't count toward deletion reminders.
-        </p>
+        <p data-export-sent="">{t('browserDownload')}</p>
       )
     case 'busy':
       return (
         <p role="alert" className="text-danger" data-export-busy={delivery.by}>
           {delivery.by === 'desktop'
-            ? 'The desktop app is already downloading an export. Try again once it has finished.'
+            ? t('desktopBusy')
             : delivery.retryAfter === null
-              ? 'Qivo is busy sending this export. Try again in a few seconds.'
-              : `Qivo is busy sending this export. Try again in ${delivery.retryAfter} ${delivery.retryAfter === 1 ? 'second' : 'seconds'}.`}
+              ? t('serverBusy')
+              : t('retryAfter', { count: delivery.retryAfter })}
         </p>
       )
     case 'stopped':
       return (
         <p role="alert" className="text-danger" data-export-stopped="">
-          The save stopped before it finished, so the file you chose holds no export.
-          {delivery.removed ? ' Qivo deleted the empty file.' : ''}
+          {t('stopped')}
+          {delivery.removed ? <> {t('emptyRemoved')}</> : ''}
         </p>
       )
     case 'unwritable':
       return (
         <p role="alert" className="text-danger" data-export-unwritable="">
-          Qivo couldn't write to the file you chose, so no export was saved. Press Save export… to
-          choose another place.
+          {t('unwritable')}
         </p>
       )
     case 'unconfirmed':
       return (
         <p role="alert" className="text-danger" data-export-unconfirmed="">
-          The download didn't finish, so no export was saved. Try again.
-          {delivery.leftover
-            ? ` The desktop app couldn't delete the unfinished file ${delivery.leftover} in your Downloads folder, so delete it yourself.`
-            : ''}
+          {t('notSaved')}
+          {delivery.leftover ? <> {t('leftover', { file: delivery.leftover })}</> : ''}
         </p>
       )
     case 'claimed':

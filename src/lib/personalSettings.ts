@@ -1,6 +1,21 @@
+import { messages } from '../i18n/text'
+
+const common = messages('common')
+const t = messages('settings')
+
 export const personalSettings = {
-  preferences: { label: 'Preferences', sections: ['appearance', 'notifications', 'inbox'] },
-  account: { label: 'Account', sections: ['profile', 'mcp'] },
+  preferences: {
+    get label() {
+      return common('settings.preferences')
+    },
+    sections: ['appearance', 'notifications', 'inbox'],
+  },
+  account: {
+    get label() {
+      return t('account')
+    },
+    sections: ['profile', 'mcp'],
+  },
 } as const
 
 export type PersonalSettingsPage = keyof typeof personalSettings

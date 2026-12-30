@@ -28,10 +28,13 @@
    takes only structural types, so it is tested on its own
    (roadmapMilestones.test.ts). */
 
+import { currentLocale, messages } from '@/i18n/text'
 import { LIMITS } from '../../../convex/lib/limits'
 import { isoToWeek, weekToISO } from '../../lib/dates'
 import { limitSentence } from '../../lib/fieldLimits'
 import type { MilestoneAsk } from '../../store/milestoneRows'
+
+const t = messages('roadmap')
 
 /** The Roadmap's ask, a range of days over top-level projects. */
 export type MarkerAsk = Extract<MilestoneAsk, { kind: 'between' }>
@@ -297,28 +300,31 @@ export function markerLine(
   mine: boolean,
   day: (iso: string) => string,
 ): string | null {
-  const openOne = 'Open a project to see its milestones.'
+  const openOne = t('openForMilestones')
   // markerView says a read waits only beside a refreshing or partial
   // answer that read none of the weeks or projects on screen
-  if (view.waiting) return 'Loading milestones…'
+  if (view.waiting) return t('loadingMilestones')
   switch (view.state) {
     case 'loading':
-      return 'Loading milestones…'
+      return t('loadingMilestones')
     case 'failed':
-      return "Couldn't load milestones."
-    case 'refused':
+      return t('milestonesFailed')
+    case 'refused': {
       if (!view.refusal) return null
+      const { reason, sentence } = view.refusal
+      if (reason === 'access_unchecked' && currentLocale() !== 'en') return t('accessUnchecked')
+      if (reason !== 'milestone_read_too_large') return sentence
+      const limit = currentLocale() === 'en' ? sentence : t('milestoneReadLimit')
       // a project's read names one project, so only My view's read too
       // large for one request offers opening one
-      return mine && view.refusal.reason === 'milestone_read_too_large'
-        ? `${view.refusal.sentence} ${openOne}`
-        : view.refusal.sentence
+      return mine ? `${limit} ${openOne}` : limit
+    }
     case 'too_many':
       return `${limitSentence(LIMITS.milestoneProjects)} ${openOne}`
     case 'partial':
       return view.stopped === null
         ? null
-        : `Milestones from ${day(view.stopped)} on may be missing. Choose a shorter window${mine ? ' or open a project' : ''}.`
+        : t(mine ? 'partialMine' : 'partialProject', { date: day(view.stopped) })
     default:
       return null
   }

@@ -709,7 +709,7 @@ try {
   await page.setViewportSize({ width: 1556, height: 1286 })
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.getByRole('heading', { name: 'Luma Sensor', exact: true }).waitFor()
-  await page.locator('[data-group-menu]', { hasText: 'By project' }).waitFor()
+  await page.locator('[data-group-menu="swimlanes"]').waitFor()
   await panel('Testing & Compliance').waitFor()
   await page.evaluate(() => document.fonts.ready)
 
@@ -846,7 +846,7 @@ try {
   await page.goto(`${demo.base}/app/${demo.orgSlug}/board/mine`, {
     waitUntil: 'domcontentloaded',
   })
-  await page.locator('[data-group-menu]', { hasText: 'By project' }).waitFor()
+  await page.locator('[data-group-menu="swimlanes"]').waitFor()
   await page.locator(`${SCROLL} [data-swimlane-panel]`).nth(1).waitFor()
   // a lane is headed "Loading…", without its button, until its project arrives
   await page.waitForFunction(

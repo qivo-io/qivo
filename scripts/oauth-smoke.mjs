@@ -353,11 +353,11 @@ try {
   const reconnected = await authorize()
   stage = 'opening connected-app settings'
   await page.goto(`${demo.base}/app/${demo.orgSlug}/settings/account`)
-  await page.getByRole('heading', { name: 'Account', exact: true }).waitFor({ timeout: 30_000 })
+  await page.locator('[data-settings-page="account"] h1').waitFor({ timeout: 30_000 })
   const mcpSection = page.locator('[data-settings-account-section="mcp"]')
   if (await mcpSection.count()) await mcpSection.click()
   stage = 'loading connected apps'
-  await page.getByRole('group', { name: 'Connected apps', exact: true }).scrollIntoViewIfNeeded()
+  await page.locator('[data-connected-apps=""]').scrollIntoViewIfNeeded()
   const connections = page.locator('[data-oauth-connection]').filter({ hasText: clientName })
   await connections.first().getByRole('button', { name: 'Delete', exact: true }).waitFor()
   assert.equal(

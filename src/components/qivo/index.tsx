@@ -34,6 +34,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { appScale } from '@/lib/appScale'
 import { questionOpen } from '@/lib/discardQuestion'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -69,6 +70,7 @@ const PausedMark = forwardRef<
   HTMLSpanElement,
   ComponentPropsWithoutRef<'span'> & { size?: number }
 >(function PausedMark({ size = 13, className, tabIndex = -1, ...props }, ref) {
+  const t = useText('ui')
   return (
     <span
       {...props}
@@ -76,7 +78,7 @@ const PausedMark = forwardRef<
       data-paused
       role="img"
       tabIndex={tabIndex}
-      aria-label="Paused"
+      aria-label={t('paused')}
       className={cn('inline-flex shrink-0', className)}
     >
       {glyph('pause', size, 'var(--warn)')}
@@ -87,6 +89,7 @@ const PausedMark = forwardRef<
 /* ---- Avatars ---------------------------------------------------------- */
 /** A person's portrait, or Unassigned's (rowElements.tsx draws it). */
 function Avatar({ id, size = 28 }: { id?: string | null; size?: AvatarSize }) {
+  useCurrentLocale()
   return avatar(useStaticControls(), id, size)
 }
 
@@ -98,6 +101,7 @@ function Avatar({ id, size = 28 }: { id?: string | null; size?: AvatarSize }) {
    chip so it is still legible where colour isn't. The colours arrive as
    p.color from the store, already tokens. */
 function PriorityIcon({ priority, size = 14 }: { priority: string; size?: number }) {
+  useCurrentLocale()
   return priorityIcon(useStaticControls(), priority, size)
 }
 
@@ -105,6 +109,7 @@ function PriorityIcon({ priority, size = 14 }: { priority: string; size?: number
    backlog, empty ring = todo, ring + pie fill = in progress / in review,
    filled circle with check = done. Unknown statuses fall back to a grey ring. */
 function StatusDot({ status, size = 14 }: { status: string; size?: number }) {
+  useCurrentLocale()
   const s = P.statusOf(status)
   const tone = s ? s.tone : 'var(--text-3)'
   const id = s ? s.id : ''
@@ -184,10 +189,11 @@ function ProgressBar({
   color?: string
   height?: number
 }) {
+  const t = useText('ui')
   return (
     <UiProgress
       value={Math.max(0, Math.min(100, value))}
-      aria-label={`${Math.round(value)}% complete`}
+      aria-label={t('progressComplete', { percent: Math.round(value) })}
       style={{ height }}
       indicatorStyle={{ background: color }}
       className="w-full rounded-pill bg-surface-3"
@@ -473,6 +479,7 @@ function MenuDivider() {
    comment since deleted). A rule at the bottom with nothing under it would
    lie about where the new part starts, so the caller supplies a sentence. */
 function UnreadDivider({ place = 'mark', note }: { place?: 'mark' | 'tail'; note?: ReactNode }) {
+  const t = useText('ui')
   if (place === 'tail') {
     return (
       <div
@@ -485,7 +492,9 @@ function UnreadDivider({ place = 'mark', note }: { place?: 'mark' | 'tail'; note
   }
   return (
     <div data-unread-divider="mark" className="[display:flex] [align-items:center] [gap:8px]">
-      <span className="[font-size:var(--fs-sm)] [font-weight:600] [color:var(--text-1)]">New</span>
+      <span className="[font-size:var(--fs-sm)] [font-weight:600] [color:var(--text-1)]">
+        {t('unreadDivider')}
+      </span>
       <span className="[flex:1] [height:2px] [background:var(--primary)] [opacity:0.45]" />
     </div>
   )
@@ -526,6 +535,7 @@ function FieldSelect<T extends string>({
   'aria-label'?: string
   backLayer?: boolean
 }) {
+  const t = useText('ui')
   const [open, setOpen] = useState(false)
   const shown = usePopoverShown()
   const close = useMenuBackLayer(open, () => setOpen(false), backLayer)
@@ -569,7 +579,7 @@ function FieldSelect<T extends string>({
           className,
         )}
       >
-        <SelectValue placeholder="Select…">
+        <SelectValue placeholder={t('select')}>
           {chosen && (
             <>
               {chosen.icon}
@@ -986,6 +996,7 @@ function Seg<T extends string>({
         <Fragment key={o.value}>
           <HoverTooltip content={o.title}>
             <ToggleGroupItem
+              data-seg-value={o.value}
               aria-label={o.ariaLabel ?? (o.label ? undefined : o.title)}
               value={o.value}
               disabled={o.disabled}
@@ -1054,11 +1065,13 @@ function CalendarPop({
       today, with the arrow keys moving between days and Tab kept inside */
   takesFocus: boolean
 }) {
+  const t = useText('ui')
+  const locale = useCurrentLocale()
   const [view, setView] = useState(() => {
     const d = value ? P.isoToDate(value) : new Date()
     return new Date(d.getFullYear(), d.getMonth(), 1)
   })
-  const ws = P.org.weekStart ?? 1 // JS getDay numbering — the org's first workday
+  const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' })
   // oxlint-disable-next-line react/purity -- the picker reads today from the clock at each render, also right after a resume
   const todayIso = P.isoFromDate(new Date())
   // the day the arrow keys move from: the picked one, else today; and the
@@ -1168,22 +1181,22 @@ function CalendarPop({
             variant="ghost"
             size="icon"
             className="w-control-sm h-control-sm"
-            title="Previous month"
-            aria-label="Previous month"
+            title={t('previousMonth')}
+            aria-label={t('previousMonth')}
             onClick={() => setView((v) => new Date(v.getFullYear(), v.getMonth() - 1, 1))}
           >
             <Icon name="chevronLeft" size={16} />
           </Button>
           <div className="[flex:1] [text-align:center] [font-size:var(--fs-base)] [font-weight:600]">
-            {P.MONTHS[view.getMonth()]} {view.getFullYear()}
+            {view.toLocaleDateString(locale, { month: 'short', year: 'numeric' })}
           </div>
           <Button
             type="button"
             variant="ghost"
             size="icon"
             className="w-control-sm h-control-sm"
-            title="Next month"
-            aria-label="Next month"
+            title={t('nextMonth')}
+            aria-label={t('nextMonth')}
             onClick={() => setView((v) => new Date(v.getFullYear(), v.getMonth() + 1, 1))}
           >
             <Icon name="chevronRight" size={16} />
@@ -1191,18 +1204,21 @@ function CalendarPop({
         </div>
         <div className="grid grid-cols-[24px_repeat(7,32px)] gap-px justify-center items-center">
           <span />
-          {Array.from({ length: 7 }).map((_, i) => (
+          {rows[0].map((day) => (
             <span
-              key={P.WEEKDAYS[(ws + i) % 7]}
+              key={day.getDay()}
               className="[text-align:center] [font-size:var(--fs-xs)] [font-weight:600] [color:var(--text-1)]"
             >
-              {P.WEEKDAYS[(ws + i) % 7].slice(0, 2)}
+              {locale === 'en' ? weekday.format(day).slice(0, 2) : weekday.format(day)}
             </span>
           ))}
           {rows.map((row) => {
             const wk = P.weekNumberOf(P.isoToWeek(P.isoFromDate(row[0])))
             return [
-              <HoverTooltip key={`w${wk.year}-${wk.num}`} content={`Week ${wk.num} of ${wk.year}`}>
+              <HoverTooltip
+                key={`w${wk.year}-${wk.num}`}
+                content={t('weekOfYear', { week: wk.num, year: wk.year })}
+              >
                 <span className="[text-align:center] [font-size:var(--fs-xs)] !font-mono [color:var(--text-2)] [cursor:default]">
                   {wk.num}
                 </span>
@@ -1218,7 +1234,7 @@ function CalendarPop({
             className="h-control-sm [font-size:var(--fs-sm)]"
             onClick={() => onPick(todayIso)}
           >
-            Today
+            {t('today')}
           </Button>
           {onClear && (
             <Button
@@ -1227,7 +1243,7 @@ function CalendarPop({
               className="h-control-sm [font-size:var(--fs-sm)] [color:var(--text-1)]"
               onClick={onClear}
             >
-              Clear
+              {t('clearDate')}
             </Button>
           )}
         </div>
@@ -1263,6 +1279,7 @@ function DateCtl({
   /** the trigger's accessible name, with `face` */
   label?: string
 }) {
+  const t = useText('ui')
   const [pop, setPop] = useState<{ x: number; y: number; opener: Element } | null>(null)
   const landscape = useContext(LandscapeContext)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -1327,7 +1344,7 @@ function DateCtl({
           opener={pop.opener}
           value={value}
           contentRef={calendarRef}
-          label={label ?? 'Choose a date'}
+          label={label ?? t('chooseDate')}
           takesFocus={face !== undefined}
           onClose={close}
           onPick={(iso) => {
@@ -1364,6 +1381,7 @@ function DateSelect({
   title?: string
   className?: string
 }) {
+  useCurrentLocale()
   // picks round to the NEAREST week-grid start; unclamped — weeks are
   // unbounded. clearable → onChange(null): the way back to "unscheduled"
   // (the new-issue modal and the drawer's Plan pickers both use it)
@@ -1401,6 +1419,7 @@ function DateInput({
   face?: ReactNode
   label?: string
 }) {
+  useCurrentLocale()
   return (
     <DateCtl
       disabled={disabled}

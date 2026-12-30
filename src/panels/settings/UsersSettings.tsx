@@ -44,6 +44,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { useClosingWords } from '@/lib/closingWords'
 import { convex } from '@/lib/convex'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -52,7 +53,7 @@ import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
 import { useWorkSignIn, type WorkMethod } from '@/lib/workSignIn'
 import { api } from '../../../convex/_generated/api'
-import { emailRefusal } from '../../../convex/lib/email'
+import { asciiEmail, emailRefusal } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
 import type { SignInMethod } from '../../../convex/lib/signInPolicy'
 import { CopyValue } from '../../components/CopyValue'
@@ -66,7 +67,7 @@ import { usePeople } from '../../components/usePeople'
 import { organizationKeyRevoke } from '../../lib/apiAccess'
 import { type Contact, pasteIntoEmail, pasteIntoName } from '../../lib/contactPaste'
 import { DEMO_MODE } from '../../lib/demoMode'
-import { cleanName, limitSentence, overLimit, sentence, wholeIn } from '../../lib/fieldLimits'
+import { cleanName, limitSentence, overLimit, wholeIn } from '../../lib/fieldLimits'
 import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
 import { type InviteReads, InviteRows, useInviteDeliveries } from '../../lib/inviteDeliveries'
 import { holdUnsaved, useUnsaved } from '../../lib/leaveGuard'
@@ -183,7 +184,7 @@ function RowFace({ id, pictures }: { id: string; pictures?: RowContext['pictures
 
 /** The note a kept row carries, for a person added on this visit or a
     row the page on screen does not hold. */
-type KeptNote = 'Added' | 'Not on this page'
+type KeptNote = 'added' | 'notOnPage'
 
 /** An agent's key line state, from the page's one-shot key reads. */
 type KeyLine = AgentKeysRow | 'failed' | 'gone' | undefined
@@ -191,27 +192,17 @@ type KeyLine = AgentKeysRow | 'failed' | 'gone' | undefined
 /** The words of an agent's key line (`data-agent-keyline`). "no key" only
     from an answer that holds every key of the agent. */
 function KeyLineText({ line }: { line: KeyLine }) {
-  if (DEMO_MODE) return <>no key, cannot sign in</>
-  if (line === undefined) return <>Checking keys…</>
-  if (line === 'failed' || line === 'gone') return <>Couldn't check keys.</>
+  const t = useText('people')
+  if (DEMO_MODE) return t('noKey')
+  if (line === undefined) return t('checkingKeys')
+  if (line === 'failed' || line === 'gone') return t('checkKeysFailed')
   const active = line.keys.filter((k) => !k.revokedAt)
   const shown = active[0]
-  if (!shown)
-    return <>{line.more ? 'No active key among the newest 50.' : 'no key, cannot sign in'}</>
-  const others = active.length - 1
-  const tail = line.more
-    ? others > 0
-      ? `, +${others} or more`
-      : ', and maybe more'
-    : others > 0
-      ? `, +${others} more`
-      : ''
-  return (
-    <>
-      {agentKeyFingerprint(shown.prefix)}
-      {tail}
-    </>
-  )
+  if (!shown) return line.more ? t('noActiveKey') : t('noKey')
+  const count = active.length - 1
+  const prefix = agentKeyFingerprint(shown.prefix)
+  if (count > 0) return t(line.more ? 'atLeastKeys' : 'moreKeys', { prefix, count })
+  return line.more ? t('maybeMoreKeys', { prefix }) : prefix
 }
 
 /* One agent's keys, opened from its row. A key is the agent's login, so this
@@ -232,6 +223,7 @@ function AgentKeyPanel({
   shownAt: number
   onKeysChanged: () => void
 }) {
+  const t = useText('people')
   const [name, setName] = useStateS('')
   const [fresh, setFresh] = useStateS<{ secret: string } | null>(null)
   const [busy, setBusy] = useStateS(false)
@@ -278,7 +270,7 @@ function AgentKeyPanel({
     const res = await P.createAgentKey(agent.id, name.trim() || 'Key')
     setBusy(false)
     if (!res) {
-      window.showToast?.("Couldn't create that key", 'error')
+      window.showToast?.(t('createKeyFailed'), 'error')
       return
     }
     setFresh({ secret: res.secret })
@@ -295,15 +287,15 @@ function AgentKeyPanel({
       {fresh && (
         <div className="[margin-bottom:8px] [border:1px_solid_var(--primary)] [border-radius:var(--r-md)] [padding:20px] [background:var(--accent-soft)]">
           <div className="[font-size:var(--fs-sm)] [color:var(--text-2)] [margin-bottom:8px]">
-            Copy this key now. It cannot be shown again.
+            {t('copyNow')}
           </div>
           <div className="flex items-center gap-2">
             {/* on a phone, mobile-settings.css gives [data-fresh-key] its own row */}
             <div data-fresh-key className="min-w-0 flex-1">
-              <CopyValue value={fresh.secret} label="Copy key" />
+              <CopyValue value={fresh.secret} label={t('copyKey')} />
             </div>
             <Button type="button" variant="ghost" onClick={() => setFresh(null)}>
-              Done
+              {t('done')}
             </Button>
           </div>
         </div>
@@ -311,12 +303,12 @@ function AgentKeyPanel({
       <div className="[display:flex] [flex-direction:column] [gap:8px] mb-6">
         {read.state === 'loading' && (
           <div className={note} role="status">
-            Loading keys…
+            {t('loadingKeys')}
           </div>
         )}
         {read.state === 'failed' && (
           <div role="alert" className="flex items-center gap-2 text-sm text-danger">
-            Couldn't load keys.
+            {t('loadKeysFailed')}
             <Button
               type="button"
               variant="ghost"
@@ -324,21 +316,23 @@ function AgentKeyPanel({
               data-agent-keys-retry
               onClick={() => setAttempt((n) => n + 1)}
             >
-              Retry
+              {t('retry')}
             </Button>
           </div>
         )}
-        {gone && <div className={note}>This agent is no longer in the organization.</div>}
+        {gone && <div className={note}>{t('agentGone')}</div>}
         {read.state === 'ok' && !gone && mine.length === 0 && (
-          <div className={note}>No keys. This agent cannot sign in until it has one.</div>
+          <div className={note}>{t('noKeys')}</div>
         )}
         {mine.map((k) => {
+          const prefix = agentKeyFingerprint(k.prefix)
+          const created = P.fmtDate(new Date(k.createdAt))
           const arm = !!k.revokedAt && confirm.armed === k.id
           const action = k.revokedAt
             ? arm
-              ? 'Confirm key deletion'
-              : 'Delete this revoked key'
-            : `Revoke ${k.name}`
+              ? t('confirmDeleteKey')
+              : t('deleteRevokedKey')
+            : t('revokeKey', { name: k.name })
           return (
             <div
               key={k.id}
@@ -351,15 +345,14 @@ function AgentKeyPanel({
                   {k.name}
                   {k.revokedAt && (
                     <span className="[margin-left:6px] [font-size:var(--fs-xs)] [font-weight:700] [color:var(--danger)]">
-                      revoked
+                      {t('revoked')}
                     </span>
                   )}
                 </div>
                 <div className="[font-size:var(--fs-xs)] [color:var(--text-2)] !font-mono [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
-                  {agentKeyFingerprint(k.prefix)}, created {P.fmtDate(new Date(k.createdAt))}
                   {k.lastUsedAt
-                    ? `, last used ${P.fmtDate(new Date(k.lastUsedAt))}`
-                    : ', never used'}
+                    ? t('keyDates', { prefix, created, used: P.fmtDate(new Date(k.lastUsedAt)) })
+                    : t('keyNeverUsed', { prefix, created })}
                 </div>
               </div>
               <Button
@@ -377,21 +370,21 @@ function AgentKeyPanel({
                     return
                   }
                   confirm.press(k.id, async () => {
-                    if (await P.deleteAgentKey(k.id)) window.showToast?.('Key deleted')
-                    else window.showToast?.("That didn't go through", 'error')
+                    if (await P.deleteAgentKey(k.id)) window.showToast?.(t('keyDeleted'))
+                    else window.showToast?.(t('actionFailed'), 'error')
                     reload()
                   })
                 }}
               >
-                {k.revokedAt ? <Icon name="trash" size={16} /> : 'Revoke'}
-                {arm && 'Delete?'}
+                {k.revokedAt ? <Icon name="trash" size={16} /> : t('revoke')}
+                {arm && t('confirmDelete')}
               </Button>
             </div>
           )
         })}
         {read.state === 'ok' && read.row?.more && (
           <div data-agent-keys-more className="text-xs text-text-2">
-            Showing the newest 50 keys. Organization › API access lists every key of this agent.
+            {t('newestKeys')}
           </div>
         )}
       </div>
@@ -401,7 +394,7 @@ function AgentKeyPanel({
           limit={LIMITS.keyName}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Key name, e.g. CI runner"
+          placeholder={t('keyName')}
           onKeyDown={(e) => {
             if (e.key === 'Enter') mint()
           }}
@@ -415,7 +408,7 @@ function AgentKeyPanel({
           onClick={mint}
         >
           <Icon name="plus" size={16} />
-          New key
+          {t('newKey')}
         </Button>
       </div>
       {revoking && (
@@ -486,6 +479,26 @@ type MethodChange = {
   }
 }
 
+function TransferDetails({ from, to }: { from: string; to: string }) {
+  const t = useText('people')
+  const parts = t('transferDetails', { from: '\uE000', to: '\uE001' }).split(/([\uE000\uE001])/)
+  return parts.map((part) => {
+    if (part === '\uE000')
+      return (
+        <bdi key="from" className="font-semibold">
+          {from || t('invitationFallback')}
+        </bdi>
+      )
+    if (part === '\uE001')
+      return (
+        <bdi key="to" className="font-semibold">
+          {to}
+        </bdi>
+      )
+    return part
+  })
+}
+
 function PersonSignIn({
   user,
   answer,
@@ -499,10 +512,11 @@ function PersonSignIn({
   ctx: RowContext
   addressCheck?: ReturnType<typeof useInvitationCheck>
 }) {
+  const t = useText('people')
   const start = useWorkSignIn()
   const [change, setChange] = useStateS<MethodChange>()
   const [saving, setSaving] = useStateS(false)
-  const [error, setError] = useStateS('')
+  const [error, setError] = useStateS<string | { key: 'saveMethodFailed' | 'startFailed' }>('')
   const methodId = React.useId()
   const current = user.pending ? user.signInMethod : answer?.sign_in_method
   const email = user.email ?? answer?.email ?? ''
@@ -523,24 +537,28 @@ function PersonSignIn({
   const blocked = !change
     ? null
     : waiting || !ctx.domains.ready
-      ? 'Wait for current sign-in settings or cancel and try again.'
+      ? t('waitSignIn')
       : stale
         ? change.user.pending
-          ? 'The invitation or sign-in settings changed. Cancel and check the invitation again.'
-          : 'Sign-in settings changed. Cancel and check the sign-in method again.'
+          ? t('invitationChanged')
+          : t('methodChanged')
         : self && change.method !== 'any' && !start
-          ? 'Verify your email address first.'
+          ? t('verifyEmail')
           : P.cannotSaveText()
   useUpdateBlocker(!!change)
   const cancel = useRefS<HTMLButtonElement>(null)
   useFocusWhenGone(!blocked || saving, () => cancel.current)
-  const shown = useClosingWords(!!change, { change, saving, error: blocked || error })
+  const shown = useClosingWords(!!change, {
+    change,
+    saving,
+    error: blocked || (typeof error === 'string' ? error : t(error.key)),
+  })
   const question = shown.change
   const transfer = question?.address?.transfer
 
   function beforeSave(address: AddressChange) {
     if (!current) {
-      window.showToast?.('Wait for current sign-in settings and try again.', 'error')
+      window.showToast?.(t('waitAndRetry'), 'error')
       return
     }
     const method = current === 'any' ? required : current
@@ -634,9 +652,7 @@ function PersonSignIn({
       })
     } catch (cause) {
       const message = cause instanceof ConvexError ? cause.data?.message : null
-      setError(
-        typeof message === 'string' ? message : 'Couldn’t save the sign-in method. Try again.',
-      )
+      setError(typeof message === 'string' ? message : { key: 'saveMethodFailed' })
       return
     } finally {
       release()
@@ -644,19 +660,18 @@ function PersonSignIn({
     }
     if (result === null) {
       ctx.learn(user.id, { sign_in_method: method })
-      window.showToast?.('Sign-in method updated')
+      window.showToast?.(t('methodUpdated'))
     } else if (self && method !== 'any' && start) {
       start(method, result.ticket)
     } else {
-      setError('Couldn’t start sign-in. Try again.')
+      setError({ key: 'startFailed' })
       return
     }
     setChange(undefined)
   }
 
   const provider = question?.method === 'google' ? 'Google' : 'Microsoft'
-  const workAccount =
-    question?.method === 'google' ? 'Google Workspace account' : 'Microsoft work or school account'
+  const recipient = question?.address?.email || question?.email || user.name
   const allowAny = question?.method === 'any'
   return (
     <>
@@ -667,12 +682,12 @@ function PersonSignIn({
         {...invitation.menu}
         className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-xs text-text-2"
       >
-        Sign-in method
+        {t('signInMethod')}
         <InviteMethod
           id={methodId}
-          label={`Sign-in method for ${user.name}`}
+          label={t('signInFor', { name: user.name })}
           value={required ?? current}
-          locked={required && 'Required by the email domain.'}
+          locked={required && t('requiredByDomain')}
           disabled={methodDisabled}
           className="h-control-sm w-36 max-w-full"
           onChange={choose}
@@ -699,46 +714,39 @@ function PersonSignIn({
           >
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {transfer ? (
-                  'Transfer access?'
-                ) : (
-                  <>
-                    {allowAny ? 'Allow any sign-in method' : `Require ${provider}`} for{' '}
-                    {question.address?.email || question.email || user.name}?
-                  </>
-                )}
+                {transfer
+                  ? t('transferQuestion')
+                  : allowAny
+                    ? t('allowAnyFor', { name: recipient })
+                    : t('requireFor', { provider, name: recipient })}
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {transfer && question.address ? (
-                  <>
-                    This moves any project or team access on the invitation from{' '}
-                    <bdi className="font-semibold">{question.email || 'this invitation'}</bdi> to{' '}
-                    <bdi className="font-semibold">{question.address.email}</bdi>, including access
-                    to projects restored from Deleted items. Guests cannot join teams.
-                  </>
+                  <TransferDetails from={question.email} to={question.address.email} />
                 ) : question.user.pending ? (
                   <>
-                    {question.user.active
-                      ? 'Qivo will try to send a new invitation to this address. '
-                      : 'Qivo won’t send an invitation while this user is Inactive. '}
+                    {question.user.active ? t('sendNewInvitation') : t('noInactiveInvitation')}{' '}
                     {allowAny
-                      ? 'The recipient can sign in with a password, even without a work account.'
-                      : `The recipient must sign in with a ${workAccount}.`}
+                      ? t('recipientPassword')
+                      : question.method === 'google'
+                        ? t('recipientGoogle')
+                        : t('recipientMicrosoft')}
                   </>
                 ) : allowAny ? (
-                  'This allows sign-in with a password, even without a work account.'
+                  t('allowPassword')
                 ) : (
                   <>
-                    {self && `You must sign in with your ${workAccount} first. `}
-                    Existing personal tokens, personal agent keys and assistant connections will
-                    stop working.
+                    {self && (
+                      <>{question.method === 'google' ? t('selfGoogle') : t('selfMicrosoft')} </>
+                    )}
+                    {t('invalidated')}
                   </>
                 )}
               </AlertDialogDescription>
             </AlertDialogHeader>
             {question.address && !transfer && (
               <label htmlFor={`${methodId}-address`} className="grid gap-1.5 text-sm">
-                Sign-in method
+                {t('signInMethod')}
                 <InviteMethod
                   id={`${methodId}-address`}
                   value={question.method}
@@ -754,11 +762,12 @@ function PersonSignIn({
                 {shown.error}
               </p>
             )}
-            <AlertDialogFooter>
+            <AlertDialogFooter className="sm:flex-wrap">
               <AlertDialogCancel ref={cancel} disabled={shown.saving}>
-                Cancel
+                {t('cancel')}
               </AlertDialogCancel>
               <AlertDialogAction
+                className="h-auto! min-h-control max-w-full whitespace-normal!"
                 disabled={!!blocked && !shown.saving}
                 aria-disabled={shown.saving || undefined}
                 onClick={(event) => {
@@ -767,14 +776,14 @@ function PersonSignIn({
                 }}
               >
                 {shown.saving
-                  ? 'Saving…'
+                  ? t('saving')
                   : transfer
-                    ? 'Transfer access'
+                    ? t('transferAccess')
                     : allowAny
-                      ? 'Allow any method'
+                      ? t('allowAny')
                       : self
-                        ? `Sign in with ${provider}`
-                        : `Require ${provider}`}
+                        ? t('signInWith', { provider })
+                        : t('requireProvider', { provider })}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -793,6 +802,7 @@ function RemoveUserButton({
   ctx: RowContext
   blocked?: string
 }) {
+  const t = useText('people')
   const { id, pending, email, name } = user
   const guest = user.orgRole === 'guest'
   const { armed, disarm, press } = ctx.confirm
@@ -807,11 +817,11 @@ function RemoveUserButton({
     blocked ??
     (guest
       ? arm
-        ? 'Click again to remove this guest'
-        : 'Remove guest. They lose every project shared with them.'
+        ? t('confirmGuestRemoval')
+        : t('removeGuest')
       : arm
-        ? 'Click again to confirm removal'
-        : 'Remove from the organization, or switch them to Inactive to keep their history intact')
+        ? t('confirmRemoval')
+        : t('removeUser'))
   return (
     <Button
       type="button"
@@ -828,16 +838,14 @@ function RemoveUserButton({
           const focusSearch = event.detail === 0 && document.activeElement === event.currentTarget
           ctx.onRemove(id, P.removeUser(id, user), focusSearch, () =>
             window.showToast?.(
-              guest
-                ? `${email || name} no longer has access`
-                : `${name} removed from the organization`,
+              guest ? t('accessLost', { name: email || name }) : t('userRemoved', { name }),
             ),
           )
         })
       }}
     >
       <Icon name="trash" size={16} />
-      {arm && 'Delete?'}
+      {arm && t('confirmDelete')}
     </Button>
   )
 }
@@ -866,6 +874,7 @@ function UserRow({
   pageRow?: boolean
   ctx: RowContext
 }) {
+  const t = useText('people')
   const u = rowShown(id, answer)
   const addressCheck = useInvitationCheck(u, ctx.domains)
   const [projectRight, setProjectRight] = useStateS<{ on: boolean; user: ShownPerson } | null>(null)
@@ -883,13 +892,13 @@ function UserRow({
   const isSelf = id === P.CURRENT_USER
   const lastAdmin = u.orgRole === 'admin' && u.active && (ctx.admins === null || ctx.admins <= 1)
   const removeBlocked = waiting
-    ? WAITING
+    ? t(WAITING)
     : isSelf
-      ? "You can't remove yourself"
+      ? t('cannotRemoveSelf')
       : lastAdmin
-        ? 'Add another admin first'
+        ? t('addAdminFirst')
         : ctx.addressHeld(id)
-          ? 'Save or discard the address edit before removing this person.'
+          ? t('finishAddress')
           : undefined
   const open = ctx.openKeys === id
   const learn = (fields: Partial<SettingsPersonRow>) => ctx.learn(id, fields)
@@ -904,7 +913,7 @@ function UserRow({
       <div
         data-user-row={id}
         {...(pageRow ? { 'data-users-page-row': '' } : {})}
-        {...(note ? { 'data-user-kept': note === 'Added' ? 'added' : 'kept' } : {})}
+        {...(note ? { 'data-user-kept': note === 'added' ? 'added' : 'kept' } : {})}
         style={{ opacity: u.active ? 1 : 0.62 }}
         className="[display:flex] [align-items:center] [gap:8px] [padding:8px] [border-radius:var(--r-md)] [border:1px_solid_var(--border)] [background:var(--surface-1)]"
       >
@@ -938,7 +947,7 @@ function UserRow({
           )}
           {note && (
             <div data-kept-note className="pl-1.5 text-xs text-text-2 italic">
-              {note}
+              {t(note)}
             </div>
           )}
         </div>
@@ -957,8 +966,8 @@ function UserRow({
             size="icon"
             style={{ background: open ? 'var(--accent-soft)' : undefined }}
             className="w-control-sm h-control-sm [flex-shrink:0]"
-            aria-label={open ? "Hide this agent's keys" : "Manage this agent's keys"}
-            title={open ? "Hide this agent's keys" : "Manage this agent's keys"}
+            aria-label={open ? t('hideKeys') : t('manageKeys')}
+            title={open ? t('hideKeys') : t('manageKeys')}
             onClick={() => ctx.setOpenKeys(open ? null : id)}
           >
             <Icon name="zap" size={16} />
@@ -1014,16 +1023,26 @@ function GuestRow({
   forceWaiting?: boolean
   pageRow?: boolean
 }) {
+  const t = useText('people')
+  const locale = useCurrentLocale()
   const u = rowShown(id, answer)
   if (!u) return null
   const waiting = forceWaiting
   const projects = answer?.guest ?? null
+  const projectNames = projects?.projects.map(({ level, name }) =>
+    t(level === 'lead' ? 'projectLead' : level === 'viewer' ? 'projectViewer' : 'projectUser', {
+      project: name,
+    }),
+  )
+  const names = projectNames?.length
+    ? new Intl.ListFormat(locale, { type: 'unit', style: 'short' }).format(projectNames)
+    : ''
   return (
     <div
       data-guest-row={u.email || id}
       data-user-row={id}
       {...(pageRow ? { 'data-users-page-row': '' } : {})}
-      {...(note ? { 'data-user-kept': note === 'Added' ? 'added' : 'kept' } : {})}
+      {...(note ? { 'data-user-kept': note === 'added' ? 'added' : 'kept' } : {})}
       className="[display:flex] [align-items:center] [gap:8px] [padding:8px] [border-radius:var(--r-md)] [border:1px_solid_var(--border)] [background:var(--surface-1)]"
     >
       <RowFace id={id} />
@@ -1043,17 +1062,19 @@ function GuestRow({
           className="[font-size:var(--fs-xs)] [color:var(--text-2)] [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]"
         >
           {projects === null
-            ? 'Checking projects…'
-            : projects.projects.length
-              ? `${projects.projects.map((p) => `${p.name} (${p.level})`).join(', ')}${projects.more ? ', and more' : ''}`
+            ? t('checkingProjects')
+            : names
+              ? projects.more
+                ? t('moreProjects', { projects: names })
+                : names
               : projects.more
-                ? 'Projects not listed here.'
-                : 'no shared projects'}
+                ? t('projectsNotListed')
+                : t('noSharedProjects')}
         </div>
         <PersonSignIn key={id} user={u} answer={answer} waiting={waiting} ctx={ctx} />
         {note && (
           <div data-kept-note className="pl-0 text-xs text-text-2 italic">
-            {note}
+            {t(note)}
           </div>
         )}
       </div>
@@ -1064,7 +1085,7 @@ function GuestRow({
         onUnsaved={ctx.onUnsaved('hours')}
         onAccepted={(fields) => ctx.learn(id, fields)}
       />
-      <RemoveUserButton user={u} ctx={ctx} blocked={waiting ? WAITING : undefined} />
+      <RemoveUserButton user={u} ctx={ctx} blocked={waiting ? t(WAITING) : undefined} />
     </div>
   )
 }
@@ -1084,6 +1105,7 @@ function PhoneRow({
   setPage: (page: string) => void
   pageRow: boolean
 }) {
+  const t = useText('people')
   const u = rowShown(id, answer)
   if (!u) return null
   return (
@@ -1093,20 +1115,20 @@ function PhoneRow({
       data-user-row={id}
       data-settings-open-user={id}
       {...(pageRow ? { 'data-users-page-row': '' } : {})}
-      {...(note ? { 'data-user-kept': note === 'Added' ? 'added' : 'kept' } : {})}
-      aria-label={`Manage ${u.name}`}
+      {...(note ? { 'data-user-kept': note === 'added' ? 'added' : 'kept' } : {})}
+      aria-label={t('managePerson', { name: u.name })}
       onClick={() => setPage(`user:${id}`)}
     >
       <Avatar id={id} size={USER_LIST_AVATAR_SIZE} />
       <span className="settings-mobile-menu-copy">
         <span>
           {u.name}
-          {id === P.CURRENT_USER ? ' (you)' : ''}
-          {note ? ` · ${note}` : ''}
+          {id === P.CURRENT_USER ? ` ${t('you')}` : ''}
+          {note ? ` · ${t(note)}` : ''}
         </span>
         <span>
-          {u.isAgent ? 'Agent' : u.email || 'No email'} ·{' '}
-          {u.active ? ORG_ROLE_LABELS[u.orgRole] : 'Inactive'}
+          {u.isAgent ? t('agent') : u.email || t('noEmail')} ·{' '}
+          {u.active ? ORG_ROLE_LABELS[u.orgRole] : t('inactive')}
         </span>
       </span>
       <Icon name="chevronRight" size={16} />
@@ -1118,10 +1140,11 @@ function PhoneRow({
     with Try again, which reads them all afresh. Meanwhile the labels of
     those seats say Qivo couldn't check them, never "Invited". */
 function InviteReadsFailed({ reads }: { reads: InviteReads }) {
+  const t = useText('people')
   if (reads.failed.size === 0) return null
   return (
     <p role="alert" data-invites-failed className="flex items-center gap-2 text-sm text-danger">
-      Couldn't check invitation emails.
+      {t('emailCheckFailed')}
       <Button
         type="button"
         variant="ghost"
@@ -1129,7 +1152,7 @@ function InviteReadsFailed({ reads }: { reads: InviteReads }) {
         data-invites-retry
         onClick={reads.retry}
       >
-        Try again
+        {t('tryAgain')}
       </Button>
     </p>
   )
@@ -1172,6 +1195,7 @@ export function OrgUsersPage({
   setPage: (page: string) => void
   onBackPage?: (page: string) => void
 }) {
+  const t = useText('people')
   const [addName, setAddName] = useStateS('')
   const [addEmail, setAddEmail] = useStateS('')
   const [addMethod, setAddMethod] = useStateS<SignInMethod>('any')
@@ -1315,11 +1339,11 @@ export function OrgUsersPage({
     keptIds.push({ id, note })
   }
   if (!personPage) {
-    for (const id of added.keys()) keep(id, 'Added')
-    for (const id of drafts.keys()) keep(id, 'Not on this page')
-    if (focused !== null && known.current.has(focused)) keep(focused, 'Not on this page')
-    if (openKeys !== null) keep(openKeys, 'Not on this page')
-    if (picture && known.current.has(picture.agent.id)) keep(picture.agent.id, 'Not on this page')
+    for (const id of added.keys()) keep(id, 'added')
+    for (const id of drafts.keys()) keep(id, 'notOnPage')
+    if (focused !== null && known.current.has(focused)) keep(focused, 'notOnPage')
+    if (openKeys !== null) keep(openKeys, 'notOnPage')
+    if (picture && known.current.has(picture.agent.id)) keep(picture.agent.id, 'notOnPage')
   }
   // forget the answers of rows neither the page nor a kept row shows
   for (const id of known.current.keys())
@@ -1443,9 +1467,9 @@ export function OrgUsersPage({
   )
   const pictureNotice = billing.state === 'failed' && (
     <p role="alert" className="flex items-center gap-2 text-sm text-danger">
-      Couldn’t check whether you can change agent pictures.
+      {t('pictureCheckFailed')}
       <Button type="button" size="sm" onClick={billing.retry}>
-        Retry
+        {t('retry')}
       </Button>
     </p>
   )
@@ -1494,7 +1518,11 @@ export function OrgUsersPage({
   // one a password login cannot use
   const emailRefused = emailRefusal(addEmail)
   const emailWhy =
-    emailRefused === null ? 'That does not look like an email address' : sentence(emailRefused)
+    emailRefused === null
+      ? t('invalidEmail')
+      : overLimit(LIMITS.email, asciiEmail(addEmail))
+        ? limitSentence(LIMITS.email)
+        : t('passwordAddress')
   // A whole address the server refuses says why under the row: the tooltip
   // shows when the field gains focus, before the typed address is refused.
   // It first waits until typing pauses, so an address on its way to .com,
@@ -1601,7 +1629,7 @@ export function OrgUsersPage({
       setAddHours(null)
     if (!typedOn && now.teams === submitted.teams) setAddTeams([])
     if (!agentMode) {
-      window.showToast?.(`${name} added to the organization`)
+      window.showToast?.(t('personAdded', { name }))
       return
     }
     // An agent with no key cannot sign in, so creating one is a single act:
@@ -1615,10 +1643,7 @@ export function OrgUsersPage({
     })
     onKeysChanged()
     if (!res) {
-      window.showToast?.(
-        `${name} added, but its key could not be created. Mint one below.`,
-        'error',
-      )
+      window.showToast?.(t('agentKeyFailed', { name }), 'error')
       setOpenKeys(made.id)
       return
     }
@@ -1649,13 +1674,13 @@ export function OrgUsersPage({
       <InviteRows.Provider value={inviteRows}>
         {pictureEditor}
         <div data-settings-user-detail={id ?? ''} data-person-state={person.state}>
-          <BackLink to="Users" onClick={() => onBackPage('org-users')} />
-          <PageTitle>{name ?? 'User'}</PageTitle>
+          <BackLink to={t('users')} onClick={() => onBackPage('org-users')} />
+          <PageTitle>{name ?? t('user')}</PageTitle>
           <InviteMethodError retry={domains.retry} />
           {pictureNotice}
           {answer === null && person.state !== 'failed' && (
             <p className="text-sm text-text-2" role="status" data-person-loading>
-              Loading this person…
+              {t('loadingPerson')}
             </p>
           )}
           {/* also beside a row kept from an earlier answer, whose
@@ -1666,7 +1691,7 @@ export function OrgUsersPage({
               className="flex items-center gap-2 text-sm text-danger"
               data-person-failed
             >
-              {answer === null ? "Couldn't load this person." : "Couldn't refresh this person."}
+              {answer === null ? t('loadPersonFailed') : t('refreshPersonFailed')}
               <Button
                 type="button"
                 variant="ghost"
@@ -1674,7 +1699,7 @@ export function OrgUsersPage({
                 data-person-retry
                 onClick={person.retry}
               >
-                Try again
+                {t('tryAgain')}
               </Button>
             </p>
           )}
@@ -1745,8 +1770,8 @@ export function OrgUsersPage({
   if (pageGuests.length > 0) {
     items.push(
       <div key="guests-heading" data-org-guests className="pt-4">
-        <div className="text-sm font-semibold text-text-1">Guests</div>
-        <p className="m-0 text-sm text-text-2">Guest hours apply within this organization.</p>
+        <div className="text-sm font-semibold text-text-1">{t('guests')}</div>
+        <p className="m-0 text-sm text-text-2">{t('guestHours')}</p>
       </div>,
     )
     for (const row of pageGuests) items.push(rowFor(row.id, row, null, true))
@@ -1760,15 +1785,15 @@ export function OrgUsersPage({
       tooLong={search.tooLong}
       focus={move}
       held={() => ({
-        line: 'The user list is not ready yet. Try again in a few minutes.',
+        line: t('peopleNotReady'),
         retry: false,
       })}
       words={{
-        loading: 'Loading people…',
-        failed: "Couldn't load people.",
-        none: 'No people match.',
-        empty: 'No people yet.',
-        nomore: 'No more people on this page.',
+        loading: t('loadingPeople'),
+        failed: t('loadPeopleFailed'),
+        none: t('noPeopleMatch'),
+        empty: t('noPeople'),
+        nomore: t('noMorePeople'),
       }}
     />,
   )
@@ -1777,7 +1802,7 @@ export function OrgUsersPage({
     <InviteRows.Provider value={inviteRows}>
       {pictureEditor}
       <div>
-        <PageTitle>Users</PageTitle>
+        <PageTitle>{t('users')}</PageTitle>
         {pictureNotice}
 
         {freshAgent && (
@@ -1786,30 +1811,30 @@ export function OrgUsersPage({
             className="[max-width:640px] [border:1px_solid_var(--primary)] [border-radius:var(--r-md)] [padding:20px] [background:var(--accent-soft)]"
           >
             <div className="[font-size:var(--fs-base)] [font-weight:600] [margin-bottom:8px]">
-              “{freshAgent.name}” created
+              {t('agentCreated', { name: freshAgent.name })}
             </div>
             <div className="[font-size:var(--fs-sm)] [color:var(--text-2)] [margin-bottom:8px]">
-              Copy the agent's sign-in key now. It cannot be shown again.
+              {t('copySignInKey')}
             </div>
             <div className="flex items-center gap-2">
               {/* on a phone, mobile-settings.css gives [data-fresh-key] its own row */}
               <div data-fresh-key className="min-w-0 flex-1">
-                <CopyValue value={freshAgent.secret} label="Copy key" />
+                <CopyValue value={freshAgent.secret} label={t('copyKey')} />
               </div>
               <Button type="button" variant="ghost" onClick={() => setFreshAgent(null)}>
-                Done
+                {t('done')}
               </Button>
             </div>
-            <FieldHint>Give this agent project access to let it start working.</FieldHint>
+            <FieldHint>{t('giveAccess')}</FieldHint>
           </div>
         )}
 
-        <SettingsSection title={narrow ? undefined : 'Users'}>
+        <SettingsSection title={narrow ? undefined : t('users')}>
           <FilterSearch
             limited
             ref={searchBox}
-            aria-label="Search people"
-            placeholder="Search by name or email address"
+            aria-label={t('searchPeople')}
+            placeholder={t('searchHint')}
             data-users-search=""
             value={text}
             onValue={setText}
@@ -1834,14 +1859,9 @@ export function OrgUsersPage({
             {items}
           </div>
 
-          {DEMO_MODE && (
-            <DemoCapabilityNotice>
-              The demo includes fictional teammates. Adding people or connecting agents is
-              unavailable.
-            </DemoCapabilityNotice>
-          )}
+          {DEMO_MODE && <DemoCapabilityNotice>{t('demoPeople')}</DemoCapabilityNotice>}
           {!DEMO_MODE && (
-            <SettingsGroup legend="Add a person or an agent">
+            <SettingsGroup legend={t('addPersonOrAgent')}>
               {!agentMode && P.org.name && (
                 <p className="mb-2 text-lg font-semibold [overflow-wrap:anywhere]">{P.org.name}</p>
               )}
@@ -1876,8 +1896,8 @@ export function OrgUsersPage({
                     }
                   }}
                   options={[
-                    { value: 'person', label: 'Person', icon: 'user' },
-                    { value: 'agent', label: 'Agent', icon: 'zap' },
+                    { value: 'person', label: t('person'), icon: 'user' },
+                    { value: 'agent', label: t('agent'), icon: 'zap' },
                   ]}
                 />
               </div>
@@ -1885,11 +1905,12 @@ export function OrgUsersPage({
                 <LimitedInput
                   limit={LIMITS.personName}
                   clean={cleanName}
+                  data-add-name={addKind}
                   value={addName}
                   onChange={(e) => setAddName(e.target.value)}
                   onPaste={agentMode ? undefined : (e) => pasteIntoName(e, addEmail, fillAdd)}
-                  placeholder={agentMode ? 'Agent name, e.g. Release Bot' : 'Full name'}
-                  aria-label={agentMode ? 'New agent name' : 'New person name'}
+                  placeholder={agentMode ? t('agentName') : t('fullName')}
+                  aria-label={agentMode ? t('newAgentName') : t('newPersonName')}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') addUser()
                   }}
@@ -1901,14 +1922,14 @@ export function OrgUsersPage({
                     value={addEmail}
                     onChange={(e) => setAddEmail(e.target.value)}
                     onPaste={(e) => pasteIntoEmail(e, addName, fillAdd)}
-                    placeholder="Email address"
+                    placeholder={t('emailAddress')}
                     data-add-email
-                    aria-label="New person email address"
+                    aria-label={t('newPersonAddress')}
                     type="email"
                     required
                     spellCheck={false}
                     autoCapitalize="off"
-                    title={emailBad ? emailWhy : 'The email address they will use to sign in'}
+                    title={emailBad ? emailWhy : t('signInAddress')}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') addUser()
                     }}
@@ -1920,17 +1941,17 @@ export function OrgUsersPage({
                 )}
                 <div
                   data-add-line="hours"
-                  className="col-start-2 row-start-1 flex items-center justify-between gap-2"
+                  className="col-start-2 row-start-1 flex flex-wrap items-center justify-between gap-2"
                 >
                   {agentMode ? (
                     <span
                       data-add-unbounded
                       className="[font-size:var(--fs-xs)] [color:var(--text-2)] [font-style:italic]"
                     >
-                      no weekly limit
+                      {t('noWeeklyLimit')}
                     </span>
                   ) : (
-                    <HoverTooltip content={PLANNABLE_HOURS_HINT}>
+                    <HoverTooltip content={t(PLANNABLE_HOURS_HINT)}>
                       {/* the field is the Tab stop; the tooltip shows on its focus too */}
                       <label
                         htmlFor={hoursId}
@@ -1944,7 +1965,7 @@ export function OrgUsersPage({
                           max={LIMITS.plannableHours.max}
                           step={1}
                           data-add-hours
-                          aria-label="Plannable hours per week for the new person"
+                          aria-label={t('newPersonHours')}
                           aria-invalid={hoursBad || undefined}
                           {...(hoursBad ? { 'aria-describedby': hoursWhyId } : {})}
                           value={hoursText}
@@ -1964,7 +1985,7 @@ export function OrgUsersPage({
                           }}
                           className="h-control w-12 bg-surface-1 px-1.5 text-right text-sm font-sans text-text-1"
                         />
-                        h/wk
+                        {t('hoursUnit')}
                         {hoursBad && (
                           <span id={hoursWhyId} className="sr-only">
                             {limitSentence(LIMITS.plannableHours)}
@@ -1976,7 +1997,7 @@ export function OrgUsersPage({
                   {/* Agents may be read-only but cannot be org admins. */}
                   <NativeSelect
                     data-add-role
-                    aria-label="New user role"
+                    aria-label={t('newUserRole')}
                     value={addRole}
                     onChange={(e) => setAddRole(e.target.value as NewUserInput['orgRole'])}
                     className="h-control w-[132px] shrink-0 bg-surface-1 font-sans text-sm"
@@ -1991,13 +2012,13 @@ export function OrgUsersPage({
                     htmlFor={addMethodId}
                     className="col-start-2 row-start-2 flex items-center gap-2 text-sm text-text-1 max-sm:flex-col max-sm:items-start"
                   >
-                    <span className="shrink-0">Sign-in method</span>
+                    <span className="shrink-0">{t('signInMethod')}</span>
                     <InviteMethod
                       id={addMethodId}
-                      label="New person sign-in method"
+                      label={t('newPersonMethod')}
                       value={requiredMethod ?? addMethod}
                       disabled={!domains.ready}
-                      locked={requiredMethod && 'Required by the email domain.'}
+                      locked={requiredMethod && t('requiredByDomain')}
                       onChange={setAddMethod}
                     />
                   </label>
@@ -2023,18 +2044,18 @@ export function OrgUsersPage({
                       emailBad
                         ? emailWhy
                         : emailMissing
-                          ? 'Email address required'
+                          ? t('emailRequired')
                           : hoursBad
                             ? limitSentence(LIMITS.plannableHours)
                             : agentMode
-                              ? 'Create the agent and its first key'
+                              ? t('createAgentKey')
                               : undefined
                     }
                     onClick={addUser}
                     className="shrink-0"
                   >
                     <Icon name="plus" size={16} />
-                    {agentMode ? 'Add agent' : 'Add'}
+                    {agentMode ? t('addAgent') : t('add')}
                   </Button>
                 </div>
               </div>
@@ -2051,11 +2072,8 @@ export function OrgUsersPage({
                   </p>
                 )}
               </div>
-              <FieldHint>
-                On paid plans, active users and pending invitations count toward the next monthly
-                renewal.
-              </FieldHint>
-              {agentMode && <FieldHint>Setting an agent to Inactive stops all its keys.</FieldHint>}
+              <FieldHint>{t('paidPlans')}</FieldHint>
+              {agentMode && <FieldHint>{t('stopKeys')}</FieldHint>}
             </SettingsGroup>
           )}
         </SettingsSection>

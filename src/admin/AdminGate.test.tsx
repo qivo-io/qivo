@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { renderInEnglish } from '../i18n/english.setup'
 
 /* The operator console's gate when Convex drops its sign-in after the first
    answer. lib/authSession.ts arms a session that still exists again and
@@ -68,12 +69,11 @@ async function type(input: HTMLInputElement | null, value: string) {
 /* Opens the gate. */
 async function render() {
   const { AdminGate } = await import('./AdminGate')
-  await act(async () =>
-    root.render(
-      <TooltipProvider>
-        <AdminGate />
-      </TooltipProvider>,
-    ),
+  await renderInEnglish(
+    root,
+    <TooltipProvider>
+      <AdminGate />
+    </TooltipProvider>,
   )
 }
 

@@ -4,6 +4,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { createAppI18n } from '@/i18n'
+import { setAppI18n } from '@/i18n/active'
 import type { OrgDetail, OrgRow } from '../api'
 
 /* An organization's page: a member's recovery refusal is announced in the
@@ -16,6 +18,7 @@ const ORG: OrgRow = {
   name: 'Pine Studio',
   created_at: '2026-01-01T00:00:00.000Z',
   plan: null,
+  is_free: false,
   seats: null,
   renewal_date: null,
   member_count: 3,
@@ -95,7 +98,12 @@ vi.mock('../convex', () => ({
   runAction: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref)
     server.action(name, args)
-    if (name === 'adminStats:listOrgs') return [ORG]
+    if (name === 'adminStats:listOrgs')
+      return [
+        ORG,
+        { ...ORG, id: 'o-oak', name: 'Oak', plan: 'Free', is_free: true },
+        { ...ORG, id: 'o-elm', name: 'Elm', plan: 'Kostenlos' },
+      ]
     if (server.held.has(name))
       return new Promise((resolve, reject) => server.held.set(name, { resolve, reject }))
     if (name === 'adminPeople:orgDetail') return DETAIL
@@ -162,6 +170,35 @@ async function submitBreakGlass(email: string) {
   })
   await act(async () => button(breakGlass(), 'Create').click())
 }
+
+it('keeps Free selected when a language switch gives it the same label as a custom plan', async () => {
+  const url = location.href
+  try {
+    history.replaceState(null, '', '/admin')
+    const i18n = await createAppI18n(['es'])
+    setAppI18n(i18n)
+    await act(async () => button(host, '← All organizations').click())
+    const select = host.querySelector<HTMLSelectElement>(
+      '[aria-label="Filtrar organizaciones por plan"]',
+    )!
+    const labels = () =>
+      [...host.querySelectorAll('tbody tr')].map((row) => row.children[1].textContent)
+    expect(labels()).toEqual(['Kostenlos', 'Gratis', 'Sin plan'])
+    await act(async () => {
+      select.value = [...select.options].find((option) => option.text === 'Gratis')!.value
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(labels()).toEqual(['Gratis'])
+    await act(async () => {
+      await i18n.changeLanguage('de')
+    })
+    expect(labels()).toEqual(['Kostenlos'])
+    expect(host.querySelector('tbody')?.textContent).toContain('Oak')
+  } finally {
+    setAppI18n(undefined)
+    history.replaceState(null, '', url)
+  }
+})
 
 describe("an organization's page", () => {
   it('sends the displayed invitation when cancelling and shows a refusal', async () => {

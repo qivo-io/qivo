@@ -572,10 +572,12 @@ async function runDemoSmoke(env = process.env) {
     // sub-project Electronics, which every layout shows, opens New task
     await pageA.locator('aside').getByText('Electronics', { exact: true }).click()
     await pageA.locator('[data-status-add="todo"]').click()
-    const dialog = pageA.getByRole('dialog', { name: 'New task', exact: true })
+    const dialog = pageA.locator(
+      '[role="dialog"][data-modal-shell]:has([data-new-issue-subproject])',
+    )
     const title = `Private demo smoke ${randomUUID().slice(0, 8)}`
-    await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill(title)
-    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await dialog.locator('input[data-autofocus]').fill(title)
+    await dialog.locator('button[data-modal-submit]').click()
     // a create loads no task: its window shows it from what the create sent,
     // then from its own read (P.detail)
     await pageA.waitForFunction((title) => window.PLANNER.detail?.view?.title === title, title)
@@ -689,8 +691,8 @@ async function runDemoSmoke(env = process.env) {
     await pageA.locator('[data-status-add="todo"]').click()
     const abandonedDraft = 'Unsaved private demo draft'
     await pageA
-      .getByRole('dialog', { name: 'New task', exact: true })
-      .getByRole('textbox', { name: 'Title', exact: true })
+      .locator('[role="dialog"][data-modal-shell]:has([data-new-issue-subproject])')
+      .locator('input[data-autofocus]')
       .fill(abandonedDraft)
     await expire(ownerA)
     await assertExpiredScreen(pageA)

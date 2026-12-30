@@ -87,7 +87,10 @@ import {
   type Seatless,
   type Workspace,
 } from '../../convex/lib/workspaceJoin'
+import { messages } from '../i18n/text'
 import type { LiveQueries } from '../lib/liveQueries'
+
+const t = messages('store')
 
 /** How long an incomplete workspace may go without any part answering
     while online before it fails. Tests lower it. */
@@ -334,7 +337,7 @@ export function createLiveParts(
           state: 'failed',
           error: new ConvexError({
             code: 'rule',
-            message: 'Part of the workspace did not arrive in time. Try again in a moment.',
+            message: t('workspaceTimeout'),
           }),
         },
       })
@@ -415,7 +418,7 @@ export function createLiveParts(
       try {
         value = live.read(token)
       } catch (e) {
-        error = e ?? new Error('query failed')
+        error = e ?? new Error(t('queryFailed'))
       }
       if (value === undefined && error === undefined) {
         slot.fresh = false

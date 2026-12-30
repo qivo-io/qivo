@@ -1,0 +1,15 @@
+{
+  "weekNumber": "第{{number}}周",
+  "weekDate": "{{week}}，{{date}}",
+  "weekOffset": "{{offset}}周",
+  "today": "今天",
+  "yesterday": "昨天",
+  "todayInSentence": "今天",
+  "yesterdayInSentence": "昨天",
+  "onDate": "{{date}}",
+  "tomorrowAt": "明天 {{time}}",
+  "fullTimestamp": "{{date}} {{time}}",
+  "timeSpan": "{{start}} 至 {{end}}",
+  "noAutoMoves": "没有可自动移动的受阻任务",
+  "autoMove_other": "将 {{count}} 个受阻任务移到阻碍它们的任务之后，同时移动相关的后续任务"
+}

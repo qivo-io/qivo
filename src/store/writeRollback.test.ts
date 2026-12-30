@@ -314,7 +314,7 @@ describe('rollback during snapshot trouble', () => {
     expect(markOf('task-z')?.read).toBeFalsy()
     expect(P().user(me())?.messageRetentionDays).toBe(30)
     expect(markOf('task-b')).toMatchObject({ snoozedUntil: UNTIL, settled: true })
-    expect(showToast).toHaveBeenCalledWith(store.SIGNED_OUT_TEXT, 'error')
+    expect(showToast).toHaveBeenCalledWith(store.SIGNED_OUT_TEXT(), 'error')
     expect(showToast).not.toHaveBeenCalledWith(
       "You don't have permission for that. Change reverted.",
       'error',

@@ -1,6 +1,27 @@
 {
   "actions": {
-    "hideNotice": "Hide notice"
+    "hideNotice": "Hide notice",
+    "tryAgain": "Try again"
+  },
+  "settings": {
+    "title": "Settings",
+    "open": "Open settings",
+    "navigation": "Settings navigation",
+    "mine": "My settings",
+    "preferences": "Preferences"
+  },
+  "language": {
+    "label": "Language",
+    "loadFailed": "Qivo couldn’t load this language.",
+    "readFailed": "Qivo couldn’t check your saved language.",
+    "saveFailed": "Qivo couldn’t save your language.",
+    "unsupported": "This language is unavailable.",
+    "unchanged": "Your saved language hasn’t changed.",
+    "usingEnglish": "Qivo is using English for now."
+  },
+  "legal": {
+    "terms": "Terms of service",
+    "privacy": "Privacy notice"
   },
   "desktopSignIn": {
     "continue": "Continue signing in to the desktop app.",

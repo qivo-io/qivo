@@ -11,8 +11,11 @@ import {
   delayWithProjection,
   finishWithoutLoad,
 } from '../../convex/lib/delay'
+import { messages } from '../i18n/text'
 import { TODAY_WEEK } from './dates'
 import type { LoadSpan } from './workload'
+
+const t = messages('helpers')
 
 export type { DelayInfo, DelayIssue }
 
@@ -38,9 +41,15 @@ export const DELAY_COLORS: Record<DelayStatus, string | null> = {
 }
 export const DELAY_NEUTRAL = null // done / no status, when the project tracks delay: also drawn as nothing
 export const DELAY_LABELS: Record<DelayStatus, string> = {
-  ok: 'On track',
-  behind: 'Behind plan',
-  late: 'Late',
+  get ok() {
+    return t('delayOk')
+  },
+  get behind() {
+    return t('delayBehind')
+  },
+  get late() {
+    return t('delayLate')
+  },
 }
 /* The task window's mark for the two pressure states: an `Icon` name and the
    glyph's colour (the words beside it stay plain — coloured text reads poorly

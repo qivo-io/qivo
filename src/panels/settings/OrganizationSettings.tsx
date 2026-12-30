@@ -13,6 +13,7 @@ import { LIMITS, type Limit } from '../../../convex/lib/limits'
 import { LimitedInput } from '../../components/LimitedField'
 import { Seg } from '../../components/qivo'
 import { PageTitle, SettingsField, SettingsSection } from '../../components/settingsPage'
+import { useText } from '../../i18n/text'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { limitSentence, overLimit, wholeIn } from '../../lib/fieldLimits'
 import { useLiveView } from '../../lib/liveView'
@@ -33,6 +34,7 @@ import { SignInSettings } from './SignInSettings'
 // stays against the address it began from (lib/savedDraft.ts), and Save
 // waits while an address changed elsewhere shows under the field.
 function OrgAddressField() {
+  const t = useText('settings')
   // from the live origin, so it reads truthfully in dev and on previews rather
   // than promising a production domain this build may not be served from
   const stem = `${location.host}/app/`
@@ -62,23 +64,19 @@ function OrgAddressField() {
       return false
     }
     saving.accepted()
-    window.showToast?.(`Address changed to ${stem}${next}`)
+    window.showToast?.(t('addressChanged', { address: stem + next }))
     return true
   }
   saveRef.current = save
   return (
-    <SettingsField
-      label="Address"
-      width={470}
-      hint="Changing this breaks existing links immediately and releases the old address for reuse."
-    >
+    <SettingsField label={t('address')} width={470} hint={t('addressHint')}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 break-all text-base text-text-2 !font-mono">{stem}</span>
         <LimitedInput
           limit={LIMITS.slug}
           value={draft.text}
           data-org-slug
-          aria-label="Address"
+          aria-label={t('address')}
           aria-describedby={draft.conflict ? draft.conflictId : undefined}
           spellCheck={false}
           autoCapitalize="off"
@@ -110,7 +108,7 @@ function OrgAddressField() {
           onClick={() => void save()}
           className="shrink-0"
         >
-          {busy ? 'Saving…' : 'Save'}
+          {busy ? t('saving') : t('save')}
         </Button>
       </div>
       {/* a choice ends the refusal the conflict answered */}
@@ -141,6 +139,7 @@ const weekStartSaves = new Map<string, Promise<boolean>>()
 // leaving and opening the page again, so an answer always belongs to the
 // choice on screen and the next choice is sent against the saved day.
 function WeekStartField() {
+  const t = useText('settings')
   const orgId = P.org.id
   const [busy, setBusy] = useStateS(() => weekStartSaves.has(orgId))
   const mounted = useRefS(true)
@@ -156,10 +155,10 @@ function WeekStartField() {
     }
   }, [orgId])
   return (
-    <SettingsField label="Workdays start on" width={330}>
+    <SettingsField label={t('workdaysStart')} width={330}>
       <NativeSelect
         value={P.org.weekStart ?? 1}
-        aria-label="Workdays start on"
+        aria-label={t('workdaysStart')}
         aria-busy={busy || undefined}
         disabled={busy}
         data-week-start
@@ -170,7 +169,7 @@ function WeekStartField() {
           const save = P.setOrg({ weekStart: d }).then((saved) => {
             if (weekStartSaves.get(orgId) === save) weekStartSaves.delete(orgId)
             if (mounted.current) setBusy(false)
-            if (saved) window.showToast?.(`Workdays now start on ${P.WEEKDAYS[d]}`)
+            if (saved) window.showToast?.(t('workdaysChanged', { day: P.WEEKDAYS[d] }))
             return saved
           })
           weekStartSaves.set(orgId, save)
@@ -187,14 +186,6 @@ function WeekStartField() {
   )
 }
 
-/* The segments of "Who can create new projects?" and the toast after
-   choosing each, keyed by the setting so a new value needs both. */
-const CREATOR_SETTINGS: Record<OrgVM['projectCreators'], { label: string; toast: string }> = {
-  admins: { label: 'Org admins', toast: 'Only org admins can create projects' },
-  users: { label: 'Standard users', toast: 'All standard users can create projects' },
-  selected: { label: 'Selected users', toast: 'Selected users can create projects' },
-}
-
 /* The creators line's states, for `data-creators-state`, which are
    checking before an answer and while the answer counted under another
    setting than the one on screen, failed, unavailable when the server
@@ -208,8 +199,18 @@ type CreatorsState = 'checking' | 'failed' | 'unavailable' | 'ok'
 // the tab is hidden, and the line names nobody under a setting the answer
 // did not count, as after a change on screen the server has not saved yet.
 function ProjectCreatorsField({ setPage }: { setPage: (page: string) => void }) {
+  const t = useText('settings')
+  /* The segments of "Who can create new projects?" and the toast after
+     choosing each, keyed by the setting so a new value needs both. */
+  const creatorSettings: Record<OrgVM['projectCreators'], { label: string; toast: string }> = {
+    admins: { label: t('admins'), toast: t('adminsCreate') },
+    users: { label: t('standardUsers'), toast: t('standardCreate') },
+    selected: { label: t('selectedUsers'), toast: t('selectedCreate') },
+  }
   const setting = P.org.projectCreators
-  const question = 'Who can create new projects?'
+  const question = t('whoCreates')
+  const [beforeNames, afterNames] = t('creators', { names: '\uFFFC' }).split('\uFFFC')
+  const [beforeUsers, afterUsers] = t('chooseCreators', { users: '\uFFFC' }).split('\uFFFC')
   const key = P.isAdmin() && P.homeOrg ? JSON.stringify({ org_id: P.homeOrg }) : null
   const view = useLiveView<ProjectCreatorsAnswer>(api.orgs.projectCreators, key)
   const answer = key !== null && view.key === key ? view.value : undefined
@@ -228,11 +229,11 @@ function ProjectCreatorsField({ setPage }: { setPage: (page: string) => void }) 
       width={560}
       hint={
         <span data-project-creators-summary data-creators-state={state}>
-          {state === 'checking' && 'Checking who can create projects…'}
-          {state === 'unavailable' && 'Qivo could not count who can create projects right now.'}
+          {state === 'checking' && t('checkingCreators')}
+          {state === 'unavailable' && t('unavailableCreators')}
           {state === 'failed' && (
             <>
-              Couldn't check who can create projects.{' '}
+              {t('creatorsFailed')}{' '}
               <Button
                 type="button"
                 variant="unstyled"
@@ -240,12 +241,13 @@ function ProjectCreatorsField({ setPage }: { setPage: (page: string) => void }) 
                 onClick={view.retry}
                 className="align-baseline font-normal text-text-1 underline underline-offset-4"
               >
-                Try again
+                {t('tryAgain')}
               </Button>
             </>
           )}
           {state === 'ok' && (
             <>
+              {beforeNames}
               {names.map((part, i) =>
                 part.name ? (
                   // biome-ignore lint/suspicious/noArrayIndexKey: the phrase is re-derived each render and two people may share a name; position is a part's only identity
@@ -255,15 +257,15 @@ function ProjectCreatorsField({ setPage }: { setPage: (page: string) => void }) 
                 ) : (
                   part.text
                 ),
-              )}{' '}
-              can create projects.
+              )}
+              {afterNames}
             </>
           )}
-          {setting === 'admins' && ' Project leads still create sub-projects.'}
+          {setting === 'admins' && <> {t('projectLeads')}</>}
           {setting === 'selected' && (
             <>
               {' '}
-              Choose who in{' '}
+              {beforeUsers}
               <Button
                 type="button"
                 variant="unstyled"
@@ -271,9 +273,9 @@ function ProjectCreatorsField({ setPage }: { setPage: (page: string) => void }) 
                 onClick={() => setPage('org-users')}
                 className="align-baseline font-normal text-text-1 underline underline-offset-4"
               >
-                Users
+                {t('users')}
               </Button>
-              .
+              {afterUsers}
             </>
           )}
         </span>
@@ -284,10 +286,10 @@ function ProjectCreatorsField({ setPage }: { setPage: (page: string) => void }) 
           value={setting}
           onChange={(next) => {
             void P.setOrg({ projectCreators: next }).then((saved) => {
-              if (saved) window.showToast?.(CREATOR_SETTINGS[next].toast)
+              if (saved) window.showToast?.(creatorSettings[next].toast)
             })
           }}
-          options={Object.entries(CREATOR_SETTINGS).map(([value, { label }]) => ({
+          options={Object.entries(creatorSettings).map(([value, { label }]) => ({
             value,
             label,
           }))}
@@ -386,6 +388,7 @@ function OrgNumberField({
     refuses a change over another one. Sign-in, export and deletion each
     read their own state. */
 export function OrgGeneralPage({ setPage }: { setPage: (page: string) => void }) {
+  const t = useText('settings')
   // P.rootStale, read below, changes with the store's health
   usePlannerVersion('health')
   const canManage = P.isAdmin()
@@ -394,20 +397,20 @@ export function OrgGeneralPage({ setPage }: { setPage: (page: string) => void })
   if (!P.loaded || !P.org.id)
     return (
       <>
-        <PageTitle>Organization</PageTitle>
+        <PageTitle>{t('organization')}</PageTitle>
         <p data-org-state={P.loaded ? 'unavailable' : 'loading'} className="text-base text-text-2">
-          {P.loaded ? 'The organization could not be loaded.' : 'Loading the organization…'}
+          {P.loaded ? t('orgFailed') : t('loadingOrg')}
         </p>
       </>
     )
   const stale = P.rootStale()
   return (
     <>
-      <PageTitle>Organization</PageTitle>
+      <PageTitle>{t('organization')}</PageTitle>
       <div data-org-state={stale ? 'stale' : 'current'} aria-busy={stale || undefined}>
-        <SettingsSection title="Name and address">
+        <SettingsSection title={t('nameAddress')}>
           <TextField
-            label="Organization name"
+            label={t('orgName')}
             record={P.org.id}
             value={P.org.name}
             limit={LIMITS.orgName}
@@ -415,92 +418,96 @@ export function OrgGeneralPage({ setPage }: { setPage: (page: string) => void })
             onCommit={(v, save) => {
               // the toast waits for the server, so a refusal never reads as done
               void P.setOrg({ name: v }, save.as('name')).then((saved) => {
-                if (saved) window.showToast?.('Organization renamed')
+                if (saved) window.showToast?.(t('orgRenamed'))
               })
             }}
           />
           <OrgAddressField />
         </SettingsSection>
-        <SettingsSection title="Access and limits">
+        <SettingsSection title={t('accessLimits')}>
           <OrgNumberField
             field="max_attachment_mb"
-            label="Max attachment size"
+            label={t('maxAttachment')}
             value={P.org.maxAttachmentMb}
             fallback={LIMITS.attachmentLimit.max}
             limit={LIMITS.attachmentLimit}
             what="attachment size"
-            unit="MiB per file"
+            unit={t('perFile')}
             probe="data-org-attachment-limit"
             disabled={!canManage}
             hint={
               canManage
-                ? `${LIMITS.attachmentLimit.min}–${LIMITS.attachmentLimit.max} MiB, including description images. Existing files are unaffected.`
-                : 'Only an organization admin can change the attachment limit.'
+                ? t('attachmentHint', {
+                    min: LIMITS.attachmentLimit.min,
+                    max: LIMITS.attachmentLimit.max,
+                  })
+                : t('adminLimit')
             }
             onCommit={(mib, save) => {
               void P.setOrg({ maxAttachmentMb: mib }, save.as('max_attachment_mb')).then(
                 (saved) => {
-                  if (saved) window.showToast?.(`Attachment limit set to ${mib} MiB`)
+                  if (saved) window.showToast?.(t('attachmentSaved', { size: mib }))
                 },
               )
             }}
           />
         </SettingsSection>
         {canManage && !DEMO_MODE && <SignInSettings key={`sign-in:${P.org.id}`} orgId={P.org.id} />}
-        <SettingsSection title="Calendar">
-          <SettingsField label="Date format" width={330}>
+        <SettingsSection title={t('calendar')}>
+          <SettingsField label={t('dateFormat')} width={330}>
             <NativeSelect
+              aria-label={t('dateFormat')}
               value={P.org.dateFormat || 'YYYY-MM-DD'}
               onChange={(e) => {
-                const format = e.target.value as OrgPatch['dateFormat']
+                const format = e.target.value as NonNullable<OrgPatch['dateFormat']>
                 void P.setOrg({ dateFormat: format }).then((saved) => {
-                  if (saved) window.showToast?.(`Date format set to ${format}`)
+                  if (saved) window.showToast?.(t('dateFormatSaved', { format }))
                 })
               }}
               className="h-control w-60 bg-surface-1 font-sans text-base"
             >
               {P.DATE_FORMATS.map((f) => (
                 <option key={f} value={f}>
-                  {f}, {P.fmtFullWith(f, new Date())}
+                  {t('dateExample', { format: f, example: P.fmtFullWith(f, new Date()) })}
                 </option>
               ))}
             </NativeSelect>
           </SettingsField>
           <WeekStartField />
-          <SettingsField label="Week 1 of the year" width={330}>
+          <SettingsField label={t('weekOne')} width={330}>
             <NativeSelect
               value={P.org.weekOneRule || 'first4day'}
-              aria-label="Week 1 of the year"
+              aria-label={t('weekOne')}
               data-week-one
               onChange={(e) => {
                 const rule = e.target.value as OrgPatch['weekOneRule']
                 void P.setOrg({ weekOneRule: rule }).then((saved) => {
-                  if (saved) window.showToast?.('Week numbering updated')
+                  if (saved) window.showToast?.(t('weekUpdated'))
                 })
               }}
               className="h-control w-60 bg-surface-1 font-sans text-base"
             >
-              <option value="first4day">First 4-day week (ISO 8601)</option>
-              <option value="jan1">Week containing Jan 1</option>
-              <option value="firstfull">First full week</option>
+              <option value="first4day">{t('firstFour')}</option>
+              <option value="jan1">{t('januaryFirst')}</option>
+              <option value="firstfull">{t('firstFull')}</option>
             </NativeSelect>
           </SettingsField>
         </SettingsSection>
-        <SettingsSection title="People">
+        <SettingsSection title={t('people')}>
           <ProjectCreatorsField setPage={setPage} />
           <OrgNumberField
             field="default_plannable_hours"
-            label="Default plannable hours per week"
+            label={t('defaultHours')}
             value={P.org.defaultPlannableHours}
             fallback={DEFAULT_PLANNABLE_HOURS}
             limit={LIMITS.plannableHours}
             what="plannable hours"
-            unit="h per week, for new users"
+            unit={t('hoursNew')}
             probe="data-org-plannable"
             onCommit={(h, save) => {
               void P.setOrg({ defaultPlannableHours: h }, save.as('default_plannable_hours')).then(
                 (saved) => {
-                  if (saved) window.showToast?.(`New users start on ${h} h per week`)
+                  if (saved) window.showToast?.(t('hoursSaved', { hours: h }))
                 },
               )
             }}

@@ -9,6 +9,7 @@ import { restoreFocus } from '@/lib/focusVisibility'
 import { useUpdateBlocker } from '@/lib/updateSafety'
 import { useConfirmArm } from '@/lib/useConfirmArm'
 import { cn } from '@/lib/utils'
+import { useText } from '../i18n/text'
 import type { RecoveryLink } from './api'
 import { useLinkCopy } from './useLinkCopy'
 
@@ -58,6 +59,7 @@ export function AdminRefresh({
   disabled?: boolean
   onClick: () => void
 }) {
+  const t = useText('adminShell')
   const returnTo = useRef<HTMLButtonElement | null>(null)
   const off = loading || disabled
   useLayoutEffect(() => {
@@ -77,8 +79,8 @@ export function AdminRefresh({
     >
       <RefreshCw className="size-4" aria-hidden="true" />
       <StableLabel
-        labels={['Refresh', 'Refreshing…']}
-        current={loading ? 'Refreshing…' : 'Refresh'}
+        labels={[t('refresh'), t('refreshing')]}
+        current={t(loading ? 'refreshing' : 'refresh')}
       />
     </Button>
   )
@@ -105,7 +107,9 @@ export function AdminStat({
 }) {
   return (
     <Card className="gap-0 border-border/80 bg-surface-1 p-4 shadow-card transition-colors hover:border-border-strong">
-      <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-text-2">{label}</h2>
+      <h2 className="wrap-anywhere text-xs font-semibold uppercase tracking-[0.08em] text-text-2">
+        {label}
+      </h2>
       <p className="mt-2 text-2xl font-semibold tracking-tight text-text-1 tabular-nums">{value}</p>
       {note && <p className="mt-1 text-xs leading-5 text-text-2">{note}</p>}
       {detail && (
@@ -160,7 +164,8 @@ export function ErrorNote({ message }: { message: string }) {
 }
 
 export function Loading() {
-  return <div className="py-2 text-base text-text-2">Loading…</div>
+  const t = useText('auth')
+  return <div className="py-2 text-base text-text-2">{t('form.loading')}</div>
 }
 
 /* One-shot reveal for a generated recovery link: shown once, copy and done.
@@ -176,6 +181,7 @@ export function LinkReveal({
   source?: HTMLElement | null
   onClose: () => void
 }) {
+  const t = useText('adminShell')
   useUpdateBlocker(true)
   const { copy, copied, failed } = useLinkCopy(recovery.link)
   const reveal = useRef<HTMLDivElement>(null)
@@ -197,21 +203,21 @@ export function LinkReveal({
       className="animate-in fade-in zoom-in-95 my-6 scroll-my-4 rounded-lg border border-border-strong bg-surface-2 p-5"
     >
       <div className="mb-2 break-words text-md font-semibold">
-        One-time recovery link for {recovery.name} ({recovery.email})
+        {t('recoveryFor', { name: recovery.name, email: recovery.email })}
       </div>
-      <p className="mb-2 text-sm text-text-2">Copy it now. It won’t be shown again.</p>
+      <p className="mb-2 text-sm text-text-2">{t('copyNow')}</p>
       {failed ? (
         <>
           <Textarea
             ref={manual}
-            aria-label="Recovery link"
+            aria-label={t('recoveryLink')}
             readOnly
             value={recovery.link}
             className="mb-2 break-all font-mono text-sm"
             onFocus={(event) => event.currentTarget.select()}
           />
           <p role="alert" className="mb-2 text-sm text-danger">
-            Could not copy. Select and copy the link.
+            {t('copyFailed')}
           </p>
         </>
       ) : (
@@ -219,7 +225,7 @@ export function LinkReveal({
           {recovery.link}
         </div>
       )}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           ref={copyButton}
           type="button"
@@ -229,10 +235,13 @@ export function LinkReveal({
           onClick={() => void copy()}
         >
           {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          <StableLabel labels={['Copy link', 'Copied']} current={copied ? 'Copied' : 'Copy link'} />
+          <StableLabel
+            labels={[t('copyLink'), t('copied')]}
+            current={t(copied ? 'copied' : 'copyLink')}
+          />
         </Button>
         <Button type="button" onClick={onClose}>
-          Done
+          {t('done')}
         </Button>
       </div>
     </div>

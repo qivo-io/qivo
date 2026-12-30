@@ -1,7 +1,10 @@
 /* The state and row helpers of Team sync's person-by-person walk (see
    walk.tsx for the pieces it renders). */
 import { useState } from 'react'
+import { messages } from '@/i18n/text'
 import { type IssueVM, P } from '@/store/planner'
+
+const t = messages('ui')
 
 /** Review ticks: session-local, keyed by task uuid, stored nowhere. An edit
     ticks a row, the tick button toggles it. `count` intersects the caller's
@@ -30,7 +33,7 @@ export function planHint(it: IssueVM) {
       b = P.weekNumLabel(it.end)
     return a === b ? a : `${a}–${b}`
   }
-  if (it.due) return `due ${P.fmtDate(P.isoToDate(it.due))}`
+  if (it.due) return t('dueDate', { date: P.fmtDate(P.isoToDate(it.due)) })
   return null
 }
 

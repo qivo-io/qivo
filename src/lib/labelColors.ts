@@ -6,18 +6,71 @@
  * entry valid. */
 import { AVATAR_COLORS } from '../../convex/lib/avatarColors'
 import { slotOf } from '../../convex/lib/slotOf'
+import { messages } from '../i18n/text'
+
+const t = messages('helpers')
 
 export const LABEL_COLORS = [
-  { color: '#6D7BF2', name: 'Indigo' },
-  { color: '#F0555D', name: 'Red' },
-  { color: '#2FBE7A', name: 'Green' },
-  { color: '#F2994A', name: 'Orange' },
-  { color: '#A78BFA', name: 'Purple' },
-  { color: '#4C9AFF', name: 'Blue' },
-  { color: '#E3C55A', name: 'Yellow' },
-  { color: '#0891B2', name: 'Teal' },
-  { color: '#BE123C', name: 'Rose' },
-  { color: '#8A8F98', name: 'Gray' },
+  {
+    color: '#6D7BF2',
+    get name() {
+      return t('colorIndigo')
+    },
+  },
+  {
+    color: '#F0555D',
+    get name() {
+      return t('colorRed')
+    },
+  },
+  {
+    color: '#2FBE7A',
+    get name() {
+      return t('colorGreen')
+    },
+  },
+  {
+    color: '#F2994A',
+    get name() {
+      return t('colorOrange')
+    },
+  },
+  {
+    color: '#A78BFA',
+    get name() {
+      return t('colorPurple')
+    },
+  },
+  {
+    color: '#4C9AFF',
+    get name() {
+      return t('colorBlue')
+    },
+  },
+  {
+    color: '#E3C55A',
+    get name() {
+      return t('colorYellow')
+    },
+  },
+  {
+    color: '#0891B2',
+    get name() {
+      return t('colorTeal')
+    },
+  },
+  {
+    color: '#BE123C',
+    get name() {
+      return t('colorRose')
+    },
+  },
+  {
+    color: '#8A8F98',
+    get name() {
+      return t('colorGray')
+    },
+  },
 ] as const
 
 /** The palette color of a new label `id`: a fixed hash (FNV-1a) of the

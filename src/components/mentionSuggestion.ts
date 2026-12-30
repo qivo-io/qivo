@@ -57,11 +57,15 @@ import type { MentionNodeAttrs } from '@tiptap/extension-mention'
 import type { SuggestionKeyDownProps, SuggestionOptions, SuggestionProps } from '@tiptap/suggestion'
 import { LIMITS } from '../../convex/lib/limits'
 import { searchWords } from '../../convex/lib/search'
+import { messages } from '../i18n/text'
 import { limitSentence, overLimit } from '../lib/fieldLimits'
 import { listEnd, onceList } from '../lib/pagedList'
 import { PICKER_CAPS } from '../lib/pickerCaps'
 import { type MentionChoice, type MentionChoices, P } from '../store/planner'
+import { onEditorLanguage } from './descLanguage'
 import { MENTION_WORDS } from './pickerWords'
+
+const t = messages('editor')
 
 /** How long typing rests before the popup reads. Shorter than a picker's
     search box (lib/pagedList.ts SEARCH_DELAY_MS), since the popup has no
@@ -365,18 +369,23 @@ export const mentionSuggestion: Omit<
       name.textContent = u.name
       if (u.personal_owner_id) {
         const owner = P.person(u.personal_owner_id, org)
-        const detail = owner?.state === 'ok' ? `for ${owner.name}` : 'Personal agent'
-        row.setAttribute('aria-label', `${u.name} ${detail}`)
+        row.setAttribute(
+          'aria-label',
+          owner?.state === 'ok'
+            ? t('namedAgentFor', { agent: u.name, owner: owner.name })
+            : t('namedPersonalAgent', { agent: u.name }),
+        )
         if (rows.some((person) => person.id === u.personal_owner_id)) {
           row.setAttribute('data-agent-child', '')
         } else {
           const note = document.createElement('span')
           note.className = 'block truncate text-xs leading-[15px] text-text-2'
-          note.textContent = detail
+          note.textContent =
+            owner?.state === 'ok' ? t('agentFor', { owner: owner.name }) : t('personalAgent')
           name.appendChild(note)
         }
       } else if (rows.some((person) => person.personal_owner_id === u.id)) {
-        name.append(' (you)')
+        name.textContent = t('you', { name: u.name })
       }
       row.append(av, name)
       // mousedown, not click: the editor must keep focus and selection
@@ -449,9 +458,9 @@ export const mentionSuggestion: Omit<
         const at = selected === shown.rows.length
         const button =
           shown.action === 'retry'
-            ? actionOf('Try again', 'data-mention-retry', retry, at)
+            ? actionOf(t('tryAgain'), 'data-mention-retry', retry, at)
             : actionOf(
-                shown.action === 'loading' ? 'Loading…' : 'Load more',
+                shown.action === 'loading' ? t('loading') : t('loadMore'),
                 'data-mention-more',
                 more,
                 at,
@@ -482,13 +491,18 @@ export const mentionSuggestion: Omit<
         // keystroke: each store change builds the rows again when one of
         // their pictures changed
         stopWatch?.()
-        stopWatch = P.subscribe(() => {
+        const stopLanguage = onEditorLanguage(props.editor, rebuild)
+        const stopPictures = P.subscribe(() => {
           if (!el) return
           const now = current()
             .rows.map((u) => pictureOf(u.id) ?? '')
             .join('\n')
           if (now !== pictures) rebuild()
         })
+        stopWatch = () => {
+          stopLanguage()
+          stopPictures()
+        }
       },
       onUpdate: (props: SuggestionProps<MentionChoice, MentionNodeAttrs>) => {
         command = props.command

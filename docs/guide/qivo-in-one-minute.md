@@ -55,7 +55,8 @@ If your organization uses Microsoft and sign-in asks for admin approval, see
 
 ## Private demo
 
-The homepage's **Demo** button opens `demo.qivo.io`. Select **Create demo
+The homepage's **Demo** button opens `demo.qivo.io`. The **Language** menu
+on the welcome page currently offers only English. Select **Create demo
 workspace** for a private copy of Northstar Labs with sample projects, tasks
 and teammates. Qivo signs you in as Nora without an email address or
 password. Opening the welcome page alone creates nothing. The welcome page
@@ -339,9 +340,10 @@ and restores the dates from before your changes. Confirm the plan first to
 keep your changes.
 
 Tap your portrait to open the **Settings** menu. Under **My settings**,
-choose **Preferences** for **Appearance**, **Notifications** and **Inbox**,
-or **Account** for **Profile** and **MCP access**. Each section opens on
-its own page with a **Back** control, as do organization settings, project
-settings and user profiles. If you narrow the window with unsaved changes
+choose **Preferences** to change **Language** or open **Appearance**,
+**Notifications** or **Inbox**. Choose **Account** for **Profile** and
+**MCP access**. Each section opens on its own page with a **Back**
+control, as do organization settings, project settings and user profiles.
+If you narrow the window with unsaved changes
 to **Your name**, Qivo keeps your draft open in **Profile** without changing
 the address of the page you were on.

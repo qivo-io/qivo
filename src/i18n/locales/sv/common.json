@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "Dölj meddelandet",
+    "tryAgain": "Försök igen"
+  },
+  "settings": {
+    "title": "Inställningar",
+    "open": "Öppna inställningar",
+    "navigation": "Navigering i inställningar",
+    "mine": "Mina inställningar",
+    "preferences": "Preferenser"
+  },
+  "language": {
+    "label": "Språk",
+    "loadFailed": "Qivo kunde inte läsa in det här språket.",
+    "readFailed": "Qivo kunde inte kontrollera vilket språk du har sparat.",
+    "saveFailed": "Qivo kunde inte spara ditt språkval.",
+    "unsupported": "Det här språket är inte tillgängligt.",
+    "unchanged": "Ditt sparade språkval är oförändrat.",
+    "usingEnglish": "Qivo använder engelska tills vidare."
+  },
+  "legal": {
+    "terms": "Användarvillkoren",
+    "privacy": "Integritetspolicyn"
+  },
+  "desktopSignIn": {
+    "continue": "Fortsätt logga in i skrivbordsappen.",
+    "open": "Öppna Qivo"
+  },
+  "appUpdates": {
+    "title": "En ny version av Qivo är klar",
+    "updateNow": "Uppdatera nu",
+    "messages": {
+      "updating": "Uppdaterar Qivo…",
+      "offline": "Uppdateringen väntar tills anslutningen är tillbaka.",
+      "edits": "Slutför eller förkasta dina ändringar. Qivo uppdateras när du är klar.",
+      "updateNow": "Välj Uppdatera nu för att uppdatera Qivo.",
+      "soon": "Qivo uppdateras automatiskt om en stund."
+    }
+  }
+}

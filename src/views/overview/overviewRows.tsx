@@ -7,6 +7,7 @@
 import { type ReactNode, useId, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { currentLocale, useText } from '@/i18n/text'
 import { relativeWeek, weekLabel, weekToISO } from '@/lib/dates'
 import { DELAY_LABELS } from '@/lib/delay'
 import { useFocusWhenGone } from '@/lib/focusWhenGone'
@@ -22,7 +23,13 @@ import { personLabel, useOrgPeople } from '../../components/usePeople'
 import { type MilestoneVM, P, type ScopeInfo } from '../../store/planner'
 import type { ScopeMilestones } from '../useScopeMilestones'
 import { OvSection } from './OvSection'
-import { MINE_MILESTONES_HINT, MINE_TOO_MANY, plural, useHeldFocus } from './overviewFacts'
+import {
+  mineMilestonesHint,
+  mineTooMany,
+  overviewList,
+  overviewNumber,
+  useHeldFocus,
+} from './overviewFacts'
 
 /** Each kind's flag: a glyph of its own, so no kind is told by colour
     alone. */
@@ -61,19 +68,18 @@ export type SentenceFacts =
     }
 
 export function Sentence({ facts, tasksLeft }: { facts: SentenceFacts; tasksLeft: number | null }) {
+  const t = useText('overview')
   let body: ReactNode
   if (facts === 'loading') body = '…'
-  else if (facts === 'error') body = 'Qivo could not check what needs attention here.'
-  else if (facts === 'partial') body = 'Qivo could not check every task here in one request.'
+  else if (facts === 'error') body = t('attentionFailed')
+  else if (facts === 'partial') body = t('attentionPartial')
   else if (facts.clear === true)
     body =
       tasksLeft === 0
-        ? 'Nothing is left to do.'
+        ? t('nothingLeft')
         : tasksLeft === null
-          ? 'Nothing needs attention.'
-          : `Nothing needs attention. ${plural(tasksLeft, 'task')} ${tasksLeft === 1 ? 'is' : 'are'} left.`
-  // the parts alternate text and a count, and each count's clause is its
-  // own, so the clause that follows names it
+          ? t('nothingNeedsAttention')
+          : t('clearTasks', { count: tasksLeft })
   else
     body = syncSentence(facts).reduce<ReactNode[]>((out, part: SentencePart) => {
       out.push(
@@ -81,14 +87,14 @@ export function Sentence({ facts, tasksLeft }: { facts: SentenceFacts; tasksLeft
           part
         ) : (
           <b key={`${part.tone}:${out.length}`} className="pov-num" data-tone={part.tone}>
-            {part.n}
+            {overviewNumber(part.n)}
           </b>
         ),
       )
       return out
     }, [])
   return (
-    <p data-ov-sentence className="pov-sentence" aria-busy={body === '…' || undefined}>
+    <p data-ov-sentence className="pov-sentence" aria-busy={facts === 'loading' || undefined}>
       {body}
     </p>
   )
@@ -114,15 +120,18 @@ export function Fact({
 }
 
 export function LeadFact({ info, bar }: { info: ScopeInfo; bar: boolean }) {
+  const t = useText('overview')
   const proj = info.proj
   const leadId = proj ? P.leadOf(proj.id) : null
   const [u] = useOrgPeople(proj?.org ?? '', [leadId])
   if (!u || u.state === 'gone') return null
   const inherited = !!proj && !proj.lead && !!info.meta && info.meta.id !== proj.id
   const label = (
-    <span className="pov-fact-label">{inherited ? `Lead, from ${info.meta?.name}` : 'Lead'}</span>
+    <span className="pov-fact-label">
+      {inherited ? t('leadFrom', { project: info.meta?.name ?? '' }) : t('lead')}
+    </span>
   )
-  const name = <span className="pov-lead-name">{personLabel(u, 'No lead')}</span>
+  const name = <span className="pov-lead-name">{personLabel(u, t('noLead'))}</span>
   return (
     <>
       {bar && <span aria-hidden="true" className="workspace-bar-divider" />}
@@ -157,14 +166,14 @@ export function LoadMore({
 }: {
   more: 'ready' | 'loading' | null
   failed: boolean
-  /** what failed to load, as "tasks" in "Couldn't load more tasks." */
-  what: string
+  what: 'tasks' | 'projects' | 'sub-projects'
   root: () => HTMLElement | null
   onMore: () => void
   onRetry: () => void
   /** the data attribute names of the button and Retry */
   hook: { more: string; retry: string }
 }) {
+  const t = useText('overview')
   const held = useHeldFocus()
   const retry = useRef<HTMLButtonElement>(null)
   useFocusWhenGone(more !== null, () => (held.held() ? (retry.current ?? root()) : null))
@@ -182,12 +191,16 @@ export function LoadMore({
             if (more === 'ready') onMore()
           }}
         >
-          {more === 'loading' ? 'Loading…' : 'Load more'}
+          {more === 'loading' ? t('loading') : t('loadMore')}
         </Button>
       )}
       {failed && (
         <div role="alert" className="pov-note">
-          Couldn't load more {what}.
+          {what === 'tasks'
+            ? t('moreTasksFailed')
+            : what === 'projects'
+              ? t('moreProjectsFailed')
+              : t('moreSubsFailed')}
           <Button
             ref={retry}
             type="button"
@@ -199,7 +212,7 @@ export function LoadMore({
               root()?.focus()
             }}
           >
-            Retry
+            {t('retry')}
           </Button>
         </div>
       )}
@@ -218,11 +231,23 @@ function Chip({ kind, n, label }: { kind: string; n: number; label: string }) {
               size={11}
               strokeWidth={2.6}
             />
-            {n}
+            {overviewNumber(n)}
           </span>
         </HoverTooltip>
       )}
     </span>
+  )
+}
+
+function highlightFigure(text: string, value: string) {
+  const at = text.indexOf(value)
+  if (at < 0) return text
+  return (
+    <>
+      {text.slice(0, at)}
+      <b className="pov-sub-fig">{value}</b>
+      {text.slice(at + value.length)}
+    </>
   )
 }
 
@@ -237,24 +262,25 @@ function ProjectRow({
   org: string
   onOpen: (id: string) => void
 }) {
+  const t = useText('overview')
   const c = row.counts.state === 'ok' ? row.counts : null
   const left = c ? c.leaves.backlog + c.leaves.todo + c.leaves.progress + c.leaves.review : null
   const d = row.delays.state === 'ok' ? row.delays : null
   // a read in another organization answers the lead gone
   const [lead] = useOrgPeople(org, [org ? row.lead_id : null])
   const project = { id: row.project_id, name: P.project(row.project_id)?.name ?? row.name }
+  const hours = c ? t('shortHours', { hours: fmtHours(c.left_tenths / 10) }) : ''
   const parts = [
     P.projectLabel(project),
     row.lead_id
-      ? `${lead ? personLabel(lead, 'Unknown person') : 'Loading…'}, Lead`
-      : 'No lead assigned',
-    c
-      ? `${plural(left ?? 0, 'task')} left, ${fmtHours(c.left_tenths / 10)} hours left`
-      : 'counts not known',
+      ? t('personLead', { person: lead ? personLabel(lead, t('unknownPerson')) : t('loading') })
+      : t('leadUnassigned'),
+    c ? t('remainingTasks', { count: left ?? 0 }) : t('countsUnknown'),
+    c ? t('remainingHours', { count: c.left_tenths / 10 }) : null,
     d
-      ? `${d.late} ${DELAY_LABELS.late.toLowerCase()}, ${d.behind} ${DELAY_LABELS.behind.toLowerCase()}`
-      : `${DELAY_LABELS.late} and ${DELAY_LABELS.behind} unknown`,
-    c ? `${c.paused} paused` : null,
+      ? t('delayCounts', { late: overviewNumber(d.late), behind: overviewNumber(d.behind) })
+      : t('delayCountsUnknown'),
+    c ? t('pausedCount', { count: c.paused }) : null,
   ]
   return (
     <li>
@@ -263,7 +289,7 @@ function ProjectRow({
         variant="unstyled"
         className="pov-sub"
         data-ov-sub={row.project_id}
-        aria-label={parts.filter(Boolean).join(', ')}
+        aria-label={overviewList(parts)}
         onClick={() => onOpen(row.project_id)}
       >
         <span className="pov-sub-lead">
@@ -274,20 +300,21 @@ function ProjectRow({
             <ProjectName project={project} wrap />
           </span>
           <span className="pov-sub-num">
-            {c ? (
+            {left !== null ? (
               <>
                 <span className="pov-sub-tasks">
-                  <b className="pov-sub-fig">{left}</b> {left === 1 ? 'task' : 'tasks'}
+                  {highlightFigure(
+                    t('tasks', { count: left }),
+                    left.toLocaleString(currentLocale()),
+                  )}
                 </span>
                 <i aria-hidden="true" />
-                <span>
-                  <b className="pov-sub-fig">{fmtHours(c.left_tenths / 10)}h</b> left
-                </span>
+                <span>{highlightFigure(t('shortHoursLeft', { hours }), hours)}</span>
               </>
             ) : row.counts.state === 'unavailable' && row.counts.reason === 'counting' ? (
-              'Counting…'
+              t('counting')
             ) : (
-              'unknown'
+              t('unknown')
             )}
           </span>
         </span>
@@ -298,9 +325,9 @@ function ProjectRow({
               <Chip kind="behind" n={d.behind} label={DELAY_LABELS.behind} />
             </>
           ) : (
-            <span className="pov-sub-unknown">unknown</span>
+            <span className="pov-sub-unknown">{t('unknown')}</span>
           )}
-          <Chip kind="paused" n={c?.paused ?? 0} label="Paused" />
+          <Chip kind="paused" n={c?.paused ?? 0} label={t('paused')} />
         </span>
       </Button>
     </li>
@@ -338,6 +365,8 @@ export function ProjectsPanel({
   onMore: () => void
   onRetry: () => void
 }) {
+  const t = useText('overview')
+  const projects = noun === 'projects'
   const answer = health?.value?.state === 'ok' ? health.value : null
   // where the list stands, as its root's data-ov-subs-state names it
   const state =
@@ -360,38 +389,42 @@ export function ProjectsPanel({
   if (health === null || (health.value === undefined && health.error === undefined))
     body = (
       <div role="status" className="pov-placeholder pov-placeholder-short">
-        Loading…
+        {t('loading')}
       </div>
     )
   else if (health.value === undefined)
     body = (
       <div role="alert" className="pov-note">
-        The {noun} could not be loaded.
+        {projects ? t('projectsFailed') : t('subsFailed')}
         <Button
           type="button"
           variant="ghost"
           className="h-control-sm text-sm"
           onClick={inList(onRetry)}
         >
-          Try again
+          {t('tryAgain')}
         </Button>
       </div>
     )
   else if (!answer)
-    body = <div className="pov-note">Qivo could not list the {noun} in one request.</div>
+    body = <div className="pov-note">{projects ? t('projectsLimit') : t('subsLimit')}</div>
   else if (answer.uncounted)
     body = (
       <div className="pov-note" data-ov-subs-uncounted={answer.uncounted}>
         {answer.uncounted === 'counting'
-          ? `Qivo is counting the tasks here, so it cannot list the ${noun} yet.`
-          : `Qivo could not count the tasks here in one request, so it cannot list the ${noun}.`}
+          ? projects
+            ? t('countingProjects')
+            : t('countingSubs')
+          : projects
+            ? t('uncountedProjects')
+            : t('uncountedSubs')}
       </div>
     )
   else
     body = (
       <>
-        {answer.rows.length === 0 && noun === 'projects' ? (
-          <p className="pov-empty">No project holds work of yours that is left.</p>
+        {answer.rows.length === 0 && projects ? (
+          <p className="pov-empty">{t('noProjectsLeft')}</p>
         ) : (
           <ul className="pov-list" data-ov-subs>
             {answer.rows.map((row) => (
@@ -400,14 +433,14 @@ export function ProjectsPanel({
           </ul>
         )}
         {answer.sort.by_name && (
-          <p className="pov-note">
-            {`Qivo could not work out every ${DELAY_LABELS.late} and ${DELAY_LABELS.behind} count, so the ${noun} are in name order.`}
-          </p>
+          <p className="pov-note">{projects ? t('projectsByName') : t('subsByName')}</p>
         )}
         {answer.rows.length >= answer.most && answer.total > answer.rows.length && (
           <p className="pov-note" data-ov-subs-cap>
-            Qivo shows the first {answer.rows.length.toLocaleString('en-US')} of{' '}
-            {answer.total.toLocaleString('en-US')} {noun}.
+            {t(projects ? 'projectsCap' : 'subsCap', {
+              shown: answer.rows.length.toLocaleString(currentLocale()),
+              total: answer.total.toLocaleString(currentLocale()),
+            })}
           </p>
         )}
         <LoadMore
@@ -453,12 +486,17 @@ function MilestoneRow({
   line: string | null
   onEdit: (id: string, project: string) => void
 }) {
+  const t = useText('overview')
   return (
     <Button
       type="button"
       variant="unstyled"
       onClick={() => onEdit(m.id, m.project)}
-      title={`Edit “${m.name}”${project ? `, ${project}` : ''}`}
+      title={
+        project
+          ? t('editProjectMilestone', { name: m.name, project })
+          : t('editMilestone', { name: m.name })
+      }
       data-overview-milestone={m.id}
       data-next={next ? '' : undefined}
       data-past={past ? '' : undefined}
@@ -508,14 +546,15 @@ export function MilestonesPanel({
   lineOf: (m: MilestoneVM, i: number, rows: readonly MilestoneVM[]) => string | null
   onEdit: (id: string, project: string) => void
 }) {
+  const t = useText('overview')
   const pastBodyId = useId()
   const projectOf = (m: MilestoneVM) => (mine ? P.projectLabelOf(m.project) : null)
-  const hint = mine ? MINE_MILESTONES_HINT : undefined
-  const tooMany = mine ? MINE_TOO_MANY : undefined
+  const hint = mine ? mineMilestonesHint() : undefined
+  const tooMany = mine ? mineTooMany() : undefined
   const upcomingRows = ms.upcoming.view.rows
   return (
     <OvSection
-      title="Milestones"
+      title={t('milestones')}
       action={
         onNew ? (
           <Button
@@ -523,8 +562,8 @@ export function MilestonesPanel({
             variant="ghost"
             size="icon"
             className="w-control-xs h-control-xs"
-            aria-label="New milestone"
-            title="New milestone"
+            aria-label={t('newMilestone')}
+            title={t('newMilestone')}
             ref={newRef}
             onClick={onNew}
           >
@@ -546,10 +585,10 @@ export function MilestonesPanel({
           rowsClassName="pov-miles"
           sentences={{
             noneYet: mine
-              ? 'No milestones in any of your projects yet.'
+              ? t('noMyMilestones')
               : onNew
-                ? 'No milestones yet. Add one with the + button.'
-                : 'No milestones yet.',
+                ? t('addFirstMilestone')
+                : t('noMilestones'),
             tooMany,
           }}
           hint={hint}
@@ -592,10 +631,10 @@ export function MilestonesPanel({
                   size={14}
                   color="var(--text-2)"
                 />
-                Past
+                {t('past')}
                 {ms.pastOpen && ms.past.view.count !== null && (
                   <span data-milestone-count className="font-normal text-text-2">
-                    {ms.past.view.count}
+                    {overviewNumber(ms.past.view.count)}
                   </span>
                 )}
               </Button>

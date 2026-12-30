@@ -1,8 +1,15 @@
-/* The Inbox badge's rule (src/lib/inboxBadge.ts) for Node scripts, which
- * the staging check's ui/inbox-badge holds the app's top bar to. It loads
- * after scripts/limits.mjs has checked that this Node loads TypeScript, for
- * the reason that module gives. The rule's file imports nothing, so no
- * import needs resolving. */
+import { readFileSync } from 'node:fs'
+import { createInstance } from 'i18next'
 import './limits.mjs'
 
-export const { inboxBadge } = await import('../src/lib/inboxBadge.ts')
+const { inboxBadgeFor } = await import('../src/lib/inboxBadgeRule.ts')
+const catalog = new URL('../src/i18n/locales/en/inbox.json', import.meta.url)
+const english = createInstance()
+await english.init({
+  lng: 'en',
+  resources: { en: { inbox: JSON.parse(readFileSync(catalog, 'utf8')) } },
+})
+
+export function inboxBadge(summary) {
+  return inboxBadgeFor(summary, english.getFixedT('en', 'inbox'))
+}

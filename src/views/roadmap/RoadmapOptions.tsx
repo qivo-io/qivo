@@ -4,6 +4,7 @@ import { Icon, MenuDivider, Popover, PriorityIcon, StatusDot } from '@/component
 import { SwitchRow } from '@/components/SwitchRow'
 import { Button } from '@/components/ui/button'
 import { FilterMenuButton, PriorityRows } from '@/components/viewFilters'
+import { useText } from '@/i18n/text'
 import { useAppearance } from '@/lib/appearanceContext'
 import { hidesBacklog, hidesDone } from '@/lib/roadmapVisibility'
 import { cn } from '@/lib/utils'
@@ -81,6 +82,7 @@ function OptionsMenu({
   backlog,
   close,
 }: OptionsProps & { done: SwitchState; backlog: SwitchState; close: () => void }) {
+  const t = useText('roadmap')
   const { preferencesState, retryPreferences } = useAppearance()
   const [choosing, setChoosing] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
@@ -106,12 +108,12 @@ function OptionsMenu({
             type="button"
             variant="ghost"
             className={cn(row, 'font-semibold')}
-            aria-label="Priority, back to Options"
+            aria-label={t('priorityBack')}
             data-roadmap-options-back
             onClick={() => setChoosing(false)}
           >
             <Icon name="chevronLeft" size={16} />
-            Priority
+            {t('priority')}
           </Button>
           <MenuDivider />
           <PriorityRows
@@ -128,20 +130,20 @@ function OptionsMenu({
           <OptionSwitch
             data-roadmap-projection
             icon={<Icon name="projection" size={18} />}
-            label="Projected delay"
+            label={t('projectedDelay')}
             checked={showProjection}
             onChange={onProjection}
           />
           <OptionSwitch
             data-roadmap-show-done
             icon={<StatusDot status="done" size={17} />}
-            label="Show Done"
+            label={t('showDone')}
             {...done}
           />
           <OptionSwitch
             data-roadmap-show-backlog
             icon={<StatusDot status="backlog" size={17} />}
-            label="Show Backlog"
+            label={t('showBacklog')}
             {...backlog}
           />
           {preferencesState === 'failed' && (
@@ -149,7 +151,7 @@ function OptionsMenu({
               role="status"
               className="flex flex-col items-start gap-1 px-2 py-1 text-sm text-text-2"
             >
-              Couldn't load your preferences.
+              {t('preferencesFailed')}
               <Button
                 type="button"
                 variant="quiet"
@@ -161,13 +163,13 @@ function OptionsMenu({
                   retryPreferences()
                 }}
               >
-                Try again
+                {t('tryAgain')}
               </Button>
             </div>
           )}
           {preferencesState === 'retrying' && (
             <div role="status" className="px-2 py-1 text-sm text-text-2">
-              Loading preferences…
+              {t('loadingPreferences')}
             </div>
           )}
           <MenuDivider />
@@ -179,9 +181,9 @@ function OptionsMenu({
             onClick={() => setChoosing(true)}
           >
             <Icon name="flag" size={16} color="var(--text-2)" />
-            Priority
+            {t('priority')}
             <span className="ml-auto inline-flex items-center gap-1 text-text-2">
-              {priority ? P.PRIORITIES[priority].name : 'All'}
+              {priority ? P.PRIORITIES[priority].name : t('all')}
               <Icon name="chevronRight" size={16} />
             </span>
           </Button>
@@ -192,6 +194,7 @@ function OptionsMenu({
 }
 
 export function RoadmapOptions(props: OptionsProps) {
+  const t = useText('roadmap')
   const { preferences, preferencesState, preferencesCurrent } = useAppearance()
   const unavailable = !preferences || preferencesState !== 'ok' || !preferencesCurrent
   const done = useVisibilitySwitch(hidesDone(preferences), unavailable, P.setRoadmapHideDone)
@@ -205,14 +208,16 @@ export function RoadmapOptions(props: OptionsProps) {
     <Popover
       width={260}
       align="right"
-      label="Roadmap options"
+      label={t('roadmapOptions')}
       button={(toggle, open) => (
         <FilterMenuButton
           type="button"
           ground="well"
           lit={open || !!selected}
           data-roadmap-options
-          aria-label={selected ? `Options, ${selected.name} priority` : 'Options'}
+          aria-label={
+            selected ? t('optionsPriorityLabel', { priority: selected.name }) : t('options')
+          }
           aria-expanded={open}
           onClick={toggle}
           className={cn(
@@ -223,7 +228,7 @@ export function RoadmapOptions(props: OptionsProps) {
             selected
               ? {
                   kind: 'priority',
-                  label: 'Clear priority filter',
+                  label: t('clearPriority'),
                   onClear: () => props.onPriority(null),
                 }
               : undefined
@@ -235,7 +240,7 @@ export function RoadmapOptions(props: OptionsProps) {
               <PriorityIcon priority={selected.id} size={12} />
             </span>
           )}
-          <MenuLabel>{selected?.name ?? 'Options'}</MenuLabel>
+          <MenuLabel>{selected?.name ?? t('options')}</MenuLabel>
         </FilterMenuButton>
       )}
     >

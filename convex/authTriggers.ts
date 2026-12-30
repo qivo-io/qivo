@@ -18,6 +18,7 @@ import { internalMutation } from './_generated/server'
 import type authSchema from './betterAuth/schema'
 import { clampDemoSession, expireDeletedDemoUser, registerDemoUser } from './lib/demo'
 import { endSession } from './lib/sessionEnd'
+import { clearPreferences } from './model/preferences'
 
 /** Revokes every grant of OAuth client `clientId`, which Better Auth is
  * deleting. Nothing in Qivo restores a client, so they can never act again:
@@ -38,7 +39,10 @@ async function revokeClientGrants(ctx: MutationCtx, clientId: string): Promise<v
 export const authTriggers: Triggers<DataModel, typeof authSchema> = {
   user: {
     onCreate: registerDemoUser,
-    onDelete: async (ctx, user) => expireDeletedDemoUser(ctx, user._id),
+    onDelete: async (ctx, user) => {
+      await clearPreferences(ctx, user._id)
+      await expireDeletedDemoUser(ctx, user._id)
+    },
   },
   session: {
     onCreate: clampDemoSession,

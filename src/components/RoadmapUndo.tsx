@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { currentLocale, useText } from '@/i18n/text'
 import { P } from '../store/planner'
 import { menuControl } from './ground'
 import { MenuLabel } from './MenuLabel'
@@ -15,17 +16,18 @@ export function RoadmapUndo({
   onUndo: () => void
   ground?: 'well' | 'page'
 }) {
+  const t = useText('roadmap')
   const { count, busy, disabled } = P.roadmapUndo
   const toolbar = ground === 'well'
-  const steps = toolbar && count > 0 ? `${count} ${count === 1 ? 'step' : 'steps'}` : null
+  const showSteps = toolbar && count > 0
   const unavailable = disabled || busy || count === 0
   const title = disabled
-    ? 'History cleared. Leave Roadmap and return to start a new undo history.'
+    ? t('undoCleared')
     : busy
-      ? 'Waiting for changes to save'
+      ? t('undoWaiting')
       : count === 0
-        ? 'No roadmap changes to undo this visit'
-        : 'Undo the last roadmap change'
+        ? t('undoEmpty')
+        : t('undoLast')
   return (
     <Button
       type="button"
@@ -33,15 +35,21 @@ export function RoadmapUndo({
       className={toolbar ? menuControl(ground) : undefined}
       data-roadmap-undo
       disabled={unavailable}
-      aria-label={steps ? `Undo, ${steps}` : undefined}
-      title={steps ? `${title}. ${steps} ${busy ? 'saved' : 'available'}.` : title}
+      aria-label={showSteps ? t('undoSteps', { count }) : undefined}
+      title={showSteps ? t(busy ? 'undoSaved' : 'undoAvailable', { title, count }) : title}
       onClick={onUndo}
     >
       <Icon name="rotateCcw" size={16} />
       {toolbar ? (
-        <RoadmapActionLabel count={count}>Undo</RoadmapActionLabel>
+        <RoadmapActionLabel count={count}>{t('undo')}</RoadmapActionLabel>
       ) : (
-        <MenuLabel>{count > 0 ? `Undo (${count})` : 'Undo'}</MenuLabel>
+        <MenuLabel>
+          {count > 0
+            ? t('undoCount', {
+                number: count.toLocaleString(currentLocale(), { useGrouping: false }),
+              })
+            : t('undo')}
+        </MenuLabel>
       )}
     </Button>
   )

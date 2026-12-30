@@ -8,6 +8,7 @@
 import { type CSSProperties, type MouseEvent, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useText } from '../i18n/text'
 import { useExternalImage, useInlineImage } from '../lib/inlineImages'
 import { P } from '../store/planner'
 import { copyImage, downloadImage, openImageFull } from './imgActions'
@@ -42,6 +43,7 @@ type Props = {
 /** One image's body inside its wrapper (.mdimgwrap), which positions its
     hover buttons. */
 export function InlineImageBody({ alt, attId, external, editor = false, iconSize }: Props) {
+  const t = useText('editor')
   const [reach, setReach] = useState<HTMLSpanElement | null>(null)
   const image = useInlineImage(P.inlineImages, attId, reach)
   const outside = useExternalImage(P.inlineImages, attId ? null : external, reach)
@@ -71,7 +73,7 @@ export function InlineImageBody({ alt, attId, external, editor = false, iconSize
           <HoverTooltip content={alt}>
             <span className="mdimgph">
               <Icon name="blocked" size={iconSize} />
-              Image unavailable
+              {t('imageUnavailable')}
             </span>
           </HoverTooltip>
           {!attId && external && outside.unavailable && (
@@ -79,10 +81,10 @@ export function InlineImageBody({ alt, attId, external, editor = false, iconSize
               type="button"
               variant="ghost"
               size="sm"
-              aria-label={alt ? `Retry image ${alt}` : 'Retry image'}
+              aria-label={alt ? t('retryNamedImage', { alt }) : t('retryImage')}
               onClick={() => outside.retry()}
             >
-              Retry
+              {t('retry')}
             </Button>
           )}
         </>
@@ -93,9 +95,9 @@ export function InlineImageBody({ alt, attId, external, editor = false, iconSize
           className="mdimgph mdimgbox"
           style={boxStyle(attId ? image.box : null)}
           role="img"
-          aria-label={alt ? `${alt} (loading image)` : 'Loading image'}
+          aria-label={alt ? t('loadingNamedImage', { alt }) : t('loadingImage')}
         >
-          Loading image…
+          {t('loadingImageStatus')}
         </span>
       ) : (
         <>
@@ -127,8 +129,8 @@ export function InlineImageBody({ alt, attId, external, editor = false, iconSize
             <Button
               type="button"
               className="mdimgbtn"
-              title="Copy image"
-              aria-label="Copy image"
+              title={t('copyImage')}
+              aria-label={t('copyImage')}
               onClick={() => void copyImage(freshUrl)}
               variant="unstyled"
             >
@@ -137,8 +139,8 @@ export function InlineImageBody({ alt, attId, external, editor = false, iconSize
             <Button
               type="button"
               className="mdimgbtn"
-              title="Download image"
-              aria-label="Download image"
+              title={t('downloadImage')}
+              aria-label={t('downloadImage')}
               onClick={() => void downloadImage(attId, attId ? null : url)}
               variant="unstyled"
             >

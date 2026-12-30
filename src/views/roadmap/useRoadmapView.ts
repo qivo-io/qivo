@@ -44,6 +44,7 @@
      never zero, when the counts are not whole or did not fit. */
 
 import { useEffect, useMemo, useState } from 'react'
+import { messages } from '@/i18n/text'
 import { LIMITS } from '../../../convex/lib/limits'
 import type { AutoMoveInputs, DependencyAnswer, RoadmapAnswer } from '../../../convex/lib/roadmap'
 import { limitSentence } from '../../lib/fieldLimits'
@@ -448,6 +449,8 @@ function handleOfUuid(uuid: string): string {
   return P.viewTask(ROADMAP_SLOT, uuid)?.id ?? uuid
 }
 
+const t = messages('roadmap')
+
 /** Why the planning session or a plan request for a task cannot go on
     while the Roadmap shows `view`'s note, a sentence after the task's key,
     or null while it shows tasks or waits. */
@@ -458,13 +461,13 @@ export function cannotPlanReason(view: RoadmapView): string | null {
     case 'over_ceiling':
       return limitSentence(LIMITS.roadmapTasks)
     case 'over_budget':
-      return "This selection could not be loaded within the Roadmap's limits."
+      return t('selectionLimit')
     case 'unavailable':
-      return 'This Roadmap is not available.'
+      return t('unavailableReason')
     case 'error':
-      return 'The Roadmap could not be loaded.'
+      return t('loadFailedReason')
     case 'incomplete':
-      return 'Some tasks of this Roadmap have not reached this window.'
+      return t('incomplete')
     default:
       return null
   }
@@ -477,13 +480,13 @@ export function autoMoveUnavailable(deps: RoadmapDeps): string | null {
     case 'ok':
       return null
     case 'over_budget':
-      return "Auto-move is unavailable because this selection's dependency chains are too long to read at once."
+      return t('autoMoveLimit')
     case 'loading':
-      return 'Auto-move waits for the dependency links to load.'
+      return t('autoMoveLoading')
     case 'unavailable':
-      return "Auto-move is unavailable because this selection's dependency links could not be read."
+      return t('autoMoveUnavailable')
     default:
-      return 'Auto-move is unavailable because the dependency links could not be loaded.'
+      return t('autoMoveFailed')
   }
 }
 
@@ -494,12 +497,12 @@ export function arrowsMissing(deps: RoadmapDeps): string | null {
     case 'ok':
       return null
     case 'loading':
-      return 'Loading dependency arrows…'
+      return t('arrowsLoading')
     case 'over_budget':
-      return "Dependency arrows are not shown because this selection's links could not be read within the Roadmap's limits."
+      return t('arrowsLimit')
     case 'unavailable':
-      return "Dependency arrows are not shown because this selection's links could not be read."
+      return t('arrowsUnavailable')
     default:
-      return 'Dependency arrows are not shown because the links could not be loaded.'
+      return t('arrowsFailed')
   }
 }

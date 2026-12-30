@@ -37,6 +37,7 @@
      until the answer arrives; unavailable shows the picker. */
 
 import { useEffect, useState } from 'react'
+import { messages } from '@/i18n/text'
 import { roundTenths } from '../../../convex/lib/numbers'
 import { syncSince } from '../../../convex/lib/teamSync'
 import type { AgendaAnswer, AgendaRow } from '../../../convex/lib/teamSyncAgenda'
@@ -59,6 +60,8 @@ import { type IssueVM, P } from '../../store/planner'
 import { useStall } from '../board/useBoardView'
 import { useViewsNews } from '../useViewsNews'
 import { syncRequest } from './syncArgs'
+
+const translate = messages('sync')
 
 /** Where the page stands, as its root's data-sync-state names it. */
 type SyncState =
@@ -88,9 +91,7 @@ type SyncState =
     after a failed read it points to the note's Try again, as that note
     does (views/teamSync/SyncNote.tsx StaleNote). */
 export function stoppedTitle(note: SyncMeeting['note']): string {
-  return note === 'error'
-    ? 'This meeting stopped updating. Try again from the note above.'
-    : 'This meeting stopped updating. Choose a smaller team or project.'
+  return note === 'error' ? translate('stoppedRetry') : translate('stoppedSmaller')
 }
 
 /** An ok agenda. */

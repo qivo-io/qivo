@@ -377,7 +377,7 @@ try {
   const [parent, assigned, unassigned, reviewed] = ids
   const children = fixtures.slice(1, 4)
   const cardIds = ids.slice(1)
-  const search = page.getByPlaceholder('Filter tasks…')
+  const search = page.locator('[data-filter-tasks]')
   await search.fill(prefix)
   await assertActualCards(cardIds)
   await assertGroup(parent, fixture.electronics, 'todo', [assigned, unassigned])
@@ -438,9 +438,10 @@ try {
       return data.token
     }),
   )
-  for (const layout of ['Swimlanes by project', 'Side-by-side boards']) {
+  for (const layout of ['swimlanes', 'sideboards']) {
     await page.locator('[data-group-menu]').click()
-    await page.getByRole('dialog').getByRole('button', { name: layout, exact: true }).click()
+    await page.getByRole('dialog').locator(`button[data-group-choice="${layout}"]`).click()
+    await page.locator(`[data-group-menu="${layout}"]`).waitFor()
     await assertDragBoundary(assigned, fixture.electronics, fixture.firmware)
     await waitForMutations()
     const stored = await storedTasks(persistedClient, fixture.org)
@@ -461,7 +462,7 @@ try {
     )
   }
   await page.locator('[data-group-menu]').click()
-  await page.getByRole('button', { name: 'Swimlanes by project', exact: true }).click()
+  await page.locator('button[data-group-choice="swimlanes"]').click()
   log(
     'Swimlanes and Boards highlight only the current sub-project, clear exited targets and reject cross-project drops',
   )
@@ -491,7 +492,7 @@ try {
   )
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.locator('[data-group-menu]').waitFor({ state: 'visible' })
-  await page.getByPlaceholder('Filter tasks…').fill(prefix)
+  await page.locator('[data-filter-tasks]').fill(prefix)
   await assertActualCards(cardIds)
   // the fresh load's Board answer brings the stored statuses and parents
   const persisted = (await boardTasks()).map(({ status, parent, project }) => ({

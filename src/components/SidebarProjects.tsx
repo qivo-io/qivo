@@ -112,6 +112,7 @@ import type {
   NavPageRow,
   NavProject,
 } from '../../convex/model/projectNavReads'
+import { useText } from '../i18n/text'
 import { restoreFocus } from '../lib/focusVisibility'
 import { menuTrigger } from '../lib/focusWhenGone'
 import { intoView } from '../lib/intoView'
@@ -177,6 +178,7 @@ function NewSubprojectItem({
   close: () => void
   actions: Actions
 }) {
+  const t = useText('workspace')
   useProjects([row.id])
   const manages = P.canManageOwnProjectAccess(row.id)
   const state = P.projectState(row.id)
@@ -190,11 +192,13 @@ function NewSubprojectItem({
   if (!manages) {
     return (
       <MenuItem aria-disabled tabIndex={-1} onClick={(event) => event.stopPropagation()}>
-        {state === 'loading'
-          ? 'Checking access…'
-          : state === 'failed' || state === 'unchecked'
-            ? "Couldn't check access"
-            : 'Access changed'}
+        <span className="wrap-anywhere whitespace-normal">
+          {state === 'loading'
+            ? t('checkingAccess')
+            : state === 'failed' || state === 'unchecked'
+              ? t('checkAccessFailed')
+              : t('accessChanged')}
+        </span>
       </MenuItem>
     )
   }
@@ -207,7 +211,7 @@ function NewSubprojectItem({
       }}
     >
       <Icon name="plus" size={16} />
-      New sub-project…
+      <span className="wrap-anywhere whitespace-normal">{t('newSubproject')}</span>
     </MenuItem>
   )
 }
@@ -240,10 +244,6 @@ function useOwner(opened: { id: string; top: string | null } | null): string | n
 
 /** The top-level list's identity, one list across every seat. */
 const TREE_KEY = JSON.stringify(['sidebar'])
-
-/** What a favorite's row adds for a screen reader: the group of favorite
-    projects it belongs to, which no other row has. */
-const FAVORITE_GROUP = { role: 'group', 'aria-label': 'Favorite projects' } as const
 
 const noteClass = 'px-2 py-1 text-sm text-text-2'
 const childNoteClass = 'py-1 pr-2 pl-12 text-sm text-text-2'
@@ -314,6 +314,7 @@ export function SidebarProjects({
   onFocusRowDone: (n: number) => void
 }) {
   const tree = useRef<HTMLDivElement>(null)
+  const t = useText('workspace')
   const { visible } = useViewVisibility()
   const list = usePagedList<NavPage, NavPageRow>({
     key: TREE_KEY,
@@ -431,6 +432,7 @@ export function SidebarProjects({
      row, reaches the row too, and moves the scope by the same open rule. */
   const pressRow = (_e: MouseEvent<HTMLElement>, row: NavProject) => open(row)
 
+  const favorites = { role: 'group', 'aria-label': t('favoriteProjects') } as const
   const topRow = (row: NavPageRow) => {
     const org = foreignOrg(row.org_id)
     const on = lit(row.id)
@@ -440,7 +442,7 @@ export function SidebarProjects({
       // stays mounted
       <div
         key={row.id}
-        {...(row.favorite ? FAVORITE_GROUP : {})}
+        {...(row.favorite ? favorites : {})}
         data-sidebar-group={row.favorite ? 'favorites' : 'rest'}
         className="[margin-bottom:2px]"
       >
@@ -484,17 +486,17 @@ export function SidebarProjects({
           <Popover
             width={196}
             align="right"
-            button={(t) => (
+            button={(toggle) => (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 className="w-control-xs h-control-xs"
                 data-row-menu
-                aria-label="Project actions"
+                aria-label={t('projectActions')}
                 onClick={(e) => {
                   e.stopPropagation()
-                  t()
+                  toggle()
                 }}
               >
                 <Icon name="more" size={16} />
@@ -511,7 +513,7 @@ export function SidebarProjects({
                   }}
                 >
                   <Icon name="cog" size={16} />
-                  Project settings
+                  <span className="wrap-anywhere whitespace-normal">{t('projectSettings')}</span>
                 </MenuItem>
                 <MenuItem
                   onClick={() => {
@@ -520,7 +522,7 @@ export function SidebarProjects({
                   }}
                 >
                   <Icon name="inbox" size={14} />
-                  Archived tasks
+                  <span className="wrap-anywhere whitespace-normal">{t('archivedTasks')}</span>
                 </MenuItem>
               </>
             )}
@@ -557,8 +559,6 @@ export function SidebarProjects({
         list={list}
         batch={batch}
         last={i === list.batches.length - 1}
-        what="your projects"
-        hook="data-sidebar-note"
         className={noteClass}
       />,
     )
@@ -590,7 +590,7 @@ export function SidebarProjects({
           onClick={() => actions.openProjects()}
           className="menu-control px-2 text-xs font-semibold text-text-3"
         >
-          <MenuLabel>Projects</MenuLabel>
+          <MenuLabel>{t('projects')}</MenuLabel>
         </Button>
         <div className="[flex:1]" />
         {canCreateProject && (
@@ -599,7 +599,8 @@ export function SidebarProjects({
             variant="ghost"
             size="icon"
             className="w-control-xs h-control-xs"
-            aria-label="New project"
+            data-sidebar-new-project
+            aria-label={t('newProject')}
             onClick={() => actions.newProject({ kind: 'program' })}
           >
             <Icon name="plus" size={16} />
@@ -642,34 +643,38 @@ function BatchNote<A, Row>({
   list,
   batch,
   last,
-  what,
-  hook,
+  childrenList,
   className,
 }: {
   list: PagedList<A, Row>
   batch: PagedList<A, Row>['batches'][number]
   last: boolean
-  what: string
-  hook: 'data-sidebar-note' | 'data-sidebar-children-note'
+  childrenList?: boolean
   className: string
 }) {
+  const t = useText('workspace')
   if (batch.note === null || (batch.note === 'failed' && last)) return null
   return (
     <div
       role="status"
-      {...{ [hook]: batch.note }}
+      data-sidebar-note={childrenList ? undefined : batch.note}
+      data-sidebar-children-note={childrenList ? batch.note : undefined}
       className={cn('flex flex-wrap items-center gap-2', className)}
     >
-      {batch.note === 'stuck'
-        ? `Qivo could not check part of ${what}.`
-        : `Couldn't load part of ${what}.`}
+      {childrenList
+        ? batch.note === 'stuck'
+          ? CHILDREN_WORDS.stuck
+          : CHILDREN_WORDS.partFailed
+        : batch.note === 'stuck'
+          ? t('checkSomeFailed')
+          : t('loadSomeFailed')}
       <Button
         variant="ghost"
         className="h-control-sm text-sm"
         aria-disabled={batch.retrying || undefined}
         onClick={() => !batch.retrying && list.retry(batch.id)}
       >
-        {batch.retrying ? 'Retrying…' : 'Retry'}
+        {batch.retrying ? t('retrying') : t('retry')}
       </Button>
     </div>
   )
@@ -692,6 +697,7 @@ function TreeEnd({
   onMore: () => void
   onAll: () => void
 }) {
+  const t = useText('workspace')
   const line = (text: string, role?: 'status' | 'alert') => (
     <p data-sidebar-end={end} role={role} className={noteClass}>
       {text}
@@ -705,13 +711,13 @@ function TreeEnd({
     >
       {text}
       <Button variant="ghost" className="h-control-sm text-sm" onClick={() => list.retry()}>
-        Retry
+        {t('retry')}
       </Button>
     </div>
   )
   switch (end) {
     case 'loading':
-      return line('Loading projects…', 'status')
+      return line(t('loadingProjects'), 'status')
     case 'held': {
       const answer = list.answers[0]
       return answer?.state === 'unavailable' && answer.reason === 'access_unchecked'
@@ -719,28 +725,25 @@ function TreeEnd({
         : line(heldText(answer, 'page'))
     }
     case 'failed':
-      return retry(
-        list.rows.length === 0 ? "Couldn't load your projects." : "Couldn't load more projects.",
-        'alert',
-      )
+      return retry(list.rows.length === 0 ? t('loadProjectsFailed') : t('loadMoreFailed'), 'alert')
     case 'full':
       return (
         <div data-sidebar-end={end} className={cn('flex flex-wrap items-center gap-2', noteClass)}>
-          More projects are in All projects.
+          {t('moreProjects')}
           <Button
             variant="ghost"
             data-sidebar-all=""
-            className="h-control-sm text-sm"
+            className="h-auto min-h-control-sm max-w-full wrap-anywhere whitespace-normal text-sm"
             onClick={onAll}
           >
-            Open All projects
+            {t('openAllProjects')}
           </Button>
         </div>
       )
     case 'more':
       return (
         <div data-sidebar-end={end} className="flex flex-wrap items-center gap-2 px-1 pb-2">
-          {list.stopped && <span className={noteClass}>Qivo checked part of your projects.</span>}
+          {list.stopped && <span className={noteClass}>{t('checkedSome')}</span>}
           <Button
             variant="ghost"
             data-sidebar-more=""
@@ -748,18 +751,14 @@ function TreeEnd({
             onClick={() => list.phase !== 'more' && onMore()}
             className="h-control-sm text-sm text-text-2"
           >
-            {list.phase === 'more' ? 'Loading…' : 'Load more'}
+            {list.phase === 'more' ? t('loading') : t('loadMore')}
           </Button>
         </div>
       )
     case 'end':
       // the list's end after its rows says nothing
       if (list.rows.length > 0) return <span data-sidebar-end={end} hidden />
-      return line(
-        P.isAdmin()
-          ? 'No active projects. Settings › Projects › All projects lists every project of your organization.'
-          : 'No active projects.',
-      )
+      return line(P.isAdmin() ? t('noActiveAdmin') : t('noActive'))
     default:
       // a batch's own note says why the end is unknown
       return <span data-sidebar-end={end} hidden />
@@ -795,6 +794,7 @@ function SidebarChildren({
   onSeeking: (seeking: boolean) => void
   onCommit: { current: () => void }
 }) {
+  const t = useText('workspace')
   const { visible } = useViewVisibility()
   const list = usePagedList<NavChildren, NavChildRow>({
     key: JSON.stringify(['children', parent.id]),
@@ -892,17 +892,17 @@ function SidebarChildren({
               <Popover
                 width={206}
                 align="right"
-                button={(t) => (
+                button={(toggle) => (
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     className="w-control-xs h-control-xs"
                     data-row-menu
-                    aria-label="Sub-project actions"
+                    aria-label={t('subprojectActions')}
                     onClick={(e) => {
                       e.stopPropagation()
-                      t()
+                      toggle()
                     }}
                   >
                     <Icon name="more" size={16} />
@@ -918,7 +918,9 @@ function SidebarChildren({
                       }}
                     >
                       <Icon name="cog" size={16} />
-                      Sub-project settings
+                      <span className="wrap-anywhere whitespace-normal">
+                        {t('subprojectSettings')}
+                      </span>
                     </MenuItem>
                     <MenuItem
                       onClick={() => {
@@ -927,7 +929,7 @@ function SidebarChildren({
                       }}
                     >
                       <Icon name="inbox" size={14} />
-                      Archived tasks
+                      <span className="wrap-anywhere whitespace-normal">{t('archivedTasks')}</span>
                     </MenuItem>
                   </>
                 )}
@@ -939,8 +941,7 @@ function SidebarChildren({
             list={list}
             batch={batch}
             last={i === list.batches.length - 1}
-            what="the sub-projects"
-            hook="data-sidebar-children-note"
+            childrenList
             className={noteClass}
           />,
         ])}
@@ -976,6 +977,7 @@ function ChildrenEnd({
   onMore: () => void
   onAdd: (() => void) | null
 }) {
+  const t = useText('workspace')
   const line = (text: string, role?: 'status') => (
     <p data-sidebar-children-end={end} role={role} className={childNoteClass}>
       {text}
@@ -989,7 +991,7 @@ function ChildrenEnd({
     >
       {text}
       <Button variant="ghost" className="h-control-sm text-sm" onClick={() => list.retry()}>
-        Retry
+        {t('retry')}
       </Button>
     </div>
   )
@@ -1023,7 +1025,7 @@ function ChildrenEnd({
             onClick={() => list.phase !== 'more' && onMore()}
             className="h-control-sm text-sm text-text-2"
           >
-            {list.phase === 'more' ? 'Loading…' : 'Load more'}
+            {list.phase === 'more' ? t('loading') : t('loadMore')}
           </Button>
         </div>
       )
@@ -1035,10 +1037,10 @@ function ChildrenEnd({
           data-sidebar-children-end={end}
           onClick={onAdd}
           variant="ghost"
-          className="[margin:8px_0_8px_40px] h-control-sm [font-size:var(--fs-sm)] [color:var(--text-3)]"
+          className="[margin:8px_0_8px_40px] h-auto min-h-control-sm max-w-[calc(100%-40px)] wrap-anywhere whitespace-normal [font-size:var(--fs-sm)] [color:var(--text-3)]"
         >
           <Icon name="plus" size={16} />
-          Add sub-project
+          {t('addSubproject')}
         </Button>
       ) : (
         line(CHILDREN_WORDS.empty)

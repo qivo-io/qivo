@@ -4,6 +4,7 @@
 import { Lock } from 'lucide-react'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useText } from '@/i18n/text'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
 import type { InviteRole } from '../api'
@@ -17,7 +18,7 @@ export function RoleSelect({
   agent = false,
   disabled,
   className,
-  'aria-label': ariaLabel = 'Role',
+  'aria-label': ariaLabel,
 }: {
   value: InviteRole
   onChange: (role: InviteRole) => void
@@ -26,9 +27,10 @@ export function RoleSelect({
   className?: string
   'aria-label'?: string
 }) {
+  const t = useText('adminOrgs')
   return (
     <NativeSelect
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? t('role')}
       value={value}
       disabled={disabled}
       onChange={(event) => {
@@ -49,20 +51,21 @@ export function RoleSelect({
 /* The role field when only Org admin is allowed. It has the face of a select,
    with a lock where the chevron would be. */
 export function LockedRole({ title, className }: { title?: string; className?: string }) {
+  const t = useText('adminOrgs')
   return (
     <HoverTooltip content={title}>
       <div
         data-locked-role=""
         className={cn(
-          'flex h-control w-full items-center justify-between gap-2 rounded-md border border-input px-2.5 text-sm text-text-1',
+          'flex min-h-control w-full items-center justify-between gap-2 rounded-md border border-input px-2.5 text-sm whitespace-normal text-text-1 wrap-anywhere',
           className,
         )}
       >
         <span>
           {ORG_ROLE_LABELS.admin}
-          <span className="sr-only">, locked</span>
+          <span className="sr-only">{t('locked')}</span>
         </span>
-        <Lock className="size-3.5 text-text-2" aria-hidden="true" />
+        <Lock className="size-3.5 shrink-0 text-text-2" aria-hidden="true" />
       </div>
     </HoverTooltip>
   )

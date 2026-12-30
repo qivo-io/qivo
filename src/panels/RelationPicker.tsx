@@ -67,6 +67,7 @@ import type {
 } from '../../convex/lib/relationPicker'
 import { issueKey } from '../../convex/lib/taskRefs'
 import { AnchoredPop, Icon, IssueKey } from '../components/qivo'
+import { useCurrentLocale, useText } from '../i18n/text'
 import { sentence as asSentence, limitSentence, overLimit } from '../lib/fieldLimits'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
 import { useOwnPicks } from '../lib/ownPicks'
@@ -181,8 +182,10 @@ const batchOf = (answer: RelationCandidates): ListBatch<RelationCandidate> | nul
 
 /** The sentence of an answer that lists nothing, with its state marker. */
 function answerNote(
+  t: ReturnType<typeof useText<'tasks'>>,
   kind: RelationKind,
   answer: RelationCandidates,
+  unchecked: string | undefined,
 ): { state: string; text: string; block?: RelationBlock } | null {
   if (answer.state === 'ok')
     return answer.blocked
@@ -191,12 +194,17 @@ function answerNote(
   if (answer.state === 'unavailable')
     return {
       state: 'unavailable',
-      text: answer.message ? asSentence(answer.message) : 'Qivo cannot list tasks for this task.',
+      text:
+        answer.reason === 'access_unchecked' && unchecked
+          ? unchecked
+          : answer.message
+            ? asSentence(answer.message)
+            : t('cannotList'),
     }
   if (answer.state === 'refused') return { state: 'refused', text: asSentence(answer.message) }
   return {
     state: 'over_budget',
-    text: "Qivo could not list tasks here within the picker's limits.",
+    text: t('listLimit'),
   }
 }
 
@@ -255,6 +263,9 @@ export function RelationPicker({
   /** the relation a link pick makes, as seen from the window's task */
   linkKind?: string
 }) {
+  const t = useText('tasks')
+  const boardText = useText('board')
+  const locale = useCurrentLocale()
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const query = search.settled
@@ -387,8 +398,10 @@ export function RelationPicker({
   // what the list says, from its first answer that lists nothing, a later
   // one that failed it, or its end
   const first = list.answers[0]
-  const held = answered && list.phase === 'held' && first ? answerNote(kind, first) : null
-  const failedWith = answered && list.failure ? answerNote(kind, list.failure) : null
+  const unchecked = locale === 'en' ? undefined : boardText('accessUnchecked')
+  const held =
+    answered && list.phase === 'held' && first ? answerNote(t, kind, first, unchecked) : null
+  const failedWith = answered && list.failure ? answerNote(t, kind, list.failure, unchecked) : null
   const end = search.tooLong ? 'too_long' : answered ? listEnd(list, query !== '') : 'loading'
   const last = list.answers[list.answers.length - 1]
   // the family's end of the Linked tasks picker, where the person chooses
@@ -520,10 +533,11 @@ export function RelationPicker({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter') return
+              if (e.nativeEvent.isComposing || e.keyCode === 229 || e.key !== 'Enter') return
               if (answered) onEnter()
               else enterFor.current = typed
             }}
+            aria-label={placeholder}
             placeholder={placeholder}
             className="[flex:1] [min-width:0] [background:transparent] [border:none] [outline:none] [color:var(--text-1)] [font-size:var(--fs-base)] [font-family:var(--sans)] [padding:0]"
           />
@@ -565,7 +579,7 @@ export function RelationPicker({
             <p className="px-[5px] py-1 text-sm text-danger">{limitSentence(LIMITS.search)}</p>
           ) : end === 'loading' ? (
             <p role="status" className={noteClass}>
-              Loading tasks…
+              {t('tasksLoading')}
             </p>
           ) : held ? (
             <p role="status" data-picker-note={held.state} className={noteClass}>
@@ -582,28 +596,28 @@ export function RelationPicker({
                 data-picker-failed=""
                 className="flex flex-wrap items-center gap-2 px-[5px] py-1 text-sm text-danger"
               >
-                {list.rows.length === 0 ? "Couldn't load tasks." : "Couldn't load more tasks."}
+                {list.rows.length === 0 ? t('tasksFailed') : t('moreTasksFailed')}
                 <Button
                   type="button"
                   variant="ghost"
                   className="h-control-sm text-sm"
                   onClick={() => list.retry()}
                 >
-                  Retry
+                  {t('retry')}
                 </Button>
               </div>
             )
           ) : end === 'full' ? (
-            <p className={noteClass}>Search to find more tasks.</p>
+            <p className={noteClass}>{t('searchMore')}</p>
           ) : end === 'more' ? (
             <div className="flex flex-col items-start gap-1">
               {list.stopped && (
                 <p data-picker-stopped="" className={noteClass}>
-                  Qivo checked part of the tasks. Load more continues.
+                  {t('partial')}
                 </p>
               )}
               {allNext && whole && !list.stopped && empty && query !== '' && (
-                <p className={noteClass}>No matching tasks in this project.</p>
+                <p className={noteClass}>{t('noMatchesProject')}</p>
               )}
               <Button
                 type="button"
@@ -613,18 +627,14 @@ export function RelationPicker({
                 onClick={more}
                 className="h-control-sm text-sm"
               >
-                {list.phase === 'more'
-                  ? 'Loading…'
-                  : allNext
-                    ? 'Search all your projects'
-                    : 'Load more'}
+                {list.phase === 'more' ? t('loading') : allNext ? t('allProjects') : t('loadMore')}
               </Button>
             </div>
           ) : end === 'none' || end === 'end' ? (
             // while the current relations are not whole, their note above
             // says why the list claims nothing
             empty && whole ? (
-              <p className={noteClass}>{query ? 'No matching tasks.' : 'No eligible tasks.'}</p>
+              <p className={noteClass}>{query ? t('noMatches') : t('noEligible')}</p>
             ) : null
           ) : null}
           {createOn && titleTooLong && <PickerRefusal limit={LIMITS.title} />}

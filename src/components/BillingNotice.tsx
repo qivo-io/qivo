@@ -10,6 +10,7 @@ import { DEMO_MODE } from '@/lib/demoMode'
 import { watchLive } from '@/lib/liveView'
 import { api } from '../../convex/_generated/api'
 import type { BillingDetails } from '../../convex/lib/billingTypes'
+import { useText } from '../i18n/text'
 
 type BillingStatus = Pick<
   BillingDetails,
@@ -39,6 +40,7 @@ export function BillingNotice({
   onBilling: () => void
   onExport: () => void
 }) {
+  const t = useText('billing')
   const [status, setStatus] = useState<BillingStatus | null>(null)
   const [refresh, setRefresh] = useState(0)
   useEffect(() => {
@@ -62,8 +64,8 @@ export function BillingNotice({
     const returned = returnedFromCheckout(orgSlug)
     if (!returned && (was === null || was === 'active')) return
     if (returned) endCheckoutReturn()
-    window.showToast?.('Your subscription is active.')
-  }, [status, orgSlug])
+    window.showToast?.(t('activated'))
+  }, [status, orgSlug, t])
 
   // Entitlement expiry is a date, so it need not produce a changed database
   // row. Refresh at that date even if this browser has been left open.
@@ -110,19 +112,22 @@ export function BillingNotice({
     >
       <p className="min-w-0 text-sm text-text-1">
         {freeEnding
-          ? `Complimentary access for ${orgName} ends ${billingDate(status.complimentary_until)}. Subscribe when it ends to continue editing.`
+          ? t('accessEnds', { name: orgName, date: billingDate(status.complimentary_until) })
           : status.status === 'past_due'
-            ? `Payment for ${orgName} needs attention. Update the payment method in Billing.`
+            ? t('updatePayment', { name: orgName })
             : saysWaiting
-              ? PAYMENT_WAITING
+              ? PAYMENT_WAITING()
               : status.status === 'pending' && status.checkout_due_at
-                ? `Editing in ${orgName} is paused until a subscription is active. Without one, the organization is deleted on ${billingDate(status.checkout_due_at)}.`
-                : `Editing in ${orgName} is paused until a subscription is active. Existing work remains available.`}
-        {!admin && !saysWaiting && ' Contact an organization admin.'}
+                ? t('editingPausedUntil', {
+                    name: orgName,
+                    date: billingDate(status.checkout_due_at),
+                  })
+                : t('editingPaused', { name: orgName })}
+        {!admin && !saysWaiting && <> {t('contactAdmin')}</>}
       </p>
       {admin && (
         <Button type="button" size="sm" onClick={onBilling}>
-          Open billing
+          {t('openBilling')}
         </Button>
       )}
     </div>
@@ -148,6 +153,7 @@ function DeletionNotice({
   deleteAfter: string
   onExport: () => void
 }) {
+  const t = useText('billing')
   return (
     <div
       role="status"
@@ -155,23 +161,19 @@ function DeletionNotice({
       className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-2 px-4 py-3"
     >
       <p className="min-w-0 text-sm text-text-1">
-        {waiting && `${PAYMENT_WAITING} `}
-        {`${orgName} is read-only. Deletion is scheduled for ${deletionDeadline(deleteAfter)}.`}
-        {onBilling
-          ? ' Subscribe to keep it or export its data before then.'
-          : admin
-            ? ' Export its data before then.'
-            : ' Contact an organization admin for a copy.'}
+        {waiting && `${PAYMENT_WAITING()} `}
+        {t('scheduledDeletion', { name: orgName, deadline: deletionDeadline(deleteAfter) })}{' '}
+        {onBilling ? t('subscribeOrExport') : admin ? t('exportBefore') : t('requestCopy')}
       </p>
       {admin && (
         <div className="flex flex-wrap gap-2">
           {onBilling && (
             <Button type="button" size="sm" onClick={onBilling}>
-              Open billing
+              {t('openBilling')}
             </Button>
           )}
           <Button type="button" size="sm" onClick={onExport}>
-            Export data
+            {t('exportData')}
           </Button>
         </div>
       )}

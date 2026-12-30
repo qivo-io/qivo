@@ -647,13 +647,13 @@ try {
   // The website's account links open /app#signup. Check that address and
   // both toggle directions without registering another account.
   await pageA.goto(`${BASE}/app#signup`, { waitUntil: 'domcontentloaded' })
-  await pageA
-    .getByRole('button', { name: 'Create account', exact: true })
-    .waitFor({ timeout: 20000 })
-  await pageA.locator('[data-auth-toggle]').click()
-  await pageA.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
-  await pageA.getByRole('button', { name: 'Create an account', exact: true }).click()
-  await pageA.getByRole('button', { name: 'Create account', exact: true }).waitFor()
+  const signup = pageA.locator('button[type="submit"][data-auth-submit="up"]')
+  const toggle = pageA.locator('button[data-auth-toggle]')
+  await signup.waitFor({ timeout: 20000 })
+  await toggle.click()
+  await pageA.locator('button[type="submit"][data-auth-submit="in"]').waitFor()
+  await toggle.click()
+  await signup.waitFor()
   log('The signup address and sign-in offer account creation without registering a test account')
 
   // ---- 1. context A signs in as Nora
@@ -742,7 +742,7 @@ try {
       window.__smokeRouteRelease = beginUpdateBlock()
       window.__smokeRouteStore = window.PLANNER
     })
-    await recoveryPage.getByRole('button', { name: 'Settings', exact: true }).click()
+    await recoveryPage.locator('[data-settings-nav]').click()
     await recoveryPage
       .getByRole('alert')
       .filter({ hasText: 'This view could not be loaded' })
@@ -761,7 +761,7 @@ try {
       await fail('Failed view replaced the running planner store')
     await recoveryPage.unroute(settingsModule)
     await recoveryPage.reload({ waitUntil: 'domcontentloaded' })
-    await recoveryPage.getByRole('button', { name: 'Settings', exact: true }).click()
+    await recoveryPage.locator('[data-settings-nav]').click()
     await recoveryPage.locator('[data-appearance-settings]').waitFor({ timeout: 30000 })
     log('A: failed view preserves the workspace, guards reload and recovers after reconnect')
   } finally {
@@ -814,8 +814,8 @@ try {
     '[data-mine-nav]',
     '[data-all-nav]',
     '[data-sync-nav]',
-    'aside [aria-label="New project"]',
-    '.planner-project-list [aria-label="Project actions"]',
+    'aside [data-sidebar-new-project]',
+    '.planner-project-list [data-project-row] [data-row-menu]',
   ]) {
     const trigger = pageA.locator(sel).first()
     if (!(await trigger.count())) continue
@@ -831,16 +831,14 @@ try {
   // page-level Escape handler, so it catches both focus regression and a
   // single keypress accidentally closing the dialog plus the Inbox beneath.
   await pageA.goto(`${BASE}/app/~/inbox`, { waitUntil: 'domcontentloaded' })
-  await pageA.waitForSelector('h1:has-text("Inbox")', { timeout: 30000 })
-  await pageA.click('button[aria-label="New project"]')
-  const projectName = pageA
-    .getByRole('dialog', { name: 'New project', exact: true })
-    .getByRole('textbox', { name: 'Name', exact: true })
+  await pageA.waitForSelector('[data-inbox]', { timeout: 30000 })
+  await pageA.click('aside [data-sidebar-new-project]')
+  const projectDialog = pageA.locator('[role="dialog"][data-modal-shell]:has([data-project-name])')
+  const projectName = projectDialog.locator('input[data-project-name]')
   await projectName.waitFor({ state: 'visible', timeout: 10000 })
   if (!(await projectName.evaluate((el) => el === document.activeElement))) {
     await fail('New project did not autofocus its name field')
   }
-  const projectDialog = pageA.getByRole('dialog', { name: 'New project', exact: true })
   if ((await projectDialog.getByRole('button', { name: /project icon/i }).count()) !== 0) {
     await fail('New project still has a project icon chooser beside Name')
   }
@@ -875,7 +873,7 @@ try {
   await projectName.waitFor({ state: 'detached', timeout: 5000 })
   if (
     !pageA.url().endsWith('/app/~/inbox') ||
-    (await pageA.locator('h1:has-text("Inbox")').count()) === 0
+    (await pageA.locator('[data-inbox]').count()) === 0
   ) {
     await fail('Escape from New project also dismissed the Inbox beneath it')
   }
@@ -909,9 +907,9 @@ try {
   })
   if (!paletteQuery) await fail('Northstar has too few tasks for the search keyboard check')
   const searchButton = pageA.locator('button[data-sidebar-search]')
-  const palette = pageA.getByRole('dialog', { name: 'Search tasks and projects', exact: true })
-  const searchInput = palette.getByRole('combobox', { name: 'Search tasks and projects' })
-  const closeSearch = palette.getByRole('button', { name: 'Close search', exact: true })
+  const palette = pageA.locator('[role="dialog"]:has([data-palette-search])')
+  const searchInput = palette.locator('[role="combobox"][data-palette-search]')
+  const closeSearch = palette.locator('button[data-palette-close]')
   const selectedResult = palette.locator('[cmdk-item][aria-selected="true"]')
   const openPalette = async () => {
     await searchButton.click()
@@ -941,10 +939,7 @@ try {
     await fail('Desktop Search dismiss button does not show esc')
   await closeSearch.click()
   await palette.waitFor({ state: 'detached', timeout: 5000 })
-  if (
-    !pageA.url().endsWith('/app/~/inbox') ||
-    (await pageA.locator('h1:has-text("Inbox")').count()) === 0
-  )
+  if (!pageA.url().endsWith('/app/~/inbox') || (await pageA.locator('[data-inbox]').count()) === 0)
     await fail(`Clicking esc in Search also dismissed Inbox: ${pageA.url()}`)
   await openPalette()
   const firstResult = await selectedResult.getAttribute('data-value')
@@ -993,10 +988,7 @@ try {
   }
   await searchInput.press('Escape')
   await palette.waitFor({ state: 'detached', timeout: 5000 })
-  if (
-    !pageA.url().endsWith('/app/~/inbox') ||
-    (await pageA.locator('h1:has-text("Inbox")').count()) === 0
-  )
+  if (!pageA.url().endsWith('/app/~/inbox') || (await pageA.locator('[data-inbox]').count()) === 0)
     await fail(`Escape from Search also dismissed Inbox: ${pageA.url()}`)
 
   await openPalette()
@@ -1270,14 +1262,12 @@ try {
   // layer one Back step. This leg is read-only and preserves the task view.
   const originalViewport = pageA.viewportSize()
   const noPhonePageSearch = async (where, root = pageA) => {
-    const fields = await root
-      .locator('input[placeholder="Filter messages…"], input[placeholder="Filter tasks…"]')
-      .count()
+    const fields = await root.locator('input[data-inbox-search], input[data-filter-tasks]').count()
     if (fields) await fail(`Phone ${where} still mounts a page-level search field`)
   }
   const lumaBoard = await lumaPath(pageA)
   await pageA.goto(lumaBoard, { waitUntil: 'domcontentloaded' })
-  const desktopTaskFilter = pageA.getByPlaceholder('Filter tasks…', { exact: true })
+  const desktopTaskFilter = pageA.locator('[data-filter-tasks]')
   await desktopTaskFilter.waitFor({ state: 'visible', timeout: 30000 })
   if ((await pageA.locator('[data-filter-focus]').count()) !== 1)
     await fail('The desktop Board does not render its Focus button')
@@ -1289,8 +1279,10 @@ try {
   await pageA.setViewportSize({ width: 390, height: 844 })
   // the Board's own address, which the phone layout keeps
   await pageA.waitForURL(lumaBoard)
-  const phoneNavigation = pageA.getByRole('navigation', { name: 'Main navigation', exact: true })
-  const myTasks = phoneNavigation.getByRole('button', { name: 'My tasks', exact: true })
+  const phoneNavigation = pageA
+    .getByRole('navigation')
+    .filter({ has: pageA.locator('[data-inbox-nav]') })
+  const myTasks = phoneNavigation.locator('button[data-mine-nav]')
   await myTasks.focus()
   await pageA.keyboard.press('Enter')
   const myTasksURL = `${BASE}/app/my/board`
@@ -1345,7 +1337,7 @@ try {
   )
 
   const openPhoneSearch = async () => {
-    await pageA.getByRole('button', { name: 'Search tasks and projects', exact: true }).click()
+    await pageA.locator('button[data-mobile-search]').click()
     await searchInput.waitFor({ state: 'visible', timeout: 10000 })
     if ((await closeSearch.textContent()).trim() !== 'Close')
       await fail('Phone Search dismiss button does not show Close')
@@ -1384,7 +1376,7 @@ try {
   await searchInput.fill(enterTarget.key)
   await palette.locator(`[cmdk-item][data-value="${enterTarget.value}"]`).click()
   await palette.waitFor({ state: 'detached', timeout: 5000 })
-  const phoneTask = pageA.locator('[data-mobile-task-frame] [role="dialog"][aria-label="Task"]')
+  const phoneTask = pageA.locator('[data-mobile-task-frame] [role="dialog"][data-mobile-task]')
   await phoneTask.waitFor({ state: 'visible', timeout: 10000 })
   // Probed as Dark over a painted image: with No image its window is solid.
   const phoneWindowMaterial = await phoneTask.evaluate((element) => {
@@ -1487,7 +1479,7 @@ try {
   await pageA.waitForURL(myTasksURL)
   await pageA.locator(PHONE_LIST).waitFor({ state: 'visible' })
 
-  await phoneNavigation.getByRole('button', { name: 'Projects', exact: true }).click()
+  await phoneNavigation.locator('button[data-projects-nav]').click()
   const projectsURL = `${BASE}/app/~/projects`
   await pageA.waitForURL(projectsURL)
   await pageA.locator('.mobile-project-directory').waitFor({ state: 'visible' })
@@ -1541,7 +1533,7 @@ try {
     return JSON.stringify({ window: ui.roadmapWin, default: ui.roadmapWinDefault })
   }
   const roadmapPreferencesBefore = await pageA.evaluate(roadmapPreferences)
-  await pageA.locator('.mobile-view-switch').getByRole('radio', { name: 'Roadmap' }).click()
+  await pageA.locator('.mobile-view-switch [role="radio"][data-seg-value="roadmap"]').click()
   const roadmapURL = `${BASE}/app/my/roadmap`
   await pageA.waitForURL(roadmapURL)
   const agenda = pageA.locator('.mobile-roadmap-agenda')
@@ -2046,7 +2038,7 @@ try {
   await pageA.goto(`${BASE}/app/${demo.orgSlug}/settings/projects`, {
     waitUntil: 'domcontentloaded',
   })
-  await pageA.waitForSelector('[data-screen-label="Settings"]', { timeout: 30000 })
+  await pageA.waitForSelector('[data-settings-page="projects"]', { timeout: 30000 })
   const settingsBack = pageA.locator('[data-settings-back]')
   if (((await settingsBack.textContent()) || '').trim() !== 'Back') {
     await fail(`Settings exit label is not exactly "Back": ${await settingsBack.textContent()}`)
@@ -2058,7 +2050,7 @@ try {
   }
   await pageA.keyboard.press('Escape')
   await projectName.waitFor({ state: 'detached', timeout: 5000 })
-  if ((await pageA.locator('[data-screen-label="Settings"]').count()) === 0) {
+  if ((await pageA.locator('[data-settings-page="projects"]').count()) === 0) {
     await fail('Escape from Settings New project also dismissed Settings')
   }
 
@@ -2247,7 +2239,7 @@ try {
 
   await pageA.goto(`${BASE}/app/~/settings/org-users`, { waitUntil: 'domcontentloaded' })
   await pageA.waitForSelector('[data-org-users][data-users-state="ok"]', { timeout: 30000 })
-  const newPersonName = pageA.getByRole('textbox', { name: 'New person name', exact: true })
+  const newPersonName = pageA.locator('input[data-add-name="person"]')
   const newPersonEmail = pageA.locator('[data-add-email]')
   await newPersonName.fill(`Billing smoke ${STAMP}`)
   await newPersonEmail.fill(`billing-smoke-${STAMP}@example.test`)
@@ -2407,8 +2399,10 @@ try {
   await createButton.waitFor({ timeout: 30000 })
   const expectedStatus = 'todo'
   await createButton.click()
-  const newTask = pageA.getByRole('dialog', { name: 'New task', exact: true })
-  const taskTitle = newTask.getByRole('textbox', { name: 'Title', exact: true })
+  const newTask = pageA.locator(
+    '[role="dialog"][data-modal-shell]:has([data-new-issue-subproject])',
+  )
+  const taskTitle = newTask.locator('input[data-autofocus]')
   await taskTitle.waitFor({ timeout: 10000 })
   // the window names Electronics under Luma Sensor and offers no other
   const subProj = await newTask
@@ -2424,12 +2418,12 @@ try {
   if (!(await taskTitle.evaluate((element) => element === document.activeElement))) {
     await fail('New task did not focus Title')
   }
-  const submitTask = newTask.getByRole('button', { name: 'Create', exact: true })
+  const submitTask = newTask.locator('button[data-modal-submit]')
   await taskTitle.fill('   ')
   if (!(await submitTask.isDisabled())) await fail('New task accepts a whitespace-only title')
   await taskTitle.fill(TITLE)
   // Create turns on once the project cache answers the sub-project writable
-  await newTask.getByRole('button', { name: 'Create', exact: true, disabled: false }).waitFor()
+  await newTask.locator('button[data-modal-submit]:enabled').waitFor()
   await submitTask.click()
   await newTask.waitFor({ state: 'detached' })
   await pageA.waitForSelector('[data-issue-key]', { timeout: 10000 })

@@ -11,6 +11,8 @@ import {
   SettingsGroup,
   SettingsSection,
 } from '../../components/settingsPage'
+import { LanguageSelect } from '../../i18n/LanguageSelect'
+import { useText } from '../../i18n/text'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { type UnsentScope, UnsentScopeContext } from '../../lib/leaveGuard'
 import {
@@ -31,26 +33,6 @@ import { PersonalAgents } from './PersonalAgents'
 import { PersonalTokens } from './PersonalTokens'
 import { AvatarField, NameField } from './ProfileControls'
 
-const sectionDetails = {
-  appearance: {
-    label: 'Appearance',
-    icon: 'cog',
-    hint: 'Theme, background, Roadmap and code blocks',
-  },
-  notifications: {
-    label: 'Notifications',
-    icon: 'bell',
-    hint: 'Inbox, email and desktop alerts',
-  },
-  inbox: { label: 'Inbox', icon: 'inbox', hint: 'How long to keep read messages' },
-  profile: { label: 'Profile', icon: 'user', hint: 'Name, picture and sign out' },
-  mcp: {
-    label: 'MCP access',
-    icon: 'command',
-    hint: DEMO_MODE ? 'Unavailable in the demo' : 'Connected apps, tokens and personal agents',
-  },
-}
-
 export function AccountPage({
   page,
   narrow = false,
@@ -67,6 +49,27 @@ export function AccountPage({
   onBackPage?: (page: string) => void
 }) {
   const [signingOut, setSigningOut] = useState(false)
+  const t = useText('settings')
+  const common = useText('common')
+  const sectionDetails = {
+    appearance: {
+      label: t('appearance'),
+      icon: 'cog',
+      hint: t('appearanceHint'),
+    },
+    notifications: {
+      label: t('notifications'),
+      icon: 'bell',
+      hint: t('notificationsHint'),
+    },
+    inbox: { label: t('inbox'), icon: 'inbox', hint: t('inboxHint') },
+    profile: { label: t('profile'), icon: 'user', hint: t('profileHint') },
+    mcp: {
+      label: t('mcpAccess'),
+      icon: 'command',
+      hint: DEMO_MODE ? t('demoUnavailable') : t('mcpHint'),
+    },
+  }
   const workSignIn = useContext(WorkSignInContext)
   const pageScope = useContext(UnsentScopeContext)
   // P.rootStale, read below, changes with the store's health
@@ -80,13 +83,22 @@ export function AccountPage({
   // in its state attribute only, and the name and picture stay editable,
   // since each save sends its base and the server refuses a stale one
   const stale = !!profile && P.rootStale()
-  const { label, sections } = personalSettings[page]
+  const email = DEMO_MODE ? t('privateDemo') : profile?.email || t('noEmail')
+  const { sections } = personalSettings[page]
+  const label =
+    page === 'preferences' ? common('settings.preferences') : personalSettings.account.label
   const detail = narrow ? sections.find((id) => id === section) : undefined
+  const language = page === 'preferences' && !detail && (
+    <SettingsField label={null} width={240}>
+      <LanguageSelect />
+    </SettingsField>
+  )
   const legalLinks = page === 'preferences' && <LegalLinks className="settings-legal-links mt-6" />
   if (narrow && !detail) {
     return (
       <>
         <PageTitle>{label}</PageTitle>
+        {language}
         <div className="settings-mobile-menu-list">
           {sections.map((id) => (
             <Button
@@ -121,7 +133,7 @@ export function AccountPage({
           title={sectionDetails.profile.label}
           className={keepProfile ? 'hidden' : sectionClass}
         >
-          <SettingsField label="Signed in as" width={400}>
+          <SettingsField label={t('signedInAs')} width={400}>
             <div
               data-account-profile={profile ? (stale ? 'stale' : 'current') : undefined}
               aria-busy={stale || undefined}
@@ -138,8 +150,9 @@ export function AccountPage({
                       data-account-email
                       className="[font-size:var(--fs-xs)] [color:var(--text-2)] [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]"
                     >
-                      {DEMO_MODE ? 'Private demo' : profile.email || 'no email address'}
-                      {profile.orgRole === 'admin' ? `, ${ORG_ROLE_LABELS.admin}` : ''}
+                      {profile.orgRole === 'admin'
+                        ? t('emailAndRole', { email, role: ORG_ROLE_LABELS.admin })
+                        : email}
                     </div>
                   </div>
                 </>
@@ -148,11 +161,12 @@ export function AccountPage({
                   data-account-profile={P.loaded ? 'unavailable' : 'loading'}
                   className="[flex:1] [min-width:0] [font-size:var(--fs-base)] [color:var(--text-2)]"
                 >
-                  {P.loaded ? 'Your profile could not be loaded.' : 'Loading your profile…'}
+                  {P.loaded ? t('profileFailed') : t('loadingProfile')}
                 </div>
               )}
               <Button
                 type="button"
+                data-account-sign-out
                 disabled={signingOut}
                 onClick={() => {
                   const pending = P.signOut()
@@ -161,14 +175,14 @@ export function AccountPage({
                   void pending.finally(() => setSigningOut(false))
                 }}
               >
-                {signingOut ? 'Signing out…' : DEMO_MODE ? 'Leave demo' : 'Sign out'}
+                {signingOut ? t('signingOut') : DEMO_MODE ? t('leaveDemo') : t('signOut')}
               </Button>
             </div>
           </SettingsField>
           {workSignIn?.required && (
-            <SettingsField label="Organization access" width={400}>
+            <SettingsField label={t('orgAccess')} width={400}>
               <Button onClick={() => workSignIn.start('required')} disabled={signingOut}>
-                View required sign-ins
+                {t('viewSignIns')}
               </Button>
             </SettingsField>
           )}
@@ -182,11 +196,14 @@ export function AccountPage({
           )}
         </SettingsSection>
       )}
-      {profile && shown.includes('appearance') && (
+      {shown.includes('appearance') && (profile || language) && (
         <SettingsSection title={sectionDetails.appearance.label} className={sectionClass}>
-          <UnsentScopeContext.Provider value={draftScope ?? pageScope}>
-            <AppearanceSettings key={profile.id} />
-          </UnsentScopeContext.Provider>
+          {language}
+          {profile && (
+            <UnsentScopeContext.Provider value={draftScope ?? pageScope}>
+              <AppearanceSettings key={profile.id} />
+            </UnsentScopeContext.Provider>
+          )}
         </SettingsSection>
       )}
       {profile && shown.includes('notifications') && (
@@ -204,16 +221,10 @@ export function AccountPage({
         <SettingsSection
           title={sectionDetails.mcp.label}
           className={sectionClass}
-          description={
-            DEMO_MODE
-              ? undefined
-              : 'Connect an AI agent to work in Qivo on your behalf, using your permissions.'
-          }
+          description={DEMO_MODE ? undefined : t('mcpDescription')}
         >
           {DEMO_MODE ? (
-            <DemoCapabilityNotice>
-              External agent connections and credentials are unavailable in the demo.
-            </DemoCapabilityNotice>
+            <DemoCapabilityNotice>{t('demoAgents')}</DemoCapabilityNotice>
           ) : (
             <McpAccessSection />
           )}
@@ -226,21 +237,20 @@ export function AccountPage({
 
 // Retention is shared across the account's seats; null in this view means Never.
 // Preserve custom values outside the preset choices when rendering the picker.
-const days = (n: number) => n + (n === 1 ? ' day' : ' days')
-
 function RetentionField({ me }: { me: Pick<UserVM, 'messageRetentionDays'> }) {
+  const t = useText('settings')
   const cur = me.messageRetentionDays
   const known = cur == null || P.MESSAGE_RETENTION_DAYS.includes(cur)
   return (
     <SettingsField
-      label="Remove read messages"
+      label={t('removeRead')}
       width={400}
       hint={
         cur == null ? undefined : (
           <>
-            The period starts when you read the latest message on a task
+            {t('retentionStart')}
             <br />
-            Tasks and comments are kept
+            {t('tasksKept')}
           </>
         )
       }
@@ -248,57 +258,63 @@ function RetentionField({ me }: { me: Pick<UserVM, 'messageRetentionDays'> }) {
       <NativeSelect
         value={cur == null ? 'never' : String(cur)}
         data-message-retention
-        aria-label="Remove read messages"
+        aria-label={t('removeRead')}
         onChange={(e) => {
           const v = e.target.value === 'never' ? null : Number(e.target.value)
           if (!P.setMessageRetention(v)) return
-          window.showToast?.(
-            v == null
-              ? 'Read messages are kept until you remove them'
-              : `Read messages are removed after ${days(v)}`,
-          )
+          window.showToast?.(v == null ? t('keepRead') : t('removeAfter', { count: v }))
         }}
         className="h-control w-60 bg-surface-1 font-sans text-base"
       >
         {P.MESSAGE_RETENTION_DAYS.map((d: number) => (
           <option key={d} value={d}>
-            After {days(d)}
+            {t('afterDays', { count: d })}
           </option>
         ))}
-        {!known && <option value={String(cur)}>After {days(cur)}</option>}
-        <option value="never">Never</option>
+        {!known && <option value={String(cur)}>{t('afterDays', { count: cur })}</option>}
+        <option value="never">{t('never')}</option>
       </NativeSelect>
     </SettingsField>
   )
 }
 
 export function McpAccessSection() {
+  const t = useText('settings')
+  const access = useText('access')
+  const steps = t('selectIdentity', {
+    connectAs: '\uE000',
+    me: '\uE001',
+    createConnect: '\uE002',
+    connect: '\uE003',
+  }).split(/([\uE000-\uE003])/)
+  const buttons = new Map([
+    ['\uE000', access('connectAs')],
+    ['\uE001', access('me')],
+    ['\uE002', access('createConnect')],
+    ['\uE003', access('connect')],
+  ])
   const mcpUrl = `${import.meta.env.VITE_CONVEX_SITE_URL}/mcp`
   return (
     <div>
-      <SettingsGroup legend="Connect with OAuth" data-mcp-oauth="">
+      <SettingsGroup legend={t('connectOAuth')} data-mcp-oauth="">
         <ol className="list-decimal space-y-3 pl-5 text-sm text-text-2">
           <li>
-            Add this server address in your assistant’s MCP settings.
+            {t('addServer')}
             <div className="mt-1">
-              <CopyValue value={mcpUrl} label="Copy address" data-mcp-server-address="" />
+              <CopyValue value={mcpUrl} label={t('copyAddress')} data-mcp-server-address="" />
             </div>
           </li>
-          <li>Start the connection from your assistant and sign in to Qivo.</li>
+          <li>{t('startConnection')}</li>
           <li>
-            Under <strong>Connect as</strong>, keep <strong>Me</strong> to use your name. If
-            available, choose or create a personal agent to give your assistant its own name and
-            Inbox. Select <strong>Create and connect</strong> for a new agent or{' '}
-            <strong>Connect</strong> for Me or an existing agent.
+            {steps.map((part) =>
+              buttons.has(part) ? <strong key={part}>{buttons.get(part)}</strong> : part,
+            )}
           </li>
         </ol>
       </SettingsGroup>
       {P.homeOrg ? <PersonalAgents key={P.CURRENT_USER} /> : <ConnectedApps />}
       <PersonalTokens mcpUrl={mcpUrl} />
-      <p className="mt-4 text-sm text-text-2">
-        For separate project access, an admin can create an organization agent in Settings →
-        Organization → Users.
-      </p>
+      <p className="mt-4 text-sm text-text-2">{t('separateAccess')}</p>
     </div>
   )
 }

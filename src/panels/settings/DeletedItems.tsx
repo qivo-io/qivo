@@ -44,6 +44,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { currentLocale, useText } from '@/i18n/text'
 import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
 import { LIMITS } from '../../../convex/lib/limits'
@@ -144,20 +145,25 @@ type Assignee = { id: string; name: string; you: boolean }
 
 const ANYONE: ByChoice = { kind: 'anyone' }
 
-const WAYS: { value: Way; label: string; trigger: string }[] = [
-  { value: 'any', label: 'Any way', trigger: '' },
-  { value: 'app', label: 'In the app', trigger: ' in the app' },
-  { value: 'mcp_tokens', label: 'Via a personal token', trigger: ' via a personal token' },
-  { value: 'oauth_connections', label: 'Via a connected app', trigger: ' via a connected app' },
-]
+type ProjectText = ReturnType<typeof useText<'projectSettings'>>
+
+const ways = [
+  { value: 'any', label: 'anyWay', trigger: null },
+  { value: 'app', label: 'inApp', trigger: 'viaApp' },
+  { value: 'mcp_tokens', label: 'viaTokenLabel', trigger: 'viaToken' },
+  { value: 'oauth_connections', label: 'viaConnectionLabel', trigger: 'viaConnection' },
+] as const
 
 /** What the Deleted by trigger says: "Deleted by anyone", "Deleted by
     Daniel Berg via a personal token". */
-function byLabel(by: ByChoice, way: Way): string {
-  if (by.kind === 'anyone') return 'Deleted by anyone'
-  if (by.kind === 'someone') return 'Deleted by someone no longer here'
-  const how = WAYS.find((w) => w.value === way)?.trigger ?? ''
-  return `Deleted by ${by.you ? 'you' : by.name}${by.agent ? '' : how}`
+function byLabel(by: ByChoice, way: Way, t: ProjectText): string {
+  if (by.kind === 'anyone') return t('deletedAnyone')
+  if (by.kind === 'someone') return t('deletedFormer')
+  const how = ways.find((w) => w.value === way)?.trigger
+  return t('deletedBy', {
+    name: by.you ? t('youLower') : by.name,
+    how: !by.agent && how ? t(how) : '',
+  })
 }
 
 /** An item the selection holds: the row it was selected from, and the hit
@@ -179,16 +185,8 @@ type Around = { next?: string; previous?: string }
 
 const toast = (text: string, tone?: 'error') => window.showToast?.(text, tone)
 
-/** The people popovers' words (components/pickerWords.ts). */
-const PEOPLE_WORDS: ChoiceWords = {
-  held: (held) => heldLine(held, true),
-  failed: "Couldn't load people.",
-  stopped: 'Showing the people found so far.',
-  empty: 'No one else is on these deleted items.',
-  none: 'No one else matches.',
-}
-
 export function DeletedItemsPage() {
+  const t = useText('projectSettings')
   usePlannerVersion('deleted')
   // each seat's role, kept across a hide, so the subtitle and Deleted by
   // stay while the read starts again
@@ -492,16 +490,16 @@ export function DeletedItemsPage() {
     page.phase === 'first' || page.phase === 'failed' || page.phase === 'held'
       ? ''
       : page.hasNext || page.hasPrevious
-        ? `${plural(itemCount, 'item')} on this page`
+        ? t('itemsOnPage', { count: itemCount })
         : plural(itemCount, 'item')
   const filtered = kind !== 'all' || by.kind !== 'anyone' || assignee !== null
   const progress = running && action?.long ? progressText(action) : ''
 
   function selectedText() {
-    const n = selected.size.toLocaleString('en-US')
+    const count = selected.size
     return elsewhere > 0
-      ? `${n} selected, ${elsewhere.toLocaleString('en-US')} on other pages`
-      : `${n} selected`
+      ? t('selectedOther', { count, elsewhere: elsewhere.toLocaleString(currentLocale()) })
+      : t('selected', { count })
   }
   const selectionBar = (place: 'top' | 'bottom') => (
     <>
@@ -515,7 +513,7 @@ export function DeletedItemsPage() {
         data-clear-selection
         onClick={() => setSelected(new Map())}
       >
-        Clear
+        {t('clear')}
       </Button>
       <div className="min-w-0 flex-1" />
       <Button
@@ -528,7 +526,7 @@ export function DeletedItemsPage() {
         onClick={restoreSelected}
       >
         <Icon name="rotateCcw" size={16} />
-        Restore {chosenReady.length.toLocaleString('en-US')} selected
+        {t('restoreSelected', { count: chosenReady.length })}
       </Button>
     </>
   )
@@ -554,21 +552,20 @@ export function DeletedItemsPage() {
         key: 'reason',
         text: (
           <>
-            Reason <span className="text-text-1">“{item.reason}”</span>
+            {t('reason')} <span className="text-text-1">“{item.reason}”</span>
           </>
         ),
       })
     const stateLine = stateText(state)
     const blockedLine = blocked ? blockedText(blocked, holder?.title) : null
     if (stateLine) rowNotes.push({ key: 'state', text: stateLine })
-    else if (waiting.has(item.id))
-      rowNotes.push({ key: 'waiting', text: 'Qivo restores it once its project is back.' })
+    else if (waiting.has(item.id)) rowNotes.push({ key: 'waiting', text: t('waiting') })
     else if (blockedLine) rowNotes.push({ key: 'blocked', text: blockedLine })
     else if (refused) rowNotes.push({ key: 'refused', text: refusalText(refused) })
     if (hidden)
       rowNotes.push({
         key: 'hidden',
-        text: "You can't open this task's project, so its title isn't shown.",
+        text: t('hiddenReason'),
       })
     const place = hit ? hit.path.filter(Boolean).join(' › ') : placeText(item)
     const archived = hit ? hit.archived : item.archived
@@ -596,7 +593,7 @@ export function DeletedItemsPage() {
           {ready ? (
             <Checkbox
               data-select
-              aria-label={`Select ${name}`}
+              aria-label={t('selectNamed', { name })}
               checked={selected.has(item.id)}
               // a refused row that stays selected can still be cleared, and
               // at the cap only a selected row's box takes a press
@@ -623,7 +620,7 @@ export function DeletedItemsPage() {
             </span>
           )}
           {hidden ? (
-            <span className="min-w-0 text-base italic text-text-2">Title not shown</span>
+            <span className="min-w-0 text-base italic text-text-2">{t('titleHidden')}</span>
           ) : (
             <span
               data-deleted-title
@@ -646,13 +643,17 @@ export function DeletedItemsPage() {
                   {place}
                   {hit && (
                     <span className="text-danger">
-                      , deleted with{' '}
-                      {item.kind === 'project' ? 'the project' : (hit.root_key ?? 'its task')}
+                      {t('deletedWith', {
+                        name:
+                          item.kind === 'project'
+                            ? t('theProject')
+                            : (hit.root_key ?? t('itsTask')),
+                      })}
                     </span>
                   )}
                 </span>
               )}
-              {archived && <span>archived</span>}
+              {archived && <span>{t('archived')}</span>}
             </span>
           )}
           <span data-row-who className="deleted-row-who">
@@ -692,14 +693,18 @@ export function DeletedItemsPage() {
               type="button"
               variant="ghost"
               data-restore
-              aria-label={`Restore ${name}`}
+              aria-label={t('restoreNamed', { name })}
               disabled={running}
               className="h-control-sm shrink-0 text-sm text-text-1"
               onClick={() => restoreLine(line, k)}
             >
               <Icon name="rotateCcw" size={16} />
               <span className="deleted-restore-label">
-                {acting === 'restore' ? 'Restoring…' : acting === 'purge' ? 'Deleting…' : 'Restore'}
+                {acting === 'restore'
+                  ? t('restoring')
+                  : acting === 'purge'
+                    ? t('deleting')
+                    : t('restore')}
               </span>
             </Button>
           )}
@@ -714,7 +719,7 @@ export function DeletedItemsPage() {
                   size="icon-sm"
                   data-row-menu
                   data-on={menuOpen ? '' : undefined}
-                  aria-label={`More actions for ${name}`}
+                  aria-label={t('moreActions', { name })}
                   onClick={toggle}
                 >
                   <Icon name="more" size={16} />
@@ -729,7 +734,7 @@ export function DeletedItemsPage() {
                   onClick={() => close(() => openAsk({ kind: 'purge', row: item, key: k }))}
                 >
                   <Icon name="trash" size={14} />
-                  Delete now…
+                  {t('deleteNow')}
                 </MenuItem>
               )}
             </Popover>
@@ -760,7 +765,7 @@ export function DeletedItemsPage() {
               setOpen((current) => new Set([...current].filter((x) => x !== piece.key)))
             }}
           >
-            Show fewer
+            {t('showFewer')}
           </Button>
         </div>
       )
@@ -774,7 +779,7 @@ export function DeletedItemsPage() {
       >
         <Checkbox
           data-select-run
-          aria-label={`Select all ${plural(piece.run.length, 'task')} in this run`}
+          aria-label={t('selectRun', { count: piece.run.length })}
           checked={ids.length ? boxState(ids) : false}
           disabled={!ids.length || (full && boxState(ids) === false)}
           onCheckedChange={(on) => choose(runPicks, on === true)}
@@ -793,7 +798,7 @@ export function DeletedItemsPage() {
             setOpen((current) => new Set([...current, piece.key]))
           }}
         >
-          Show all
+          {t('showAll')}
         </Button>
       </div>
     )
@@ -801,45 +806,45 @@ export function DeletedItemsPage() {
 
   const scopeNeeded = page.answer?.scope_needed === true
   const words = {
-    loading: 'Loading…',
-    failed: "Couldn't load deleted items.",
-    stopped: 'Qivo checked part of Deleted items. Next continues.',
-    stoppedEmpty: 'Qivo checked part of Deleted items and found nothing there yet. Next continues.',
-    stuck: 'Qivo could not check part of Deleted items.',
-    none: `No deleted items match “${search.settled}”.`,
+    loading: t('loading'),
+    failed: t('deletedFailed'),
+    stopped: t('partialDeleted'),
+    stoppedEmpty: t('partialDeletedEmpty'),
+    stuck: t('deletedStuck'),
+    none: t('noDeletedSearch', { query: search.settled }),
     // without a scope the server reads no task entries, so the line never
     // says there are no deleted projects when Tasks only left them out
     empty: scopeNeeded
       ? kind === 'task'
-        ? 'Deleted tasks show once you choose projects.'
+        ? t('chooseForDeleted')
         : filtered
-          ? 'No deleted projects match the filters. Choose projects to see deleted tasks.'
-          : 'No deleted projects. Choose projects to see deleted tasks.'
+          ? t('noDeletedProjectMatches')
+          : t('noDeletedProjects')
       : filtered
-        ? 'No deleted items match the filters.'
+        ? t('noDeletedMatches')
         : pick?.kind === 'projects'
-          ? 'No deleted items in the projects you chose.'
-          : 'No deleted items.',
-    nomore: 'No more deleted items.',
+          ? t('noChosenDeleted')
+          : t('noDeleted'),
+    nomore: t('noMoreDeleted'),
   }
   const state = rolesFailed ? 'failed' : pagesState(page)
   const subtitle = subtitleOf(shownRoles)
 
   return (
     <>
-      <PageTitle sub={subtitle || undefined}>Deleted items</PageTitle>
+      <PageTitle sub={subtitle || undefined}>{t('deletedItems')}</PageTitle>
       <div ref={pageRef} data-deleted-items>
         <div className="deleted-filter-block sticky top-[-16px] z-10 -mx-1 mb-2 px-1 pt-1 pb-1">
           <div className="deleted-filters flex flex-col gap-2">
             <div className="deleted-filters-row flex items-center gap-2">
               <ProjectPicker
                 trigger={{ 'data-deleted-scope': '' }}
-                name="Projects"
-                none="Choose projects…"
+                name={t('projects')}
+                none={t('chooseProjects')}
                 pick={pick}
                 rules={PICK_RULES}
-                label="Search projects"
-                oneOrgNote="Deleted items lists one organization at a time."
+                label={t('searchProjects')}
+                oneOrgNote={t('deletedOneOrg')}
                 onPick={choosePick}
                 className="deleted-scope h-control"
               />
@@ -847,8 +852,8 @@ export function DeletedItemsPage() {
                 limited
                 ref={searchRef}
                 data-deleted-search
-                aria-label="Search deleted items"
-                placeholder="Search deleted items…"
+                aria-label={t('searchDeleted')}
+                placeholder={t('deletedPlaceholder')}
                 value={text}
                 onValue={setText}
                 className="deleted-search"
@@ -859,29 +864,29 @@ export function DeletedItemsPage() {
                 menu
                 value={kind}
                 onChange={setKind}
-                label="Kind"
+                label={t('kind')}
                 options={[
-                  { value: 'all', label: 'All' },
-                  { value: 'task', label: 'Tasks' },
+                  { value: 'all', label: t('all') },
+                  { value: 'task', label: t('tasks') },
                   // the server lists no project entry for an assignee
-                  { value: 'project', label: 'Projects', disabled: assignee !== null },
+                  { value: 'project', label: t('projects'), disabled: assignee !== null },
                 ]}
               />
               {showsBy && (
                 <PeoplePicker
                   hook="data-deleted-by"
-                  label={byLabel(by, way)}
+                  label={byLabel(by, way, t)}
                   org={listOrg}
                   of="deleters"
-                  why={listOrg === null ? 'Choose projects to filter by who deleted.' : null}
+                  why={listOrg === null ? t('chooseForDeleter') : null}
                   fixed={[
-                    { id: 'anyone', label: 'Deleted by anyone', on: by.kind === 'anyone' },
+                    { id: 'anyone', label: t('deletedAnyone'), on: by.kind === 'anyone' },
                     ...(listOrg !== null && P.seatIn(listOrg) !== ''
-                      ? [{ id: 'you', label: 'You', on: by.kind === 'person' && by.you }]
+                      ? [{ id: 'you', label: t('you'), on: by.kind === 'person' && by.you }]
                       : []),
                     {
                       id: 'someone',
-                      label: 'Someone no longer in the organization',
+                      label: t('formerMember'),
                       on: by.kind === 'someone',
                     },
                   ]}
@@ -915,15 +920,15 @@ export function DeletedItemsPage() {
               )}
               {showsBy && by.kind === 'person' && !by.agent && (
                 <NativeSelect
-                  aria-label="How they deleted"
+                  aria-label={t('deleteMethod')}
                   data-deleted-by-way
                   value={way}
                   onChange={(e) => setWay(e.target.value as Way)}
                   className="deleted-way h-control cursor-pointer bg-surface-1 font-sans text-sm"
                 >
-                  {WAYS.map((w) => (
+                  {ways.map((w) => (
                     <option key={w.value} value={w.value}>
-                      {w.label}
+                      {t(w.label)}
                     </option>
                   ))}
                 </NativeSelect>
@@ -932,22 +937,22 @@ export function DeletedItemsPage() {
                 hook="data-deleted-assignee"
                 label={
                   assignee === null
-                    ? 'Assigned to anyone'
-                    : `Assigned to ${assignee.you ? 'you' : assignee.name}`
+                    ? t('assignedAnyone')
+                    : t('assignedTo', { name: assignee.you ? t('youLower') : assignee.name })
                 }
                 org={scope === undefined ? null : scope.org_id}
                 of="assignees"
                 why={
                   scope === undefined
-                    ? 'Choose projects to filter by assignee.'
+                    ? t('chooseForAssignee')
                     : kind === 'project'
-                      ? 'Projects have no assignee.'
+                      ? t('noAssignee')
                       : null
                 }
                 fixed={[
-                  { id: 'anyone', label: 'Assigned to anyone', on: assignee === null },
+                  { id: 'anyone', label: t('assignedAnyone'), on: assignee === null },
                   ...(scope !== undefined && P.seatIn(scope.org_id) !== ''
-                    ? [{ id: 'you', label: 'You', on: assignee?.you === true }]
+                    ? [{ id: 'you', label: t('you'), on: assignee?.you === true }]
                     : []),
                 ]}
                 chosen={assignee !== null && !assignee.you ? assignee.id : null}
@@ -981,7 +986,7 @@ export function DeletedItemsPage() {
           <div className="mt-2 flex h-control items-center gap-2.5 border-b border-border pr-1 pl-[9px]">
             <Checkbox
               data-select-all
-              aria-label="Select all shown"
+              aria-label={t('selectShown')}
               checked={shownIds.length ? boxState(shownIds) : false}
               disabled={!shownIds.length || (full && boxState(shownIds) === false)}
               onCheckedChange={(on) => choose(shownPicks, on === true)}
@@ -1001,7 +1006,7 @@ export function DeletedItemsPage() {
           </div>
           {full && (
             <p data-deleted-cap className="mt-1 px-1 text-sm text-text-2">
-              You can select up to {SELECT_MOST.items.toLocaleString('en-US')} items at a time.
+              {t('selectionLimit', { count: SELECT_MOST.items })}
             </p>
           )}
         </div>
@@ -1017,7 +1022,7 @@ export function DeletedItemsPage() {
         >
           {rolesFailed ? (
             <div role="alert" className="flex items-center gap-3 px-2 py-4">
-              <span className="text-base text-text-2">Couldn't load deleted items.</span>
+              <span className="text-base text-text-2">{t('deletedFailed')}</span>
               <Button
                 type="button"
                 size="sm"
@@ -1026,7 +1031,7 @@ export function DeletedItemsPage() {
                   page.retry()
                 }}
               >
-                Try again
+                {t('tryAgain')}
               </Button>
             </div>
           ) : (
@@ -1133,12 +1138,12 @@ export function DeletedItemsPage() {
             setSelected((current) => new Map([...current].filter(([id]) => !gone.has(id))))
             const name = row.kind === 'task' ? row.key : `“${row.title}”`
             const refused = outcome.refused[0]
-            if (outcome.done.includes(row.id)) toast(`Deleted ${name} for good.`)
+            if (outcome.done.includes(row.id)) toast(t('purged', { name }))
             else if (refused)
-              toast(`Couldn't delete ${name} for good. ${refusalText(refused.reason)}`, 'error')
+              toast(t('purgeRefused', { name, reason: refusalText(refused.reason) }), 'error')
             else {
               // a call refused whole (billing, offline) keeps it open for another try
-              toast(outcome.error ?? `Couldn't delete ${name} for good.`, 'error')
+              toast(outcome.error ?? t('purgeFailed', { name }), 'error')
               return
             }
             closeActed()
@@ -1247,6 +1252,14 @@ function PeopleChoices({
   onFixed: (id: string) => void
   onPerson: (person: DeletedPerson) => void
 }) {
+  const t = useText('projectSettings')
+  const peopleWords: ChoiceWords = {
+    held: (held) => heldLine(held, true),
+    failed: t('peopleFailed'),
+    stopped: t('partialPeople'),
+    empty: t('noOtherPeople'),
+    none: t('noPeopleMatch'),
+  }
   const [text, setText] = useState('')
   const { tooLong, settled } = useSettledSearch(text, LIMITS.search)
   const list = usePagedList({
@@ -1274,7 +1287,7 @@ function PeopleChoices({
       <PickerSearch
         text={text}
         onText={setText}
-        label="Search people"
+        label={t('searchPeople')}
         probe="data-deleted-people-search"
       />
       <PickerList className="max-h-[280px] overflow-y-auto">
@@ -1286,27 +1299,29 @@ function PeopleChoices({
             onClick={() => onPerson(person)}
           >
             <span className="min-w-0 truncate">{person.name}</span>
-            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">Agent</span>}
+            {person.kind === 'agent' && (
+              <span className="ml-auto text-xs text-text-2">{t('agent')}</span>
+            )}
             {person.pending && person.kind === 'person' && (
-              <span className="ml-auto text-xs text-text-2">Invited</span>
+              <span className="ml-auto text-xs text-text-2">{t('invited')}</span>
             )}
           </MenuItem>
         ))}
         {tooLong ? (
-          <ChoiceEnd end={end} tooLong={tooLong} list={list} words={PEOPLE_WORDS} />
+          <ChoiceEnd end={end} tooLong={tooLong} list={list} words={peopleWords} />
         ) : end === 'partial' ? (
           // the server's walk ended on its read budget, so more may follow
           <p data-picker-stopped="" className="px-2 py-1 text-sm text-text-2">
-            {PEOPLE_WORDS.stopped}
+            {peopleWords.stopped}
           </p>
         ) : leftOut && end === 'end' ? (
           // the only rows are ones a fixed row stands for: under a search
           // nobody else matches it, and without one nobody else is there
           <p data-picker-empty="" className="px-2 py-1 text-sm text-text-2">
-            {settled !== '' ? PEOPLE_WORDS.none : PEOPLE_WORDS.empty}
+            {settled !== '' ? peopleWords.none : peopleWords.empty}
           </p>
         ) : (
-          <ChoiceEnd end={end} tooLong={tooLong} list={list} words={PEOPLE_WORDS} />
+          <ChoiceEnd end={end} tooLong={tooLong} list={list} words={peopleWords} />
         )}
       </PickerList>
     </div>
@@ -1331,24 +1346,25 @@ function BulkRestoreWindow({
   onRestore: () => void
   focusAfterClose: () => HTMLElement | null
 }) {
+  const t = useText('projectSettings')
   const who = deleterSentence(rows, now)
   const noun = itemsNoun(rows)
   const { long } = planOf(rows, LIMITS.restoreBatch.max)
   return (
     <ModalShell
       icon="rotateCcw"
-      title={`Restore ${noun}?`}
+      title={t('confirmRestore', { items: noun })}
       width={480}
       onClose={saving ? () => false : onClose}
       onSubmit={onRestore}
       canSubmit={!saving}
-      submitLabel={saving ? 'Restoring…' : `Restore ${noun}`}
+      submitLabel={saving ? t('restoring') : t('restoreNamed', { name: noun })}
       focusAfterClose={focusAfterClose}
     >
       <div data-bulk-restore className="flex flex-col gap-3 text-base leading-normal text-text-2">
         <p>
           {who ? `${who} ` : ''}
-          They come back where they were, with comments and attachments.
+          {t('restorePlace')}
         </p>
         <div className="max-h-72 overflow-y-auto rounded-md border border-border bg-surface-1">
           {destinations(rows).map((place) => (
@@ -1363,10 +1379,10 @@ function BulkRestoreWindow({
             </div>
           ))}
         </div>
-        <p className="text-sm">They keep their keys. Labels deleted since then are gone.</p>
+        <p className="text-sm">{t('restoreKeys')}</p>
         {long && (
           <p data-keep-open className="text-sm text-text-1">
-            Restoring them runs in steps. {KEEP_OPEN}
+            {t('restoreSteps')} {KEEP_OPEN()}
           </p>
         )}
       </div>
@@ -1376,16 +1392,28 @@ function BulkRestoreWindow({
 
 /** What a project item brings back with it: "with its 2 sub-projects and all
     48 tasks, 9 of them archived". */
-function comesBack(holder: DeletedRow): string {
+function comesBack(holder: DeletedRow, t: ProjectText): string {
   const { sub_projects: subs, tasks, archived_tasks: archived } = holder.counts
   const parts = [
-    subs > 0 ? `its ${plural(subs, 'sub-project')}` : '',
-    tasks === 1 ? 'its task' : tasks > 1 ? `all ${plural(tasks, 'task')}` : '',
+    subs > 0 ? t('itsChildren', { count: subs }) : '',
+    tasks === 1 ? t('itsSingleTask') : tasks > 1 ? t('allTasks', { count: tasks }) : '',
   ].filter(Boolean)
-  if (parts.length === 0) return `${holder.title} comes back on its own. It keeps its key.`
+  if (parts.length === 0) return t('restoreAlone', { name: holder.title })
   const kept =
-    archived === 0 ? '' : tasks === 1 ? ', which is archived' : `, ${archived} of them archived`
-  return `${holder.title} comes back with ${andList(parts)}${kept}. They keep their keys.`
+    archived === 0 ? '' : tasks === 1 ? t('whichArchived') : t('archivedPart', { count: archived })
+  return t('restoreContents', { name: holder.title, contents: andList(parts), archived: kept })
+}
+const nameSlots = { name: '\uE000', parent: '\uE001' }
+
+function withNames(sentence: string, name: string, parent?: string) {
+  return sentence.split(/([\uE000\uE001])/).map((part) => {
+    if (part !== nameSlots.name && part !== nameSlots.parent) return part
+    return (
+      <b key={part} className="font-semibold text-text-1">
+        {part === nameSlots.name ? name : parent}
+      </b>
+    )
+  })
 }
 
 /** The window of a line that can only come back with a whole item. A hit
@@ -1422,6 +1450,7 @@ function WholeItemWindow({
   onRestore: (holder: DeletedRow) => void
   focusAfterClose: () => HTMLElement | null
 }) {
+  const t = useText('projectSettings')
   const item = lineItem(line)
   // the deleted project the line's item waits for, an item's or a hit's alike
   const waits =
@@ -1463,59 +1492,49 @@ function WholeItemWindow({
   // what Restore brings back, in order: the project waited for, the hit's
   // item and the line itself
   const restores = [
-    ...(waits ? [project ?? 'the project'] : []),
+    ...(waits ? [project ?? t('theProject')] : []),
     ...(stays ? [] : [...(line.kind === 'hit' ? [itemCalled] : []), name]),
   ]
   /** The sentence of an item deleted before its project, which names it. */
-  const before = (who: string) =>
-    holder ? (
-      <p>
-        <b className="font-semibold text-text-1">{who}</b> was deleted before its project
-        {project !== undefined && (
-          <>
-            {' '}
-            <b className="font-semibold text-text-1">{project}</b>
-          </>
-        )}
-        , which is in Deleted items too. It can only come back after the project.
-      </p>
-    ) : (
-      <p>
-        <b className="font-semibold text-text-1">{who}</b> is in a project that is in Deleted items
-        too. It can only come back after the project.
-      </p>
-    )
+  const before = (who: string) => {
+    const key = !holder
+      ? 'projectDeletedToo'
+      : project !== undefined
+        ? 'deletedBeforeNamed'
+        : 'deletedBefore'
+    return <p>{withNames(t(key, nameSlots), who, project)}</p>
+  }
   /** What the window says while it has no project item to send. */
   const holderNote = failed ? (
     <div role="alert" className="flex items-center gap-3 text-sm">
-      <span>Couldn't load its project.</span>
+      <span>{t('holderFailed')}</span>
       <Button type="button" size="sm" data-whole-retry onClick={read.retry}>
-        Try again
+        {t('tryAgain')}
       </Button>
     </div>
   ) : gone ? (
     <p data-whole-gone className="text-sm">
-      Qivo can't find its project in Deleted items now.
+      {t('holderGone')}
     </p>
   ) : asking ? (
     <p role="status" className="text-sm">
-      Loading its project…
+      {t('holderLoading')}
     </p>
   ) : null
   // what the store sends once the project waited for is back, or what
   // stays behind
   const follows = stays
-    ? ` ${itemCalled} stays in Deleted items until you can edit its project.`
-    : ` ${itemCalled} follows once the project is back.`
+    ? t('staysBehind', { name: itemCalled })
+    : t('followsProject', { name: itemCalled })
   return (
     <ModalShell
       icon="rotateCcw"
-      title={root ? `${name} is a subtask of a deleted task` : `${name} is in a deleted project`}
+      title={root ? t('inDeletedTask', { name }) : t('inDeletedProject', { name })}
       width={440}
       onClose={saving ? () => false : onClose}
       onSubmit={() => holder && onRestore(holder)}
       canSubmit={canRestore && !saving}
-      submitLabel={saving ? 'Restoring…' : `Restore ${andList(restores)}`}
+      submitLabel={saving ? t('restoring') : t('restoreNamed', { name: andList(restores) })}
       focusAfterClose={focusAfterClose}
       footer={
         // Restore stays, disabled, while the project item may still come
@@ -1523,7 +1542,7 @@ function WholeItemWindow({
           <>
             <div className="min-w-0 flex-1" />
             <Button type="button" variant="ghost" className="text-text-1" onClick={onClose}>
-              Close
+              {t('close')}
             </Button>
           </>
         )
@@ -1534,16 +1553,8 @@ function WholeItemWindow({
           data-task-first
           className="flex flex-col gap-3 break-words text-base leading-normal text-text-2"
         >
-          <p>
-            <b className="font-semibold text-text-1">{name}</b> was deleted together with{' '}
-            <b className="font-semibold text-text-1">
-              {root.key} {root.title}
-            </b>
-            . It can only come back with that task.
-          </p>
-          <p className="text-sm">
-            {reason ?? `${root.key} and its subtasks come back. They keep their keys.`}
-          </p>
+          <p>{withNames(t('deletedWithTask', nameSlots), name, `${root.key} ${root.title}`)}</p>
+          <p className="text-sm">{reason ?? t('restoreFamily', { name: root.key })}</p>
         </div>
       ) : (
         <div
@@ -1551,18 +1562,14 @@ function WholeItemWindow({
           className="flex flex-col gap-3 break-words text-base leading-normal text-text-2"
         >
           {line.kind === 'hit' && (
-            <p>
-              <b className="font-semibold text-text-1">{name}</b> was deleted together with its
-              project <b className="font-semibold text-text-1">{item.title}</b>. It can only come
-              back with the project.
-            </p>
+            <p>{withNames(t('deletedWithProject', nameSlots), name, item.title)}</p>
           )}
           {waits && before(line.kind === 'hit' ? item.title : name)}
           {waits && holderNote}
           {holder && (
             <p className="text-sm">
               {reason ??
-                `${comesBack(holder)}${waits && (line.kind === 'hit' || stays) ? follows : ''}`}
+                `${comesBack(holder, t)}${waits && (line.kind === 'hit' || stays) ? follows : ''}`}
             </p>
           )}
         </div>
@@ -1589,21 +1596,27 @@ function PurgeWindow({
   onPurge: () => void
   focusAfterClose: () => HTMLElement | null
 }) {
+  const t = useText('projectSettings')
   const count = useLiveView<PurgeSummary | null>(
     api.deletedItems.purgeSummary,
     row.kind === 'project' ? JSON.stringify({ id: row.id }) : null,
   )
   const { subtasks, sub_projects: subs, tasks } = row.counts
-  let rest: string
+  const name = nameSlots.name
+  let sentence: string
   if (row.kind === 'task')
-    rest = subtasks
-      ? ` and its ${plural(subtasks, 'subtask')}, comments and attachments.`
-      : ' and its comments and attachments.'
+    sentence = subtasks
+      ? t('purgeSubtasks', { name, subtasks: plural(subtasks, 'subtask') })
+      : t('purgeTask', { name })
   else if (subs && tasks)
-    rest = `, its ${plural(subs, 'sub-project')} and ${plural(tasks, 'task')} with their comments and attachments.`
-  else if (tasks) rest = ` and its ${plural(tasks, 'task')} with their comments and attachments.`
-  else if (subs) rest = ` and its ${plural(subs, 'sub-project')}.`
-  else rest = '.'
+    sentence = t('purgeChildrenAndTasks', {
+      name,
+      children: plural(subs, 'sub-project'),
+      tasks: plural(tasks, 'task'),
+    })
+  else if (tasks) sentence = t('purgeTasks', { name, tasks: plural(tasks, 'task') })
+  else if (subs) sentence = t('purgeChildren', { name, children: plural(subs, 'sub-project') })
+  else sentence = t('purgeProject', { name })
   const along =
     row.kind === 'task'
       ? { text: '', ready: true }
@@ -1611,23 +1624,18 @@ function PurgeWindow({
   return (
     <ModalShell
       icon="warning"
-      title={`Delete ${itemName(row)} for good?`}
+      title={t('confirmPurge', { name: itemName(row) })}
       width={440}
       danger
       onClose={saving ? () => false : onClose}
       onSubmit={onPurge}
       canSubmit={!saving && along.ready}
-      submitLabel={saving ? 'Deleting…' : 'Delete for good'}
+      submitLabel={saving ? t('deleting') : t('purge')}
       focusAfterClose={focusAfterClose}
     >
       <p data-purge className="break-words text-base leading-normal text-text-2">
-        Deletes{' '}
-        <b className="font-semibold text-text-1">
-          {row.kind === 'task' ? `${row.key} ${row.title}` : row.title}
-        </b>
-        {rest}
-        <span data-purge-along>{along.text}</span> This cannot be undone. Its files then stop
-        counting toward your organization’s storage.
+        {withNames(sentence, row.kind === 'task' ? `${row.key} ${row.title}` : row.title)}
+        <span data-purge-along>{along.text}</span> {t('purgeWarning')}
       </p>
     </ModalShell>
   )

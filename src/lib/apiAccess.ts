@@ -1,13 +1,16 @@
 /* What the API access page (panels/settings/ApiAccessSettings.tsx) shows for
    the server's answers (convex/apiAccess.ts): labels, the count line and the
-   revoke window's sentence. Pure, so they are tested without rendering. Dates
+   revoke window's sentence. Dates
    follow the organization's date format (lib/dates.ts). */
 import type { FunctionReturnType } from 'convex/server'
 import type { api } from '../../convex/_generated/api'
 import { clientLabel } from '../../convex/lib/clientLabel'
+import { currentLocale, messages } from '../i18n/text'
 import { formatMoney } from './billingDisplay'
 import { fmtDateYear } from './dates'
-import { expiryLabel, lastDay } from './tokenExpiry'
+import { lastDay, upcomingExpiry } from './tokenExpiry'
+
+const t = messages('access')
 
 export type ApiAccessSummaryAnswer = FunctionReturnType<typeof api.apiAccess.summary>
 export type ApiAccessFigures = Extract<ApiAccessSummaryAnswer, { state: 'ready' }>
@@ -22,9 +25,15 @@ type ApiCredentialKind = ApiCredentialRow['table']
 export type ApiAccessEntry = { org_id: string; profile_id: string; period_key: string }
 
 export const KIND_LABEL: Record<ApiCredentialKind, string> = {
-  mcp_tokens: 'Personal token',
-  oauth_connections: 'Connected app',
-  agent_keys: 'Agent key',
+  get mcp_tokens() {
+    return t('personalToken')
+  },
+  get oauth_connections() {
+    return t('connectedApp')
+  },
+  get agent_keys() {
+    return t('agentKey')
+  },
 }
 
 /* The kind's icon, as the token list and the Users page draw them. */
@@ -34,12 +43,25 @@ export const KIND_ICON: Record<ApiCredentialKind, string> = {
   agent_keys: 'zap',
 }
 
-export const ACCESS_LABEL = { read: 'Read only', write: 'Can make changes' } as const
+export const ACCESS_LABEL = {
+  get read() {
+    return t('readOnly')
+  },
+  get write() {
+    return t('canChange')
+  },
+} as const
 
 export const PERSONAL_AGENT_STATUS = {
-  inactive: 'account inactive',
-  retired: 'Personal agent retired',
-  unavailable: 'Personal agent unavailable',
+  get inactive() {
+    return t('inactive')
+  },
+  get retired() {
+    return t('retired')
+  },
+  get unavailable() {
+    return t('unavailable')
+  },
 } as const
 
 /** The page's filters as the server applies them. `person` is the chosen
@@ -48,7 +70,7 @@ export const PERSONAL_AGENT_STATUS = {
 export type ApiAccessFilters = {
   kind: 'all' | ApiCredentialKind
   state: 'active' | 'all'
-  person: { id: string; name?: string } | null
+  person: { id: string; name?: string; removed?: boolean } | null
   search: string
 }
 
@@ -73,8 +95,8 @@ export function periodLabel(period: ApiUsagePeriod, now: Date): string {
     return Number.isNaN(d.getTime()) ? iso : fmtDateYear(d, now)
   }
   return period.end === null
-    ? `From ${day(period.start)}`
-    : `${day(period.start)} to ${day(period.end)}`
+    ? t('fromDate', { start: day(period.start) })
+    : t('dateRange', { start: day(period.start), end: day(period.end) })
 }
 
 /** The line under the summary bar: the plan's allowance per seat, then the
@@ -86,30 +108,31 @@ export function planLine(
 ): string | null {
   const plan = summary.plan
   if (!plan) return null
-  const shared = `${plan.api_calls_per_seat.toLocaleString()} calls per seat, shared by the organization.`
-  if (period.kind === 'month') return `${shared} Calls are not charged without a paid period.`
-  if (summary.waived) return `${shared} Calls in this period are not charged.`
+  const shared = t('allowance', { number: plan.api_calls_per_seat.toLocaleString(currentLocale()) })
+  if (period.kind === 'month') return `${shared} ${t('noPaidPeriod')}`
+  if (summary.waived) return `${shared} ${t('waived')}`
   const cents = plan.api_block_price_cents
   const price = formatMoney(cents / 100, plan.currency, {
     minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
   })
-  return `${shared} Each started ${plan.api_block_size.toLocaleString()} above that costs ${price}.`
+  return `${shared} ${t('overage', { number: plan.api_block_size.toLocaleString(currentLocale()), price })}`
 }
 
 /** When a credential was last used: "Just now", "12 min ago", "1 h ago",
     "Yesterday", "3 days ago", then the date. */
-export function lastUsedLabel(iso: string | null, now: Date): string {
-  if (iso === null) return 'Never'
+export function lastUsedLabel(iso: string | null, now: Date, phrase = false): string {
+  const used = (date: string) => (phrase ? t('usedOn', { date }) : date)
+  if (iso === null) return t(phrase ? 'neverUsed' : 'never')
   const at = new Date(iso)
   const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000)
-  if (minutes < 1) return 'Just now'
-  if (minutes < 60) return `${minutes} min ago`
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`
+  if (minutes < 1) return t(phrase ? 'usedNow' : 'justNow')
+  if (minutes < 60) return used(t('minutesAgo', { minutes }))
+  if (minutes < 24 * 60) return used(t('hoursAgo', { hours: Math.floor(minutes / 60) }))
   const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const days = Math.round((midnight(now) - midnight(at)) / 86_400_000)
-  if (days <= 1) return 'Yesterday'
-  if (days < 7) return `${days} days ago`
-  return fmtDateYear(at, now)
+  if (days <= 1) return t(phrase ? 'usedYesterday' : 'yesterday')
+  if (days < 7) return used(t('daysAgo', { count: days }))
+  return used(fmtDateYear(at, now))
 }
 
 /** The mono line under a credential's name: a token's prefix, an agent key's
@@ -124,18 +147,18 @@ export function stateTag(row: ApiCredentialRow, now: Date): string | null {
   const day = (iso: string) => fmtDateYear(new Date(iso), now)
   switch (row.state) {
     case 'revoked':
-      return row.revoked_at ? `revoked ${day(row.revoked_at)}` : 'revoked'
+      return row.revoked_at ? t('revokedOn', { date: day(row.revoked_at) }) : t('revoked')
     case 'expired': {
       // the last day it worked, as its owner's token list names it
       const last = row.expires_at ? lastDay(row.expires_at) : null
-      return last ? `expired ${fmtDateYear(last, now)}` : 'expired'
+      return last ? t('expiredOn', { date: fmtDateYear(last, now) }) : t('expired')
     }
     case 'inactive':
       return row.personal_agent_state
         ? PERSONAL_AGENT_STATUS[row.personal_agent_state]
         : PERSONAL_AGENT_STATUS.inactive
     case 'deleted':
-      return 'deleted'
+      return t('deleted')
     default:
       return null
   }
@@ -147,8 +170,7 @@ export function stateTag(row: ApiCredentialRow, now: Date): string | null {
     stores the instant after its last day (lib/tokenExpiry.ts). */
 export function expiryNote(row: ApiCredentialRow, now: Date): string | null {
   if (row.expires_at === null || credentialEnded(row)) return null
-  const { text, soon } = expiryLabel(row.expires_at, now)
-  return text ? `expires ${soon ? text.toLowerCase() : text}` : null
+  return upcomingExpiry(row.expires_at, now)
 }
 
 /** The count line: the rows on screen as positions in the list, "26–50",
@@ -156,43 +178,50 @@ export function expiryNote(row: ApiCredentialRow, now: Date): string | null {
     for no rows. `first` is how many rows the pages before this one held. */
 export function rangeLabel(first: number, count: number): string | null {
   if (count <= 0) return null
-  return count === 1 ? `${first + 1}` : `${first + 1}–${first + count}`
+  const position = (n: number) => n.toLocaleString(currentLocale(), { useGrouping: false })
+  return count === 1 ? position(first + 1) : `${position(first + 1)}–${position(first + count)}`
 }
 
-export const PERSONAL_TOKEN_REVOKE =
-  'Your personal token stops working right away. You can create a new one.'
-
-export const SUBSCRIPTION_WARNING = 'Any linked task event subscriptions will also end.'
-
 export function organizationKeyRevoke(agent: string, active: boolean) {
-  const effect = active ? 'stops working right away' : 'will be revoked permanently'
-  return `${agent}'s agent key ${effect}. Create a new key for it in Users.`
+  return t(active ? 'agentKeyStops' : 'agentKeyRevoked', { agent })
 }
 
 /** The revoke window's sentence, which says what stops and what the owner
     can do next. */
 export function revokeSentence(row: ApiCredentialRow, me: string): string {
   const mine = row.profile_id === me
-  const whose = mine ? 'Your' : `${row.person}'s`
-  const first = row.person.split(/\s+/)[0] || row.person
+  const person = row.removed ? t('removedUser') : row.person
+  const first = person.split(/\s+/)[0] || person
   const inactive = row.state === 'inactive'
-  const effect = inactive ? 'will be revoked permanently' : 'stops working right away'
-  const when = inactive ? ' after regaining access' : ''
+  const agentState = row.personal_agent_state
   switch (row.table) {
     case 'mcp_tokens':
-      if (inactive)
-        return `${whose} personal token ${effect}. ${mine ? 'You' : first} can create a new one${when}.`
       return mine
-        ? PERSONAL_TOKEN_REVOKE
-        : `${whose} personal token stops working right away. ${first} sees it as revoked by an admin and can create a new one.`
-    case 'oauth_connections':
-      if (row.personal_agent_state)
-        return `${whose} connection to ${row.name} ${effect}. Its personal agent is ${row.personal_agent_state}.`
-      return `${whose} connection to ${row.name} ${effect}. ${mine ? 'You' : first} can connect it again${when}.`
-    case 'agent_keys':
-      if (row.agent) return organizationKeyRevoke(row.person, !inactive)
-      if (row.personal_agent_state)
-        return `${whose} personal agent key ${effect}. The personal agent is ${row.personal_agent_state}.`
-      return `${whose} personal agent key ${effect}. Only ${mine ? 'you' : first} can create a new key in MCP access → Personal agents${when}.`
+        ? t(inactive ? 'ownTokenRevoked' : 'ownTokenStops')
+        : t(inactive ? 'tokenRevoked' : 'tokenStops', { person, first })
+    case 'oauth_connections': {
+      const app = row.name
+      const effect = mine
+        ? t(inactive ? 'ownAppRevoked' : 'ownAppStops', { app })
+        : t(inactive ? 'appRevoked' : 'appStops', { app, person })
+      const next = agentState
+        ? t(agentState === 'retired' ? 'appAgentRetired' : 'appAgentUnavailable')
+        : mine
+          ? t(inactive ? 'ownReconnectLater' : 'ownReconnect')
+          : t(inactive ? 'reconnectLater' : 'reconnect', { first })
+      return `${effect} ${next}`
+    }
+    case 'agent_keys': {
+      if (row.agent) return organizationKeyRevoke(person, !inactive)
+      const effect = mine
+        ? t(inactive ? 'ownKeyRevoked' : 'ownKeyStops')
+        : t(inactive ? 'keyRevoked' : 'keyStops', { person })
+      const next = agentState
+        ? t(agentState === 'retired' ? 'keyAgentRetired' : 'keyAgentUnavailable')
+        : mine
+          ? t(inactive ? 'ownReplaceLater' : 'ownReplace')
+          : t(inactive ? 'replaceLater' : 'replaceKey', { first })
+      return `${effect} ${next}`
+    }
   }
 }

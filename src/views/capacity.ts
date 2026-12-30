@@ -2,13 +2,16 @@
    read it from P.person, which knows it only once the store holds the
    person's stored hours (store/viewModels.ts PersonView). */
 
+import { messages } from '@/i18n/text'
 import { plannableHoursOf } from '../lib/workload'
 import type { PersonView } from '../store/planner'
+
+const translate = messages('sync')
 
 /** What Team utilization and the planning panel say of a person whose
     weekly hours the store could not read, whose cells then show hours
     without a percentage. */
-export const CAPACITY_UNKNOWN = 'Capacity unknown'
+export const CAPACITY_UNKNOWN = () => translate('capacityUnknown')
 
 /** Person `p`'s weekly capacity: their stored hours (the default for none,
     unbounded for an agent), or null while the store does not know their

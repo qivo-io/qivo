@@ -1,7 +1,10 @@
 import { getFunctionName } from 'convex/server'
+import { messages } from '../i18n/text'
 import { convex } from '../lib/convex'
-import { pauseRefusalText, RETRY_ACTION } from '../lib/noticeText'
+import { pauseRefusalText } from '../lib/noticeText'
 import { OFFLINE_DELAY_MS, syncStatus } from '../lib/syncStatus'
+
+const t = messages('adminShell')
 
 /* The operator console's writes. Convex keeps a call it cannot send and
    sends it once the socket is back, however long that takes, so the console
@@ -39,15 +42,6 @@ const READ_ACTIONS = new Set([
     answer came. */
 const LOST_ACTION = 'Connection lost while action was in flight'
 
-/** The sentence a change that was sent but lost its answer shows. */
-export const LOST_TEXT =
-  'The connection dropped before Qivo heard back, so this may or may not have happened. Check before you try again.'
-
-/** The sentence a change shows when the connection dropped while Qivo
-    checked it, before anything was sent. */
-export const DROPPED_TEXT =
-  'The connection dropped while Qivo checked this, so nothing was changed. Try again.'
-
 /** The refusal of every change while Qivo cannot save, or null. */
 function pauseRefusal(): Error | null {
   const pause = syncStatus.pause()
@@ -61,7 +55,7 @@ function reconnected(): Promise<void> {
     let stop = () => {}
     const timer = setTimeout(() => {
       stop()
-      reject(pauseRefusal() ?? new Error(RETRY_ACTION))
+      reject(pauseRefusal() ?? new Error(pauseRefusalText('offline')))
     }, OFFLINE_DELAY_MS)
     stop = convex.subscribeToConnectionState((state) => {
       if (!state.isWebSocketConnected) return
@@ -96,7 +90,7 @@ export const runAction: typeof convex.action = (ref, ...args) => {
     sent.then(settle, settle)
     return sent.catch((error: unknown) => {
       throw error instanceof Error && error.message.includes(LOST_ACTION)
-        ? new Error(LOST_TEXT)
+        ? new Error(t('actionLost'))
         : error
     })
   }
@@ -114,10 +108,10 @@ export function beginChange(): () => void {
   const refused = pauseRefusal()
   if (refused) throw refused
   const start = convex.connectionState()
-  if (!start.isWebSocketConnected) throw new Error(RETRY_ACTION)
+  if (!start.isWebSocketConnected) throw new Error(pauseRefusalText('offline'))
   return () => {
     const now = convex.connectionState()
     if (!now.isWebSocketConnected || now.connectionCount !== start.connectionCount)
-      throw new Error(DROPPED_TEXT)
+      throw new Error(t('checkDropped'))
   }
 }

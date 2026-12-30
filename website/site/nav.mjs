@@ -2,6 +2,15 @@
 // page loads this. Without JavaScript the header still sticks and the docs
 // sidebar still scrolls, only without these touches.
 
+const lang = document.documentElement.lang
+if (lang && lang !== 'en') {
+  const app = `${window.location.origin}/app`
+  for (const link of document.links) {
+    if (link.href === app || link.href === `${app}#signup`)
+      link.setAttribute('href', `/app?lang=${encodeURIComponent(lang)}${link.hash}`)
+  }
+}
+
 // Marks the sticky header once the page has scrolled, so the stylesheet draws
 // the line under it.
 const header = document.querySelector('header.top')

@@ -1,4 +1,5 @@
 import { Component, type ReactNode, useId, useLayoutEffect, useSyncExternalStore } from 'react'
+import { useText } from '../i18n/text'
 import { useAfterPress } from '../lib/afterPress'
 import { CodeWaitsForConnection, codeWaits, watchCodeWaits } from '../lib/lazyModule'
 import { viewOfflineWords } from '../lib/noticeText'
@@ -9,16 +10,15 @@ import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 
 function ViewRecovery({ onBack, describedBy }: { onBack: () => void; describedBy: string }) {
+  const t = useText('ui')
   const blocked = useSyncExternalStore(subscribeUpdateSafety, isUpdateBlocked, isUpdateBlocked)
   return (
     <div role="alert" className="[padding:24px] [color:var(--text-2)]">
-      <p id={describedBy}>
-        This view could not be loaded. Check your connection and reload to try again.
-      </p>
-      {blocked && <p>Finish or discard open edits before reloading.</p>}
-      <div className="flex gap-2 mt-3">
+      <p id={describedBy}>{t('viewLoadFailed')}</p>
+      {blocked && <p>{t('beforeReload')}</p>}
+      <div className="flex flex-wrap gap-2 mt-3">
         <Button variant="outline" onClick={onBack}>
-          Back to workspace
+          {t('backToWorkspace')}
         </Button>
         <Button
           disabled={blocked}
@@ -26,7 +26,7 @@ function ViewRecovery({ onBack, describedBy }: { onBack: () => void; describedBy
             if (!isUpdateBlocked()) reloadPage()
           }}
         >
-          Reload
+          {t('reload')}
         </Button>
       </div>
     </div>
@@ -44,6 +44,7 @@ function ViewFallback({
   waiting: boolean
   status: SyncStatus
 }) {
+  const t = useText('ui')
   const describedBy = useId()
   const deferred = useSyncExternalStore(status.subscribe, status.offlineDeferred)
   const held = useAfterPress(deferred)
@@ -52,14 +53,14 @@ function ViewFallback({
     if (waiting && !loading) return status.offlineShown()
   }, [loading, status, waiting])
   const offline = waiting && !loading ? viewOfflineWords() : null
-  const title = loading ? 'Loading…' : (offline?.title ?? 'View unavailable')
+  const title = loading ? t('loading') : (offline?.title ?? t('viewUnavailable'))
   const content = waiting ? (
     <div role={loading ? 'status' : 'alert'} className="[padding:24px] [color:var(--text-2)]">
       <p className="[color:var(--text)] [font-weight:600]">{title}</p>
       {offline && <p id={describedBy}>{offline.line}</p>}
       <div className="flex gap-2 mt-3">
         <Button variant="outline" onClick={onBack}>
-          Back to workspace
+          {t('backToWorkspace')}
         </Button>
       </div>
     </div>

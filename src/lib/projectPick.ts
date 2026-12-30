@@ -24,6 +24,9 @@
    sidebar's project tree (SIDEBAR_MOST). */
 
 import type { NavProject } from '../../convex/model/projectNavReads'
+import { messages } from '../i18n/text'
+
+const t = messages('projects')
 
 /** The most projects one pick holds, issues.archivedPage's
     ARCHIVED_SCOPE.ids (convex/lib/archivedTasks.ts) and Deleted items' 50
@@ -216,15 +219,17 @@ export const placeName = (p: PickedProject): string =>
 export function pickLabel(
   pick: ProjectPick | null,
   orgName: (orgId: string) => string | null,
-  none = 'Choose projects…',
+  none = t('chooseProjects'),
 ): string {
   if (pick === null) return none
-  if (pick.kind === 'every') return 'All projects'
+  if (pick.kind === 'every') return t('allProjects')
   if (pick.kind === 'org') {
     const name = orgName(pick.org_id)
-    return name ? `All projects in ${name}` : 'All projects'
+    return name ? t('allProjectsIn', { name }) : t('allProjects')
   }
   const [first, ...rest] = pick.projects
   if (!first) return none
-  return rest.length === 0 ? placeName(first) : `${placeName(first)} and ${rest.length} more`
+  return rest.length === 0
+    ? placeName(first)
+    : t('projectAndMore', { name: placeName(first), count: rest.length })
 }

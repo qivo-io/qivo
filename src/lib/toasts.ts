@@ -1,4 +1,7 @@
+import { messages } from '../i18n/text'
 import type { Politeness } from './announce'
+
+const t = messages('helpers')
 
 export const TOAST_CLASS =
   'animate-in fade-in slide-in-from-bottom-2 [display:flex] [align-items:center] [gap:8px] [padding:8px] [background:var(--surface-2)] [border:1px_solid_var(--border)] [border-radius:var(--r-lg)] [box-shadow:var(--qivo-shadow-pop)] [font-size:var(--fs-base)] [color:var(--text-1)]'
@@ -51,7 +54,7 @@ function mergeErrors(a: Toast, b: Toast): Toast {
     .reverse()
   const shown = lines.slice(-ERROR_LINES)
   const earlier = (a.earlier ?? 0) + (b.earlier ?? 0) + lines.length - shown.length
-  const head = earlier ? [`${earlier} earlier problem${earlier === 1 ? '' : 's'} not listed.`] : []
+  const head = earlier ? [t('earlierIssues', { count: earlier })] : []
   return { ...b, text: [...head, ...shown].join('\n'), earlier: earlier || undefined }
 }
 

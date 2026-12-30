@@ -16,6 +16,8 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { Wordmark } from '@/components/Wordmark'
+import { LanguageSelect } from '../i18n/LanguageSelect'
+import { useText } from '../i18n/text'
 import { NO_QUERY } from '../lib/authSession'
 import { authClient, signOutAndReload } from './auth'
 import { Audit } from './views/Audit'
@@ -28,28 +30,6 @@ import { Usage } from './views/Usage'
 import { Users } from './views/Users'
 
 type View = 'dashboard' | 'orgs' | 'usage' | 'users' | 'billing' | 'demos' | 'backgrounds' | 'audit'
-
-const NAV: { key: View; label: string }[] = [
-  { key: 'dashboard', label: 'Dashboard' },
-  { key: 'orgs', label: 'Organizations' },
-  { key: 'usage', label: 'Usage' },
-  { key: 'users', label: 'Users' },
-  { key: 'billing', label: 'Billing plans' },
-  { key: 'demos', label: 'Demos' },
-  { key: 'backgrounds', label: 'Background images' },
-  { key: 'audit', label: 'Audit log' },
-]
-
-const NAV_ICONS = {
-  dashboard: LayoutDashboard,
-  orgs: Building2,
-  usage: Gauge,
-  users: UsersRound,
-  billing: CreditCard,
-  demos: BarChart3,
-  backgrounds: Images,
-  audit: ScrollText,
-} as const
 
 export function AdminApp() {
   const [view, setView] = useState<View>('dashboard')
@@ -73,7 +53,7 @@ export function AdminApp() {
       data-admin-shell
       className="flex h-screen min-h-0 flex-col overflow-hidden bg-[var(--bg)] text-text-1 lg:flex-row"
     >
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-[var(--chrome)] lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col overflow-y-auto border-r border-border bg-[var(--chrome)] lg:flex">
         <AdminBrand />
         <AdminNav view={view} setView={setView} {...signOutControl} />
         <div className="flex-1" />
@@ -81,9 +61,12 @@ export function AdminApp() {
       </aside>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 border-b border-border bg-[var(--chrome)]/95 px-3 py-3 backdrop-blur lg:hidden">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <AdminBrand compact />
             <AdminAccount operator={operator} {...signOutControl} compact />
+          </div>
+          <div className="mt-3 [&>div]:grid-cols-[auto_minmax(0,1fr)] [&>div]:items-center">
+            <LanguageSelect />
           </div>
           <AdminNav view={view} setView={setView} {...signOutControl} mobile />
         </header>
@@ -108,12 +91,13 @@ export function AdminApp() {
 }
 
 function AdminBrand({ compact = false }: { compact?: boolean }) {
+  const t = useText('auth')
   return (
     <div className={compact ? 'min-w-0' : 'min-w-0 border-b border-border px-6 py-6'}>
       <div className="text-base font-semibold tracking-tight">
         <Wordmark /> Admin
       </div>
-      {!compact && <div className="mt-1 text-xs text-text-2">Platform operations</div>}
+      {!compact && <div className="mt-1 text-xs text-text-2">{t('admin.operations')}</div>}
     </div>
   )
 }
@@ -131,32 +115,47 @@ function AdminNav({
   onSignOut: () => void
   mobile?: boolean
 }) {
+  const t = useText('adminShell')
+  const auth = useText('auth')
+  const ops = useText('adminOps')
+  const org = useText('adminOrgs')
+  const images = useText('adminBackgrounds')
+  const nav = [
+    { key: 'dashboard', label: t('dashboard'), Icon: LayoutDashboard },
+    { key: 'orgs', label: org('orgs'), Icon: Building2 },
+    { key: 'usage', label: ops('usage'), Icon: Gauge },
+    { key: 'users', label: org('users'), Icon: UsersRound },
+    { key: 'billing', label: ops('billingPlans'), Icon: CreditCard },
+    { key: 'demos', label: ops('demos'), Icon: BarChart3 },
+    { key: 'backgrounds', label: images('backgroundImages'), Icon: Images },
+    { key: 'audit', label: ops('audit'), Icon: ScrollText },
+  ] as const
   return (
     <nav
-      aria-label="Admin sections"
+      aria-label={t('sections')}
       className={
         mobile ? 'mt-3 flex min-w-0 gap-1 overflow-x-auto pb-0.5' : 'flex flex-col gap-1 px-3 py-5'
       }
     >
-      {NAV.map((n) => {
-        const Icon = NAV_ICONS[n.key]
-        const active = view === n.key
+      {nav.map(({ key, label, Icon }) => {
+        const active = view === key
         return (
           <Button
             type="button"
-            key={n.key}
+            key={key}
+            data-admin-nav={key}
             aria-current={active ? 'page' : undefined}
             data-on={active ? true : undefined}
-            onClick={() => setView(n.key)}
+            onClick={() => setView(key)}
             variant="ghost"
             className={
               mobile
                 ? 'h-9 shrink-0 gap-2 px-3 text-xs'
-                : 'h-10 w-full justify-start gap-3 rounded-md px-3 text-sm'
+                : 'h-auto min-h-10 w-full justify-start gap-3 rounded-md px-3 text-left text-sm whitespace-normal'
             }
           >
             <Icon className="size-4" aria-hidden="true" />
-            {n.label}
+            {label}
           </Button>
         )
       })}
@@ -168,10 +167,11 @@ function AdminNav({
             size="sm"
             className="w-full justify-start gap-3 rounded-md border border-border bg-surface-2 px-3 text-sm hover:bg-surface-3"
             disabled={signingOut}
+            data-admin-sign-out
             onClick={onSignOut}
           >
             <LogOut className="size-4" aria-hidden="true" />
-            <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
+            <span>{auth(signingOut ? 'form.signingOut' : 'form.signOut')}</span>
           </Button>
         </div>
       )}
@@ -190,8 +190,12 @@ function AdminAccount({
   onSignOut: () => void
   compact?: boolean
 }) {
+  const auth = useText('auth')
+  const signOutLabel = auth(signingOut ? 'form.signingOut' : 'form.signOut')
   return (
-    <div className={compact ? 'flex items-center gap-1' : 'border-t border-border px-3 py-4'}>
+    <div
+      className={compact ? 'flex min-w-0 items-center gap-1' : 'border-t border-border px-3 py-4'}
+    >
       <HoverTooltip content={operator}>
         <div
           className={
@@ -203,18 +207,20 @@ function AdminAccount({
           {operator}
         </div>
       </HoverTooltip>
+      {!compact && <LanguageSelect />}
       {compact && (
         <Button
           type="button"
           variant="outline"
           size="sm"
-          aria-label={signingOut ? 'Signing out…' : 'Sign out'}
+          aria-label={signOutLabel}
           className="shrink-0 gap-2 px-2"
           disabled={signingOut}
+          data-admin-sign-out
           onClick={onSignOut}
         >
           <LogOut className="size-4" aria-hidden="true" />
-          <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
+          <span>{signOutLabel}</span>
         </Button>
       )}
     </div>

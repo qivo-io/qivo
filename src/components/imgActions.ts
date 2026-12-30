@@ -1,7 +1,10 @@
 /* Shared behaviors for description images — used by the read-only renderer
    (components/markdown) and the editor's image node view (descEditor), so
    copy/download/open work identically in both. */
+import { messages } from '../i18n/text'
 import { P, type ToastTone } from '../store/planner'
+
+const t = messages('editor')
 
 /* Image and editor toasts are failures or refusals unless a tone is named. */
 export function toast(msg: string, tone: ToastTone = 'error') {
@@ -44,9 +47,9 @@ export async function copyImage(freshUrl: () => Promise<string | null>) {
       return fetchPng(u)
     })
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
-    toast('Image copied', 'success')
+    toast(t('imageCopied'), 'success')
   } catch {
-    toast("Couldn't copy the image")
+    toast(t('copyFailed'))
   }
 }
 

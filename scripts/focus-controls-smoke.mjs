@@ -313,7 +313,7 @@ try {
   await page.locator('aside').getByRole('button', { name: 'Luma Sensor', exact: true }).click()
   await page
     .locator('[data-view-switch]')
-    .getByRole('radio', { name: 'Board', exact: true })
+    .locator('[role="radio"][data-seg-value="kanban"]')
     .click()
   await page.locator('[data-card]').first().waitFor()
   // a large Board mounts in slices; this one is small, so this only guards
@@ -323,7 +323,7 @@ try {
   await page.locator('aside').getByRole('button', { name: 'Luma Cloud', exact: true }).click()
   await page
     .locator('[data-view-switch]')
-    .getByRole('radio', { name: 'Roadmap', exact: true })
+    .locator('[role="radio"][data-seg-value="roadmap"]')
     .click()
   const task = page.locator('[data-roadmap-task-open]').filter({ visible: true }).first()
   await task.waitFor()
@@ -335,7 +335,7 @@ try {
     'Task details and description toolbar',
   )
 
-  const status = page.locator('[role="combobox"][aria-label="Status"]')
+  const status = page.locator('.task-status-control [data-fieldselect][role="combobox"]')
   await status.click()
   await page.locator('[data-fieldselect-menu]').waitFor()
   await activeField(status, 'Open task status selector')
@@ -346,18 +346,12 @@ try {
     true,
     'Status menu did not restore its trigger',
   )
-  await page
-    .locator('[data-task-chrome]')
-    .getByRole('button', { name: 'Task actions', exact: true })
-    .click()
+  await page.locator('[data-task-chrome] [data-task-actions]').click()
   const taskMenu = page.locator('[data-slot="popover-content"]').last()
   await taskMenu.waitFor()
   await sweep(taskMenu, 'Task action menu')
   await closeLayer('[data-slot="popover-content"]')
-  await page
-    .locator('[data-task-chrome]')
-    .getByRole('button', { name: 'Close (esc)', exact: true })
-    .click()
+  await page.locator('[data-task-chrome] [data-task-close]').click()
   await page.locator('[data-task-scrim]').waitFor({ state: 'detached' })
 
   await route('inbox', '[data-inbox]')
@@ -431,12 +425,12 @@ try {
   // Luma Sensor's Board, as no view shows a scope over all projects
   const luma = sensor.num
   await route(`board/p/${luma}`, '[data-view-switch]')
-  const newProject = page.getByRole('button', { name: 'New project', exact: true })
+  const newProject = page.locator('aside [data-sidebar-new-project]')
   await newProject.click()
   const dialog = page.locator('[data-modal-shell]')
   await dialog.waitFor()
   await sweep(dialog, 'New project controls')
-  const name = dialog.getByRole('textbox', { name: 'Name', exact: true })
+  const name = dialog.locator('input[data-project-name]')
   await name.click()
   await activeField(name, 'Focused project name field')
   const access = dialog.locator('[data-new-project-access]')
@@ -451,7 +445,7 @@ try {
   await activeField(access, 'Open project access field')
   await sweep(accessPopup, 'Project access popup checkboxes')
   await closeLayer('[data-new-project-access-popup]')
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await dialog.locator('button[data-modal-cancel]').click()
   await dialog.waitFor({ state: 'detached' })
 
   // Positive controls use actual navigation keys, with no CSS or modality
@@ -480,7 +474,7 @@ try {
   await sweep(page.locator('[data-mobile-task]'), 'Mobile task controls')
   const detailsTab = page
     .locator('[data-mobile-task-sections]')
-    .getByRole('radio', { name: 'Details', exact: true })
+    .locator('[role="radio"][data-seg-value="details"]')
   await detailsTab.click()
   await sweep(page.locator('[data-mobile-task]'), 'Mobile task details and fields')
   await page.locator('[data-mobile-task-back]').click()

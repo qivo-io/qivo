@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
+import { useCurrentLocale } from '../i18n/text'
 import { floatSlot } from '../lib/floatStack'
 import { savePauseWords } from '../lib/noticeText'
 import { type SyncStatus, syncStatus } from '../lib/syncStatus'
@@ -9,6 +10,7 @@ import { NoticeCard } from './NoticeCard'
     (the operator console). It reads `status` directly and says what the
     app's snapshot notice says about the same pause. */
 export function SavePauseNotice({ status = syncStatus }: { status?: SyncStatus }) {
+  useCurrentLocale()
   // a string, so React sees the same snapshot until the pause changes
   useSyncExternalStore(status.subscribe, () => {
     const pause = status.notice()

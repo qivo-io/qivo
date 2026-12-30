@@ -5,7 +5,7 @@ import {
   ownerTrigger,
   PORTRAIT_CLASS,
   portraitFace,
-  WAITS_FOR_SAVE,
+  waitsForSave,
 } from '@/components/rowElements'
 import { Button } from '@/components/ui/button'
 import { Command, CommandInput, CommandItem } from '@/components/ui/command'
@@ -25,6 +25,7 @@ import {
 import { LIMITS } from '../../convex/lib/limits'
 import { nameKey } from '../../convex/lib/nameKey'
 import { allWordsMatcher } from '../../convex/lib/search'
+import { useText } from '../i18n/text'
 import { CommandChoiceEnd, PickerCommandList } from './pickerParts'
 import { ESCAPE_CLEARS, escapeClearsFirst, OWNER_WORDS, REVIEWER_WORDS } from './pickerWords'
 import { nameOf, personLabel, roleAgent, useOrgPeople, usePeople } from './usePeople'
@@ -47,11 +48,12 @@ const MOVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'Home', 'End'])
 const liveTask = (id: string) => P.taskShown(id) ?? P.anyTask(id)
 
 function ChoiceName({ name, you, detail }: { name: string; you?: boolean; detail?: string }) {
+  const t = useText('projects')
   return (
     <span className="min-w-0 flex-1">
       <span className="block truncate">
         {name}
-        {you && <span className="font-normal text-text-2"> (you)</span>}
+        {you && <span className="font-normal text-text-2"> {t('youMark')}</span>}
       </span>
       {detail && (
         <span className="block truncate text-xs leading-[15px] font-normal text-text-2">
@@ -137,11 +139,12 @@ export function OwnerPickList({
       `editable`), which decides in place of the project cache's level */
   editable?: boolean
 }) {
+  const t = useText('projects')
   const shown = field ?? issue.ownerField
   const me = P.seatIn(issue.org)
-  const myName = nameOf(P.person(me, issue.org)) ?? 'you'
-  const none = shown === 'reviewer' ? 'No reviewer' : 'Unassigned'
-  const find = shown === 'reviewer' ? 'Find a reviewer' : 'Find an assignee'
+  const myName = nameOf(P.person(me, issue.org)) ?? t('you')
+  const none = shown === 'reviewer' ? t('noReviewer') : t('unassigned')
+  const find = shown === 'reviewer' ? t('findReviewer') : t('findAssignee')
   const words = shown === 'reviewer' ? REVIEWER_WORDS : OWNER_WORDS
   const task = { uuid: issue.uuid, org: issue.org }
   // an open list closes as soon as it may no longer write
@@ -320,7 +323,7 @@ export function OwnerPickList({
   const rowClass = 'gap-2 py-2'
   return (
     <Command
-      aria-label={`Choose ${shown}`}
+      aria-label={t(shown === 'reviewer' ? 'chooseReviewer' : 'chooseAssignee')}
       shouldFilter={false}
       value={value}
       onValueChange={(next) => {
@@ -400,15 +403,17 @@ export function OwnerPickList({
                   <span className="block truncate">
                     {holderLabel ??
                       (holderName?.state === 'failed'
-                        ? "Couldn't load this person"
+                        ? t('personFailed')
                         : holderName?.state === 'gone'
                           ? none
-                          : 'Loading…')}
-                    {holder === me && <span className="font-normal text-text-2"> (you)</span>}
+                          : t('loading'))}
+                    {holder === me && (
+                      <span className="font-normal text-text-2"> {t('youMark')}</span>
+                    )}
                   </span>
                   {agent && !nestedHolder && myName && (
                     <span className="block truncate text-xs font-normal text-text-2">
-                      for {myName}
+                      {t('agentFor', { name: myName })}
                     </span>
                   )}
                   {ineligible && (
@@ -416,9 +421,7 @@ export function OwnerPickList({
                       data-owner-ineligible=""
                       className="block text-sm font-normal text-text-2"
                     >
-                      {shown === 'reviewer'
-                        ? 'Can no longer review this task'
-                        : 'Can no longer take this task'}
+                      {shown === 'reviewer' ? t('ineligibleReviewer') : t('ineligibleAssignee')}
                     </span>
                   )}
                 </span>
@@ -429,9 +432,9 @@ export function OwnerPickList({
           const current = person.id === holder
           const personal = person.personal_owner_id === me
           const description = personal
-            ? `for ${myName}`
+            ? t('agentFor', { name: myName })
             : person.kind === 'agent'
-              ? 'Organization agent'
+              ? t('organizationAgent')
               : undefined
           return (
             <CommandItem
@@ -440,7 +443,9 @@ export function OwnerPickList({
               data-owner-choice={current ? undefined : person.id}
               data-owner-holder={current ? '' : undefined}
               data-agent-child={personal && showMe ? '' : undefined}
-              aria-label={personal ? `${person.name} ${description}` : undefined}
+              aria-label={
+                personal ? t('namedAgentFor', { agent: person.name, name: myName }) : undefined
+              }
               disabled={closes || stale}
               title={off}
               onSelect={() => {
@@ -499,11 +504,12 @@ export function OwnerField({
   disabled?: boolean
   title?: string
 }) {
+  const t = useText('projects')
   const agent = roleAgent(issue, field)
   const holder = agent ?? issue[field] ?? null
   const owner = agent && nameOf(P.person(issue[field], issue.org))
-  const detail = owner ? `for ${owner}` : undefined
-  const none = field === 'reviewer' ? 'No reviewer' : 'Unassigned'
+  const detail = owner ? t('agentFor', { name: owner }) : undefined
+  const none = field === 'reviewer' ? t('noReviewer') : t('unassigned')
   const [name] = useOrgPeople(issue.org, [holder])
   const label =
     holder === null || name?.state === 'gone'
@@ -511,10 +517,10 @@ export function OwnerField({
       : name?.state === 'ok'
         ? name.name
         : name?.state === 'failed'
-          ? "Couldn't load this person"
-          : 'Loading…'
+          ? t('personFailed')
+          : t('loading')
   const known = holder !== null && name?.state === 'ok'
-  const named = field === 'reviewer' ? 'Reviewer' : 'Assignee'
+  const named = field === 'reviewer' ? t('reviewer') : t('assignee')
   return (
     <Popover
       picker
@@ -529,7 +535,11 @@ export function OwnerField({
           data-fieldselect
           data-field-trigger
           data-owner-field={field}
-          aria-label={[`${named}, ${label}`, detail].filter(Boolean).join(', ')}
+          aria-label={
+            owner
+              ? t('fieldAgentValue', { field: named, agent: label, name: owner })
+              : t('fieldValue', { field: named, value: label })
+          }
           aria-haspopup="dialog"
           aria-expanded={open}
           disabled={disabled}
@@ -564,7 +574,7 @@ export function OwnerField({
           issue={issue}
           field={field}
           onClose={close}
-          off={disabled ? (title ?? NEEDS_EDIT_ACCESS) : undefined}
+          off={disabled ? (title ?? NEEDS_EDIT_ACCESS()) : undefined}
         />
       )}
     </Popover>
@@ -615,22 +625,23 @@ export function AssigneeAvatar({
       as Team sync's stale meeting. Given it, the picker does not open, and
       a list already open closes and writes nothing (OwnerPickList `off`).
       The person's own new task the server has not stored yet is off the
-      same way, with WAITS_FOR_SAVE */
+      same way, with waitsForSave */
   offTitle?: string
 }) {
+  const t = useText('projects')
   const shown = field ?? issue.ownerField
   const who = issue[shown]
   // the person's own new task, which the server has not stored yet, has no
   // owners to read until it has (P.createOnItsWay)
-  const waits = offTitle ?? (P.createOnItsWay(issue.uuid) ? WAITS_FOR_SAVE : undefined)
+  const waits = offTitle ?? (P.createOnItsWay(issue.uuid) ? waitsForSave() : undefined)
   const editor = editable ?? P.canWrite(issue.project)
   // a project that takes no write says why first, as while it loads
   // (P.writeNote), then the task's own wait
   const off = editor
     ? waits
     : editable === false
-      ? NEEDS_EDIT_ACCESS
-      : (P.writeNote(issue.project) ?? NEEDS_EDIT_ACCESS)
+      ? NEEDS_EDIT_ACCESS()
+      : (P.writeNote(issue.project) ?? NEEDS_EDIT_ACCESS())
   const canWrite = editor && !waits
   const portrait = portraitFace(compact, <Avatar id={who} size={28} />)
   if (variant === 'portrait' && !editor) return portrait
@@ -642,7 +653,7 @@ export function AssigneeAvatar({
     ) : variant === 'action' ? (
       <>
         <Icon name="user" size={14} color="var(--text-2)" />
-        <span data-action-label>Reassign</span>
+        <span data-action-label>{t('reassign')}</span>
       </>
     ) : variant === 'chevron' ? (
       <>
@@ -658,7 +669,9 @@ export function AssigneeAvatar({
             <Icon name="user" size={11} color="var(--text-3)" />
           </span>
         )}
-        <span className="text-sm text-text-2">{shown === 'reviewer' ? 'Reviewer' : 'Assign'}</span>
+        <span className="text-sm text-text-2">
+          {shown === 'reviewer' ? t('reviewer') : t('assign')}
+        </span>
         <DropdownChevron />
       </>
     )
@@ -687,7 +700,13 @@ export function AssigneeAvatar({
             {...ownerTrigger(issue, shown, canWrite, toggle, off)}
             {...(variant === 'action'
               ? {
-                  'aria-label': `Reassign ${issue.title}, ${shown} ${personLabel(P.person(who, issue.org), shown === 'reviewer' ? 'No reviewer' : 'Unassigned')}`,
+                  'aria-label': t(shown === 'reviewer' ? 'reassignReviewer' : 'reassignAssignee', {
+                    task: issue.title,
+                    name: personLabel(
+                      P.person(who, issue.org),
+                      shown === 'reviewer' ? t('noReviewer') : t('unassigned'),
+                    ),
+                  }),
                 }
               : {})}
             className={faceClass}

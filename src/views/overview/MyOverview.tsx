@@ -12,11 +12,12 @@ import { type FocusEvent, type ReactNode, useCallback, useContext, useRef, useSt
 import { StatusSelect } from '@/components/StatusSelect'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { currentLocale, messages, type TextKey, useText } from '@/i18n/text'
 import { useAfterPress } from '@/lib/afterPress'
 import { isoToWeek, TODAY_WEEK } from '@/lib/dates'
 import { focusAround, useFocusWhenGone } from '@/lib/focusWhenGone'
 import { useUnsaved } from '@/lib/leaveGuard'
-import { remainingNumber, remainingPatchFromInput, remainingValue } from '@/lib/remaining'
+import { remainingNumber, remainingPatchFromInput } from '@/lib/remaining'
 import { headingTarget, shownEmptyState } from '@/lib/taskFocus'
 import { useUpdateBlocker } from '@/lib/updateSafety'
 import { useLatest } from '@/lib/useLatest'
@@ -46,8 +47,9 @@ import {
   dayOf,
   factOf,
   KIND_LABEL,
-  LATE_UNKNOWN,
   lateLine,
+  overviewList,
+  overviewNumber,
   reasonsOf,
   useHeldFocus,
   useRowFocus,
@@ -59,6 +61,7 @@ import {
   type OverviewActions,
   type OverviewState,
   shownOf,
+  unavailableText,
   useOverviewRead,
 } from './overviewParts'
 import {
@@ -75,17 +78,18 @@ import '../Overview.css'
 import '../../styles/mobile-views.css'
 
 const WORK_SLOT = 'overview:work'
+const overviewText = messages('overview')
 
-const GROUP_TITLE: Record<WorkGroup, string> = {
-  progress: 'In progress',
-  review: 'Waiting on your review',
-  next: 'Next',
+const GROUP_TITLE: Record<WorkGroup, TextKey<'overview'>> = {
+  progress: 'inProgress',
+  review: 'waitingReview',
+  next: 'next',
 }
 
-const GROUP_EMPTY: Record<WorkGroup, string> = {
-  progress: 'Nothing is in progress.',
-  review: 'Nothing waits for your review.',
-  next: 'Nothing is next.',
+const GROUP_EMPTY: Record<WorkGroup, TextKey<'overview'>> = {
+  progress: 'emptyProgress',
+  review: 'emptyReview',
+  next: 'emptyNext',
 }
 
 const modelOf = (row: WorkRow): IssueVM | undefined =>
@@ -94,10 +98,10 @@ const modelOf = (row: WorkRow): IssueVM | undefined =>
 function startOf(row: WorkRow): string | null {
   if (!row.start_week) return null
   const week = isoToWeek(row.start_week)
-  if (week === TODAY_WEEK) return 'starts this week'
+  if (week === TODAY_WEEK) return overviewText('startsThisWeek')
   return week > TODAY_WEEK
-    ? `starts ${weekOf(row.start_week)}`
-    : `planned to start ${weekOf(row.start_week)}`
+    ? overviewText('startsWeek', { week: weekOf(row.start_week) })
+    : overviewText('plannedStart', { week: weekOf(row.start_week) })
 }
 
 /** A task's remaining hours typed in Your work and not yet saved: the
@@ -254,6 +258,20 @@ function useWorkEdits() {
 
 type WorkEdits = ReturnType<typeof useWorkEdits>
 
+const hourInputs = new Map<string, Intl.NumberFormat>()
+
+function hoursInput(value: number | null | undefined) {
+  if (value == null) return ''
+  const locale = currentLocale()
+  if (locale === 'en') return String(value)
+  let format = hourInputs.get(locale)
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { useGrouping: false, maximumSignificantDigits: 21 })
+    hourInputs.set(locale, format)
+  }
+  return format.format(value)
+}
+
 function HoursField({
   it,
   draft,
@@ -266,6 +284,7 @@ function HoursField({
   note: HoursDraft['note']
   edits: WorkEdits
 }) {
+  const t = useText('overview')
   // the field holds the lease, not useWorkEdits, as the draft of a row that
   // left Your work shows nowhere and nobody could end its lease
   useUpdateBlocker(draft !== undefined)
@@ -278,7 +297,7 @@ function HoursField({
   useUnsaved(
     draft !== undefined &&
       (submitted === null ? remainingNumber(draft.text) !== draft.seen : draft.text !== submitted),
-    'remaining hours',
+    t('remainingHoursDraft'),
     undefined,
     () => edits.discard(it),
   )
@@ -287,12 +306,12 @@ function HoursField({
       <Input
         type="text"
         inputMode="decimal"
-        aria-label={`Remaining hours for ${it.title}`}
+        aria-label={t('remainingHoursFor', { title: it.title })}
         aria-invalid={note !== null || undefined}
         data-ov-hours={it.id}
         data-focus-key="hours"
         placeholder="—"
-        value={draft?.text ?? String(remainingValue(it.remaining))}
+        value={draft?.text ?? hoursInput(it.remaining)}
         onChange={(e) => edits.type(it, e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur()
@@ -303,7 +322,7 @@ function HoursField({
         }}
         onBlur={() => edits.save(it)}
       />
-      <span aria-hidden="true">h</span>
+      <span aria-hidden="true">{t('hourUnit')}</span>
     </span>
   )
 }
@@ -317,12 +336,11 @@ function SaveNote({
   changeFailed: boolean
   saving: boolean
 }) {
+  const t = useText('overview')
   const failed = [
-    note === 'invalid' ? 'Enter the remaining hours as a number.' : null,
-    note === 'failed'
-      ? 'The remaining hours were not saved. Your text is still in the field.'
-      : null,
-    changeFailed ? 'The change was not saved.' : null,
+    note === 'invalid' ? t('invalidHours') : null,
+    note === 'failed' ? t('saveHoursFailed') : null,
+    changeFailed ? t('changeFailed') : null,
   ].filter((line) => line !== null)
   return (
     <>
@@ -332,7 +350,7 @@ function SaveNote({
         </span>
       ))}
       <span className="sr-only" role="status">
-        {saving ? 'Saving…' : null}
+        {saving ? t('saving') : null}
       </span>
     </>
   )
@@ -353,6 +371,7 @@ function Actions({
   busy: boolean
   edits: WorkEdits
 }) {
+  const t = useText('overview')
   const move = (status: 'progress' | 'done') => {
     if (!edits.begin(it)) return
     void P.updateIssue(it.id, { status }).then((saved) => edits.end(it, saved))
@@ -376,24 +395,24 @@ function Actions({
           type="button"
           variant="unstyled"
           className="pov-action mov-action"
-          aria-label={`Send back ${it.title}`}
+          aria-label={t('sendBackTask', { title: it.title })}
           aria-disabled={busy || undefined}
           data-ov-send-back
           onClick={() => move('progress')}
         >
-          Send back
+          {t('sendBack')}
         </Button>
         <Button
           type="button"
           variant="unstyled"
           className="pov-action mov-action mov-approve"
-          aria-label={`Approve ${it.title}`}
+          aria-label={t('approveTask', { title: it.title })}
           aria-disabled={busy || undefined}
           data-ov-approve
           onClick={() => move('done')}
         >
           <Icon name="check" size={14} strokeWidth={2.4} />
-          Approve
+          {t('approve')}
         </Button>
       </>
     )
@@ -402,12 +421,12 @@ function Actions({
       type="button"
       variant="unstyled"
       className="pov-action mov-action"
-      aria-label={`Start ${it.title}`}
+      aria-label={t('startTask', { title: it.title })}
       aria-disabled={busy || undefined}
       data-ov-start
       onClick={() => move('progress')}
     >
-      Start
+      {t('start')}
     </Button>
   )
 }
@@ -432,6 +451,7 @@ function WorkRowView({
   onFocusIn: (handle: string, uuid: string, key?: string) => void
   onFocusOut: (e: FocusEvent) => void
 }) {
+  const t = useText('overview')
   const live = modelOf(row)
   // a row held through a press whose task left the newest answer keeps
   // its field and actions, as the store lets go of that task's model
@@ -449,11 +469,11 @@ function WorkRowView({
     from === null
       ? null
       : me.has(from)
-        ? 'from you'
-        : `from ${fromName ? personLabel(fromName, 'Unknown person') : '…'}`
+        ? t('fromYou')
+        : t('from', { person: fromName ? personLabel(fromName, t('unknownPerson')) : '…' })
   const start = group === 'next' ? startOf(row) : null
-  const due = kind === null && row.due_date ? `due ${dayOf(row.due_date)}` : null
-  const parent = row.parent_title ? `part of ${row.parent_title}` : null
+  const due = kind === null && row.due_date ? t('dueDate', { date: dayOf(row.due_date) }) : null
+  const parent = row.parent_title ? t('partOf', { title: row.parent_title }) : null
   const unknown = row.needs.delay_unknown === true
   const draft = edits.hours(row.id)
   const change = edits.change(row.id)
@@ -465,22 +485,25 @@ function WorkRowView({
   const saving = draft?.saving != null || change === 'saving'
   const editable = !!it && P.canWrite(it.project) && !P.createOnItsWay(it.uuid)
   const remaining = it?.remaining ?? row.remaining_hours ?? null
-  const hoursText = remaining === null ? 'no estimate' : `${fmtHours(remaining)} hours left`
-  const name = [
-    kind ? `${KIND_LABEL[kind]}: ${row.title}` : row.title,
+  const marker = '\uFFFC'
+  const [beforeHours, afterHours] = t('shortHoursLeft', { hours: marker }).split(marker)
+  const hoursText =
+    remaining === null
+      ? t('noEstimate')
+      : t('remainingHours', { count: Math.round(remaining * 10) / 10 })
+  const name = overviewList([
+    kind ? t('kindAndTitle', { kind: KIND_LABEL[kind], title: row.title }) : row.title,
     placeName,
     fact?.fact,
     fact?.date,
     due,
-    unknown ? 'Delay unknown' : null,
-    ...reasons,
+    unknown ? t('delayUnknown') : null,
+    ...reasons.map((r) => r.text),
     parent,
     fromText,
     start,
     hoursText,
-  ]
-    .filter(Boolean)
-    .join(', ')
+  ])
   return (
     <li
       onFocusCapture={(e) => onFocusIn(handle, row.id, (e.target as HTMLElement).dataset.focusKey)}
@@ -514,14 +537,14 @@ function WorkRowView({
           )}
           {fact && (
             <span className="mov-fact" data-kind={kind ?? undefined}>
-              {fact.date ? `${fact.fact}, ${fact.date}` : fact.fact}
+              {fact.date ? t('factAndDate', { fact: fact.fact, date: fact.date }) : fact.fact}
             </span>
           )}
           {due && <span>{due}</span>}
-          {unknown && <span className="mov-unknown">Delay unknown</span>}
+          {unknown && <span className="mov-unknown">{t('delayUnknown')}</span>}
           {reasons.map((r) => (
-            <span key={r} className="pov-need-reason">
-              {r}
+            <span key={r.kind} className="pov-need-reason">
+              {r.text}
             </span>
           ))}
           {parent && <span className="mov-parent">{parent}</span>}
@@ -531,14 +554,15 @@ function WorkRowView({
         <SaveNote note={note} changeFailed={changeFailed} saving={saving} />
       </span>
       <span className="mov-hours">
+        {beforeHours && <span className="mov-hours-left">{beforeHours.trim()}</span>}
         {it && editable ? (
           <HoursField it={it} draft={draft} note={note} edits={edits} />
         ) : (
           <span className="mov-hours-box mov-hours-text">
-            {remaining === null ? '—' : `${fmtHours(remaining)}h`}
+            {remaining === null ? '—' : t('shortHours', { hours: fmtHours(remaining) })}
           </span>
         )}
-        <span className="mov-hours-left">left</span>
+        {afterHours && <span className="mov-hours-left">{afterHours.trim()}</span>}
       </span>
       <span className="mov-actions" data-state={change === 'saving' ? 'saving' : undefined}>
         {it && editable && (
@@ -566,6 +590,7 @@ function WorkGroupList({
   edits: WorkEdits
   onOpen: (open: string) => void
 }) {
+  const t = useText('overview')
   const { rows, total } = answer.groups[group]
   const root = useRef<HTMLDivElement>(null)
   const { focusIn, focusOut } = useRowFocus(
@@ -577,9 +602,9 @@ function WorkGroupList({
   return (
     <div ref={root} tabIndex={-1} className="mov-group outline-none" data-ov-group={group}>
       <h3 className="mov-group-title">
-        {GROUP_TITLE[group]}
+        {t(GROUP_TITLE[group])}
         <span className="pov-count" data-ov-figure={`work-${group}`}>
-          {total}
+          {overviewNumber(total)}
         </span>
       </h3>
       {rows.length > 0 ? (
@@ -600,7 +625,7 @@ function WorkGroupList({
         </ul>
       ) : (
         <p className="pov-empty" data-ov-group-empty>
-          {GROUP_EMPTY[group]}
+          {t(GROUP_EMPTY[group])}
         </p>
       )}
       <LoadMore
@@ -614,7 +639,7 @@ function WorkGroupList({
       />
       {rows.length >= answer.most && total > answer.most && (
         <p className="pov-note">
-          Qivo shows the first {answer.most.toLocaleString('en-US')} tasks of this group.
+          {t('groupCap', { limit: answer.most.toLocaleString(currentLocale()) })}
         </p>
       )}
     </div>
@@ -638,6 +663,7 @@ function WorkPanel({
   onOpen: (open: string) => void
   onBoard: () => void
 }) {
+  const t = useText('overview')
   const answer = work?.value?.state === 'ok' ? work.value : null
   const me = new Set(P.myProfileIds)
   const state =
@@ -660,13 +686,13 @@ function WorkPanel({
   if (work === null || (work.value === undefined && work.error === undefined))
     body = (
       <div role="status" className="pov-placeholder">
-        Loading…
+        {t('loading')}
       </div>
     )
   else if (work.value === undefined)
     body = (
       <div role="alert" className="pov-note">
-        Your work could not be loaded.
+        {t('workFailed')}
         <Button
           type="button"
           variant="ghost"
@@ -676,24 +702,23 @@ function WorkPanel({
             root.current?.focus()
           }}
         >
-          Try again
+          {t('tryAgain')}
         </Button>
       </div>
     )
   else if (work.value.state === 'over_budget')
     body = (
       <div className="pov-note">
-        Qivo could not check all of your tasks in one request.{narrower(info)}
+        {t('workPartial')}
+        {narrower(info)}
       </div>
     )
   else if (work.value.state === 'unavailable')
-    body = (
-      <div className="pov-note">{work.value.message ?? 'Qivo cannot show your work here.'}</div>
-    )
+    body = <div className="pov-note">{unavailableText(work.value, t('workUnavailable'))}</div>
   else if (empty)
     body = (
       <p className="pov-empty" data-ov-work-empty>
-        Nothing of yours is in progress, waiting on your review or next.
+        {t('workEmpty')}
       </p>
     )
   else
@@ -717,21 +742,20 @@ function WorkPanel({
       title={
         <>
           <Avatar id={P.CURRENT_USER} size={28} />
-          Your work
+          {t('yourWork')}
         </>
       }
       reading={reading}
       action={
         <Button type="button" variant="quiet" className="mov-board" data-ov-board onClick={onBoard}>
-          Open on the Board
+          {t('openBoard')}
           <Icon name="arrowRight" size={14} />
         </Button>
       }
     >
       {unknown && (
         <p className="pov-note" data-ov-unknown>
-          Qivo could not work out every projected delay of your tasks, so a task marked Delay
-          unknown may be late.
+          {t('workDelayUnknown')}
         </p>
       )}
       <div
@@ -766,6 +790,7 @@ function sentenceFacts(work: WorkView): SentenceFacts {
 }
 
 export function MyOverview({ info, actions }: { info: ScopeInfo; actions: OverviewActions }) {
+  const t = useText('overview')
   const mobile = useMobile()
   const { paneRef } = useOverviewPanelClipping(!mobile)
   const page = useRef<HTMLDivElement | null>(null)
@@ -823,20 +848,14 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
     emptyNote = (
       <NoProjects
         icon="chart"
-        title="Nothing to summarize yet"
+        title={t('nothingToSummarize')}
         onNewProject={() => actions.newProject({ kind: 'program' })}
       />
     )
   else if (holds === 'no_sub')
-    emptyNote = (
-      <EmptyState
-        icon="chart"
-        title="Nothing to summarize yet"
-        hint="Tasks live in sub-projects."
-      />
-    )
+    emptyNote = <EmptyState icon="chart" title={t('nothingToSummarize')} hint={t('tasksInSubs')} />
   else if ((state === 'ok' || state === 'refreshing') && noTasks)
-    emptyNote = <EmptyState icon="user" title="Nothing assigned to you" />
+    emptyNote = <EmptyState icon="user" title={t('nothingAssigned')} />
 
   let note: ReactNode = null
   if (state === 'unavailable')
@@ -845,11 +864,11 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
         hooks="ov"
         phone={mobile}
         icon="eyeOff"
-        title="This Overview is not available"
+        title={t('overviewUnavailable')}
         hint={
-          summaryAnswer?.state === 'unavailable' && summaryAnswer.message
-            ? summaryAnswer.message
-            : 'Qivo cannot show this Overview here.'
+          summaryAnswer?.state === 'unavailable'
+            ? unavailableText(summaryAnswer, t('cannotShowOverview'))
+            : t('cannotShowOverview')
         }
       />
     )
@@ -859,8 +878,8 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
         hooks="ov"
         phone={mobile}
         icon="filter"
-        title="This view could not be loaded within the Overview's limits."
-        hint="Open a project or sub-project."
+        title={t('overviewLimit')}
+        hint={t('openProjectOrSub')}
       />
     )
   else if (state === 'error')
@@ -869,9 +888,9 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
         hooks="ov"
         phone={mobile}
         icon="alert"
-        title="The Overview could not be loaded"
-        hint="Try again asks the server for this Overview once more."
-        action={{ label: 'Try again', onClick: read.retry }}
+        title={t('overviewFailed')}
+        hint={t('retryOverviewHint')}
+        action={{ label: t('tryAgain'), onClick: read.retry }}
       />
     )
   // without a milestone the note is the page, as the note for a person who
@@ -900,10 +919,10 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
       : answers.work.value.state !== 'ok')
   const lateOf = new Map(workAnswer?.late_due.map((p) => [p.project_id, p.late]) ?? [])
   const lineOf = (m: MilestoneVM, i: number, rows: readonly MilestoneVM[]) => {
-    if (workFailed) return LATE_UNKNOWN
+    if (workFailed) return t('lateUnknown')
     const late = lateOf.get(m.project)
     if (late === undefined) return null
-    if (late.state !== 'ok') return LATE_UNKNOWN
+    if (late.state !== 'ok') return t('lateUnknown')
     const before = rows
       .slice(0, i)
       .reverse()
@@ -915,7 +934,7 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
     <div
       ref={pageRef}
       data-scroll
-      data-screen-label="Overview"
+      data-screen-label={t('overview')}
       data-overview-root
       data-overview-page="mine"
       data-overview-state={state}
@@ -955,7 +974,7 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
               />
               {replaced === null && (
                 <ProjectsPanel
-                  title="Your projects"
+                  title={t('yourProjects')}
                   noun="projects"
                   health={answers.health}
                   orgOf={(row) => P.project(row.project_id)?.org ?? ''}

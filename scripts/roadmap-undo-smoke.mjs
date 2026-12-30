@@ -63,12 +63,9 @@ let savedUI
 let fixture
 let passed = false
 
-async function selectView(name) {
-  await page.locator('[data-view-switch]').getByRole('radio', { name, exact: true }).click()
-  await page.waitForFunction(
-    (name) => document.querySelector(`[data-workspace-view="${name}"]`),
-    name === 'Board' ? 'kanban' : name.toLowerCase(),
-  )
+async function selectView(value) {
+  await page.locator(`[data-view-switch] [role="radio"][data-seg-value="${value}"]`).click()
+  await page.locator(`[data-workspace-view="${value}"]`).waitFor({ state: 'attached' })
 }
 
 async function settled(count) {
@@ -381,9 +378,9 @@ try {
     { tasks, milestone, listed },
   )
   await page.locator('aside').getByText(fixture.name, { exact: true }).click()
-  await selectView('Roadmap')
+  await selectView('roadmap')
   const toolbar = page.locator('[data-roadmap-toolbar]')
-  await toolbar.getByPlaceholder('Filter tasks…').fill(prefix)
+  await toolbar.locator('[data-filter-tasks]').fill(prefix)
   // the run's tasks by their handles, from the Roadmap's answer
   const [parent, child, leaf] = await roadmapHandles()
   await settled(0)
@@ -519,21 +516,21 @@ try {
   await undoShows(false, 'History restarted before leaving Roadmap')
   log('Scope changes and task reading retain history; task editing disables it for the visit')
 
-  await selectView('Board')
-  await selectView('Roadmap')
+  await selectView('kanban')
+  await selectView('roadmap')
   await settled(0)
   assert.equal(await page.evaluate(() => window.PLANNER.roadmapUndo.disabled), false)
   await dragWeeks(leaf, 1)
   await settled(1)
   const beforeLeaving = await persisted()
-  await selectView('Board')
-  await selectView('Roadmap')
+  await selectView('kanban')
+  await selectView('roadmap')
   await settled(0)
   assert.deepEqual(await persisted(), beforeLeaving, 'Leaving Roadmap reverted saved data')
 
-  await selectView('Board')
+  await selectView('kanban')
   await page.setViewportSize({ width: 390, height: 844 })
-  await selectView('Roadmap')
+  await selectView('roadmap')
   await page.locator('.mobile-roadmap-agenda').waitFor()
   const mobileBaseline = await persisted()
   // the agenda's row of the leaf, a write of the Roadmap's answer's row

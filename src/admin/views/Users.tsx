@@ -12,6 +12,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { languageNames } from '@/i18n/locales'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { UserActions } from '../actions'
@@ -29,6 +31,9 @@ import {
 } from '../ui'
 
 export function Users() {
+  const t = useText('adminOrgs')
+  const common = useText('common')
+  const locale = useCurrentLocale()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('all')
   const [role, setRole] = useState('all')
@@ -109,8 +114,8 @@ export function Users() {
   return (
     <div className="min-w-0 space-y-6">
       <AdminPageHeader
-        title="Users"
-        description="Find an account across organizations, review access and help a customer sign in."
+        title={t('users')}
+        description={t('usersIntro')}
         actions={<AdminRefresh loading={loading} onClick={() => setTick((n) => n + 1)} />}
       />
       <AdminToolbar>
@@ -118,44 +123,44 @@ export function Users() {
           ref={searchInput}
           value={search}
           onValue={setSearch}
-          placeholder="Search name, email, or organization…"
-          aria-label="Search users"
+          placeholder={t('usersPlaceholder')}
+          aria-label={t('usersSearch')}
           className="min-w-0 flex-1 basis-72"
         />
         <NativeSelect
-          aria-label="Filter users by role"
+          aria-label={t('usersRole')}
           value={role}
           onChange={(event) => setRole(event.target.value)}
         >
-          <option value="all">All roles</option>
+          <option value="all">{t('allRoles')}</option>
           <option value="admin">{ORG_ROLE_LABELS.admin}</option>
           <option value="user">{ORG_ROLE_LABELS.user}</option>
           <option value="viewer">{ORG_ROLE_LABELS.viewer}</option>
           <option value="guest">{ORG_ROLE_LABELS.guest}</option>
-          <option value="none">No organization</option>
+          <option value="none">{t('noOrg')}</option>
         </NativeSelect>
         <NativeSelect
-          aria-label="Filter users by access"
+          aria-label={t('usersAccess')}
           value={status}
           onChange={(event) => setStatus(event.target.value)}
         >
-          <option value="all">All access</option>
-          <option value="can-sign-in">Can sign in</option>
-          <option value="no-login">No login</option>
-          <option value="banned">Banned</option>
+          <option value="all">{t('allAccess')}</option>
+          <option value="can-sign-in">{t('canSignIn')}</option>
+          <option value="no-login">{t('noLogin')}</option>
+          <option value="banned">{t('banned')}</option>
         </NativeSelect>
         <NativeSelect
-          aria-label="Sort users"
+          aria-label={t('usersSort')}
           value={sort}
           onChange={(event) => setSort(event.target.value)}
         >
-          <option value="organization">Organization A–Z</option>
-          <option value="name">Name A–Z</option>
-          <option value="recent">Recent sign-in</option>
+          <option value="organization">{t('sortOrg')}</option>
+          <option value="name">{t('sortName')}</option>
+          <option value="recent">{t('sortLogin')}</option>
         </NativeSelect>
         {hasFilters && (
           <Button type="button" variant="ghost" onClick={clearFilters}>
-            Clear filters
+            {t('clearFilters')}
           </Button>
         )}
       </AdminToolbar>
@@ -171,25 +176,23 @@ export function Users() {
         rows && (
           <>
             <p role="status" className="text-sm text-text-2">
-              {filtered.length.toLocaleString()} account{filtered.length === 1 ? '' : 's'}
               {hasFilters
-                ? ' matching your filters'
+                ? t('matchingAccounts', { count: filtered.length })
                 : withoutOrg > 0
-                  ? `, ${withoutOrg.toLocaleString()} with no organization`
-                  : ' across all organizations'}
+                  ? t('accountsWithoutOrg', {
+                      count: filtered.length,
+                      without: withoutOrg.toLocaleString(locale),
+                    })
+                  : t('allAccounts', { count: filtered.length })}
             </p>
             {filtered.length === 0 ? (
               <AdminEmptyState
-                title={hasFilters ? 'No matching users' : 'No users yet'}
-                description={
-                  hasFilters
-                    ? 'Try a different name, email or organization, or clear the access and role filters.'
-                    : 'People will appear here when they sign up or are added to an organization.'
-                }
+                title={hasFilters ? t('noMatchingUsers') : t('noUsers')}
+                description={hasFilters ? t('usersHint') : t('usersEmpty')}
                 action={
                   hasFilters ? (
                     <Button type="button" variant="outline" onClick={clearFilters}>
-                      Clear filters
+                      {t('clearFilters')}
                     </Button>
                   ) : undefined
                 }
@@ -199,12 +202,13 @@ export function Users() {
                 <Table ref={table} className="min-w-[960px]">
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Email</TableHead>
-                      <TableHead>Organization</TableHead>
-                      <TableHead>Role and access</TableHead>
-                      <TableHead>Last sign-in</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
+                      <TableHead>{t('name')}</TableHead>
+                      <TableHead>{t('email')}</TableHead>
+                      <TableHead>{t('organization')}</TableHead>
+                      <TableHead>{t('roleAccess')}</TableHead>
+                      <TableHead>{common('language.label')}</TableHead>
+                      <TableHead>{t('lastLogin')}</TableHead>
+                      <TableHead className="text-right">{t('actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -223,13 +227,13 @@ export function Users() {
                             {user.name}
                           </TableCell>
                           <TableCell className="max-w-64 break-words whitespace-normal text-sm">
-                            {user.email ?? <span className="text-text-2">No email</span>}
+                            {user.email ?? <span className="text-text-2">{t('noEmail')}</span>}
                           </TableCell>
                           <TableCell className="max-w-48 whitespace-normal">
                             {seat ? (
                               seat.org_name
                             ) : (
-                              <span className="text-text-2">No organization</span>
+                              <span className="text-text-2">{t('noOrg')}</span>
                             )}
                           </TableCell>
                           <TableCell>
@@ -239,13 +243,20 @@ export function Users() {
                                   {ORG_ROLE_LABELS[seat.org_role]}
                                 </Badge>
                               )}
-                              {seat?.active === false && <Badge kind="muted">Inactive</Badge>}
-                              {seat && !seat.has_login && <Badge kind="muted">no login</Badge>}
-                              {!('profile_id' in user) && !user.email_verified && (
-                                <Badge kind="muted">unverified address</Badge>
+                              {seat?.active === false && (
+                                <Badge kind="muted">{t('inactive')}</Badge>
                               )}
-                              {banned && <Badge kind="danger">banned</Badge>}
+                              {seat && !seat.has_login && (
+                                <Badge kind="muted">{t('noLoginBadge')}</Badge>
+                              )}
+                              {!('profile_id' in user) && !user.email_verified && (
+                                <Badge kind="muted">{t('unverified')}</Badge>
+                              )}
+                              {banned && <Badge kind="danger">{t('bannedBadge')}</Badge>}
                             </div>
+                          </TableCell>
+                          <TableCell className="text-sm" lang={user.locale ?? undefined}>
+                            {user.locale ? languageNames[user.locale] : '—'}
                           </TableCell>
                           <TableCell className="text-xs text-text-2">
                             {fmtWhen(user.last_sign_in_at)}

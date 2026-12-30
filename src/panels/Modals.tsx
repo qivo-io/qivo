@@ -1,7 +1,7 @@
 /* Modals: shared shell + New Issue + New Project (sub-project or program). */
 import {
+  Children,
   type ComponentPropsWithoutRef as ComponentPropsM,
-  Fragment,
   type ReactNode as ReactNodeM,
   useEffect as useEffectM,
   useId as useIdM,
@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { hasTooltip } from '@/lib/passEscapeOn'
 import { cn } from '@/lib/utils'
-import { grouped, LIMITS } from '../../convex/lib/limits'
+import { LIMITS } from '../../convex/lib/limits'
 import { projectKeyBase, projectKeyCandidate } from '../../convex/lib/projectKeys'
 import { issueKey } from '../../convex/lib/taskRefs'
 import { FieldTrigger } from '../components/FieldTrigger'
@@ -28,10 +28,11 @@ import { type PickedPerson, ProjectAccessSelect } from '../components/ProjectAcc
 import { ChoiceEnd, PickerList, PickerSearch } from '../components/pickerParts'
 import { type ChoiceWords, escapeClearsFirst, TARGET_WORDS } from '../components/pickerWords'
 import { Avatar, DateSelect, Icon, MenuItem, Popover, ProjectName } from '../components/qivo'
-import { WAITS_FOR_SAVE } from '../components/rowElements'
+import { waitsForSave as WAITS_FOR_SAVE } from '../components/rowElements'
 import { TargetPicker } from '../components/TargetPicker'
 import { useOrgPeople, usePeople } from '../components/usePeople'
 import { useProjects } from '../components/useProjects'
+import { messages, type TextKey, useCurrentLocale, useText } from '../i18n/text'
 import { ACCESS_CAPS } from '../lib/accessCaps'
 import { copyText } from '../lib/clipboard'
 import { relativeWeek, weekToISO } from '../lib/dates'
@@ -59,7 +60,6 @@ import { exactWeekForDate } from '../lib/weekDrafts'
 import { PENDING_INVITATION_WARNING } from '../lib/workSignIn'
 import {
   type AccessRemoval,
-  andList,
   type IssueVM,
   type MilestoneAnswer,
   type MilestoneRead,
@@ -90,6 +90,26 @@ import { type ProjectSettingsRead, useProjectSettings } from './settings/useProj
 type SubProjectParent = Extract<SubProjectParents, { state: 'ready' }>['rows'][number]
 
 const ctlClass = 'h-control w-full bg-surface-1 text-base font-sans'
+
+const modalText = messages('modals')
+
+function ModalText({
+  message,
+  parts,
+}: {
+  message: TextKey<'modals'>
+  parts: Record<string, ReactNodeM>
+}) {
+  const t = useText('modals')
+  const markers = Object.fromEntries(Object.keys(parts).map((key) => [key, `[[${key}]]`]))
+  return Children.toArray(
+    t(message, markers)
+      .split(/\[\[(\w+)\]\]/)
+      .map((part, index) =>
+        index % 2 === 0 ? part : Object.hasOwn(parts, part) ? parts[part] : null,
+      ),
+  )
+}
 
 function MField({
   label,
@@ -169,6 +189,7 @@ function ModalShell({
 }) {
   // A create/edit dialog also holds non-text draft choices and staged files.
   // Keep its entire editing session intact until it is submitted or closed.
+  const t = useText('modals')
   useUpdateBlocker(true)
   // text typed into the dialog is lost if the page closes before it is sent.
   // Closing the dialog itself asks only about the fields' own leases, which
@@ -278,7 +299,13 @@ function ModalShell({
               </span>
             )}
           </div>
-          <Button type="button" variant="ghost" size="icon" onClick={closeLayer} aria-label="Close">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={closeLayer}
+            aria-label={t('close')}
+          >
             <Icon name="close" size={16} />
           </Button>
         </div>
@@ -312,12 +339,13 @@ function ModalShell({
               </div>
               <Button
                 ref={cancelRef}
+                data-modal-cancel
                 type="button"
                 variant="ghost"
                 onClick={cancel}
                 className="text-text-1"
               >
-                {submitting ? 'Close' : 'Cancel'}
+                {submitting ? t('close') : t('cancel')}
               </Button>
               <Button
                 type="button"
@@ -325,8 +353,9 @@ function ModalShell({
                   canSubmit ? (danger || dangerSubmit ? 'destructive' : 'primary') : 'default'
                 }
                 disabled={!canSubmit}
+                data-modal-submit
                 onClick={onSubmit}
-                className="font-semibold"
+                className="h-auto min-h-control max-w-full font-semibold whitespace-normal wrap-anywhere"
               >
                 {submitLabel}
               </Button>
@@ -366,18 +395,19 @@ function TargetNote({
   retry: () => void
   readOnly: (name: string) => string
 }) {
+  const t = useText('modals')
   if (!id) return null
   const state = P.projectState(id)
   if (state === 'ok' && P.project(id)?.type === 'project' && P.canWrite(id)) return null
   const text =
     state === 'loading'
-      ? `Opening ${name}…`
+      ? t('targetLoading', { name })
       : state === 'failed'
-        ? `Couldn't open ${name}.`
+        ? t('targetFailed', { name })
         : state === 'unchecked'
           ? P.writeNote(id)
           : state === 'gone'
-            ? `${name} is no longer available to you.`
+            ? t('targetGone', { name })
             : readOnly(name)
   const again = state === 'failed' || state === 'unchecked'
   return (
@@ -395,7 +425,7 @@ function TargetNote({
           data-target-retry=""
           onClick={retry}
         >
-          Retry
+          {t('retry')}
         </Button>
       )}
     </div>
@@ -421,6 +451,7 @@ function NewIssueModal({
      answers as a top-level project, keeps Create off, and the note under
      the place says why. Moving an existing task to another sub-project is
      the task window's Move window. */
+  const t = useText('modals')
   const projId = init.project
   const [returnToBoard] = useStateM(() => boardControlReturn(document.activeElement))
   const created = useRefM(false)
@@ -449,20 +480,22 @@ function NewIssueModal({
   return (
     <ModalShell
       icon="layers"
-      title="New task"
+      title={t('newTask')}
       onClose={onClose}
       unsent={[!!title.trim() && 'title']}
       onSubmit={submit}
       canSubmit={canSave}
-      submitLabel="Create"
+      submitLabel={t('create')}
       width={520}
       focusAfterClose={() =>
         created.current
-          ? document.querySelector<HTMLElement>('[data-task-scrim] [aria-label="Status"]')
+          ? document.querySelector<HTMLElement>(
+              '[data-task-scrim] .task-status-control [data-fieldselect]',
+            )
           : (returnToBoard?.() ?? null)
       }
     >
-      <MField label="Sub-project">
+      <MField label={t('subProject')}>
         <div data-new-issue-subproject={projId}>
           {/* wraps rather than truncates, so a long project name never hides
               the sub-project name that tells two siblings apart */}
@@ -480,16 +513,16 @@ function NewIssueModal({
           )}
           <TargetNote
             id={projId}
-            name={place?.project.name ?? 'this sub-project'}
+            name={place?.project.name ?? t('thisSubProject')}
             retry={retryTarget}
-            readOnly={(name) => `You can't add tasks to ${name}.`}
+            readOnly={(name) => t('cannotAddTasks', { name })}
           />
         </div>
       </MField>
-      <MField label="Title">
+      <MField label={t('title')}>
         <LimitedInput
           limit={LIMITS.title}
-          aria-label="Title"
+          aria-label={t('title')}
           data-autofocus
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -542,11 +575,17 @@ function CreatorNote({
   leadName: string
   kind?: 'project' | 'sub-project'
 }) {
-  if (note === 'hidden') return <FooterNote tone="warn">You won't see this {kind}.</FooterNote>
+  const t = useText('modals')
+  if (note === 'hidden')
+    return (
+      <FooterNote tone="warn">
+        {kind === 'project' ? t('hiddenProject') : t('hiddenSubProject')}
+      </FooterNote>
+    )
   if (note === 'lead') {
     return (
       <FooterNote tone="muted">
-        Only {leadName || 'the lead'} and org admins can manage it.
+        {leadName ? t('leadManages', { name: leadName }) : t('unnamedLeadManages')}
       </FooterNote>
     )
   }
@@ -554,11 +593,13 @@ function CreatorNote({
 }
 
 function NameRow({ nameRef, name, setName, submit }) {
+  const t = useText('modals')
   return (
-    <MField label="Name">
+    <MField label={t('name')}>
       <LimitedInput
         limit={LIMITS.projectName}
-        aria-label="Name"
+        data-project-name
+        aria-label={t('name')}
         ref={nameRef}
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -594,36 +635,25 @@ function RecipientNote({
   lead?: boolean
   change: ProjectRecipientRefusal
 }) {
+  const t = useText('modals')
   const note = useRefM<HTMLParagraphElement>(null)
   useEffectM(() => {
     note.current?.parentElement?.querySelector<HTMLElement>('[data-field-trigger]')?.focus()
   }, [])
   return (
     <p ref={note} role="alert" className="mt-2 wrap-anywhere text-sm text-danger">
-      {recipientChanged && <>The invitation recipient for {name} changed. </>}
-      {unavailable && recipientChanged ? (
-        lead ? (
-          <>The new recipient can’t lead. Choose another lead.</>
-        ) : (
-          <>
-            The new recipient can’t receive this access. Remove them from Selected or check who
-            should have access before selecting again under Users.
-          </>
-        )
-      ) : unavailable ? (
-        lead ? (
-          <>{name} can no longer lead. Choose another lead.</>
-        ) : (
-          <>
-            {name} can no longer receive this access. Remove them from Selected or select them again
-            if listed under Users.
-          </>
-        )
-      ) : lead ? (
-        'Choose the lead again.'
-      ) : (
-        'Select them again under Users or remove them from Selected.'
-      )}
+      {recipientChanged && <>{t('recipientChanged', { name })} </>}
+      {unavailable && recipientChanged
+        ? lead
+          ? t('newLeadUnavailable')
+          : t('newRecipientUnavailable')
+        : unavailable
+          ? lead
+            ? t('leadUnavailable', { name })
+            : t('recipientUnavailable', { name })
+          : lead
+            ? t('chooseLeadAgain')
+            : t('chooseUserAgain')}
     </p>
   )
 }
@@ -658,6 +688,7 @@ function NewProjectModal({
   onClose: () => void
   onCreate: (p: NewProjectInput) => void
 }) {
+  const t = useText('modals')
   const creatorName = P.user(P.CURRENT_USER)?.name ?? ''
   const [name, setName] = useStateM('')
   const [lead, setLead] = useStateM<LeadPick>({ id: P.CURRENT_USER, name: creatorName })
@@ -723,20 +754,20 @@ function NewProjectModal({
   return (
     <ModalShell
       icon="layers"
-      title="New project"
+      title={t('newProject')}
       onClose={onClose}
       unsent={[!!name.trim() && 'name', !!desc.trim() && 'description']}
       onSubmit={submit}
       canSubmit={canSave}
       submitting={creating}
-      submitLabel={creating ? 'Creating…' : 'Create project'}
+      submitLabel={creating ? t('creating') : t('createProject')}
       width={480}
       footerLeft={<CreatorNote note={note} leadName={lead.name} />}
     >
       <NameRow nameRef={nameRef} name={name} setName={setName} submit={submit} />
       {/* Alone on its row, it keeps MField's 24px below it. As the last
           child of a row of its own, last:mb-0 took that gap away. */}
-      <MField label="Lead">
+      <MField label={t('lead')}>
         <LeadPicker
           on={{ org_id: P.homeOrg }}
           lead={lead}
@@ -747,16 +778,16 @@ function NewProjectModal({
         />
         {checkLead && <RecipientNote lead name={lead.name} change={checkLead} />}
       </MField>
-      <MField label="Description">
+      <MField label={t('description')}>
         <LimitedInput
           limit={LIMITS.projectDescription}
-          aria-label="Description"
+          aria-label={t('description')}
           value={desc}
           onChange={(e) => setDesc(e.target.value)}
           className={ctlClass}
         />
       </MField>
-      <MField label="Project access">
+      <MField label={t('projectAccess')}>
         <ProjectAccessSelect
           on={{ org_id: P.homeOrg, lead_id: lead.id }}
           teamAccess={teamAccess}
@@ -781,13 +812,11 @@ function NewProjectModal({
         />
         {checkAccess && (
           <RecipientNote
-            name={people.get(checkAccess.id)?.name ?? 'This person'}
+            name={people.get(checkAccess.id)?.name ?? t('thisPerson')}
             change={checkAccess}
           />
         )}
-        <p className="mt-2 text-sm leading-normal text-text-2">
-          Team access includes future members. Add each team that should see this project.
-        </p>
+        <p className="mt-2 text-sm leading-normal text-text-2">{t('teamAccess')}</p>
       </MField>
     </ModalShell>
   )
@@ -801,38 +830,41 @@ type ParentPick = { id: string; name?: string; tag?: string; org?: string }
 /** The Project list's words (projectSettings.projects with
     sub_project_parents). Its access_unchecked answer is an `unavailable`
     one with the server's sentence, which shows as it is. */
-const PARENT_WORDS: ChoiceWords = {
+const parentWords = (t: typeof modalText): ChoiceWords => ({
   held: (held) =>
     held?.state === 'not_ready'
-      ? "Projects can't be listed yet."
+      ? t('projectsNotReady')
       : held?.message
         ? held.message
-        : "Projects can't be listed.",
-  failed: "Couldn't load projects.",
-  stopped: 'Showing the projects found so far.',
-  empty: 'Project Lead access is required to create sub-projects.',
-  none: 'No projects match.',
-}
+        : t('projectsHeld'),
+  failed: t('projectsFailed'),
+  stopped: t('projectsStopped'),
+  empty: t('projectsEmpty'),
+  none: t('projectsNone'),
+})
 
 /** The parent check's line under the Project field, for the read of the
     chosen parent's settings (projectSettings.get), or null when the
     parent may take a sub-project. `opener` says the parent is the one the
     dialog opened with. */
-function parentNote(read: ProjectSettingsRead, picked: ParentPick, opener: boolean) {
+function parentNote(
+  t: typeof modalText,
+  read: ProjectSettingsRead,
+  picked: ParentPick,
+  opener: boolean,
+) {
   const kept = read.answer
   if (read.state === 'loading') return null
   if (read.afterFailure || read.state === 'failed')
-    return kept ? `Couldn't check “${kept.project.name}” again.` : "Couldn't check the project."
+    return kept ? t('projectRecheckFailed', { name: kept.project.name }) : t('projectCheckFailed')
   if (read.state === 'archived' && read.archived)
-    return `“${read.archived.project.name}” is archived, so restore it before adding a sub-project.`
+    return t('parentArchived', { name: read.archived.project.name })
   if (read.state === 'unavailable')
-    return opener || !picked.name
-      ? 'The project you opened this from is no longer available.'
-      : `“${picked.name}” is no longer available.`
+    return opener || !picked.name ? t('openerGone') : t('parentGone', { name: picked.name })
   if (kept && !kept.can_create_sub_project)
     return kept.project.type === 'meta' && kept.parent === null
-      ? `Only the lead of “${kept.project.name}” or an organization admin can add sub-projects to it.`
-      : `“${kept.project.name}” can't take a sub-project.`
+      ? t('parentAccess', { name: kept.project.name })
+      : t('parentInvalid', { name: kept.project.name })
   return null
 }
 
@@ -883,6 +915,7 @@ function NewSubProjectModal({
   onCreate: (p: NewProjectInput, opts: SubProjectOptions) => void
   focusAfterClose?: () => HTMLElement | null
 }) {
+  const t = useText('modals')
   const [name, setName] = useStateM('')
   const [parent, setParent] = useStateM<ParentPick | null>(init.parent ? { id: init.parent } : null)
   const [picked, setPicked] = useStateM<(LeadPick & { org: string }) | null>(null)
@@ -930,7 +963,7 @@ function NewSubProjectModal({
     mayCreate &&
     !!seat &&
     !!lead.id
-  const note = parent ? parentNote(read, parent, parent.id === init.parent) : null
+  const note = parent ? parentNote(t, read, parent, parent.id === init.parent) : null
   const orgName = P.orgs.length > 1 && org ? P.orgs.find((o) => o.id === org)?.name : undefined
   // whether the creator will see the new sub-project: as its lead, or by
   // their own level on the parent, null while that is unknown
@@ -962,14 +995,14 @@ function NewSubProjectModal({
   return (
     <ModalShell
       icon="layers"
-      title="New sub-project"
+      title={t('newSubProject')}
       onClose={onClose}
       focusAfterClose={focusAfterClose}
       unsent={[!!name.trim() && 'name']}
       onSubmit={submit}
       canSubmit={canSave}
       submitting={creating}
-      submitLabel={creating ? 'Creating…' : 'Create sub-project'}
+      submitLabel={creating ? t('creating') : t('createSubProject')}
       width={480}
       footerLeft={
         <CreatorNote
@@ -985,19 +1018,19 @@ function NewSubProjectModal({
     >
       <NameRow nameRef={nameRef} name={name} setName={setName} submit={submit} />
       <div className="flex flex-wrap gap-x-2">
-        <MField label="Project" flex>
+        <MField label={t('project')} flex>
           <ParentPicker org={org} parent={parent} read={read} onPick={(row) => setParent(row)} />
           {orgName && (
             <p data-new-subproject-org="" className="mt-1.5 text-sm text-text-2">
-              In {orgName}
+              {t('inOrganization', { name: orgName })}
             </p>
           )}
         </MField>
-        <MField label="Lead" flex>
+        <MField label={t('lead')} flex>
           <LeadPicker
             on={parent ? { org_id: org, parent_id: parent.id } : { org_id: org }}
             lead={seat ? lead : null}
-            emptyLabel={read.state === 'loading' ? 'Loading…' : undefined}
+            emptyLabel={read.state === 'loading' ? t('loading') : undefined}
             disabled={!org || !parent}
             busy={false}
             modal
@@ -1026,7 +1059,7 @@ function NewSubProjectModal({
               className="h-control-sm text-sm"
               onClick={read.retry}
             >
-              Try again
+              {t('tryAgain')}
             </Button>
           )}
         </div>
@@ -1055,6 +1088,7 @@ function ParentPicker({
   read: ProjectSettingsRead
   onPick: (row: ParentPick) => void
 }) {
+  const t = useText('modals')
   const answer = read.answer && parent && read.answer.project.id === parent.id ? read.answer : null
   const loading = read.state === 'loading' && !!parent
   // the parent the check said may take a sub-project, named also while it
@@ -1064,7 +1098,7 @@ function ParentPicker({
     answer && shows && answer.can_create_sub_project
       ? `${answer.project.name}${parent?.tag ? ` ${parent.tag}` : ''}`
       : null
-  const label = loading ? 'Loading…' : (named ?? 'Choose a project…')
+  const label = loading ? t('loading') : (named ?? t('chooseProject'))
   return (
     <Popover
       picker
@@ -1076,7 +1110,7 @@ function ParentPicker({
       button={(toggle) => (
         <FieldTrigger
           data-new-subproject-parent={named ? (parent?.id ?? '') : ''}
-          aria-label={`Project: ${named ?? 'none chosen'}`}
+          aria-label={named === null ? t('noProjectChosen') : t('projectChosen', { name: named })}
           aria-busy={loading || undefined}
           aria-disabled={loading || undefined}
           disabled={!loading && !org}
@@ -1116,6 +1150,7 @@ function ParentChoiceList({
   chosen: string | null
   onPick: (row: ParentPick) => void
 }) {
+  const t = useText('modals')
   const [text, setText] = useStateM('')
   const { tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
   const list = usePagedList({
@@ -1134,7 +1169,7 @@ function ParentChoiceList({
       <PickerSearch
         text={text}
         onText={setText}
-        label="Search projects"
+        label={t('searchProjects')}
         probe="data-new-subproject-parent-search"
       />
       <PickerList className="max-h-[280px] overflow-y-auto">
@@ -1152,7 +1187,7 @@ function ParentChoiceList({
             </MenuItem>
           )
         })}
-        <ChoiceEnd end={end} tooLong={tooLong} list={list} words={PARENT_WORDS} />
+        <ChoiceEnd end={end} tooLong={tooLong} list={list} words={parentWords(t)} />
       </PickerList>
     </div>
   )
@@ -1164,10 +1199,10 @@ export { WAITS_FOR_SAVE }
 /** Why a change to a task the task window shows from its own read waits
     while that read failed or runs again: Qivo cannot tell whether someone
     changed the task meanwhile. */
-export const WAITS_FOR_CHECK = 'Available once Qivo can check this task for changes'
+export const WAITS_FOR_CHECK = () => modalText('waitsForCheck')
 /** Why moving, archiving or deleting a task the window shows from its own
     read is off while that read holds no whole list of its subtasks. */
-export const FAMILY_UNKNOWN = 'Not available while Qivo cannot read every subtask of this task'
+export const FAMILY_UNKNOWN = () => modalText('familyUnknown')
 
 /** Why a task's Move or Archive or delete window cannot act, with no
     family (P.familyOf). The person's new task shown from what its create
@@ -1177,18 +1212,18 @@ export const FAMILY_UNKNOWN = 'Not available while Qivo cannot read every subtas
     fateTip). */
 const familyWait = (it: IssueVM) =>
   P.taskDetail(it.uuid, it.org)?.saving
-    ? WAITS_FOR_SAVE
+    ? WAITS_FOR_SAVE()
     : P.answerSaveWaits(it.id)
-      ? WAITS_FOR_CHECK
-      : FAMILY_UNKNOWN
+      ? WAITS_FOR_CHECK()
+      : FAMILY_UNKNOWN()
 
 /** What the Move window's list says at its end: no other sub-project the
     person may move the task to. */
-const MOVE_TARGET_WORDS: ChoiceWords = {
+const moveTargetWords = (t: typeof modalText): ChoiceWords => ({
   ...TARGET_WORDS,
-  empty: 'No other sub-project you can move it to.',
-  none: 'No matching sub-project you can move it to.',
-}
+  empty: t('moveEmpty'),
+  none: t('moveNone'),
+})
 
 /* ---------- Move issue ----------
    The task is the window's (`task`), shown from its own read. What the
@@ -1207,6 +1242,7 @@ function MoveIssueModal({
   onMove: (target: string) => void
   focusAfterClose?: () => HTMLElement | null
 }) {
+  const t = useText('modals')
   const family = P.familyOf(it)
   // Same-organization destinations with write access, from the server
   // (projectNav.targets in the task's organization, components/
@@ -1257,12 +1293,12 @@ function MoveIssueModal({
   const carries = !!moved?.carriesSubtasks || (asked?.target === target && asked.carries)
   const parentKey = it.parent ? family?.byId[it.parent]?.key : undefined
   const notes = [
-    !family && `${familyWait(it)}.`,
+    !family && t('waitNotice', { reason: familyWait(it) }),
     moved?.leavesParent &&
       (parentKey
-        ? `${it.key} will no longer be a subtask of ${parentKey}.`
-        : `${it.key} will no longer be a subtask.`),
-    moving && carries && 'Its subtasks move with it, archived ones included.',
+        ? t('leavesParent', { task: it.key, parent: parentKey })
+        : t('leavesFamily', { task: it.key })),
+    moving && carries && t('movesSubtasks'),
   ].filter((note): note is string => !!note)
   // no dirty-draft guard any more: the issue's key is org-scoped and
   // immutable (0050), so a move no longer remounts the editor — an open
@@ -1274,18 +1310,18 @@ function MoveIssueModal({
   return (
     <ModalShell
       icon="arrowRight"
-      title="Move task"
+      title={t('moveTask')}
       badge={it.key}
       onClose={onClose}
       focusAfterClose={focusAfterClose}
       onSubmit={submit}
       canSubmit={canMove}
-      submitLabel="Move"
+      submitLabel={t('move')}
       width={440}
     >
-      <MField label="Move to">
+      <MField label={t('moveTo')}>
         <TargetPicker
-          label="Move to"
+          label={t('moveTo')}
           org={it.org}
           value={target || null}
           current={it.project}
@@ -1293,13 +1329,13 @@ function MoveIssueModal({
             setTarget(row.id)
             setTargetName(row.name)
           }}
-          words={MOVE_TARGET_WORDS}
+          words={moveTargetWords(t)}
         />
         <TargetNote
           id={target || null}
-          name={P.project(target)?.name ?? (targetName || 'this sub-project')}
+          name={P.project(target)?.name ?? (targetName || t('thisSubProject'))}
           retry={retryTarget}
-          readOnly={(name) => `You can no longer move this task into ${name}.`}
+          readOnly={(name) => t('cannotMove', { name })}
         />
       </MField>
       {notes.length > 0 && (
@@ -1369,6 +1405,38 @@ const removalKey = (a: RemovalAnswer): string =>
     for Unassigned. */
 type Taker = ReassignChoice | null
 
+type RemovalReview = {
+  answer: RemovalAnswer
+  peopleChanged: boolean
+  changed: RemovalAnswer['people']
+  replaced: boolean
+  taker: Taker
+  otherChanges: boolean
+  lost?: 'reassignLost' | 'keepLost'
+}
+
+function removalNotice(t: typeof modalText, list: Intl.ListFormat, review: RemovalReview) {
+  const { answer, peopleChanged, changed, replaced, taker, otherChanges, lost } = review
+  const names = changed.map((p) => p.name || t('someone'))
+  const lines: string[] = []
+  if (peopleChanged) lines.push(t('affectedChanged'))
+  if (names.length === 1) lines.push(t('recipientChanged', { name: names[0] }))
+  if (names.length > 1) lines.push(t('recipientsChanged', { names: list.format(names) }))
+  if (lost || !answer.tasks) {
+    if (replaced) lines.push(t('recipientChanged', { name: taker?.name || t('someone') }))
+    lines.push(lost ? t(lost) : t('noReassignment'))
+    lines.push(
+      lost && answer.keep.offered && answer.keep.allowed
+        ? t('chooseKeep')
+        : answer.leave_only || !answer.tasks
+          ? t('cancelAndRestart')
+          : t('cancelOnly'),
+    )
+  } else if (lines.length) lines.push(t('checkTasks'))
+  else if (!replaced || otherChanges) lines.push(t('accessChanged'))
+  return lines.join(' ')
+}
+
 function AccessRemovalModal({
   change,
   answer,
@@ -1387,9 +1455,13 @@ function AccessRemovalModal({
       of the button that opened it away before the server accepts it */
   focusAfterClose?: () => HTMLElement | null
 }) {
-  const [review, setReview] = useStateM<{ answer: RemovalAnswer; message: string } | null>(null)
+  const t = useText('modals')
+  const [review, setReview] = useStateM<RemovalReview | null>(null)
+  const locale = useCurrentLocale()
+  const list = new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale)
+  const message = review && removalNotice(t, list, review)
   const shown = review?.answer ?? answer
-  const names = shown.people.map((p) => p.name || 'Someone')
+  const names = shown.people.map((p) => p.name || t('someone'))
   const listPeople = names.length > 3
   const notice = useRefM<HTMLDivElement>(null)
   const details = useRefM<HTMLElement>(null)
@@ -1407,7 +1479,12 @@ function AccessRemovalModal({
   const [to, setTo] = useStateM<Taker>(null)
   const taker = keep ? null : to
   const preview = () => P.previewRemoval(change, taker?.id, taker?.invitation_revision)
-  const [dropped, setDropped] = useStateM<string | null>(null)
+  const [dropped, setDropped] = useStateM<{
+    taker: Taker
+    replaced: boolean
+    ineligible: boolean
+    single: boolean
+  } | null>(null)
   // when the window last asked again: the click right after (a double click,
   // a repeated Enter) must not apply to an answer nobody has read yet
   const askedAt = useRefM(0)
@@ -1420,9 +1497,7 @@ function AccessRemovalModal({
     }
   }, [])
   const count = shown.tasks
-  const tasks = `${count} task${count === 1 ? '' : 's'}`
-  // "the task" and "this task" read better than "the 1 task"
-  const theTasks = count === 1 ? 'the task' : `the ${tasks}`
+  const tasks = t('tasks', { count })
   // the team and the person as the page that pressed showed them (the
   // change's label, and a member's team), the store's team only as a
   // fallback
@@ -1431,15 +1506,32 @@ function AccessRemovalModal({
       ? ((change.kind !== 'teamMember' ? change.label : change.team) ??
         P.teamById(change.teamId)?.name)
       : undefined
-  const teamName = `the ${teamNoun(team)}`
+  const teamName = teamNoun(team)
   const person =
     'userId' in change
-      ? shown.people.find((p) => p.id === change.userId)?.name || change.label || 'Someone'
+      ? shown.people.find((p) => p.id === change.userId)?.name || change.label || t('someone')
       : ''
   const refs = new Map(shown.projects.map((p) => [p.id, p]))
   const places = shown.keep.targets.flatMap((id) => refs.get(id) ?? [])
   const placesShown = places.length > 3 ? places.slice(0, 2) : places
   const more = places.length - placesShown.length
+  const projectNames = placesShown.map((p) => P.projectLabel(p))
+  if (more) projectNames.push(t('otherProjects', { count: more }))
+  let placeIndex = 0
+  const projects = []
+  for (const { type, value } of list.formatToParts(projectNames)) {
+    const project = type === 'element' ? placesShown[placeIndex++] : undefined
+    projects.push(
+      project ? (
+        <b key={project.id} className="text-text-1">
+          {value}
+        </b>
+      ) : (
+        value
+      ),
+    )
+  }
+  const people = listPeople ? t('people', { count: names.length }) : list.format(names)
   const deleting = change.kind === 'deleteTeam'
   const wholeTeam = deleting || change.kind === 'teamGrant'
   // the distinct tasks listed, the rest the caller may read, and those in
@@ -1448,27 +1540,29 @@ function AccessRemovalModal({
   const unlisted = count - shown.hidden - listed
   const title =
     change.kind === 'userGrant'
-      ? `Remove ${person}?`
+      ? t('removePerson', { person })
       : change.kind === 'teamGrant'
-        ? `Remove ${teamName}?`
+        ? t('removeTeam', { team: teamName })
         : change.kind === 'teamMember'
-          ? `Remove ${person} from ${teamName}?`
-          : `Delete ${teamName}?`
+          ? t('removeMember', { person, team: teamName })
+          : t('deleteTeam', { team: teamName })
   const keepLabel =
     change.kind === 'teamMember'
-      ? 'Keep as Viewer and remove'
+      ? t('keepAndRemove')
       : deleting
-        ? `Keep as Viewer${shown.people.length === 1 ? '' : 's'} and delete`
-        : 'Change to Viewer'
+        ? shown.people.length === 1
+          ? t('keepAndDelete')
+          : t('keepAllAndDelete')
+        : t('changeToViewer')
   // Reassign waits for a new choice once the chosen person was dropped
   const choosing = keep ? keepOk : reassignOk && dropped === null
   const askAgain = (next: RemovalAnswer, refused?: 'leave' | 'settle') => {
     const seen = new Map(shown.people.map((p) => [p.id, p.invitation_revision]))
     const peopleChanged =
       wholeTeam && (next.people.length !== seen.size || next.people.some((p) => !seen.has(p.id)))
-    const changed = next.people
-      .filter((p) => seen.has(p.id) && seen.get(p.id) !== p.invitation_revision)
-      .map((p) => p.name || 'Someone')
+    const changed = next.people.filter(
+      (p) => seen.has(p.id) && seen.get(p.id) !== p.invitation_revision,
+    )
     const ineligible = taker !== null && !next.reassign.holder_eligible
     const replaced =
       taker !== null &&
@@ -1486,46 +1580,21 @@ function AccessRemovalModal({
     setKeep((chosen) =>
       chosen ? nextKeep || !next.reassign.allowed : !next.reassign.allowed && nextKeep,
     )
-    const invitations = changed.length
-      ? `The invitation recipient${changed.length === 1 ? '' : 's'} for ${new Intl.ListFormat('en-GB').format(changed)} changed. `
-      : ''
-    const holders = (peopleChanged ? 'The list of affected people changed. ' : '') + invitations
-    const name = taker?.name || 'Someone'
-    const warning = replaced ? `The invitation recipient for ${name} changed. ` : ''
-    const cancel =
-      next.leave_only || next.tasks === 0
-        ? 'Only Cancel is available. Start the removal again from Settings to continue.'
-        : 'Only Cancel is available.'
+    const nextReview = { answer: next, peopleChanged, changed, replaced, taker, otherChanges }
     if (next.tasks === 0) {
-      setReview({
-        answer: next,
-        message: `${holders}${warning}No tasks need reassignment. ${cancel}`,
-      })
+      setReview(nextReview)
       return true
     }
-    const pickAgain = 'Choose a person again or select Unassigned.'
     if (!next.reassign.allowed && (shown.reassign.allowed || !nextKeep)) {
-      const lost = shown.reassign.allowed ? 'Reassign' : 'Keep as Viewer'
-      const choice = nextKeep ? 'Choose Keep as Viewer or Cancel.' : cancel
-      setReview({
-        answer: next,
-        message: `${holders}${warning}${lost} is no longer available. ${choice}`,
-      })
-      if (to !== null || dropped !== null) setDropped(pickAgain)
+      setReview({ ...nextReview, lost: shown.reassign.allowed ? 'reassignLost' : 'keepLost' })
+      if (to !== null || dropped !== null)
+        setDropped({ taker: null, replaced: false, ineligible: false, single: false })
       setTo(null)
       return true
     }
-    const message = holders
-      ? `${holders}Check the people and tasks before saving.`
-      : replaced && !otherChanges
-        ? ''
-        : 'Access or tasks changed while this window was open. Check them and choose again.'
-    setReview({ answer: next, message })
+    setReview(nextReview)
     if (ineligible || replaced) {
-      const choice = ineligible
-        ? `${name} can no longer take ${next.tasks === 1 ? 'the task' : 'these tasks'}. Choose someone else or Unassigned.`
-        : pickAgain
-      setDropped(warning + choice)
+      setDropped({ taker, replaced, ineligible, single: next.tasks === 1 })
       setTo(null)
     }
     return true
@@ -1563,12 +1632,12 @@ function AccessRemovalModal({
       if (!open.current) return
       if (now === null) {
         setSaving(false)
-        window.showToast?.(REMOVAL_UNCHECKED, 'error')
+        window.showToast?.(REMOVAL_UNCHECKED(), 'error')
         return
       }
       if (now.state === 'unavailable' || (now.state === 'ok' && !now.pending)) {
         // someone else removed this access meanwhile: say so instead of a silent close
-        window.showToast?.(`${P.removalGoneText(change)} Nothing was changed.`, 'info')
+        window.showToast?.(`${P.removalGoneText(change)} ${modalText('nothingChanged')}`, 'info')
         onRemoved?.()
         onClose()
         return
@@ -1598,7 +1667,7 @@ function AccessRemovalModal({
         focusAfterClose={focusAfterClose}
         footer={(close) => (
           <Button type="button" variant="ghost" className="ml-auto" onClick={close}>
-            Cancel
+            {t('cancel')}
           </Button>
         )}
       >
@@ -1610,7 +1679,7 @@ function AccessRemovalModal({
             data-access-removal-notice
             className="wrap-anywhere text-sm text-danger"
           >
-            {review?.message}
+            {message}
           </div>
         </div>
       </ModalShell>
@@ -1635,27 +1704,29 @@ function AccessRemovalModal({
       canSubmit={!saving && choosing}
       submitLabel={
         saving
-          ? 'Saving…'
+          ? t('saving')
           : keep
             ? keepLabel
             : deleting
-              ? 'Reassign and delete'
-              : 'Reassign and remove'
+              ? t('reassignAndDelete')
+              : t('reassignAndRemove')
       }
       width={500}
     >
       <div data-access-removal className="flex flex-col gap-3">
         <p className="wrap-anywhere [font-size:var(--fs-base)] [color:var(--text-2)] [line-height:1.5]">
-          {listPeople ? `${names.length} people` : andList(names)}{' '}
-          {names.length === 1 ? 'is' : 'are'} assigned to or reviewing {tasks}
-          {placesShown.length > 0 && ' in '}
-          {placesShown.map((p, i) => (
-            <Fragment key={p.id}>
-              {i > 0 && (i === placesShown.length - 1 && !more ? ' and ' : ', ')}
-              <b className="text-text-1">{P.projectLabel(p)}</b>
-            </Fragment>
-          ))}
-          {more > 0 && ` and ${more} other projects`}.
+          <ModalText
+            message={
+              names.length === 1
+                ? placesShown.length
+                  ? 'assignedPersonIn'
+                  : 'assignedPerson'
+                : placesShown.length
+                  ? 'assignedPeopleIn'
+                  : 'assignedPeople'
+            }
+            parts={{ person: people, people, tasks, projects }}
+          />
         </p>
         {/* a live region from the start, so a screen reader reads each
             notice as the window asks again; no gap of its own while empty */}
@@ -1666,18 +1737,23 @@ function AccessRemovalModal({
           data-access-removal-notice
           className="-mt-3 wrap-anywhere"
         >
-          {review?.message && (
-            <p className="mt-3 text-sm [color:var(--danger)]">{review.message}</p>
-          )}
+          {message && <p className="mt-3 text-sm [color:var(--danger)]">{message}</p>}
           {reassignOk && dropped !== null && (
-            <p className={cn('text-sm text-danger', review?.message ? 'mt-1' : 'mt-3')}>
-              {dropped}
+            <p className={cn('text-sm text-danger', message ? 'mt-1' : 'mt-3')}>
+              {dropped.replaced && (
+                <>{t('recipientChanged', { name: dropped.taker?.name || t('someone') })} </>
+              )}
+              {dropped.ineligible
+                ? t(dropped.single ? 'cannotTakeTask' : 'cannotTakeTasks', {
+                    name: dropped.taker?.name || t('someone'),
+                  })
+                : t('chooseAgain')}
             </p>
           )}
         </div>
         <section
           ref={details}
-          aria-label="Affected people and tasks"
+          aria-label={t('affected')}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: the list must scroll by keyboard
           tabIndex={0}
           className="max-h-48 overflow-auto rounded-lg border border-border"
@@ -1685,12 +1761,13 @@ function AccessRemovalModal({
           {listPeople && (
             <ul className="wrap-anywhere px-3 py-2 text-sm text-text-1">
               {shown.people.map((p) => (
-                <li key={p.id}>{p.name || 'Someone'}</li>
+                <li key={p.id}>{p.name || t('someone')}</li>
               ))}
             </ul>
           )}
           {shown.items.map((i) => {
             const holder = shown.people.find((p) => p.id === i.holder_id)
+            const role = i.role === 'reviewer' ? t('reviewer') : t('assignee')
             return (
               <div
                 key={`${i.task_id}:${i.role}:${i.holder_id}`}
@@ -1702,15 +1779,16 @@ function AccessRemovalModal({
                 </span>
                 <span className="min-w-0 flex-1 truncate text-text-1">{i.title}</span>
                 <span className="shrink-0 text-xs text-text-2">
-                  {names.length > 1 ? `${(holder?.name || 'Someone').split(' ')[0]}, ` : ''}
-                  {i.role === 'reviewer' ? 'Reviewer' : 'Assignee'}
+                  {names.length > 1
+                    ? t('personRole', { name: (holder?.name || t('someone')).split(' ')[0], role })
+                    : role}
                 </span>
               </div>
             )
           })}
           {unlisted > 0 && (
             <div className="border-t border-border px-3 py-2 text-sm text-text-2 first:border-t-0">
-              and {unlisted} more task{unlisted === 1 ? '' : 's'}
+              {t('moreTasks', { count: unlisted })}
             </div>
           )}
           {shown.hidden > 0 && (
@@ -1718,7 +1796,7 @@ function AccessRemovalModal({
               data-access-removal-hidden
               className="border-t border-border px-3 py-2 text-sm text-text-2 first:border-t-0"
             >
-              {shown.hidden} task{shown.hidden === 1 ? '' : 's'} in projects you can't see
+              {t('hiddenTasks', { count: shown.hidden })}
             </div>
           )}
         </section>
@@ -1740,11 +1818,13 @@ function AccessRemovalModal({
                 className="mt-0.5"
               />
               <span className="flex flex-col gap-0.5">
-                <span className="text-base font-semibold text-text-1">Keep as Viewer</span>
+                <span className="text-base font-semibold text-text-1">{t('keepViewer')}</span>
                 <span className="text-sm text-text-2">
                   {keepOk
                     ? P.keepText(change, shown)
-                    : sentence(shown.keep.refusal ?? 'Keeping them as Viewers is not possible.')}
+                    : shown.keep.refusal == null
+                      ? t('cannotKeep')
+                      : sentence(shown.keep.refusal)}
                 </span>
               </span>
             </Label>
@@ -1769,12 +1849,20 @@ function AccessRemovalModal({
             )}
             <span className="flex flex-col gap-0.5">
               <span className="text-base font-semibold text-text-1">
-                Reassign {theTasks}, then {deleting ? 'delete the team' : 'remove'}
+                {deleting
+                  ? count === 1
+                    ? t('reassignTaskDelete')
+                    : t('reassignTasksDelete', { tasks })
+                  : count === 1
+                    ? t('reassignTaskRemove')
+                    : t('reassignTasksRemove', { tasks })}
               </span>
               <span className="text-sm text-text-2">
                 {reassignOk
-                  ? 'Reviewer roles move to the same person.'
-                  : sentence(shown.reassign.refusal ?? 'Reassigning these tasks is not possible.')}
+                  ? t('reviewersMove')
+                  : shown.reassign.refusal == null
+                    ? t('cannotReassign')
+                    : sentence(shown.reassign.refusal)}
               </span>
             </span>
           </Label>
@@ -1818,7 +1906,8 @@ function ReassignPicker({
   disabled: boolean
   onPick: (taker: Taker) => void
 }) {
-  const label = to?.name ?? 'Unassigned'
+  const t = useText('modals')
+  const label = to?.name ?? t('unassigned')
   // the chosen person, named while the button shows them after the list
   // closes, so their portrait loads
   useOrgPeople(change.orgId ?? P.homeOrg, [to?.id])
@@ -1838,7 +1927,7 @@ function ReassignPicker({
       button={(toggle) => (
         <FieldTrigger
           data-reassign-to={to?.id ?? ''}
-          aria-label={`New assignee: ${label}`}
+          aria-label={t('newAssignee', { name: label })}
           disabled={disabled}
           onClick={toggle}
           className="max-w-full has-[[data-slot=avatar]]:h-auto has-[[data-slot=avatar]]:min-h-[46px] has-[[data-slot=avatar]]:py-2"
@@ -1877,6 +1966,7 @@ function ReassignChoiceList({
   to: Taker
   onPick: (taker: Taker) => void
 }) {
+  const t = useText('modals')
   const [text, setText] = useStateM('')
   const { tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
   const list = usePagedList({
@@ -1895,27 +1985,27 @@ function ReassignChoiceList({
   const held = end === 'held' ? list.answers[0] : (list.failure ?? undefined)
   const heldLine =
     held === undefined
-      ? "People can't be listed yet."
+      ? t('peopleHeld')
       : held.state === 'not_ready'
-        ? "People can't be listed yet."
+        ? t('peopleHeld')
         : held.state === 'refused' || held.state === 'too_large'
           ? sentence(held.message)
           : held.state === 'unavailable'
-            ? 'This removal can no longer be checked.'
+            ? t('removalGone')
             : null
   return (
     <div data-reassign-people="" className="flex flex-col gap-1">
       <FilterSearch
         limited
-        aria-label="Search people"
+        aria-label={t('searchPeople')}
         data-reassign-search=""
-        placeholder="Search people"
+        placeholder={t('searchPeople')}
         value={text}
         onValue={setText}
       />
       <PickerList className="max-h-[280px] overflow-y-auto">
         <MenuItem active={to === null} onClick={() => onPick(null)} data-reassign-choice="">
-          Unassigned
+          {t('unassigned')}
         </MenuItem>
         {list.rows.map((person) => (
           <MenuItem
@@ -1930,14 +2020,16 @@ function ReassignChoiceList({
           >
             <Avatar id={person.id} size={20} />
             <span className="min-w-0 truncate">{person.name}</span>
-            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">Agent</span>}
+            {person.kind === 'agent' && (
+              <span className="ml-auto text-xs text-text-2">{t('agent')}</span>
+            )}
           </MenuItem>
         ))}
         {tooLong ? (
           <p className="px-2 py-1 text-sm text-text-2">{limitSentence(LIMITS.search)}</p>
         ) : end === 'loading' ? (
           <p role="status" className="px-2 py-1 text-sm text-text-2">
-            Loading people…
+            {t('loadingPeople')}
           </p>
         ) : end === 'held' || (end === 'failed' && list.failure !== null) ? (
           <p role="status" data-reassign-held="" className="px-2 py-1 text-sm text-text-2">
@@ -1945,7 +2037,7 @@ function ReassignChoiceList({
           </p>
         ) : end === 'failed' ? (
           <div role="alert" className="flex items-center gap-2 px-2 py-1 text-sm text-danger">
-            Couldn't load people.
+            {t('peopleFailed')}
             <Button
               type="button"
               variant="ghost"
@@ -1954,22 +2046,20 @@ function ReassignChoiceList({
               // starts again
               onClick={() => list.retry()}
             >
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         ) : end === 'full' ? (
-          <p className="px-2 py-1 text-sm text-text-2">Search to narrow the list.</p>
+          <p className="px-2 py-1 text-sm text-text-2">{t('narrowList')}</p>
         ) : end === 'more' ? (
           <>
-            {list.stopped && (
-              <p className="px-2 py-1 text-sm text-text-2">Showing the people found so far.</p>
-            )}
+            {list.stopped && <p className="px-2 py-1 text-sm text-text-2">{t('peopleStopped')}</p>}
             <MenuItem data-reassign-more="" disabled={list.phase === 'more'} onClick={list.more}>
-              {list.phase === 'more' ? 'Loading…' : 'Load more'}
+              {list.phase === 'more' ? t('loading') : t('loadMore')}
             </MenuItem>
           </>
         ) : end === 'none' ? (
-          <p className="px-2 py-1 text-sm text-text-2">No one matches.</p>
+          <p className="px-2 py-1 text-sm text-text-2">{t('peopleNone')}</p>
         ) : null}
       </PickerList>
     </div>
@@ -1991,7 +2081,7 @@ function FateCard({
   name,
   checked,
   onSelect,
-  title,
+  fate,
   danger = false,
   autoFocus = false,
   extra,
@@ -2000,16 +2090,17 @@ function FateCard({
   name: string
   checked: boolean
   onSelect: () => void
-  title: string
+  fate: Fate
   danger?: boolean
   /** the selected card when the window opens takes the first focus */
   autoFocus?: boolean
   extra?: ReactNodeM
   children: ReactNodeM
 }) {
+  const t = useText('modals')
   return (
     <div
-      data-fate-card={title.toLowerCase()}
+      data-fate-card={fate}
       className={cn(
         'flex flex-col rounded-lg border p-3',
         !checked
@@ -2023,7 +2114,7 @@ function FateCard({
         <Input
           type="radio"
           name={name}
-          value={title.toLowerCase()}
+          value={fate}
           checked={checked}
           onChange={onSelect}
           data-autofocus={autoFocus ? '' : undefined}
@@ -2036,7 +2127,7 @@ function FateCard({
               danger && checked ? 'text-danger' : 'text-text-1',
             )}
           >
-            {title}
+            {t(fate)}
           </span>
           <span className="text-sm text-text-2">{children}</span>
         </span>
@@ -2059,6 +2150,7 @@ function SubtaskChoice({
   onChange: (checked: boolean) => void
   danger?: boolean
 }) {
+  const t = useText('modals')
   return (
     <div className="mt-3">
       <Label className="flex w-fit cursor-pointer items-center gap-2 font-normal text-text-1">
@@ -2075,8 +2167,10 @@ function SubtaskChoice({
       </Label>
       {!checked && (
         <p className="mt-1 pl-6 text-sm leading-normal text-text-2">
-          They stay in its sub-project as{' '}
-          <span className="whitespace-nowrap">top-level tasks.</span>
+          <ModalText
+            message="stayTopLevel"
+            parts={{ tasks: <span className="whitespace-nowrap">{t('topLevelTasks')}</span> }}
+          />
         </p>
       )}
     </div>
@@ -2151,15 +2245,17 @@ function FateReason({
   value: string
   onChange: (value: string) => void
 }) {
+  const locale = useCurrentLocale()
+  const t = useText('modals')
   const hint = useIdM()
   const limit = reasonLimit(archiving)
   const tooLong = reasonTooLong(archiving, value)
   return (
-    <MField data-fate-reason-field label={archiving ? 'Reason (required)' : 'Reason (optional)'}>
+    <MField data-fate-reason-field label={archiving ? t('reasonRequired') : t('reasonOptional')}>
       <LimitedTextarea
         limit={limit}
         data-fate-reason
-        aria-label={archiving ? 'Reason for archiving' : 'Reason for deleting'}
+        aria-label={archiving ? t('archiveReason') : t('deleteReason')}
         aria-required={archiving}
         aria-describedby={hint}
         rows={archiving ? 3 : 2}
@@ -2177,14 +2273,13 @@ function FateReason({
       >
         {tooLong
           ? limitSentence(limit)
-          : `${archiving ? "Saved to the task's comments." : 'Shown in Deleted items.'} At most ${grouped(limit.max)} characters.`}
+          : t(archiving ? 'archiveReasonHint' : 'deleteReasonHint', {
+              limit: limit.max.toLocaleString(locale),
+            })}
       </p>
     </MField>
   )
 }
-
-const plural = (n: number, noun: string) =>
-  `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`
 
 /* The subtasks an archive or a delete of a task takes along, in order,
    from its family (P.familyOf), or none while it is unknown. A subtask is
@@ -2240,6 +2335,7 @@ function ArchiveOrDeleteTaskModal({
   onDelete: (subtasks: string[], reason: string) => Promise<boolean>
   focusAfterClose?: () => HTMLElement | null
 }) {
+  const t = useText('modals')
   const it = task
   const family = it ? P.familyOf(it) : null
   // the family as it is at a click, which a delivery since the last render
@@ -2315,12 +2411,12 @@ function ArchiveOrDeleteTaskModal({
   }
   // the list shows what the selected card does to the subtasks
   const heading = withSubtasks
-    ? `Also ${archiving ? 'archives' : 'deletes'} ${plural(n, 'subtask')}:`
-    : `Keeps ${plural(n, 'subtask')}:`
+    ? t(archiving ? 'archiveSubtasks' : 'deleteSubtasks', { count: n })
+    : t('keepSubtasks', { count: n })
   return (
     <ModalShell
       icon="inbox"
-      title="Archive or delete task"
+      title={t('taskFate')}
       badge={it.key}
       onClose={onClose}
       busy={saving}
@@ -2333,46 +2429,42 @@ function ArchiveOrDeleteTaskModal({
       submitLabel={
         archiving
           ? saving
-            ? 'Archiving…'
-            : 'Archive'
+            ? t('archiving')
+            : t('archive')
           : saving
-            ? 'Deleting…'
+            ? t('deleting')
             : withSubtasks
-              ? `Delete ${n + 1} tasks`
-              : `Delete ${it.key}`
+              ? t('deleteTasks', { count: n + 1 })
+              : t('deleteTask', { key: it.key })
       }
       width={540}
     >
       <div data-task-fate>
         <FateLead data-fate-lead>
-          <b className="text-text-1">{it.key}</b>
-          {n ? (
-            <>
-              {' '}
-              has {plural(n, 'subtask')}
-              {n === 1
-                ? unfinishedRows
-                  ? ', which is unfinished.'
-                  : ', which is done.'
-                : unfinishedRows
-                  ? `, ${unfinishedRows} of them unfinished.`
-                  : ', all of them done.'}
-            </>
-          ) : (
-            <>
-              {' '}
-              is <b className="text-text-1">{status ? status.name : it.status}</b>.
-            </>
-          )}
+          <ModalText
+            message={
+              n === 0
+                ? 'taskStatus'
+                : n === 1
+                  ? unfinishedRows
+                    ? 'unfinishedSubtask'
+                    : 'finishedSubtask'
+                  : unfinishedRows
+                    ? 'unfinishedSubtasks'
+                    : 'finishedSubtasks'
+            }
+            parts={{
+              task: <b className="text-text-1">{it.key}</b>,
+              status: <b className="text-text-1">{status ? status.name : it.status}</b>,
+              subtasks: t('subtasks', { count: n }),
+              unfinished: unfinishedRows,
+            }}
+          />
         </FateLead>
-        {changed && (
-          <p className="mb-3 text-sm text-danger">
-            The subtasks changed while this window was open. Check them and choose again.
-          </p>
-        )}
+        {changed && <p className="mb-3 text-sm text-danger">{t('subtasksChanged')}</p>}
         {!family && (
           <p data-fate-family-unknown className="mb-3 text-sm text-text-2">
-            {familyWait(it)}.
+            {t('waitNotice', { reason: familyWait(it) })}
           </p>
         )}
         {hasSubtasks && (
@@ -2401,12 +2493,12 @@ function ArchiveOrDeleteTaskModal({
         )}
         <div
           role="radiogroup"
-          aria-label="Archive or delete"
+          aria-label={t('archiveOrDelete')}
           className={cn('mt-5 flex flex-col gap-3', showReason && 'mb-6')}
         >
           <FateCard
             name="task-fate"
-            title="Archive"
+            fate="archive"
             checked={archiving}
             autoFocus
             onSelect={() => setFate('archive')}
@@ -2414,19 +2506,21 @@ function ArchiveOrDeleteTaskModal({
               archiving &&
               hasSubtasks && (
                 <SubtaskChoice
-                  label={n === 1 ? 'Also archive the subtask' : `Also archive the ${n} subtasks`}
+                  label={n === 1 ? t('alsoArchiveSubtask') : t('alsoArchiveSubtasks', { count: n })}
                   checked={archiveAll}
                   onChange={setArchiveAll}
                 />
               )
             }
           >
-            Takes it off the board. Anyone who can edit the project can restore it from{' '}
-            <span className="whitespace-nowrap">Archived tasks.</span>
+            <ModalText
+              message="archiveTaskHint"
+              parts={{ archived: <span className="whitespace-nowrap">{t('archivedTasks')}</span> }}
+            />
           </FateCard>
           <FateCard
             name="task-fate"
-            title="Delete"
+            fate="delete"
             danger
             checked={!archiving}
             onSelect={() => setFate('delete')}
@@ -2435,15 +2529,14 @@ function ArchiveOrDeleteTaskModal({
               hasSubtasks && (
                 <SubtaskChoice
                   danger
-                  label={n === 1 ? 'Also delete the subtask' : `Also delete the ${n} subtasks`}
+                  label={n === 1 ? t('alsoDeleteSubtask') : t('alsoDeleteSubtasks', { count: n })}
                   checked={deleteAll}
                   onChange={setDeleteAll}
                 />
               )
             }
           >
-            Moves it to Deleted items with its comments, attachments and links. You can restore it
-            from there.
+            {t('deleteTaskHint')}
           </FateCard>
         </div>
         {showReason && <FateReason archiving={archiving} value={reason} onChange={setReason} />}
@@ -2488,6 +2581,7 @@ function ArchiveOrDeleteProjectModal({
   onDelete: (reason: string) => Promise<boolean>
   focusAfterClose?: () => HTMLElement | null
 }) {
+  const t = useText('modals')
   // undefined while counting, null when the count failed
   const [summary, setSummary] = useStateM<ProjectRemovalSummary | null | undefined>(undefined)
   const [attempt, setAttempt] = useStateM(0)
@@ -2507,23 +2601,22 @@ function ArchiveOrDeleteProjectModal({
     // a new attempt, from Try again, asks once more
   }, [project.id, project.orgId, attempt])
   const archiving = fate === 'archive'
-  const noun = project.type === 'meta' ? 'project' : 'sub-project'
+  const main = project.type === 'meta'
   const subs = summary?.sub_projects ?? []
-  const tasks = summary
-    ? summary.more
-      ? `more than ${plural(summary.tasks, 'task')}`
-      : plural(summary.tasks, 'task')
-    : ''
+  const tasks = summary ? t(summary.more ? 'moreThanTasks' : 'tasks', { count: summary.tasks }) : ''
   const anyTasks = !!summary && (summary.tasks > 0 || summary.more)
-  const deleteText = !summary
-    ? `Moves the ${noun} and everything in it to Deleted items. You can restore it from there.`
-    : subs.length
-      ? anyTasks
-        ? `Moves the ${noun}, its sub-projects and ${summary.more ? 'their tasks' : `all ${tasks}`} to Deleted items. You can restore them from there.`
-        : `Moves the ${noun} and its sub-projects to Deleted items. You can restore them from there.`
-      : anyTasks
-        ? `Moves the ${noun} and ${summary.tasks === 1 && !summary.more ? 'its task' : summary.more ? 'its tasks' : `all ${tasks}`} to Deleted items. You can restore them from there.`
-        : `Moves the ${noun} to Deleted items. You can restore it from there.`
+  const deletionHint = () => {
+    if (!summary) return t(main ? 'deleteProjectAll' : 'deleteSubProjectAll')
+    if (subs.length) {
+      if (!anyTasks) return t('deleteProjectTreeEmpty')
+      return summary.more ? t('deleteProjectTree') : t('deleteProjectTreeCount', { tasks })
+    }
+    if (!anyTasks) return t(main ? 'deleteProjectEmpty' : 'deleteSubProjectEmpty')
+    if (summary.more) return t(main ? 'deleteProjectTasks' : 'deleteSubProjectTasks')
+    if (summary.tasks === 1) return t(main ? 'deleteProjectTask' : 'deleteSubProjectTask')
+    return t(main ? 'deleteProjectTasksCount' : 'deleteSubProjectTasksCount', { tasks })
+  }
+  const deleteText = deletionHint()
   const listed = archiving ? subs.filter((s) => !s.archived) : subs
   // the project went while nothing of this window's own was on its way
   const left = gone && !saving
@@ -2551,7 +2644,11 @@ function ArchiveOrDeleteProjectModal({
   return (
     <ModalShell
       icon={deleteOnly ? 'warning' : 'archive'}
-      title={deleteOnly ? `Delete “${P.projectLabel(project)}”?` : `Archive or delete ${noun}`}
+      title={
+        deleteOnly
+          ? t('deleteNamedProject', { name: P.projectLabel(project) })
+          : t(main ? 'projectFate' : 'subProjectFate')
+      }
       onClose={onClose}
       busy={saving}
       unsent={[!saving && !!reason.trim() && !(left && copied === reason) && 'reason']}
@@ -2565,7 +2662,7 @@ function ArchiveOrDeleteProjectModal({
               <>
                 <div className="flex-1" />
                 <Button type="button" onClick={close} className="font-semibold">
-                  Close
+                  {t('close')}
                 </Button>
               </>
             )
@@ -2573,12 +2670,12 @@ function ArchiveOrDeleteProjectModal({
       }
       submitLabel={
         archiving
-          ? 'Archive'
+          ? t('archive')
           : saving
-            ? 'Deleting…'
+            ? t('deleting')
             : anyTasks
-              ? `Delete ${noun} and ${tasks}`
-              : `Delete ${noun}`
+              ? t(main ? 'deleteProjectWithTasks' : 'deleteSubProjectWithTasks', { tasks })
+              : t(main ? 'deleteProject' : 'deleteSubProject')
       }
       width={540}
     >
@@ -2590,52 +2687,64 @@ function ArchiveOrDeleteProjectModal({
               data-fate-gone
               aria-describedby={reason.trim() ? reasonId : undefined}
             >
-              <b className="text-text-1">{P.projectLabel(project)}</b> is no longer here. It was
-              archived or deleted, or you can no longer open it.
-              {reason.trim()
-                ? ' The reason you typed for it was not used. Copy it to keep it.'
-                : ''}
+              <ModalText
+                message="projectGone"
+                parts={{ name: <b className="text-text-1">{P.projectLabel(project)}</b> }}
+              />
+              {reason.trim() && <> {t('unusedReason')}</>}
             </FateLead>
             {reason.trim() && <UnusedReason id={reasonId} reason={reason} onCopied={setCopied} />}
           </div>
         ) : summary === undefined ? (
-          <FateLead role="status">Counting tasks…</FateLead>
+          <FateLead role="status">{t('countingTasks')}</FateLead>
         ) : summary === null ? (
           <div role="alert" className="mb-3 flex items-center gap-3">
-            <p className="text-base leading-normal text-text-2">Couldn't count the tasks.</p>
+            <p className="text-base leading-normal text-text-2">{t('countFailed')}</p>
             <Button type="button" size="sm" onClick={() => setAttempt((a) => a + 1)}>
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         ) : (
           <FateLead data-fate-lead>
-            <b className="text-text-1">{P.projectLabel(project)}</b> has{' '}
-            {subs.length ? `${plural(subs.length, 'sub-project')} and ` : ''}
-            {anyTasks ? tasks : 'no tasks'}
-            {summary.archived_tasks
-              ? `, including ${plural(summary.archived_tasks, 'archived task')}`
-              : ''}
-            .
+            <ModalText
+              message={
+                subs.length
+                  ? summary.archived_tasks
+                    ? 'projectTreeSummaryArchived'
+                    : 'projectTreeSummary'
+                  : summary.archived_tasks
+                    ? 'projectSummaryArchived'
+                    : 'projectSummary'
+              }
+              parts={{
+                name: <b className="text-text-1">{P.projectLabel(project)}</b>,
+                subProjects: t('subProjects', { count: subs.length }),
+                tasks: anyTasks ? tasks : t('noTasks'),
+                archived: t('archivedCount', { count: summary.archived_tasks }),
+              }}
+            />
           </FateLead>
         )}
         {!left && listed.length > 0 && (
           <FateList
             data-fate-subprojects
-            heading={`Also ${archiving ? 'archives' : 'deletes'} ${plural(listed.length, 'sub-project')}:`}
+            heading={t(archiving ? 'archiveSubProjects' : 'deleteSubProjects', {
+              count: listed.length,
+            })}
             going={false}
           >
             {listed.map((s) => (
               <div key={s.id} data-fate-subproject={s.id} className={fateRow}>
                 <Icon name="layers" size={14} className="self-center text-text-3" />
                 <span className="min-w-0 flex-1 truncate text-text-1">{s.name}</span>
-                {s.archived && <span className="shrink-0 text-text-3">Archived</span>}
+                {s.archived && <span className="shrink-0 text-text-3">{t('archived')}</span>}
                 <span className="shrink-0 text-text-2">
                   {/* a count that stopped before this sub-project read none of it */}
                   {s.more
                     ? s.tasks === 0
-                      ? 'Not counted'
-                      : `more than ${plural(s.tasks, 'task')}`
-                    : plural(s.tasks, 'task')}
+                      ? t('notCounted')
+                      : t('moreThanTasks', { count: s.tasks })
+                    : t('tasks', { count: s.tasks })}
                 </span>
               </div>
             ))}
@@ -2646,22 +2755,26 @@ function ArchiveOrDeleteProjectModal({
         ) : (
           <div
             role="radiogroup"
-            aria-label="Archive or delete"
+            aria-label={t('archiveOrDelete')}
             className={cn('mt-5 flex flex-col gap-3', !archiving && 'mb-6')}
           >
             <FateCard
               name="project-fate"
-              title="Archive"
+              fate="archive"
               checked={archiving}
               autoFocus
               onSelect={() => setFate('archive')}
             >
-              Hides it and its tasks from every view. You can restore it from{' '}
-              <span className="whitespace-nowrap">Archived projects.</span>
+              <ModalText
+                message="archiveProjectHint"
+                parts={{
+                  archived: <span className="whitespace-nowrap">{t('archivedProjects')}</span>,
+                }}
+              />
             </FateCard>
             <FateCard
               name="project-fate"
-              title="Delete"
+              fate="delete"
               danger
               checked={!archiving}
               onSelect={() => setFate('delete')}
@@ -2690,16 +2803,17 @@ function UnusedReason({
   reason: string
   onCopied: (reason: string) => void
 }) {
+  const t = useText('modals')
   const box = useRefM<HTMLParagraphElement>(null)
   const copy = () => {
     void copyText(reason).then((ok) => {
       if (ok) {
         onCopied(reason)
-        window.showToast?.('Copied the reason')
+        window.showToast?.(modalText('copiedReason'))
         return
       }
       if (box.current) window.getSelection()?.selectAllChildren(box.current)
-      window.showToast?.("Couldn't copy. Copy the selected text instead.", 'error')
+      window.showToast?.(modalText('copyFailed'), 'error')
     })
   }
   return (
@@ -2714,7 +2828,7 @@ function UnusedReason({
       </p>
       <Button type="button" variant="ghost" onClick={copy}>
         <Icon name="copy" size={16} />
-        Copy reason
+        {t('copyReason')}
       </Button>
     </div>
   )
@@ -2852,6 +2966,7 @@ function MilestoneLine({
   children: ReactNodeM
   retry?: () => void
 }) {
+  const t = useText('modals')
   return (
     <div
       data-milestone-open={state}
@@ -2864,7 +2979,7 @@ function MilestoneLine({
       <span className="min-w-0">{children}</span>
       {retry && (
         <Button type="button" variant="ghost" size="sm" onClick={retry}>
-          Retry
+          {t('retry')}
         </Button>
       )}
     </div>
@@ -2887,6 +3002,8 @@ function MilestoneModal({
       was deleted here */
   focusAfterClose?: () => HTMLElement | null
 }) {
+  const locale = useCurrentLocale()
+  const t = useText('modals')
   const opened = useMilestoneGet(MILESTONE_OPEN, init.id)
   const read = opened.read
   const answer = shownAnswer(read)
@@ -3053,8 +3170,8 @@ function MilestoneModal({
         // a milestone that lands in a collapsed Past says where it went
         window.showToast?.(
           toPast && !pastOpenRef.current
-            ? `Milestone “${added}” added to Past`
-            : `Milestone “${added}” added`,
+            ? modalText('milestoneAddedPast', { name: added })
+            : modalText('milestoneAdded', { name: added }),
         )
         // a name or date changed while the add was in flight is the next one
         const draft = draftRef.current
@@ -3160,11 +3277,7 @@ function MilestoneModal({
         storedOf={storedOf(m.id)}
         waiting={keptWaiting ? (keptRead?.state === 'failed' ? 'failed' : 'loading') : undefined}
         locked={!right}
-        lockedNote={
-          (rightUnknown && !keptRight) || keptRefused
-            ? 'This window can no longer confirm your access. Close the window and open this milestone again to change it.'
-            : undefined
-        }
+        lockedNote={(rightUnknown && !keptRight) || keptRefused ? t('milestoneAccess') : undefined}
         onClose={() => setEditId(null)}
         onDelete={own ? () => setDeletedHere(true) : undefined}
         onPastMove={makePast}
@@ -3253,7 +3366,7 @@ function MilestoneModal({
   return (
     <ModalShell
       icon="diamond"
-      title="Milestones"
+      title={t('milestones')}
       savesAsYouGo
       // a new milestone's name, typed and not added yet
       unsent={[!!name.trim() && 'milestone name']}
@@ -3266,7 +3379,7 @@ function MilestoneModal({
         <>
           <div className="flex-1" />
           <Button type="button" onClick={close} className="font-semibold">
-            Done
+            {t('done')}
           </Button>
         </>
       )}
@@ -3281,18 +3394,15 @@ function MilestoneModal({
             <MilestoneLine state="refused">{read.sentence}</MilestoneLine>
           ) : openState === 'failed' ? (
             <MilestoneLine state="failed" retry={opened.retry}>
-              Couldn't open this milestone.
+              {t('milestoneOpenFailed')}
             </MilestoneLine>
           ) : openState === 'unavailable' ? (
-            <MilestoneLine state="unavailable">
-              This milestone can't be opened. It may have been deleted, or you may not have access
-              to it.
-            </MilestoneLine>
+            <MilestoneLine state="unavailable">{t('milestoneUnavailable')}</MilestoneLine>
           ) : (
-            <MilestoneLine state="loading">Loading this milestone…</MilestoneLine>
+            <MilestoneLine state="loading">{t('milestoneLoading')}</MilestoneLine>
           )
         ) : !init.id && !project ? (
-          <div className="text-base text-text-2">Open a project to add a milestone.</div>
+          <div className="text-base text-text-2">{t('openProjectForMilestone')}</div>
         ) : (
           <div className="flex flex-col gap-6">
             {(read?.state === 'failed' ||
@@ -3304,7 +3414,7 @@ function MilestoneModal({
               <div className="flex flex-col gap-2">
                 {read?.state === 'failed' && (
                   <MilestoneLine state="failed" retry={opened.retry}>
-                    Couldn't load the latest version of this milestone.
+                    {t('milestoneLoadFailed')}
                   </MilestoneLine>
                 )}
                 {read?.state === 'refused' && (
@@ -3313,7 +3423,7 @@ function MilestoneModal({
                 {/* the read of the milestone an editor no section shows */}
                 {keptRead?.state === 'failed' && (
                   <MilestoneLine state="failed" kept retry={kept.retry}>
-                    Couldn't load the latest version of this milestone.
+                    {t('milestoneLoadFailed')}
                   </MilestoneLine>
                 )}
                 {keptRead?.state === 'refused' && (
@@ -3322,9 +3432,7 @@ function MilestoneModal({
                   </MilestoneLine>
                 )}
                 {(gone || keptGone) && (
-                  <MilestoneLine state="gone">
-                    This milestone is no longer here. It was deleted, or you can no longer open it.
-                  </MilestoneLine>
+                  <MilestoneLine state="gone">{t('milestoneGone')}</MilestoneLine>
                 )}
               </div>
             )}
@@ -3332,8 +3440,8 @@ function MilestoneModal({
               <div className="flex flex-wrap items-center gap-3">
                 <LimitedInput
                   limit={LIMITS.milestoneName}
-                  aria-label="New milestone"
-                  placeholder="New milestone"
+                  aria-label={t('newMilestone')}
+                  placeholder={t('newMilestone')}
                   data-milestone-new
                   data-autofocus={init.id ? undefined : ''}
                   value={name}
@@ -3351,7 +3459,7 @@ function MilestoneModal({
                     onChange={(w) => {
                       if (w != null) setDate(weekToISO(w))
                     }}
-                    title="Milestone date"
+                    title={t('milestoneDate')}
                     className="h-control w-[150px] rounded-md font-sans text-base"
                   />
                   <Button
@@ -3361,7 +3469,7 @@ function MilestoneModal({
                     onClick={add}
                     className="font-semibold"
                   >
-                    Add
+                    {t('add')}
                   </Button>
                 </span>
               </div>
@@ -3381,10 +3489,10 @@ function MilestoneModal({
                 pastKnown={upcoming.view.past === false && !pastMade}
                 header={
                   <div className="mb-2 flex items-center gap-2 text-md font-semibold text-text-1">
-                    Upcoming
+                    {t('upcoming')}
                     {upcoming.view.count !== null && (
                       <span data-milestone-count className="font-normal text-text-3">
-                        {upcoming.view.count}
+                        {upcoming.view.count.toLocaleString(locale, { useGrouping: false })}
                       </span>
                     )}
                   </div>
@@ -3415,10 +3523,10 @@ function MilestoneModal({
                       size={14}
                       color="var(--text-2)"
                     />
-                    Past
+                    {t('past')}
                     {pastOpen && past.view.count !== null && (
                       <span data-milestone-count className="font-normal text-text-3">
-                        {past.view.count}
+                        {past.view.count.toLocaleString(locale, { useGrouping: false })}
                       </span>
                     )}
                   </Button>
@@ -3450,6 +3558,7 @@ function MilestoneRowView({
   opened?: boolean
   onEdit?: () => void
 }) {
+  const t = useText('modals')
   const mobile = useMobile()
   const past = m.week < P.TODAY_WEEK
   const edit = onEdit && (
@@ -3457,8 +3566,8 @@ function MilestoneRowView({
       type="button"
       variant="ghost"
       size="icon-xs"
-      title={`Edit “${m.name}”`}
-      aria-label={`Edit ${m.name}`}
+      title={t('editMilestoneHint', { name: m.name })}
+      aria-label={t('editMilestone', { name: m.name })}
       onClick={onEdit}
       className="text-text-2 hover:text-text-1"
     >
@@ -3488,7 +3597,7 @@ function MilestoneRowView({
         <span
           className={cn(
             'shrink-0 text-xs whitespace-nowrap',
-            !mobile && 'w-[84px] text-right',
+            !mobile && 'min-w-[84px] text-right',
             next ? 'font-medium text-text-1' : 'text-text-2',
           )}
         >
@@ -3498,7 +3607,7 @@ function MilestoneRowView({
           dateTime={weekToISO(m.week)}
           className={cn(
             'shrink-0 font-mono text-xs whitespace-nowrap',
-            !mobile && 'w-[96px] text-right',
+            !mobile && 'min-w-[96px] text-right',
             past ? 'text-text-3' : 'text-text-2',
           )}
         >
@@ -3536,7 +3645,7 @@ function MilestoneEditor({
   storedOf,
   waiting,
   locked = false,
-  lockedNote = 'You can no longer change this milestone.',
+  lockedNote,
   onClose,
   onDelete,
   onPastMove,
@@ -3554,6 +3663,7 @@ function MilestoneEditor({
       runs with whether the server saved it */
   onPastMove?: () => (saved: boolean) => void
 }) {
+  const t = useText('modals')
   // the name and day stored when the editor opened, which the save sends as
   // what the person saw. After a save refused over someone else's change,
   // the draft stays and their version becomes it once it shows (rebase), so
@@ -3641,7 +3751,7 @@ function MilestoneEditor({
       moved?.(saved)
       setSaving(false)
       if (!saved) return false
-      window.showToast?.('Milestone updated')
+      window.showToast?.(modalText('milestoneUpdated'))
       if (mounted.current) closeRef.current()
       return true
     })
@@ -3663,7 +3773,7 @@ function MilestoneEditor({
       if (locked || waiting || P.refusePausedEdit()) return
       onDelete?.()
       void P.removeMilestone(m.id, seen).then((saved) => {
-        if (saved) window.showToast?.('Milestone removed')
+        if (saved) window.showToast?.(modalText('milestoneRemoved'))
       })
       onClose()
     })
@@ -3683,7 +3793,7 @@ function MilestoneEditor({
         <LimitedInput
           ref={nameRef}
           limit={LIMITS.milestoneName}
-          aria-label="Name"
+          aria-label={t('name')}
           data-autofocus
           value={name}
           readOnly={saving || locked}
@@ -3700,22 +3810,24 @@ function MilestoneEditor({
           onChange={(w) => {
             if (w != null) setDate(weekToISO(w))
           }}
-          title="Milestone date"
+          title={t('milestoneDate')}
           className="h-control w-[150px] rounded-md font-sans text-base"
         />
       </div>
       {locked && (
         <p data-milestone-locked-note className="mt-2 mb-0 pl-6 text-sm text-text-2">
-          {lockedNote}
+          {lockedNote ?? t('milestoneLocked')}
         </p>
       )}
       {!locked && waiting === 'loading' && (
         <p data-milestone-editor-wait className="mt-2 mb-0 pl-6 text-sm text-text-3">
-          Loading this milestone…
+          {t('milestoneLoading')}
         </p>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2 pl-6">
-        <span className="text-xs text-text-3">Week {P.weekNumberOf(week).num}</span>
+        <span className="text-xs text-text-3">
+          {t('week', { number: P.weekNumberOf(week).num })}
+        </span>
         <div className="flex-1" />
         <Button
           type="button"
@@ -3727,10 +3839,10 @@ function MilestoneEditor({
           onClick={remove}
         >
           <Icon name="trash" size={16} />
-          {armDel ? 'Confirm delete' : 'Delete'}
+          {armDel ? t('confirmDelete') : t('delete')}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-          Cancel
+          {t('cancel')}
         </Button>
         <Button
           type="button"
@@ -3740,7 +3852,7 @@ function MilestoneEditor({
           onClick={save}
           className="font-semibold"
         >
-          Save
+          {t('save')}
         </Button>
       </div>
     </div>
@@ -3756,6 +3868,7 @@ function CreateOrgModal({
       leaves once the organization exists */
   focusAfterClose?: () => HTMLElement | null
 }) {
+  const t = useText('modals')
   const [name, setName] = useStateM('')
   const [busy, setBusy] = useStateM(false)
   const [acceptGuest, setAcceptGuest] = useStateM(false)
@@ -3774,7 +3887,7 @@ function CreateOrgModal({
     setBusy(true)
     try {
       if (await P.createOrg(name.trim(), confirmGuest && acceptGuest)) {
-        window.showToast?.(`“${name.trim()}” is yours. You're its first admin.`)
+        window.showToast?.(modalText('organizationCreated', { name: name.trim() }))
         onClose()
       }
     } finally {
@@ -3785,7 +3898,7 @@ function CreateOrgModal({
   return (
     <ModalShell
       icon="people"
-      title="Create your organization"
+      title={t('createOrganization')}
       onClose={onClose}
       focusAfterClose={focusAfterClose}
       // the button that opened it leaves once the organization exists, so a
@@ -3794,13 +3907,13 @@ function CreateOrgModal({
       unsent={[!!name.trim() && 'organization name']}
       onSubmit={submit}
       canSubmit={canSave}
-      submitLabel={busy ? 'Creating…' : 'Create'}
+      submitLabel={busy ? t('creating') : t('create')}
       width={440}
     >
-      <MField label="Organization name">
+      <MField label={t('organizationName')}>
         <LimitedInput
           limit={LIMITS.orgName}
-          aria-label="Organization name"
+          aria-label={t('organizationName')}
           ref={ref}
           data-create-org
           value={name}
@@ -3814,7 +3927,7 @@ function CreateOrgModal({
       {confirmGuest && (
         <div className="mb-6">
           <p id="guest-warning" className="mb-3 text-base leading-normal text-text-1">
-            {PENDING_INVITATION_WARNING}
+            {PENDING_INVITATION_WARNING()}
           </p>
           <Label htmlFor="accept-guest" className="cursor-pointer gap-2 text-base">
             <Checkbox
@@ -3825,12 +3938,12 @@ function CreateOrgModal({
               aria-describedby="guest-warning"
               onCheckedChange={(value) => setAcceptGuest(value === true)}
             />
-            I understand and accept guest access
+            {t('acceptGuest')}
           </Label>
         </div>
       )}
       <p data-org-terms className="text-sm text-text-2">
-        By creating an organization you accept the <LegalLink page="terms" /> on its behalf.
+        <ModalText message="organizationTerms" parts={{ terms: <LegalLink page="terms" /> }} />
       </p>
     </ModalShell>
   )

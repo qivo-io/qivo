@@ -39,9 +39,11 @@ import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState 
 import { PageTitle } from '@/components/settingsPage'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { currentLocale, useText } from '@/i18n/text'
 import { LIMITS } from '../../../convex/lib/limits'
 import { FilterSearch } from '../../components/FilterSearch'
 import { PickChips, ProjectPicker } from '../../components/ProjectPicker'
+import { uncheckedAccess } from '../../components/pickerWords'
 import { Icon, StatusDot } from '../../components/qivo'
 import { archivedAtLabel, deletedAtFull, monthLabel } from '../../lib/deletedTime'
 import { limitSentence, overLimit } from '../../lib/fieldLimits'
@@ -114,9 +116,7 @@ const START: Omit<Listing, 'gen' | 'scope' | 'query'> = {
 }
 
 /** `n` with thousands separators, "1,000". */
-const count = (n: number) => n.toLocaleString('en-US')
-/** "1 archived task", "1,000 archived tasks". */
-const tasks = (n: number) => `${count(n)} archived task${n === 1 ? '' : 's'}`
+const count = (n: number) => n.toLocaleString(currentLocale())
 
 /** How the page picks projects: up to PICK_MOST of one organization, or
     All projects of one (lib/projectPick.ts). */
@@ -136,6 +136,7 @@ export function ArchivedTasksPage({
   onOpenTask?: (task: string) => void
   taskOpen?: boolean
 }) {
+  const t = useText('projectSettings')
   const mobile = useMobile()
   // the chosen projects, or All projects of one organization, null until
   // the person chooses; and whether the project the page opened for still
@@ -147,7 +148,7 @@ export function ArchivedTasksPage({
   // person cannot open, a check the server could not finish, with its
   // sentence, or a read that failed
   const [missed, setMissed] = useState<
-    { kind: 'unavailable' } | { kind: 'unchecked'; message: string } | { kind: 'failed' } | null
+    { kind: 'unavailable' } | { kind: 'unchecked'; message?: string } | { kind: 'failed' } | null
   >(null)
   // a new resolve of the project the page opened for, after Retry
   const [resolveAttempt, setResolveAttempt] = useState(0)
@@ -175,8 +176,8 @@ export function ArchivedTasksPage({
         else if (answer.state === 'ok') {
           const { id, org_id, name, num, parent } = answer.project
           setPick({ kind: 'projects', org_id, projects: [{ id, org_id, name, num, parent }] })
-        } else if (answer.reason !== undefined)
-          setMissed({ kind: 'unchecked', message: answer.message ?? UNCHECKED_FALLBACK })
+        } else if (answer.reason === 'access_unchecked')
+          setMissed({ kind: 'unchecked', message: answer.message })
         else setMissed({ kind: 'unavailable' })
       }
       setResolving(false)
@@ -420,7 +421,7 @@ export function ArchivedTasksPage({
         return next
       })
       if (!ok) return // unarchiveIssue toasted why
-      window.showToast?.(`Restored ${row.key}`)
+      window.showToast?.(t('taskRestored', { name: row.key }))
       if (genRef.current !== gen) return
       // focus goes to the next row still listed, else the nearest one
       // before it, unless it has moved on from the row and its button
@@ -488,9 +489,15 @@ export function ArchivedTasksPage({
   if (!tooLong && ready && rowsShown > 0) {
     const from = start.found + 1
     const to = start.found + rowsShown
-    if (ended && !later) countText = searching ? `${count(rowsShown)} found` : tasks(rowsShown)
-    else if (from === to) countText = `${searching ? 'Match' : 'Archived task'} ${count(from)}`
-    else countText = `${searching ? 'Matches' : 'Archived tasks'} ${count(from)} to ${count(to)}`
+    if (ended && !later)
+      countText = t(searching ? 'found' : 'archivedTaskCount', { count: rowsShown })
+    else if (from === to)
+      countText = t(searching ? 'matchPosition' : 'archivedPosition', { from: count(from) })
+    else
+      countText = t(searching ? 'matchRange' : 'archivedRange', {
+        from: count(from),
+        to: count(to),
+      })
   }
 
   // the one project chosen, for the notes that name it
@@ -498,48 +505,48 @@ export function ArchivedTasksPage({
   const projectName = picked.length === 1 ? picked[0]?.name : undefined
   const several = picked.length > 1
   let body: ReactNode = null
-  if (resolving) body = <ListNote>Loading archived tasks…</ListNote>
+  if (resolving) body = <ListNote>{t('loadingArchivedTasks')}</ListNote>
   else if (!list.scope && missed?.kind === 'failed')
-    body = <Failed onRetry={retryResolve}>Couldn't check that project.</Failed>
+    body = <Failed onRetry={retryResolve}>{t('projectCheckFailed')}</Failed>
   else if (!list.scope && missed?.kind === 'unchecked')
-    body = <Failed onRetry={retryResolve}>{missed.message}</Failed>
+    body = (
+      <Failed onRetry={retryResolve}>
+        {missed.message === undefined ? t('uncheckedProject') : uncheckedAccess(missed.message)}
+      </Failed>
+    )
   else if (!list.scope)
     body = (
       <ListNote>
-        {missed?.kind === 'unavailable'
-          ? UNAVAILABLE_NOTE
-          : 'Choose a project to see its archived tasks.'}
+        {missed?.kind === 'unavailable' ? t('unavailableProject') : t('chooseProject')}
       </ListNote>
     )
   else if (tooLong) body = <ListNote>{limitSentence(LIMITS.search)}</ListNote>
   else if (list.phase === 'first')
-    body = (
-      <ListNote>{searching ? 'Searching archived tasks…' : 'Loading archived tasks…'}</ListNote>
-    )
+    body = <ListNote>{searching ? t('searchingArchive') : t('loadingArchivedTasks')}</ListNote>
   else if (list.phase === 'failedFirst')
-    body = <Failed onRetry={() => setAttempt((n) => n + 1)}>Couldn't load the archive.</Failed>
+    body = <Failed onRetry={() => setAttempt((n) => n + 1)}>{t('archiveFailed')}</Failed>
   else if (list.tooWide)
     // a page reads only this person's own projects, and these are too many
     // to read side by side, so a narrower scope lists them
     body = (
       <ListNote>
         {'all' in list.scope
-          ? 'You see too many projects to list their archived tasks together. Choose a project.'
+          ? t('tooManyProjects')
           : several
-            ? "Qivo can't list the archived tasks of these projects together. Choose fewer projects."
-            : 'This project has too many sub-projects to list their archived tasks together. Choose one of its sub-projects.'}
+            ? t('fewerProjects')
+            : t('tooManyChildren')}
       </ListNote>
     )
   else if (rowsShown === 0 && ended) {
     let note: string
-    if (start.found > 0) note = searching ? 'No older matches.' : 'No older archived tasks.'
-    else if (searching) note = `No archived tasks match “${list.query}”.`
+    if (start.found > 0) note = searching ? t('noOlderMatches') : t('noOlderTasks')
+    else if (searching) note = t('noArchiveMatch', { query: list.query })
     else if ('all' in list.scope) {
       const org = list.scope.org
       const name = P.orgs.length > 1 ? P.orgs.find((o) => o.id === org)?.name : undefined
-      note = `No archived tasks in any project you can see${name ? ` in ${name}` : ''}.`
-    } else if (several) note = 'No archived tasks in the projects you chose.'
-    else note = `No archived tasks in ${projectName ? `“${projectName}”` : 'this project'}.`
+      note = name ? t('noOrgArchive', { name }) : t('noVisibleArchive')
+    } else if (several) note = t('noChosenArchive')
+    else note = projectName ? t('noNamedArchive', { name: projectName }) : t('noProjectArchive')
     body = <ListNote>{note}</ListNote>
   }
 
@@ -559,7 +566,7 @@ export function ArchivedTasksPage({
       data-archive-previous
       onClick={() => go('previous')}
     >
-      {running === 'previous' ? 'Loading…' : 'Previous'}
+      {running === 'previous' ? t('loading') : t('previous')}
     </Button>
   )
   const nextButton = !ended && (
@@ -574,11 +581,11 @@ export function ArchivedTasksPage({
     >
       {running === 'next'
         ? searching
-          ? 'Searching older tasks…'
-          : 'Loading…'
+          ? t('searchingOlder')
+          : t('loading')
         : searching
-          ? 'Search older tasks'
-          : 'Next'}
+          ? t('searchOlder')
+          : t('next')}
     </Button>
   )
   if (list.scope && ready && moving?.failed)
@@ -594,22 +601,20 @@ export function ArchivedTasksPage({
         }
       >
         {moving.to === 'again'
-          ? "Couldn't load this page again."
+          ? t('reloadFailed')
           : searching && moving.to === 'next'
-            ? "Couldn't search older tasks."
-            : `Couldn't load the ${moving.to} page.`}
+            ? t('olderSearchFailed')
+            : t(moving.to === 'next' ? 'nextFailed' : 'previousFailed')}
       </Failed>
     )
   else if (list.scope && ready && !list.tooWide && (later || !ended)) {
     let note = ''
     if (searching && !ended) {
-      if (rowsShown > 0) note = `Searched the newest ${tasks(reach)}.`
-      else if (start.found > 0) note = `No more matches in the newest ${tasks(reach)}.`
-      else note = `No matches in the newest ${tasks(reach)}.`
-    } else if (!searching && !ended && rowsShown === 0)
-      note = 'No archived task you can see is among those read so far.'
-    else if (ended && rowsShown > 0)
-      note = searching ? 'These are the oldest matches.' : 'These are the oldest archived tasks.'
+      if (rowsShown > 0) note = t('searchedNewest', { count: reach })
+      else if (start.found > 0) note = t('noMoreNewest', { count: reach })
+      else note = t('noMatchesNewest', { count: reach })
+    } else if (!searching && !ended && rowsShown === 0) note = t('noVisibleYet')
+    else if (ended && rowsShown > 0) note = searching ? t('oldestMatches') : t('oldestTasks')
     fold = (
       <FoldLine>
         {note && <span>{note}</span>}
@@ -651,7 +656,7 @@ export function ArchivedTasksPage({
               variant="unstyled"
               noTooltip
               data-archive-open={row.uuid}
-              aria-label={`Open ${row.key}`}
+              aria-label={t('openTask', { name: row.key })}
               onClick={() => open(row)}
               className="archived-row-title flex min-w-0 cursor-pointer items-baseline gap-2 rounded-sm border-0 bg-transparent p-0 text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-primary"
             >
@@ -680,13 +685,13 @@ export function ArchivedTasksPage({
                 type="button"
                 variant="ghost"
                 data-restore
-                aria-label={`Restore ${row.key}`}
+                aria-label={t('restoreNamed', { name: row.key })}
                 disabled={restoring.has(row.uuid)}
                 className="h-control-sm shrink-0 text-sm text-text-1"
                 onClick={() => restore(row)}
               >
                 <Icon name="rotateCcw" size={16} />
-                {restoring.has(row.uuid) ? 'Restoring…' : 'Restore'}
+                {restoring.has(row.uuid) ? t('restoring') : t('restore')}
               </Button>
             )}
           </div>
@@ -697,17 +702,15 @@ export function ArchivedTasksPage({
 
   return (
     <>
-      <PageTitle sub="Done tasks archive automatically after 30 days. Restoring a task also restores its archived parent tasks.">
-        Archived tasks
-      </PageTitle>
+      <PageTitle sub={t('archiveHint')}>{t('archivedTasks')}</PageTitle>
       <div ref={pageRef} data-archived-tasks>
         <div className="archived-filters flex items-center gap-2">
           <FilterSearch
             limited
             ref={searchRef}
             data-archive-search
-            aria-label="Search archived tasks"
-            placeholder="Search archived tasks…"
+            aria-label={t('searchArchive')}
+            placeholder={t('archivePlaceholder')}
             value={search}
             onValue={setSearch}
             wrapperData={{ 'data-archive-search-box': '' }}
@@ -715,13 +718,13 @@ export function ArchivedTasksPage({
           />
           <ProjectPicker
             trigger={{ 'data-archive-project': '' }}
-            name="Projects"
-            none="Choose projects…"
-            busyLabel={resolving ? 'Loading…' : null}
+            name={t('projects')}
+            none={t('chooseProjects')}
+            busyLabel={resolving ? t('loading') : null}
             pick={pick}
             rules={PICK_RULES}
-            label="Search projects"
-            oneOrgNote="Archived tasks lists one organization at a time."
+            label={t('searchProjects')}
+            oneOrgNote={t('archiveOneOrg')}
             onPick={choose}
             className="h-control w-full max-w-none"
           />
@@ -772,18 +775,6 @@ function FoldLine({ children }: { children: ReactNode }) {
   )
 }
 
-/** What the page says when the project it was opened for does not open
-    for this person. The answer carries no cause, so the words hold for an
-    unknown project, one in Deleted items, an archived one and one the
-    person cannot read, as an admin who only manages it. */
-const UNAVAILABLE_NOTE =
-  "This page can't show the tasks of the project it was opened for. The project list shows the projects you take part in."
-
-/* The sentence of a check the server could not finish, should its answer
-   carry none (convex/lib/access.ts accessUnchecked). */
-const UNCHECKED_FALLBACK =
-  'Qivo could not finish checking which projects you can see in one request. Contact support@qivo.io so we can help.'
-
 /* A read that failed, with a way to try it again, and `after` it what else
    the person can do, such as the other move. */
 function Failed({
@@ -795,6 +786,7 @@ function Failed({
   onRetry: () => void
   after?: ReactNode
 }) {
+  const t = useText('projectSettings')
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 px-2 py-4 text-base text-text-2">
       {children}
@@ -806,7 +798,7 @@ function Failed({
         onClick={onRetry}
       >
         <Icon name="rotateCcw" size={16} />
-        Retry
+        {t('retry')}
       </Button>
       {after}
     </div>

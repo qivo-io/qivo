@@ -211,7 +211,17 @@ describe('the Users page', () => {
     const t = newT()
     const { f, pending, banExpires, sessionCreated } = await peopleFixture(t)
     const asOp = await operator(t)
-    await t.run((ctx) => ctx.db.patch(f.agent._id, { active: false }))
+    await t.run(async (ctx) => {
+      await ctx.db.patch(f.agent._id, { active: false })
+      await ctx.db.insert('account_preferences', {
+        auth_user_id: f.viewer.auth_user_id!,
+        locale: 'nb',
+      })
+      await ctx.db.insert('account_preferences', {
+        auth_user_id: f.user.auth_user_id!,
+        locale: 'unsupported',
+      })
+    })
 
     const rows = await allUsers(asOp, '')
     // withOrg's admin, user, viewer, guest and agent, the pending seat, and
@@ -236,16 +246,20 @@ describe('the Users page', () => {
       org_role: 'viewer',
       active: true,
       has_login: true,
+      locale: 'nb',
       last_sign_in_at: new Date(sessionCreated).toISOString(),
       banned_until: new Date(banExpires).toISOString(),
       created_at: NOW,
       own_login: false,
     })
+    expect(rows.find((r) => r.profile_id === f.user.id)?.locale).toBe('en')
+    expect(rows.find((r) => r.profile_id === f.admin.id)?.locale).toBe('en')
     expect(rows.find((r) => r.profile_id === f.agent.id)?.active).toBe(false)
     // a profile with no login has no auth columns
     for (const id of [f.agent.id, pending.id]) {
       expect(rows.find((r) => r.profile_id === id)).toMatchObject({
         has_login: false,
+        locale: null,
         last_sign_in_at: null,
         banned_until: null,
       })
@@ -539,6 +553,9 @@ describe("the Users page's logins with no seat", () => {
     await peopleFixture(t)
     const asOp = await operator(t)
     const { loose, spare, sessionCreated } = await orphanFixture(t)
+    await t.run((ctx) =>
+      ctx.db.insert('account_preferences', { auth_user_id: spare, locale: 'zh-Hant' }),
+    )
 
     const rows = await allOrphans(asOp, '')
     // The operator holds no seat either. Every login of withOrg holds one.
@@ -549,6 +566,7 @@ describe("the Users page's logins with no seat", () => {
         name: 'Loose',
         email: 'loose@leftover.test',
         email_verified: true,
+        locale: 'en',
         last_sign_in_at: null,
         banned_until: '9999-12-31T00:00:00.000Z',
         own_login: false,
@@ -559,6 +577,7 @@ describe("the Users page's logins with no seat", () => {
         name: 'Spare',
         email: 'spare@leftover.test',
         email_verified: false,
+        locale: 'zh-Hant',
         last_sign_in_at: new Date(sessionCreated).toISOString(),
         banned_until: null,
         own_login: false,

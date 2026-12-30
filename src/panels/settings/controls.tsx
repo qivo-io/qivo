@@ -7,37 +7,41 @@ import type { Limit } from '../../../convex/lib/limits'
 import { LimitedInput, LimitedTextarea } from '../../components/LimitedField'
 import { Icon } from '../../components/qivo'
 import { SettingsField } from '../../components/settingsPage'
+import { useText } from '../../i18n/text'
 import { WORKSPACE_SIGNUP_URL } from '../../lib/demoMode'
 import { type DraftSave, type SavedDraft, TRIMMED, useSavedDraft } from '../../lib/savedDraft'
 import { P } from '../../store/planner'
 
 /* ---------- shared page atoms ---------- */
 export function DemoCapabilityNotice({ children }: { children: React.ReactNode }) {
+  const t = useText('settings')
+  const [before, after] = t('useFeature', { createWorkspace: '\uFFFC' }).split('\uFFFC')
   return (
     <p className="my-3 max-w-lg text-sm text-muted-foreground">
-      {children}{' '}
+      {children} {before}
       <a href={WORKSPACE_SIGNUP_URL} className="underline underline-offset-4">
-        Create a workspace
-      </a>{' '}
-      to use this feature.
+        {t('createWorkspace')}
+      </a>
+      {after}
     </p>
   )
 }
 
 // Keep the parent link above titles so long names cannot push it aside.
 export function BackLink({ onClick, to }: { onClick: () => void; to: string }) {
+  const t = useText('settings')
+  const label = t('backTo', { destination: to })
   return (
     <Button
       type="button"
       variant="ghost"
       onClick={onClick}
-      title={`Back to ${to}`}
-      aria-label={`Back to ${to}`}
+      title={label}
+      aria-label={label}
       className="settings-parent-back [margin-left:-10px] [margin-bottom:8px] h-control-sm [color:var(--text-1)]"
     >
       <Icon name="chevronLeft" size={16} />
-      Back
-      <span className="settings-mobile-only">to {to}</span>
+      {t('back')}
     </Button>
   )
 }
@@ -70,6 +74,7 @@ export function DraftConflictLine<T>({
   compact?: boolean
   end?: boolean
 }) {
+  const t = useText('settings')
   const conflict = draft.conflict
   let sentence = ''
   if (conflict) {
@@ -78,15 +83,15 @@ export function DraftConflictLine<T>({
     const by = conflict.by
     sentence = !value
       ? by === 'you'
-        ? 'You cleared it elsewhere.'
+        ? t('youCleared')
         : by
-          ? `${by.name} cleared it.`
-          : 'Cleared elsewhere.'
+          ? t('personCleared', { name: by.name })
+          : t('cleared')
       : by === 'you'
-        ? `You changed it elsewhere to “${value}”.`
+        ? t('youChanged', { value })
         : by
-          ? `${by.name} changed it to “${value}”.`
-          : `Changed elsewhere to “${value}”.`
+          ? t('personChanged', { name: by.name, value })
+          : t('changed', { value })
   }
   // the input this line describes, found before the choice renders it gone
   const choose = (choice: () => void) => () => {
@@ -113,12 +118,12 @@ export function DraftConflictLine<T>({
       {conflict && (
         <>
           <span className="min-w-0 break-words">{sentence}</span>
-          <span className={cn('flex gap-1.5', compact ? 'flex-wrap' : 'shrink-0')}>
+          <span className="flex max-w-full flex-wrap gap-1.5">
             <Button type="button" size="xs" data-draft-use-saved onClick={choose(draft.discard)}>
-              Use saved
+              {t('useSaved')}
             </Button>
             <Button type="button" size="xs" data-draft-keep-mine onClick={choose(draft.keepMine)}>
-              Keep mine
+              {t('keepMine')}
             </Button>
           </span>
         </>
@@ -128,7 +133,7 @@ export function DraftConflictLine<T>({
 }
 
 /** A settings text that saves on blur, and a single-line one also on Enter.
-    It keeps what the person types as a draft of `record`'s field `label`
+    It keeps what the person types as a draft of `record`'s field `limit.label`
     against the value it began from (lib/savedDraft.ts), and `onCommit`
     passes `save` to the store, so the server refuses the save when someone
     else changed the value first. A value changed elsewhere while the person
@@ -163,7 +168,7 @@ export function TextField({
   disabled?: boolean
   readOnly?: boolean
 }) {
-  const draft = useSavedDraft(`${record}:${label}`, value, TRIMMED, 'text', disabled)
+  const draft = useSavedDraft(`${record}:${limit.label}`, value, TRIMMED, 'text', disabled)
   const commit = () => {
     const t = draft.text.trim()
     if (readOnly) return

@@ -1,0 +1,15 @@
+{
+  "weekNumber": "{{number}}주차",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}}주",
+  "today": "오늘",
+  "yesterday": "어제",
+  "todayInSentence": "오늘",
+  "yesterdayInSentence": "어제",
+  "onDate": "{{date}}",
+  "tomorrowAt": "내일 {{time}}",
+  "fullTimestamp": "{{date}} {{time}}",
+  "timeSpan": "{{start}}~{{end}}",
+  "noAutoMoves": "자동으로 이동할 수 있는 차단된 작업이 없습니다",
+  "autoMove_other": "차단된 작업 {{count}}개를 종속 작업과 함께 선행 작업 뒤로 이동"
+}

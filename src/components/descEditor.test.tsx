@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import type { Editor, TiptapEditorHTMLElement } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
+import { createInstance } from 'i18next'
 import { act, createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { currentQuestion, discardAndClose } from '@/lib/discardQuestion'
+import { setAppI18n } from '../i18n/active'
+import german from '../i18n/locales/de/editor.json'
+import english from '../i18n/locales/en/editor.json'
 import DescEditor, { type DescEditorHandle, type DescriptionHistory } from './descEditor'
 import { Markdown, type MarkdownCaret } from './markdown'
 import { TooltipProvider } from './ui/tooltip'
@@ -173,6 +177,62 @@ async function chooseStyle(label: string) {
   if (!option) throw new Error(`Missing style ${label}`)
   await act(async () => option.click())
 }
+
+it('updates translated editor labels while preserving the draft, selection and undo history', async () => {
+  const render = (ariaLabel: string, placeholder: string) =>
+    act(async () =>
+      root.render(
+        <TooltipProvider>
+          <DescEditor
+            ref={editorRef}
+            issueKey={null}
+            value=""
+            ariaLabel={ariaLabel}
+            placeholder={placeholder}
+          />
+        </TooltipProvider>,
+      ),
+    )
+  await render('Task description', 'Add a description')
+  const editor = container.querySelector<TiptapEditorHTMLElement>('[role="textbox"]')!.editor
+  await act(async () => {
+    typeText(editor, 'Review 日本語')
+    editor.commands.setTextSelection({ from: 1, to: 7 })
+  })
+  await render('Aufgabenbeschreibung', 'Beschreibung hinzufügen')
+  expect(editorRef.current!.getText()).toBe('Review 日本語')
+  const field = container.querySelector<TiptapEditorHTMLElement>('[role="textbox"]')!
+  expect(field.editor.state.selection).toMatchObject({ from: 1, to: 7 })
+  expect(field.getAttribute('aria-label')).toBe('Aufgabenbeschreibung')
+  await act(async () => field.editor.commands.undo())
+  expect(editorRef.current!.getText()).toBe('')
+  expect(field.querySelector('p')?.dataset.placeholder).toBe('Beschreibung hinzufügen')
+})
+
+it('translates an empty checklist label without replacing identical authored text', async () => {
+  const instance = createInstance()
+  await instance.init({
+    lng: 'en',
+    resources: { en: { editor: english }, de: { editor: german } },
+  })
+  setAppI18n(instance)
+  try {
+    await open('- [ ]\n- [x] Checklist item')
+    const labels = () =>
+      [...container.querySelectorAll('input[type="checkbox"]')].map((box) =>
+        box.getAttribute('aria-label'),
+      )
+    expect(labels()).toEqual(['Checklist item', 'Checklist item'])
+    const before = editorRef.current!.getText()
+    await act(async () => {
+      await instance.changeLanguage('de')
+    })
+    expect(labels()).toEqual(['Checklistenpunkt', 'Checklist item'])
+    expect(editorRef.current!.getText()).toBe(before)
+  } finally {
+    setAppI18n(undefined)
+  }
+})
 
 it('converts a paragraph and heading together to Text', async () => {
   const editor = await open('Review\n\n## Next steps')

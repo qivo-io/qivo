@@ -16,5 +16,7 @@ export const { authClient, armConvexAuth, signOut, signOutIfHeld, clearLocalSess
 
 // Convex's React provider redeems any one-time token in the address, without
 // this browser's check, so the app does not use it.
-export const handleOAuthReturn = (params: URLSearchParams) =>
-  redeemProviderReturn(authClient, params)
+export const handleOAuthReturn = (
+  params: URLSearchParams,
+  onAuthenticated?: (accountId: string) => void,
+) => redeemProviderReturn(authClient, params, onAuthenticated)

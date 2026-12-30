@@ -20,6 +20,7 @@ import { Icon } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { useProjects } from '@/components/useProjects'
 import { ViewNote } from '@/components/ViewNote'
+import { useText } from '@/i18n/text'
 import { api } from '../../../convex/_generated/api'
 import { LIMITS } from '../../../convex/lib/limits'
 import type {
@@ -35,20 +36,20 @@ import { parseSyncScope } from '../../lib/teamSync'
 import { P } from '../../store/planner'
 import type { SyncMeeting } from './useSyncMeeting'
 
-/** One scope a note offers: its key (lib/teamSync.ts parseSyncScope) and
-    its name. */
+type SyncText = ReturnType<typeof useText<'sync'>>
+
 type SyncChoice = { key: string; label: string; icon: string }
 
 /** The person's own teams of the home organization, by name, then All
     projects, a deliberate choice: what the picker offers. */
-function pickerChoices(): SyncChoice[] {
+function pickerChoices(t: SyncText): SyncChoice[] {
   const mine = new Set(P.user(P.CURRENT_USER)?.teams ?? [])
   const teams = P.teams
     .filter((t) => t.org === P.homeOrg && mine.has(t.id))
     .sort((a, b) => a.name.localeCompare(b.name))
   return [
     ...teams.map((t) => ({ key: `team:${t.id}`, label: t.name, icon: 'people' })),
-    { key: 'all', label: 'All projects', icon: 'layers' },
+    { key: 'all', label: t('allProjects'), icon: 'layers' },
   ]
 }
 
@@ -58,12 +59,6 @@ function pickerChoices(): SyncChoice[] {
     menu past its first batch, and a Retry where the project cache could
     not read a project it names. */
 type Narrower = { choices: SyncChoice[] | null; line: string | null; retry?: () => void }
-
-/* What a note's choices say past their first batch, and while they come. */
-const MORE_IN_MENU = 'More teams and projects are in the menu above.'
-const CHOICES_LOADING = 'Loading the smaller teams and projects…'
-const CHOICES_FAILED = "Couldn't load the smaller teams and projects. Use the menu above."
-const NAMES_FAILED = "Couldn't load some of the smaller projects. Retry asks again."
 
 /** A project of the home organization as a choice, its name through the
     project cache where it knows the project, else the row's own. */
@@ -86,6 +81,7 @@ const projectChoice = (p: { id: string; name: string }): SyncChoice => ({
  * pointing to the scope menu where the list goes on.
  */
 function useNarrower(scopeKey: string, meeting: SyncMeeting, active: boolean): Narrower {
+  const t = useText('sync')
   const scope = parseSyncScope(scopeKey)
   const home = P.homeOrg
   const answer = meeting.state === 'stale' ? meeting.answer : null
@@ -137,15 +133,15 @@ function useNarrower(scopeKey: string, meeting: SyncMeeting, active: boolean): N
     most: LIMITS_FIRST_BATCH,
   })
   if (!active) return { choices: [], line: null }
-  const own = scope.kind === 'all' ? pickerChoices().filter((c) => c.key !== 'all') : []
+  const own = scope.kind === 'all' ? pickerChoices(t).filter((c) => c.key !== 'all') : []
   if (scope.kind === 'project') {
     if (!facts) {
       // the scope's project loads, could not be read, or is gone, which
       // App's guard takes the page off
       const state = P.projectState(scopeId)
-      if (state === 'loading') return { choices: [], line: CHOICES_LOADING }
+      if (state === 'loading') return { choices: [], line: t('choicesLoading') }
       if (state === 'failed' || state === 'unchecked')
-        return { choices: [], line: NAMES_FAILED, retry }
+        return { choices: [], line: t('namesFailed'), retry }
       return { choices: [], line: null }
     }
     if (facts.type !== 'meta') return { choices: null, line: null }
@@ -166,7 +162,7 @@ function useNarrower(scopeKey: string, meeting: SyncMeeting, active: boolean): N
     const failed = unnamed.some((state) => state === 'failed' || state === 'unchecked')
     return {
       choices: [...own, ...named],
-      line: failed ? NAMES_FAILED : loading ? CHOICES_LOADING : null,
+      line: failed ? t('namesFailed') : loading ? t('choicesLoading') : null,
       ...(failed ? { retry } : {}),
     }
   }
@@ -174,23 +170,17 @@ function useNarrower(scopeKey: string, meeting: SyncMeeting, active: boolean): N
   const rows = list.rows.map((row) => projectChoice(row))
   const line =
     list.phase === 'first'
-      ? CHOICES_LOADING
+      ? t('choicesLoading')
       : list.phase === 'failed' || list.phase === 'held'
-        ? CHOICES_FAILED
+        ? t('choicesFailed')
         : list.next || list.stopped
-          ? MORE_IN_MENU
+          ? t('moreInMenu')
           : null
   return { choices: [...own, ...rows], line }
 }
 
 /* A note reads one batch of its list: the first, 25 rows. */
 const LIMITS_FIRST_BATCH = 25
-
-/* One text where the page has no scope to show, whether none was picked
-   or the saved or linked one cannot be shown. It says what to do next
-   and deliberately not that a scope is missing. */
-const SELECT_TITLE = 'Select a team or project'
-const SELECT_HINT = 'Pick a team or project from the menu above, or a choice below.'
 
 /** The choices of a note, as buttons. */
 function Choices({
@@ -264,11 +254,8 @@ function ChoiceNote({
 
 /** The title and hint of a meeting past its limits, `state`, with the
     smaller scopes `smaller` it offers (useNarrower). */
-function overText(state: 'over_ceiling' | 'over_budget', smaller: Narrower) {
-  const title =
-    state === 'over_ceiling'
-      ? limitSentence(LIMITS.teamSyncTasks)
-      : "This selection could not be loaded within Team sync's limits."
+function overText(t: SyncText, state: 'over_ceiling' | 'over_budget', smaller: Narrower) {
+  const title = state === 'over_ceiling' ? limitSentence(LIMITS.teamSyncTasks) : t('overBudget')
   return {
     title,
     retry: smaller.retry,
@@ -276,10 +263,10 @@ function overText(state: 'over_ceiling' | 'over_budget', smaller: Narrower) {
     // a sub-project offers nothing smaller: its Board shows its tasks
     hint:
       smaller.choices === null
-        ? 'Team sync cannot show this sub-project. Its Board shows its tasks.'
+        ? t('subprojectLimit')
         : smaller.line
-          ? `Choose a smaller team or project. ${smaller.line}`
-          : 'Choose a smaller team or project.',
+          ? t('chooseSmallerDetail', { detail: smaller.line })
+          : t('chooseSmaller'),
     board: smaller.choices === null,
   }
 }
@@ -297,6 +284,7 @@ export function SyncNote({
   onPick: (key: string) => void
   onShowBoard: (projectId: string) => void
 }) {
+  const t = useText('sync')
   const sub = parseSyncScope(scopeKey)
   const board = () => {
     if (sub.kind === 'project') onShowBoard(sub.id)
@@ -308,9 +296,9 @@ export function SyncNote({
       return (
         <ChoiceNote
           state={meeting.why === 'none' ? 'choose' : 'unresolved'}
-          title={SELECT_TITLE}
-          hint={SELECT_HINT}
-          choices={pickerChoices()}
+          title={t('selectTitle')}
+          hint={t('selectHint')}
+          choices={pickerChoices(t)}
           onPick={onPick}
         />
       )
@@ -320,23 +308,23 @@ export function SyncNote({
         <ChoiceNote
           state="unavailable"
           icon="alert"
-          title="Couldn't open this meeting"
+          title={t('openMeetingFailed')}
           hint={meeting.message}
-          choices={pickerChoices()}
+          choices={pickerChoices(t)}
           onPick={onPick}
         />
       ) : (
         <ChoiceNote
           state="unavailable"
-          title={SELECT_TITLE}
-          hint={SELECT_HINT}
-          choices={pickerChoices()}
+          title={t('selectTitle')}
+          hint={t('selectHint')}
+          choices={pickerChoices(t)}
           onPick={onPick}
         />
       )
     case 'over_ceiling':
     case 'over_budget': {
-      const text = overText(meeting.state, smaller)
+      const text = overText(t, meeting.state, smaller)
       return (
         <ChoiceNote
           state={meeting.state}
@@ -347,9 +335,9 @@ export function SyncNote({
           onPick={onPick}
           action={
             text.board
-              ? { label: 'Show it on the Board', onClick: board }
+              ? { label: t('showBoard'), onClick: board }
               : text.retry
-                ? { label: 'Retry', onClick: text.retry }
+                ? { label: t('retry'), onClick: text.retry }
                 : undefined
           }
         />
@@ -361,9 +349,9 @@ export function SyncNote({
           hooks="sync"
           phone={false}
           icon="alert"
-          title="Team sync could not be loaded"
-          hint="Try again asks the server for this meeting once more."
-          action={{ label: 'Try again', onClick: meeting.retry }}
+          title={t('loadMeetingFailed')}
+          hint={t('retryMeeting')}
+          action={{ label: t('tryAgain'), onClick: meeting.retry }}
         />
       )
     case 'loading':
@@ -374,8 +362,8 @@ export function SyncNote({
           hooks="sync"
           phone={false}
           icon="people"
-          title="Loading the meeting…"
-          hint="Qivo is gathering this meeting's tasks and people."
+          title={t('loadingMeeting')}
+          hint={t('gatheringMeeting')}
         />
       )
     default:
@@ -397,6 +385,7 @@ export type ResolveState =
     project, or that it could not, with Retry, never that the project is
     not available. */
 export function ResolveNote({ resolving }: { resolving: ResolveState }) {
+  const t = useText('sync')
   if (resolving.state === 'loading')
     return (
       <div data-sync-note="resolving" className="contents">
@@ -404,8 +393,8 @@ export function ResolveNote({ resolving }: { resolving: ResolveState }) {
           hooks="sync"
           phone={false}
           icon="people"
-          title="Opening the project…"
-          hint="Qivo is checking that you can open this project."
+          title={t('openingProject')}
+          hint={t('checkingProject')}
         />
       </div>
     )
@@ -415,13 +404,9 @@ export function ResolveNote({ resolving }: { resolving: ResolveState }) {
         hooks="sync"
         phone={false}
         icon="alert"
-        title="Couldn't open this project"
-        hint={
-          resolving.state === 'unchecked'
-            ? resolving.message
-            : 'Qivo could not check whether you can open this project. Retry asks once more.'
-        }
-        action={{ label: 'Retry', onClick: resolving.retry }}
+        title={t('openProjectFailed')}
+        hint={resolving.state === 'unchecked' ? resolving.message : t('checkProjectFailed')}
+        action={{ label: t('retry'), onClick: resolving.retry }}
       />
     </div>
   )
@@ -433,22 +418,18 @@ export function ResolveNote({ resolving }: { resolving: ResolveState }) {
     the agenda, so the note says so rather than promise the tasks, as the
     Board's does (views/board/BoardNote.tsx IncompleteNote). */
 export function IncompleteNote({ onRetry }: { onRetry: () => void }) {
+  const t = useText('sync')
   return (
     <div
       data-sync-incomplete
       role="status"
       className="mb-5 flex flex-col gap-2 rounded-lg border border-border bg-surface-2 p-4"
     >
-      <div className="text-base font-semibold text-text-1">
-        Some of this meeting's tasks have not reached the page
-      </div>
-      <div className="text-sm text-text-2">
-        The meeting below leaves them out, and its counts with them. Try again asks the server for
-        this meeting once more. If the tasks still do not show, reload the page.
-      </div>
+      <div className="text-base font-semibold text-text-1">{t('missingTasks')}</div>
+      <div className="text-sm text-text-2">{t('missingTasksHint')}</div>
       <div>
         <Button type="button" onClick={onRetry}>
-          Try again
+          {t('tryAgain')}
         </Button>
       </div>
     </div>
@@ -468,13 +449,13 @@ export function StaleNote({
   onPick: (key: string) => void
   onShowBoard: (projectId: string) => void
 }) {
+  const t = useText('sync')
   const shows = meeting.state === 'stale' && !!meeting.note && meeting.stoppedAt !== null
   const smaller = useNarrower(scopeKey, meeting, shows && meeting.note !== 'error')
   if (!shows || !meeting.note || meeting.stoppedAt === null) return null
   const at = fmtTime(new Date(meeting.stoppedAt))
-  const stopped = `The meeting below stopped updating at ${at}.`
   const failed = meeting.note === 'error'
-  const text = failed ? null : overText(meeting.note as 'over_ceiling' | 'over_budget', smaller)
+  const text = failed ? null : overText(t, meeting.note as 'over_ceiling' | 'over_budget', smaller)
   const sub = parseSyncScope(scopeKey)
   return (
     <div
@@ -483,12 +464,10 @@ export function StaleNote({
       className="mb-5 flex flex-col gap-2 rounded-lg border border-border bg-surface-2 p-4"
     >
       <div className="text-base font-semibold text-text-1">
-        {failed ? 'Team sync could not be loaded' : text?.title}
+        {failed ? t('loadMeetingFailed') : text?.title}
       </div>
       <div className="text-sm text-text-2">
-        {failed
-          ? `Try again asks the server for this meeting once more. ${stopped}`
-          : `${text?.hint} ${stopped}`}
+        {t('stoppedAt', { hint: text?.hint ?? t('retryMeeting'), time: at })}
       </div>
       {text && text.choices.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -508,7 +487,7 @@ export function StaleNote({
       {text?.retry && (
         <div>
           <Button type="button" data-sync-names-retry="" onClick={text.retry}>
-            Retry
+            {t('retry')}
           </Button>
         </div>
       )}
@@ -520,7 +499,7 @@ export function StaleNote({
               failed ? meeting.retry() : sub.kind === 'project' && onShowBoard(sub.id)
             }
           >
-            {failed ? 'Try again' : 'Show it on the Board'}
+            {failed ? t('tryAgain') : t('showBoard')}
           </Button>
         </div>
       )}

@@ -7,6 +7,9 @@ import { LegalLink } from './components/LegalLink'
 import { Button } from './components/ui/button'
 import { Progress } from './components/ui/progress'
 import { Wordmark } from './components/Wordmark'
+import { LanguageSelect } from './i18n/LanguageSelect'
+import { useText } from './i18n/text'
+import { useLanguageAccount } from './i18n/useLanguageAccount'
 import { armConvexAuth, authClient, clearLocalSession } from './lib/auth'
 import { NO_QUERY } from './lib/authSession'
 import { convex } from './lib/convex'
@@ -17,6 +20,7 @@ import {
   type DemoLifecycle,
   type DemoProgress,
   DemoSessionEnded,
+  DemoStartupError,
   demoCountdown,
   demoEnding,
   demoStartupStep,
@@ -34,17 +38,21 @@ const App = lazyFromModule(loadWorkspace, (module) => module.default)
 
 type Phase = 'intro' | 'preparing' | 'ready' | 'expired' | 'lost' | 'error'
 
-function errorMessage(error: unknown) {
+function startupFailure(error: unknown) {
+  if (error instanceof DemoStartupError) return { key: error.key }
   if (error instanceof ConvexError && typeof error.data === 'object' && error.data?.message)
-    return String(error.data.message)
-  return error instanceof Error ? error.message : 'Please try again in a moment.'
+    return { message: String(error.data.message) }
+  return error instanceof Error ? { message: error.message } : { key: 'tryLater' as const }
 }
 
 export function DemoGate() {
+  const t = useText('workspace')
   const [phase, setPhase] = useState<Phase>(() =>
     readDemoMarker(localStorage) ? 'preparing' : 'intro',
   )
-  const [error, setError] = useState('')
+  const [error, setError] = useState<ReturnType<typeof startupFailure> | null>(null)
+  const [accountId, setAccountId] = useState<string | null>(null)
+  const { signedIn, languageStartup } = useLanguageAccount(accountId)
   // the demo backend's own sentence for a lost demo (lib/demoSession.ts demoEnding)
   const [refusal, setRefusal] = useState('')
   const [remaining, setRemaining] = useState(0)
@@ -75,6 +83,7 @@ export function DemoGate() {
     disposeDemoStore()
     clearLocalSession()
     if (!active.current) return
+    setAccountId(null)
     setRefusal(detail ?? '')
     setPhase(next)
   }, [])
@@ -108,7 +117,7 @@ export function DemoGate() {
       if (clock.current.remaining <= 0) end('expired')
     }
     setPhase('preparing')
-    setError('')
+    setError(null)
     setProgress(null)
     void runDemoStartup(async (signal, progressed) => {
       if (cancelled) return
@@ -122,7 +131,7 @@ export function DemoGate() {
               query: { disableCookieCache: true },
               fetchOptions: { signal },
             })
-            if (session.error) throw new Error('Could not reach the demo sign-in service.')
+            if (session.error) throw new DemoStartupError('demoSignInFailed')
             return !!session.data?.session
           },
           signIn: async () => {
@@ -130,7 +139,10 @@ export function DemoGate() {
               ...NO_QUERY,
               fetchOptions: { signal },
             })
-            if (result.error) throw new Error(result.error.message || 'Could not start your demo.')
+            if (result.error)
+              throw result.error.message
+                ? new Error(result.error.message)
+                : new DemoStartupError('demoStartFailed')
           },
           authenticate: armConvexAuth,
           current: () => convex.query(api.demo.current, {}),
@@ -161,7 +173,15 @@ export function DemoGate() {
         : location.pathname
       preloadWorkspacePage(openingPath, location.hash)
       const [ready] = await demoStartupStep(
-        () => Promise.all([initStore(), loadWorkspace()]),
+        () =>
+          Promise.all([
+            initStore((id) => {
+              if (cancelled || ended.current) return
+              signedIn(id)
+              setAccountId(id)
+            }),
+            loadWorkspace(),
+          ]),
         signal,
       )
       if (cancelled || ended.current) return
@@ -185,7 +205,8 @@ export function DemoGate() {
       stopLifecycle.current = null
       lifecycle.current = null
       disposeDemoStore()
-      setError(errorMessage(error))
+      setAccountId(null)
+      setError(startupFailure(error))
       setPhase('error')
     })
     return () => {
@@ -196,7 +217,7 @@ export function DemoGate() {
       stopLifecycle.current?.()
       stopLifecycle.current = null
     }
-  }, [attempt, end])
+  }, [attempt, end, signedIn])
 
   useEffect(() => {
     const tick = () => {
@@ -258,13 +279,14 @@ export function DemoGate() {
     }
   }, [end])
 
+  if (phase === 'ready' && languageStartup) return languageStartup
   if (phase === 'ready')
     return (
       <AppearanceProvider>
         <div className="demo-workspace">
           <div data-demo-banner className="demo-banner">
-            <span>Private demo · expires in {demoCountdown(remaining)}</span>
-            <a href={WORKSPACE_SIGNUP_URL}>Sign up for Qivo</a>
+            <span>{t('demoCountdown', { duration: demoCountdown(remaining) })}</span>
+            <a href={WORKSPACE_SIGNUP_URL}>{t('signUp')}</a>
           </div>
           <div className="demo-workspace-content">
             <Suspense fallback={null}>
@@ -277,40 +299,48 @@ export function DemoGate() {
     )
 
   return (
-    <main className="demo-gate">
-      <div data-floating-surface className="demo-gate-card">
+    <main className="demo-gate h-[calc(100dvh/var(--app-scale,1))] grid-cols-1 overflow-y-auto">
+      <div data-floating-surface className="demo-gate-card min-w-0 wrap-anywhere">
         <a className="text-xl" href="https://qivo.io">
           <Wordmark />
         </a>
+        {phase !== 'preparing' && (
+          <div className="mt-6">
+            <LanguageSelect />
+          </div>
+        )}
         <div role="status" aria-live="polite" className="mt-6">
           <h1 className="text-lg font-semibold">
             {phase === 'intro'
-              ? 'Explore Qivo in a private demo'
+              ? t('demoIntro')
               : phase === 'preparing'
-                ? 'Preparing your private demo…'
+                ? t('demoPreparing')
                 : phase === 'expired'
-                  ? 'Your demo has expired.'
+                  ? t('demoExpired')
                   : phase === 'lost'
-                    ? 'Your demo session is no longer available.'
-                    : 'Could not open your demo'}
+                    ? t('demoLost')
+                    : t('demoOpenFailed')}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {phase === 'intro'
-              ? 'Create a private 24-hour workspace with sample projects, tasks and teammates from Northstar Labs.'
+              ? t('demoDescription')
               : phase === 'preparing'
-                ? 'Your private Northstar Labs workspace will open automatically when it is ready.'
+                ? t('demoReadyHint')
                 : phase === 'expired'
-                  ? 'Your 24 hours are up. Qivo automatically removes your demo and temporary login.'
+                  ? t('demoExpiredHint')
                   : phase === 'lost'
-                    ? refusal || 'Start a new private copy to explore Qivo again.'
-                    : error}
+                    ? refusal || t('demoLostHint')
+                    : error?.key
+                      ? t(error.key)
+                      : error?.message}
           </p>
           {phase === 'intro' && (
             <p className="mt-3 text-sm text-muted-foreground">
-              We’ll sign you in automatically as Nora. No email address or password is needed. Your
-              changes stay in your private copy. After 24 hours, Qivo automatically removes the demo
-              and temporary login. The <LegalLink page="privacy" /> says what Qivo records about the
-              demo.
+              {t('demoPrivacy', { privacy: '@privacy@' })
+                .split(/(@privacy@)/)
+                .map((part) =>
+                  part === '@privacy@' ? <LegalLink key={part} page="privacy" /> : part,
+                )}
             </p>
           )}
         </div>
@@ -318,12 +348,13 @@ export function DemoGate() {
           <Progress
             className="mt-6"
             value={Math.round((progress.step / progress.steps) * 100)}
-            aria-label="Demo preparation"
+            aria-label={t('demoProgress')}
           />
         )}
         {phase !== 'preparing' && (
           <div className="mt-6 flex flex-wrap items-center gap-4">
             <Button
+              className="h-auto min-h-control max-w-full wrap-anywhere whitespace-normal"
               onClick={() => {
                 if (phase === 'error' && readDemoMarker(localStorage)) {
                   // Reload cancels pending transport/token work and releases
@@ -344,11 +375,7 @@ export function DemoGate() {
                 setAttempt((value) => value + 1)
               }}
             >
-              {phase === 'intro'
-                ? 'Create demo workspace'
-                : phase === 'error'
-                  ? 'Retry'
-                  : 'Try again'}
+              {phase === 'intro' ? t('createDemo') : phase === 'error' ? t('retry') : t('tryAgain')}
             </Button>
           </div>
         )}

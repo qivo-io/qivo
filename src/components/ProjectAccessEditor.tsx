@@ -14,6 +14,7 @@
    the New project and New sub-project dialogs use it as well. The search
    box and the end lines both pickers share are in pickerParts.tsx, and
    their words in pickerWords.ts. */
+
 import type { FunctionReference, FunctionReturnType } from 'convex/server'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -21,6 +22,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
+import { useText } from '../i18n/text'
 import { ACCESS_CAPS } from '../lib/accessCaps'
 import { DEMO_MODE } from '../lib/demoMode'
 import { limitSentence } from '../lib/fieldLimits'
@@ -74,8 +76,6 @@ type AccessTarget = GrantTarget & {
   can_lead: boolean
 }
 
-const LEVEL_NAMES: Record<AccessLevel, string> = { lead: 'Lead', user: 'User', viewer: 'Viewer' }
-
 /* The arguments of one batch of a list, in a fixed key order with empty
    fields left out, so equal batches share one subscription. */
 const listArgs = (project: ShownProject, search: string, at: BatchAt) => ({
@@ -122,6 +122,7 @@ function BatchNote({
   retrying: boolean
   onRetry: () => void
 }) {
+  const t = useText('projects')
   return (
     <div
       role="alert"
@@ -130,9 +131,9 @@ function BatchNote({
     >
       {note === 'failed'
         ? kind === 'team'
-          ? "Couldn't load these teams."
-          : "Couldn't load these people."
-        : 'Qivo could not check part of the list.'}
+          ? t('batchTeamsFailed')
+          : t('batchPeopleFailed')
+        : t('batchUnchecked')}
       <Button
         type="button"
         variant="ghost"
@@ -140,7 +141,7 @@ function BatchNote({
         aria-disabled={retrying || undefined}
         onClick={() => !retrying && onRetry()}
       >
-        {retrying ? 'Loading…' : 'Retry'}
+        {retrying ? t('loading') : t('retry')}
       </Button>
     </div>
   )
@@ -184,6 +185,7 @@ function AccessEndLine({
   onMore: () => void
   onRetry: () => void
 }) {
+  const t = useText('projects')
   const team = kind === 'team'
   const line = (text: string, status = false) => (
     <p data-project-access-end={end} role={status ? 'status' : undefined} className={noteClass}>
@@ -194,12 +196,12 @@ function AccessEndLine({
     case 'too_long':
       return line(limitSentence(LIMITS.search))
     case 'loading':
-      return line(team ? 'Loading teams…' : 'Loading people…', true)
+      return line(team ? t('loadingTeams') : t('loadingPeople'), true)
     case 'held':
       return line(
         held === 'unavailable' || held === 'archived'
-          ? 'This project is no longer available.'
-          : "Project access can't be listed yet. Try again in a few minutes.",
+          ? t('projectUnavailable')
+          : t('accessRetryLater'),
       )
     case 'failed':
       return (
@@ -210,24 +212,22 @@ function AccessEndLine({
         >
           {first
             ? team
-              ? "Couldn't load teams."
-              : "Couldn't load people."
+              ? t('teamsFailed')
+              : t('peopleFailed')
             : team
-              ? "Couldn't load more teams."
-              : "Couldn't load more people."}
+              ? t('moreTeamsFailed')
+              : t('morePeopleFailed')}
           <Button type="button" variant="ghost" className="h-control-sm text-sm" onClick={onRetry}>
-            Retry
+            {t('retry')}
           </Button>
         </div>
       )
     case 'full':
-      return line(team ? 'Search to find more teams.' : 'Search to find more people.')
+      return line(team ? t('searchMoreTeams') : t('searchMorePeople'))
     case 'more':
       return (
         <div data-project-access-end={end} className="flex flex-col items-start gap-1">
-          {stopped && (
-            <p className={noteClass}>Qivo checked part of the list. Load more continues.</p>
-          )}
+          {stopped && <p className={noteClass}>{t('batchStopped')}</p>}
           <Button
             type="button"
             variant="ghost"
@@ -236,7 +236,7 @@ function AccessEndLine({
             onClick={onMore}
             className="h-control-sm text-sm"
           >
-            {loading ? 'Loading…' : 'Load more'}
+            {loading ? t('loading') : t('loadMore')}
           </Button>
         </div>
       )
@@ -244,11 +244,11 @@ function AccessEndLine({
       return null
     case 'none':
       // not `shown`: a kept Added row shows whatever the search
-      return matched ? null : line(team ? 'No teams match.' : 'No one matches.')
+      return matched ? null : line(team ? t('noTeamsMatch') : t('noOneMatches'))
     case 'end':
       return shown || searching ? null : (
         <p data-project-access-none={kind} tabIndex={-1} className="text-sm text-text-2">
-          {team ? 'No teams added.' : 'No individual users added.'}
+          {team ? t('noTeamsAdded') : t('noUsersAdded')}
         </p>
       )
   }
@@ -266,7 +266,8 @@ function ListSearch({
   onText: (text: string) => void
   inputRef: React.RefObject<HTMLInputElement | null>
 }) {
-  const label = kind === 'team' ? 'Search teams' : 'Search people'
+  const t = useText('projects')
+  const label = kind === 'team' ? t('searchTeams') : t('searchPeople')
   return (
     <FilterSearch
       limited
@@ -371,6 +372,7 @@ export function ProjectAccessEditor({
   checking: (kind: Kind, target: GrantTarget) => boolean
   removing: (kind: Kind, id: string) => boolean
 }) {
+  const t = useText('projects')
   const teams = useAccessList(api.projectSettings.teams, project, (answer: TeamsAnswer) =>
     answer.state === 'ready' ? answer : null,
   )
@@ -475,15 +477,15 @@ export function ProjectAccessEditor({
         <span className="min-w-0 flex-1 truncate text-base font-medium">{row.name}</span>
         <NativeSelect
           data-project-team-role={row.id}
-          aria-label={`Project role for ${row.name}`}
+          aria-label={t('projectRole', { name: row.name })}
           aria-busy={busy !== undefined || undefined}
           disabled={!canManageTeams || !writable || busy !== undefined}
           value={busy ?? row.level}
           onChange={(event) => change('team', row, event.target.value as GrantLevel, row.level)}
-          className="h-control-sm w-28 shrink-0 bg-surface-1 text-sm font-sans"
+          className="h-control-sm min-w-28 shrink-0 bg-surface-1 text-sm font-sans"
         >
-          <option value="user">User</option>
-          <option value="viewer">Viewer</option>
+          <option value="user">{t('user')}</option>
+          <option value="viewer">{t('viewer')}</option>
         </NativeSelect>
         <Button
           type="button"
@@ -491,9 +493,9 @@ export function ProjectAccessEditor({
           size="icon"
           className="h-control-sm w-control-sm shrink-0"
           data-project-access-remove
-          aria-label={`Remove ${row.name} team access`}
+          aria-label={t('removeTeamAccess', { name: row.name })}
           aria-busy={check || undefined}
-          title={check ? REMOVAL_CHECKING : `Remove ${row.name} team access`}
+          title={check ? REMOVAL_CHECKING() : t('removeTeamAccess', { name: row.name })}
           disabled={!canManageTeams || !writable || check || busy !== undefined}
           onClick={() => onRemove('team', row)}
         >
@@ -517,7 +519,7 @@ export function ProjectAccessEditor({
       )}
       {person.pending && !DEMO_MODE && (
         <span data-invited-chip className="ml-1.5 text-xs font-bold text-[var(--warn)]">
-          Invited
+          {t('invited')}
         </span>
       )}
     </>
@@ -532,19 +534,19 @@ export function ProjectAccessEditor({
     >
       <Avatar id={row.id} size={28} />
       <span className="min-w-0 flex-1 truncate text-base font-medium">
-        {row.inherited ? `${row.name} (from the project)` : row.name}
+        {row.inherited ? t('inheritedLead', { name: row.name }) : row.name}
         {chips(row)}
       </span>
       <NativeSelect
         data-project-role={row.id}
-        aria-label={`Project role for ${row.name}`}
+        aria-label={t('projectRole', { name: row.name })}
         disabled
         value="lead"
         onChange={() => {}}
-        className="h-control-sm w-28 shrink-0 bg-surface-1 text-sm font-sans"
-        title="Choose another lead to transfer project control"
+        className="h-control-sm min-w-28 shrink-0 bg-surface-1 text-sm font-sans"
+        title={t('transferLead')}
       >
-        <option value="lead">Lead</option>
+        <option value="lead">{t('lead')}</option>
       </NativeSelect>
       <Button
         type="button"
@@ -552,8 +554,8 @@ export function ProjectAccessEditor({
         size="icon"
         className="h-control-sm w-control-sm shrink-0"
         data-project-access-remove
-        aria-label={`Remove ${row.name} direct access`}
-        title="Choose another lead to transfer project control"
+        aria-label={t('removeDirectAccess', { name: row.name })}
+        title={t('transferLead')}
         disabled
       >
         <Icon name="close" size={16} />
@@ -581,7 +583,7 @@ export function ProjectAccessEditor({
         </span>
         <NativeSelect
           data-project-role={row.id}
-          aria-label={`Project role for ${row.name}`}
+          aria-label={t('projectRole', { name: row.name })}
           aria-busy={busy !== undefined || undefined}
           disabled={off}
           value={busy ?? row.level}
@@ -597,17 +599,13 @@ export function ProjectAccessEditor({
             editingRecipient.current = null
             change('user', recipient, event.target.value as AccessLevel, row.level)
           }}
-          className="h-control-sm w-28 shrink-0 bg-surface-1 text-sm font-sans"
-          title={
-            row.org_role === 'viewer'
-              ? 'Organization Viewers can only have Viewer access'
-              : 'Direct role; team access still applies'
-          }
+          className="h-control-sm min-w-28 shrink-0 bg-surface-1 text-sm font-sans"
+          title={row.org_role === 'viewer' ? t('viewerOnly') : t('directRole')}
         >
-          {row.can_lead && canChangeLead && <option value="lead">Lead</option>}
+          {row.can_lead && canChangeLead && <option value="lead">{t('lead')}</option>}
           {row.levels.map((level) => (
             <option key={level} value={level}>
-              {LEVEL_NAMES[level]}
+              {t(level)}
             </option>
           ))}
         </NativeSelect>
@@ -617,9 +615,9 @@ export function ProjectAccessEditor({
           size="icon"
           className="h-control-sm w-control-sm shrink-0"
           data-project-access-remove
-          aria-label={`Remove ${row.name} direct access`}
+          aria-label={t('removeDirectAccess', { name: row.name })}
           aria-busy={check || undefined}
-          title={check ? REMOVAL_CHECKING : `Remove ${row.name} direct access`}
+          title={check ? REMOVAL_CHECKING() : t('removeDirectAccess', { name: row.name })}
           disabled={off || check}
           onPointerDown={() => {
             pressedRemoval.current = row
@@ -652,7 +650,7 @@ export function ProjectAccessEditor({
     >
       {k.kind === 'user' && <Avatar id={k.id} size={28} />}
       <span className="min-w-0 flex-1 truncate text-base font-medium">{k.name}</span>
-      <span className="shrink-0 text-sm text-text-2">{LEVEL_NAMES[k.level]} · Added</span>
+      <span className="shrink-0 text-sm text-text-2">{t('addedRole', { role: t(k.level) })}</span>
     </div>
   )
 
@@ -735,11 +733,11 @@ export function ProjectAccessEditor({
 
   return (
     <div data-project-access>
-      <SettingsGroup legend="Teams" data-project-access-teams="">
+      <SettingsGroup legend={t('teams')} data-project-access-teams="">
         {section('team', teams, items('team', teams.list, teamRow), moreTeams, teamSearch)}
       </SettingsGroup>
 
-      <SettingsGroup legend="Users" data-project-access-users="">
+      <SettingsGroup legend={t('users')} data-project-access-users="">
         {section(
           'user',
           users,
@@ -765,15 +763,15 @@ export function ProjectAccessEditor({
         />
         <NativeSelect
           data-project-access-new-role
-          aria-label="New project access role"
+          aria-label={t('newAccessRole')}
           disabled={!canPick || adding}
           value={chosenRole}
           onChange={(event) => onRoleChange(event.target.value as AccessLevel)}
-          className="h-control w-28 bg-surface-1 text-base font-sans"
+          className="h-control min-w-28 bg-surface-1 text-base font-sans"
         >
           {roles.map((level) => (
             <option key={level} value={level}>
-              {LEVEL_NAMES[level]}
+              {t(level)}
             </option>
           ))}
         </NativeSelect>
@@ -785,14 +783,12 @@ export function ProjectAccessEditor({
           disabled={!canAdd}
           onClick={add}
         >
-          + Add
+          + {t('add')}
         </Button>
       </div>
-      {!canManageUsers && (
-        <p className="mt-2 text-sm text-text-2">Project access is read-only for your role.</p>
-      )}
+      {!canManageUsers && <p className="mt-2 text-sm text-text-2">{t('accessReadOnly')}</p>}
       {!canManageTeams && canManageUsers && (
-        <p className="mt-2 text-sm text-text-2">Your role cannot change team access.</p>
+        <p className="mt-2 text-sm text-text-2">{t('teamReadOnly')}</p>
       )}
     </div>
   )
@@ -815,7 +811,8 @@ function AddPicker({
   disabled: boolean
   onPick: (target: AccessTarget) => void
 }) {
-  const empty = canManageTeams ? 'Add team or user…' : 'Add user…'
+  const t = useText('projects')
+  const empty = canManageTeams ? t('addTeamOrUser') : t('addUser')
   return (
     <Popover
       picker
@@ -829,7 +826,11 @@ function AddPicker({
         <FieldTrigger
           data-project-access-picker=""
           data-project-access-target={target ? `${target.type}:${target.id}` : ''}
-          aria-label={`${canManageTeams ? 'Add team or user' : 'Add user'}: ${target ? target.name : 'none chosen'}`}
+          aria-label={
+            target
+              ? t(canManageTeams ? 'addTeamOrUserNamed' : 'addUserNamed', { name: target.name })
+              : t(canManageTeams ? 'addTeamOrUserNone' : 'addUserNone')
+          }
           disabled={disabled}
           onClick={toggle}
           className="w-full"
@@ -867,6 +868,7 @@ function AccessChoiceList({
   target: AccessTarget | null
   onPick: (target: AccessTarget) => void
 }) {
+  const t = useText('projects')
   const [text, setText] = useState('')
   const { tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
   const list = usePagedList({
@@ -919,7 +921,7 @@ function AccessChoiceList({
         <span className="ml-auto text-xs text-text-2">{ORG_ROLE_LABELS[row.org_role]}</span>
       )}
       {row.type === 'user' && row.kind === 'agent' && (
-        <span className="ml-auto text-xs text-text-2">Agent</span>
+        <span className="ml-auto text-xs text-text-2">{t('agent')}</span>
       )}
     </MenuItem>
   )
@@ -928,22 +930,22 @@ function AccessChoiceList({
       <PickerSearch
         text={text}
         onText={setText}
-        label="Search teams and people"
+        label={t('searchTeamsAndPeople')}
         probe="data-project-access-picker-search"
       />
       <PickerList className="max-h-[300px] overflow-y-auto">
-        {(teamRows.length > 0 || noTeams) && legend('Teams')}
+        {(teamRows.length > 0 || noTeams) && legend(t('teams'))}
         {teamRows.map(choice)}
         {noTeams && (
           <p data-picker-group-none="team" className="px-2 py-1 text-sm text-text-2">
-            {query ? 'No teams match.' : 'No teams to add.'}
+            {query ? t('noTeamsMatch') : t('noTeamsToAdd')}
           </p>
         )}
-        {(people.length > 0 || noPeople) && legend('Users')}
+        {(people.length > 0 || noPeople) && legend(t('users'))}
         {people.map(choice)}
         {noPeople && (
           <p data-picker-group-none="user" className="px-2 py-1 text-sm text-text-2">
-            {query ? 'No one matches.' : 'No one to add.'}
+            {query ? t('noOneMatches') : t('noOneToAdd')}
           </p>
         )}
         <ChoiceEnd end={end} tooLong={tooLong} list={list} words={ACCESS_WORDS} />
@@ -986,7 +988,8 @@ export function LeadPicker({
   modal?: boolean
   onPick: (person: LeadChoice) => void
 }) {
-  const label = lead?.name ?? emptyLabel ?? 'No lead'
+  const t = useText('projects')
+  const label = lead?.name ?? emptyLabel ?? t('noLead')
   const off = disabled || busy
   return (
     <Popover
@@ -999,7 +1002,7 @@ export function LeadPicker({
       button={(toggle) => (
         <FieldTrigger
           data-project-lead-picker={lead?.id ?? ''}
-          aria-label={`Lead: ${label}`}
+          aria-label={t('leadLabel', { name: label })}
           aria-busy={busy || undefined}
           disabled={off}
           onClick={toggle}
@@ -1039,6 +1042,7 @@ function LeadChoiceList({
   off: boolean
   onPick: (person: LeadChoice) => void
 }) {
+  const t = useText('projects')
   const [text, setText] = useState('')
   const { tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
   const list = usePagedList({
@@ -1056,7 +1060,7 @@ function LeadChoiceList({
       <PickerSearch
         text={text}
         onText={setText}
-        label="Search people"
+        label={t('searchPeople')}
         probe="data-lead-picker-search"
       />
       <PickerList className="max-h-[280px] overflow-y-auto">
@@ -1070,7 +1074,9 @@ function LeadChoiceList({
           >
             <Avatar id={person.id} size={20} />
             <span className="min-w-0 truncate">{person.name}</span>
-            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">Agent</span>}
+            {person.kind === 'agent' && (
+              <span className="ml-auto text-xs text-text-2">{t('agent')}</span>
+            )}
             {person.org_role === 'guest' && (
               <span className="ml-auto text-xs text-text-2">{ORG_ROLE_LABELS.guest}</span>
             )}

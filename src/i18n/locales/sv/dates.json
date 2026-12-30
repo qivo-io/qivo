@@ -1,0 +1,16 @@
+{
+  "weekNumber": "v. {{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} v",
+  "today": "I dag",
+  "yesterday": "I går",
+  "todayInSentence": "i dag",
+  "yesterdayInSentence": "i går",
+  "onDate": "den {{date}}",
+  "tomorrowAt": "I morgon {{time}}",
+  "fullTimestamp": "{{date}} kl. {{time}}",
+  "timeSpan": "{{start}} till {{end}}",
+  "noAutoMoves": "Inga blockerade uppgifter kan flyttas automatiskt",
+  "autoMove_one": "Flytta {{count}} blockerad uppgift efter de uppgifter som blockerar den, inklusive beroende uppgifter",
+  "autoMove_other": "Flytta {{count}} blockerade uppgifter efter de uppgifter som blockerar dem, inklusive beroende uppgifter"
+}

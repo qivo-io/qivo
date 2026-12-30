@@ -1,0 +1,15 @@
+{
+  "weekNumber": "第{{number}}週",
+  "weekDate": "{{week}}，{{date}}",
+  "weekOffset": "{{offset}}週",
+  "today": "今天",
+  "yesterday": "昨天",
+  "todayInSentence": "今天",
+  "yesterdayInSentence": "昨天",
+  "onDate": "{{date}}",
+  "tomorrowAt": "明天 {{time}}",
+  "fullTimestamp": "{{date}} {{time}}",
+  "timeSpan": "{{start}} 至 {{end}}",
+  "noAutoMoves": "沒有可自動移動的受阻任務",
+  "autoMove_other": "將 {{count}} 個受阻任務移到阻礙它們的任務之後，同時移動相關的後續任務"
+}

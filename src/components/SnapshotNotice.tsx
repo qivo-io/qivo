@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useText } from '../i18n/text'
 import { floatSlot } from '../lib/floatStack'
 import { asOfText, savePauseWords } from '../lib/noticeText'
 import { reloadPage } from '../lib/pageHistory'
@@ -19,6 +20,7 @@ import { Button } from './ui/button'
     closed could not confirm, until dismissed. Mounted once at the root, and
     the floating column places it (lib/floatStack). */
 export function SnapshotNotice() {
+  const t = useText('ui')
   usePlannerVersion('health')
   const trouble = P.snapshotTrouble()
   // The save pause concerns a loaded workspace, and the store passes its
@@ -32,39 +34,41 @@ export function SnapshotNotice() {
   const details = trouble !== null && detailsFor === trouble.since
   const detailsId = useId()
 
-  const asOf = trouble?.asOf ? `You’re seeing your workspace as of ${asOfText(trouble.asOf)}. ` : ''
+  const asOf = (message: string) =>
+    trouble?.asOf ? t('snapshotAsOf', { asOf: asOfText(trouble.asOf), message }) : message
   // Each kind's title and line. A lost sign-in or seat does not end by
   // retrying, so those two offer Reload instead of Try again and Details.
   // A part that refused to load says why, which retrying alone may not end.
-  const words: Record<SnapshotTrouble['kind'], { title: string; line: string }> = {
-    failed: {
-      title: 'Qivo can’t load the latest changes',
-      line: trouble?.reason
-        ? `${asOf}${trouble.reason} Editing is paused until it loads again.`
-        : asOf
-          ? `${asOf}Editing is paused until it loads again. Qivo keeps trying.`
-          : 'Editing is paused until your workspace loads again. Qivo keeps trying.',
-    },
-    signed_out: {
-      title: 'You’re signed out',
-      line: 'Reload Qivo to sign in again. Text you haven’t saved will be lost.',
-    },
-    // the reason, when the seats went because the organization is being deleted
-    no_access: {
-      title:
-        trouble?.reason === ORG_DELETING_TEXT
-          ? 'This organization is being deleted'
-          : 'You no longer have access to this workspace',
-      line: `${asOf}Reload Qivo to continue. Text you haven’t saved will be lost.`,
-    },
+  const describe = ({ kind, reason, asOf: time }: SnapshotTrouble) => {
+    switch (kind) {
+      case 'failed':
+        return {
+          title: t('snapshotFailed'),
+          line: asOf(
+            reason
+              ? t('snapshotReason', { reason })
+              : time
+                ? t('snapshotPaused')
+                : t('workspacePaused'),
+          ),
+        }
+      case 'signed_out':
+        return { title: t('signedOut'), line: t('reloadSignIn') }
+      case 'no_access':
+        return {
+          title: reason === ORG_DELETING_TEXT ? t('orgDeleting') : t('noAccess'),
+          line: asOf(t('reloadContinue')),
+        }
+    }
   }
+  const words = trouble && describe(trouble)
   const reloadOnly = trouble !== null && trouble.kind !== 'failed'
 
   // The notice while Qivo cannot save, or else the crash note's report.
   const other = pause
     ? savePauseWords(pause)
     : report
-      ? { title: 'Some changes may not have saved', line: report }
+      ? { title: t('unconfirmed'), line: report }
       : null
 
   // Like the update notice, the live region stays mounted outside the app
@@ -83,17 +87,17 @@ export function SnapshotNotice() {
           actions={
             report && (
               <Button variant="outline" onClick={() => P.dismissUnconfirmedReport()}>
-                Dismiss
+                {t('dismiss')}
               </Button>
             )
           }
         />
       )}
-      {trouble && (
+      {trouble && words && (
         <NoticeCard
           kind={trouble.kind}
-          title={words[trouble.kind].title}
-          line={words[trouble.kind].line}
+          title={words.title}
+          line={words.line}
           about={`${trouble.kind}:${trouble.since}:${trouble.reason ?? ''}`}
           details={
             details &&
@@ -109,7 +113,7 @@ export function SnapshotNotice() {
           actions={
             reloadOnly ? (
               <Button variant="outline" onClick={() => reloadPage()}>
-                Reload
+                {t('reload')}
               </Button>
             ) : (
               <>
@@ -119,14 +123,14 @@ export function SnapshotNotice() {
                   aria-controls={details ? detailsId : undefined}
                   onClick={() => setDetailsFor(details ? null : trouble.since)}
                 >
-                  {details ? 'Hide details' : 'Details'}
+                  {details ? t('hideDetails') : t('details')}
                 </Button>
                 <Button
                   variant="outline"
                   disabled={trouble.retrying}
                   onClick={() => P.retrySnapshot()}
                 >
-                  {trouble.retrying ? 'Trying again…' : 'Try again'}
+                  {trouble.retrying ? t('tryingAgain') : t('tryAgain')}
                 </Button>
               </>
             )

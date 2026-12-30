@@ -37,12 +37,9 @@ const editButton = (name) => modal().getByRole('button', { name: `Edit ${name}`,
 let savedUI
 let passed = false
 
-async function selectView(name) {
-  await page.locator('[data-view-switch]').getByRole('radio', { name, exact: true }).click()
-  await page.waitForFunction(
-    (name) => document.querySelector(`[data-workspace-view="${name}"]`),
-    name === 'Board' ? 'kanban' : name.toLowerCase(),
-  )
+async function selectView(value) {
+  await page.locator(`[data-view-switch] [role="radio"][data-seg-value="${value}"]`).click()
+  await page.locator(`[data-workspace-view="${value}"]`).waitFor({ state: 'attached' })
 }
 
 /* The ids of the milestones this run made, which cleanup() removes. */
@@ -204,7 +201,7 @@ try {
   if (!fixture) throw new Error('No Northstar project has the weeks this run needs free')
   span = { project: fixture.project, org: grid.org, from: grid.weeks[0], to: grid.weeks[26] }
   await page.locator('aside').getByText(fixture.name, { exact: true }).click()
-  await selectView('Overview')
+  await selectView('overview')
   const upcomingRows = () =>
     modal().locator('[data-milestone-section="upcoming"] [data-milestone-row]')
 
@@ -292,7 +289,7 @@ try {
     .filter((row) => row.name === `${prefix} B`)
     .map((row) => row.id)
   assert.ok(flagId, 'The backend does not hold the renamed milestone')
-  await selectView('Roadmap')
+  await selectView('roadmap')
   await page.locator(`[data-msflag="${flagId}"]`).click()
   await editor().waitFor()
   assert.equal(

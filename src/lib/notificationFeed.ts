@@ -67,15 +67,17 @@
    resume order.
 
    Its dependencies are injected so tests drive it (convex/tests/
-   notificationFeedClient.test.ts), and it imports only types, the API and
-   ALERT_WINDOW_MS, so it also loads in convex-test's runtime and in the
-   benchmark's worker. */
+   notificationFeedClient.test.ts), and it must also load in convex-test's
+   runtime and in the benchmark's worker. */
 
 import type { ConvexClient } from 'convex/browser'
 import type { FunctionReturnType } from 'convex/server'
 import { api } from '../../convex/_generated/api'
 import { ALERT_WINDOW_MS } from '../../convex/lib/limits'
 import type { Feed, FeedEvent } from '../../convex/model/notificationCatchup'
+import { messages } from '../i18n/text'
+
+const t = messages('inbox')
 
 /** A gap between two of the leader's checks past which it takes a resume:
     past a minute, with room for a hidden tab's timers, which run about once
@@ -96,11 +98,6 @@ export const FLOOR_SLACK_MS = 60_000
 
 /** The generic summary's tag, so a newer one replaces an older one. */
 export const SUMMARY_TAG = 'qivo:catch-up'
-
-/** The generic summary's words, which hold no count and fit a resume, a
-    burst, a capability that turned on and a handoff alike. */
-const SUMMARY_TITLE = 'New unread activity'
-const SUMMARY_BODY = 'Open your Inbox to see what arrived.'
 
 /** What the client needs of the Convex client: its mutation, and whether
     the socket is connected. */
@@ -185,10 +182,10 @@ export async function trackNotificationCall<R>(
     read: who mentioned you or wrote, with the task's title, or a snooze
     return; "Someone" where Qivo cannot name the actor. */
 function alertOf(e: FeedEvent): { title: string; body: string } {
-  if (e.kind === 'wake') return { title: `Back from snooze, ${e.title}`, body: e.detail }
-  const who = e.actor_name ?? 'Someone'
+  if (e.kind === 'wake') return { title: t('wake', { title: e.title }), body: e.detail }
+  const who = e.actor_name ?? t('someone')
   return {
-    title: e.kind === 'mention' ? `${who} mentioned you, ${e.title}` : `${who}, ${e.title}`,
+    title: t(e.kind === 'mention' ? 'mentioned' : 'alert', { who, title: e.title }),
     body: e.detail,
   }
 }
@@ -294,7 +291,7 @@ export function createNotificationFeed(deps: FeedDeps) {
     const answer = await sendAs(mine, () => convex.mutation(api.notifications.claimSummary, {}))
     if (mine !== epoch) return
     if (answer.state === 'summary')
-      deps.notify(SUMMARY_TAG, SUMMARY_TITLE, SUMMARY_BODY, deps.openInbox)
+      deps.notify(SUMMARY_TAG, t('summaryTitle'), t('summaryBody'), deps.openInbox)
     if (after === null || after < beaten.now) {
       after = beaten.now
       watchFeed()

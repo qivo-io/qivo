@@ -8,6 +8,9 @@
 import { useEffect, useId, useRef } from 'react'
 import { type IssueVM, type NamedPerson, P, type PersonView } from '@/store/planner'
 import { usePlannerVersion } from '@/store/usePlannerVersion'
+import { messages } from '../i18n/text'
+
+const t = messages('projects')
 
 export function roleAgent(issue: IssueVM, field: IssueVM['ownerField']) {
   return issue[field] === P.seatIn(issue.org) ? issue[`${field}Agent`] : undefined
@@ -62,18 +65,18 @@ export function useOrgPeople(org: string, ids: readonly (string | null | undefin
 }
 
 /** What a failed read of a person says, in their name's place. */
-export const PERSON_FAILED = "Couldn't load this person"
+export const personFailed = () => t('personFailed')
 
 /**
  * The words for `person` in a name's place: their name once named,
- * "Loading…" while their details are on their way, PERSON_FAILED after a
+ * "Loading…" while their details are on their way, personFailed() after a
  * failed read, and `gone`, the reader's own word, for no person or one the
  * server's answer says the organization does not hold.
  */
 export function personLabel(person: PersonView | null | undefined, gone: string): string {
   if (!person || person.state === 'gone') return gone
   if (person.state === 'ok') return person.name
-  return person.state === 'failed' ? PERSON_FAILED : 'Loading…'
+  return person.state === 'failed' ? personFailed() : t('loading')
 }
 
 /** Person `person`'s name once named, else undefined, for a sentence that

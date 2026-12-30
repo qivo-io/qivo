@@ -2,6 +2,7 @@ import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
 import { DeferredList } from '@/components/DeferredList'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
+import { useText } from '@/i18n/text'
 import { MilestoneSectionPart } from '../components/MilestoneSectionPart'
 import { Avatar, Icon, StatusDot } from '../components/qivo'
 import { appScale } from '../lib/appScale'
@@ -20,7 +21,8 @@ import {
   type ScopeInfo,
 } from '../store/planner'
 import type { StoreVersion } from '../store/updates'
-import { MINE_MILESTONES_HINT, MINE_TOO_MANY } from './overview/overviewFacts'
+import { mineMilestonesHint, mineTooMany } from './overview/overviewFacts'
+import { roadmapNumber } from './roadmap/numbers'
 import type { ScopeMilestones } from './useScopeMilestones'
 
 type MobileRoadmapProps = {
@@ -70,10 +72,10 @@ type MobileRoadmapProps = {
    writes in its top-level project, View for a known level without Edit,
    and Open while the project cache loads it, failed or did not check it,
    where the Milestones window decides from its own read. */
-function milestoneVerb(projectId: string): 'Edit' | 'View' | 'Open' {
-  if (P.canWrite(projectId)) return 'Edit'
+function milestoneAction(projectId: string): 'editMilestone' | 'viewMilestone' | 'openMilestone' {
+  if (P.canWrite(projectId)) return 'editMilestone'
   const state = P.projectState(projectId)
-  return state === 'ok' || state === 'gone' ? 'View' : 'Open'
+  return state === 'ok' || state === 'gone' ? 'viewMilestone' : 'openMilestone'
 }
 
 /* A task row's height before it renders (a two-line title), and the least
@@ -82,10 +84,9 @@ const ROW_ESTIMATE_PX = 96
 const ROW_MIN_PX = 72
 const taskKey = (task: IssueVM) => task.id
 const rowEstimate = () => ROW_ESTIMATE_PX
-const pendingRows = (n: number) => `Loading ${n} more ${n === 1 ? 'task' : 'tasks'}`
 
 /** One task of the phone's task schedule. It renders again only when its
-    task object, the store's context (P.contextVersion) or `mine` (My view)
+    task object, language, the store's context (P.contextVersion) or `mine` (My view)
     changes, and mounts no tooltip roots until a mouse points at it or
     keyboard focus reaches it, so touch phones never mount them. */
 const MobileRoadmapRow = memo(function MobileRoadmapRow({
@@ -98,6 +99,7 @@ const MobileRoadmapRow = memo(function MobileRoadmapRow({
   context: StoreVersion
   onOpen: (id: string) => void
 }) {
+  const t = useText('roadmap')
   const root = useRef<HTMLButtonElement>(null)
   const controls = useLiveControls(root)
   const project = P.project(it.project)
@@ -125,10 +127,8 @@ const MobileRoadmapRow = memo(function MobileRoadmapRow({
           <strong>{it.title}</strong>
           <span>{context}</span>
           <span>
-            {it.start == null
-              ? 'Unplanned'
-              : `${P.fmtDate(P.weekToDate(it.start))} → ${P.fmtDate(P.weekToDate(it.end))}`}
-            {it.due ? `, Due ${P.fmtISO(it.due)}` : ''}
+            {it.start == null ? t('unplanned') : P.fmtRange(it.start, it.end)}
+            {it.due ? t('dueSuffix', { date: P.fmtISO(it.due) }) : ''}
           </span>
         </span>
         {it.owner ? <Avatar id={it.owner} size={28} /> : <Icon name="chevronRight" size={16} />}
@@ -177,6 +177,7 @@ export function MobileRoadmap({
   empty,
   milestones: ms,
 }: MobileRoadmapProps) {
+  const t = useText('roadmap')
   const pastBodyId = useId()
   const chosen = (it: IssueVM) =>
     taskState === 'all' || (taskState === 'planned' ? it.start != null : it.start == null)
@@ -241,7 +242,7 @@ export function MobileRoadmap({
           m.project,
         )
       }
-      aria-label={`${milestoneVerb(m.project)} milestone ${m.name}`}
+      aria-label={t(milestoneAction(m.project), { name: m.name })}
     >
       <Icon name="diamond" size={16} color={P.MILESTONE_COLOR} />
       <span className="mobile-roadmap-row-body">
@@ -261,28 +262,31 @@ export function MobileRoadmap({
       {undoControls}
       <Button
         type="button"
+        className="h-auto! min-h-control whitespace-normal wrap-anywhere"
         onClick={onAutoCorrect}
         disabled={corrections === 0}
         title={correctionsTitle ?? autoMoveTitle(corrections)}
       >
         <Icon name="arrowRightFromLine" size={16} />
-        Auto-move{corrections > 0 ? ` (${corrections})` : ''}
+        {corrections > 0
+          ? t('autoMoveCount', { number: roadmapNumber(corrections) })
+          : t('autoMove')}
       </Button>
     </div>
   )
   const canAddMilestone = !info.mine && P.canAddMilestone(info.id)
-  const hint = info.mine ? MINE_MILESTONES_HINT : undefined
-  const tooMany = info.mine ? MINE_TOO_MANY : undefined
+  const hint = info.mine ? mineMilestonesHint() : undefined
+  const tooMany = info.mine ? mineTooMany() : undefined
   const milestoneSection = ms.base && (
     <section className="mobile-roadmap-section" data-agenda-milestones>
       <div className="mobile-roadmap-section-heading">
-        <h2>Upcoming milestones</h2>
+        <h2>{t('upcomingMilestones')}</h2>
         {canAddMilestone && (
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="New milestone"
+            aria-label={t('newMilestone')}
             data-new-milestone
             onClick={() => actions.newMilestone({})}
           >
@@ -302,10 +306,10 @@ export function MobileRoadmap({
         rowsClassName="gap-0"
         sentences={{
           noneYet: info.mine
-            ? 'No milestones in any of your projects yet.'
+            ? t('noMilestonesMine')
             : canAddMilestone
-              ? 'No milestones yet. Add one with the + button.'
-              : 'No milestones yet.',
+              ? t('noMilestonesAdd')
+              : t('noMilestones'),
           tooMany,
         }}
         hint={hint}
@@ -340,29 +344,32 @@ export function MobileRoadmap({
                 size={16}
                 color="var(--text-2)"
               />
-              Past milestones
+              {t('pastMilestones')}
             </Button>
           }
         >
           {ms.pastOpen ? ms.past.view.rows.map(milestoneRow) : []}
         </MilestoneSectionPart>
       )}
-      {info.mine && (
-        <p className="mobile-roadmap-note">Open a project to add a milestone to its roadmap.</p>
-      )}
+      {info.mine && <p className="mobile-roadmap-note">{t('openToAddMilestone')}</p>}
     </section>
   )
   const filters = (
     <details key="filters" className="mobile-roadmap-tools">
       <summary onClick={overLimit ? () => onSectionChange('tasks') : undefined}>
-        <Icon name="filter" size={16} /> Filters
+        <Icon name="filter" size={16} /> {t('filters')}
       </summary>
       <div className="mobile-roadmap-filter-controls">{filterControls}</div>
     </details>
   )
   if (empty)
     return (
-      <div ref={scroller} data-scroll data-screen-label="Roadmap" className="mobile-roadmap-agenda">
+      <div
+        ref={scroller}
+        data-scroll
+        data-screen-label={t('roadmap')}
+        className="mobile-roadmap-agenda"
+      >
         {toolbar}
         {(overLimit || section === 'tasks') && <section key="tasks">{filters}</section>}
         {empty}
@@ -371,44 +378,49 @@ export function MobileRoadmap({
           : canAddMilestone && (
               <Button type="button" data-new-milestone onClick={() => actions.newMilestone({})}>
                 <Icon name="diamond" size={16} />
-                New milestone
+                {t('newMilestone')}
               </Button>
             )}
       </div>
     )
 
   return (
-    <div ref={scroller} data-scroll data-screen-label="Roadmap" className="mobile-roadmap-agenda">
+    <div
+      ref={scroller}
+      data-scroll
+      data-screen-label={t('roadmap')}
+      className="mobile-roadmap-agenda"
+    >
       <div className="mobile-roadmap-open-timeline">
         <Button type="button" onClick={onTimeline}>
           <Icon name="timeline" size={16} />
-          Timeline &amp; team
+          {t('timelineTeam')}
           <Icon name="chevronRight" size={16} />
         </Button>
       </div>
 
       {toolbar}
 
-      <fieldset className="mobile-roadmap-sections" aria-label="Roadmap content">
+      <fieldset className="mobile-roadmap-sections" aria-label={t('roadmapContent')}>
         <Button
           type="button"
           variant="quiet"
-          className="menu-control"
+          className="menu-control h-auto! min-h-control whitespace-normal wrap-anywhere"
           data-on={section === 'milestones' ? '' : undefined}
           aria-pressed={section === 'milestones'}
           onClick={() => onSectionChange('milestones')}
         >
-          Milestones
+          {t('milestones')}
         </Button>
         <Button
           type="button"
           variant="quiet"
-          className="menu-control"
+          className="menu-control h-auto! min-h-control whitespace-normal wrap-anywhere"
           data-on={section === 'tasks' ? '' : undefined}
           aria-pressed={section === 'tasks'}
           onClick={() => onSectionChange('tasks')}
         >
-          Task schedule
+          {t('taskSchedule')}
         </Button>
       </fieldset>
 
@@ -416,24 +428,22 @@ export function MobileRoadmap({
         milestoneSection
       ) : (
         <section key="tasks" className="mobile-roadmap-section">
-          <h2>Task schedule</h2>
-          <p className="mobile-roadmap-note">
-            Open a task to edit its dates, remaining hours or linked tasks.
-          </p>
+          <h2>{t('taskSchedule')}</h2>
+          <p className="mobile-roadmap-note">{t('editTaskHint')}</p>
           {filters}
           <div className="mobile-roadmap-task-filter">
-            <label htmlFor="mobile-roadmap-task-state">Show</label>
+            <label htmlFor="mobile-roadmap-task-state">{t('show')}</label>
             <NativeSelect
               id="mobile-roadmap-task-state"
               className="shadow-none"
               value={taskState}
               onChange={(e) => onTaskStateChange(e.target.value as typeof taskState)}
             >
-              <option value="all">All tasks</option>
-              <option value="planned">Planned</option>
-              <option value="unplanned">Unplanned</option>
+              <option value="all">{t('allTasks')}</option>
+              <option value="planned">{t('planned')}</option>
+              <option value="unplanned">{t('unplanned')}</option>
             </NativeSelect>
-            <span>{tasks.length}</span>
+            <span>{roadmapNumber(tasks.length)}</span>
           </div>
           <div className="mobile-roadmap-task-list">
             <DeferredList
@@ -445,7 +455,7 @@ export function MobileRoadmap({
               gap={0}
               initial={initial}
               scheduler={scheduler}
-              label={pendingRows}
+              label={(count) => t('moreTasks', { count })}
             />
           </div>
           {tasks.length === 0 &&
@@ -454,22 +464,22 @@ export function MobileRoadmap({
               <div data-roadmap-done-hidden>
                 <p className="mobile-roadmap-note">
                   {filtered
-                    ? `Done tasks are hidden, and no other tasks match your filters. To show Done tasks, ${TURN_OFF_HIDE_DONE}.`
-                    : `Done tasks are hidden. To show them, ${TURN_OFF_HIDE_DONE}.`}
+                    ? t('agendaFilteredHidden', { action: TURN_OFF_HIDE_DONE() })
+                    : t('agendaHidden', { action: TURN_OFF_HIDE_DONE() })}
                 </p>
                 {filtered && (
                   <Button type="button" className="mt-2" onClick={() => actions.clearFilters()}>
-                    Clear filters
+                    {t('clearFilters')}
                   </Button>
                 )}
               </div>
             ) : (
-              <p className="mobile-roadmap-note">No tasks match these filters.</p>
+              <p className="mobile-roadmap-note">{t('noMatchingTasks')}</p>
             ))}
           {selection?.length === 1 && P.canWrite(selection[0]) && (
             <Button type="button" onClick={() => actions.newIssue({ project: selection[0] })}>
               <Icon name="plus" size={16} />
-              New task
+              {t('newTask')}
             </Button>
           )}
           {!info.mine &&
@@ -478,7 +488,7 @@ export function MobileRoadmap({
             selection.length === 0 && (
               <Button type="button" onClick={() => actions.newProject({ parent: info.id })}>
                 <Icon name="plus" size={16} />
-                New sub-project
+                {t('newSubproject')}
               </Button>
             )}
         </section>

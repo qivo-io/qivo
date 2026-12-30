@@ -1,10 +1,8 @@
-/* Inbox snooze, the pure part: the stepper units and the return-time form
- * the row shows while an item sleeps. The state itself is the server's
- * (messages.snoozed_until, cleared by the scheduled messages.wake); nothing
- * here compares a stamp to the clock to decide whether an item is hidden. */
-
 import { LIMITS } from '../../convex/lib/limits'
-import { fmtTime } from './dates'
+import { currentLocale, messages } from '../i18n/text'
+import { fmtDate, fmtTime } from './dates'
+
+const t = messages('dates')
 
 export const SNOOZE_UNIT_MS = {
   hours: 3_600_000,
@@ -29,7 +27,7 @@ export function fmtSnoozeUntil(until: number, now = Date.now()): string {
   const dayStart = (t: number) => new Date(t).setHours(0, 0, 0, 0)
   const days = Math.round((dayStart(until) - dayStart(now)) / 86_400_000)
   if (days <= 0) return time
-  if (days === 1) return `Tomorrow ${time}`
-  if (days < 7) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`
-  return `${d.getDate()} ${d.toLocaleDateString(undefined, { month: 'short' })} ${time}`
+  if (days === 1) return t('tomorrowAt', { time })
+  if (days < 7) return `${d.toLocaleDateString(currentLocale(), { weekday: 'short' })} ${time}`
+  return `${fmtDate(d)} ${time}`
 }

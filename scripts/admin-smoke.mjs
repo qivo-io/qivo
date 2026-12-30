@@ -50,10 +50,7 @@ async function signIn(page, email, password) {
 }
 
 async function expectBillingPlans(page) {
-  await page
-    .getByRole('navigation')
-    .getByRole('button', { name: 'Billing plans', exact: true })
-    .click()
+  await page.getByRole('navigation').locator('[data-admin-nav="billing"]').click()
   const panel = page.locator('[data-billing-plans]')
   await panel.getByRole('heading', { name: 'Billing plans', exact: true }).waitFor()
   const catalogue = await page.evaluate(async () => {
@@ -146,7 +143,7 @@ async function backgroundAssignments(page) {
 }
 
 async function openDemoMetrics(page) {
-  await page.getByRole('navigation').getByRole('button', { name: 'Demos', exact: true }).click()
+  await page.getByRole('navigation').locator('[data-admin-nav="demos"]').click()
   const panel = page.locator('[data-demo-metrics]')
   await panel.getByRole('heading', { name: 'Demos', exact: true }).waitFor()
   // Refreshing… remains the button label until the query has settled.
@@ -490,7 +487,7 @@ try {
     ok(denied, 'Leo: non-admin sees "No access"')
     await page.screenshot({ path: `${SHOTS}/admin-00-denied.png` })
     if (denied) {
-      await page.getByRole('button', { name: 'Use another account', exact: true }).click()
+      await page.locator('section[aria-labelledby="admin-denied-title"] button').click()
       await page.locator('input[type=email]').waitFor({ timeout: 15000 })
     }
     await ctx.close()
@@ -522,17 +519,17 @@ try {
     await page.goto(`${BASE}/admin.html`)
     await page.locator('input[type=email]').waitFor({ timeout: 15000 })
     ok(
-      (await page.getByRole('button', { name: 'Sign in', exact: true }).count()) === 1 &&
-        (await page.getByText('No access', { exact: true }).count()) === 0,
+      (await page.locator('form:has(#admin-email) button[type="submit"]').count()) === 1 &&
+        (await page.locator('#admin-denied-title').count()) === 0,
       'isolation: a signed-in app leaves admin at its own Sign in form',
     )
     await signInBrowser(page, demo.account('nora'))
-    await page.getByText('No access', { exact: true }).waitFor({ timeout: 15000 })
+    await page.locator('#admin-denied-title').waitFor({ timeout: 15000 })
     ok(
       await separateSessionsForNora(appPage, page),
       'isolation: the same Nora login creates distinct app and admin sessions',
     )
-    await page.getByRole('button', { name: 'Use another account', exact: true }).click()
+    await page.locator('section[aria-labelledby="admin-denied-title"] button').click()
     await page.locator('input[type=email]').waitFor({ timeout: 15000 })
     ok(await appIsNora(appPage), 'isolation: denied-admin sign-out preserves the app session')
 
@@ -550,7 +547,7 @@ try {
     await expectDemoMetrics(page)
     await expectBillingPlans(page)
 
-    await page.click('nav >> text=Organizations')
+    await page.getByRole('navigation').locator('[data-admin-nav="orgs"]').click()
     const northstarRow = page.locator('tbody tr', { hasText: demo.orgName })
     await northstarRow.waitFor({ timeout: 10000 })
     ok(true, 'operator: organizations table has the Northstar Labs row')
@@ -585,7 +582,7 @@ try {
     await expectOrgBilling(page)
     await page.screenshot({ path: `${SHOTS}/admin-03-org-detail.png` })
 
-    await page.click('nav >> text=Users')
+    await page.getByRole('navigation').locator('[data-admin-nav="users"]').click()
     await page.waitForSelector('tbody tr', { timeout: 10000 })
     const allUsers = await page.locator('tbody tr').count()
     const userOrganizations = await page
@@ -596,7 +593,7 @@ try {
         representedOrganizations.every((name) => userOrganizations.includes(name)),
       `operator: users list covers the organizations with members (${allUsers} rows)`,
     )
-    await page.fill('input[placeholder*="Search"]', 'sofia')
+    await page.fill('main [data-filter-search] input', 'sofia')
     await page.waitForFunction(() => {
       const rows = [...document.querySelectorAll('tbody tr')]
       return rows.length === 1 && rows[0].innerText.includes('Sofia Andersson')
@@ -609,7 +606,7 @@ try {
     await page.screenshot({ path: `${SHOTS}/admin-04-users.png` })
 
     /* Recovery link for Nora — target her Northstar seat explicitly. */
-    await page.fill('input[placeholder*="Search"]', 'nora')
+    await page.fill('main [data-filter-search] input', 'nora')
     const noraRow = page
       .locator('tbody tr', { hasText: 'Nora Berg' })
       .filter({ hasText: demo.orgName })
@@ -622,7 +619,7 @@ try {
     await page.screenshot({ path: `${SHOTS}/admin-05-reveal-closed.png` })
 
     /* break-glass throwaway, then ban + unban it */
-    await page.click('nav >> text=Organizations')
+    await page.getByRole('navigation').locator('[data-admin-nav="orgs"]').click()
     await page.locator('tbody tr', { hasText: demo.orgName }).click()
     await page.waitForSelector('text=Break-glass access', { timeout: 10000 })
     await page
@@ -678,7 +675,7 @@ try {
         label,
       )
     }
-    await page.getByRole('button', { name: 'Background images', exact: true }).click()
+    await page.getByRole('navigation').locator('[data-admin-nav="backgrounds"]').click()
     await page.locator('[data-background-images]').waitFor()
     await page.locator('[data-image-summary]').waitFor({ timeout: 10000 })
     const assignmentsBefore = await backgroundAssignments(page)
@@ -694,9 +691,7 @@ try {
       defaultCard,
       'operator: default background thumbnail uses its compressed derivative',
     )
-    const chooseDefault = defaultCard.getByRole('button', {
-      name: /^(Choose|Change) default$/,
-    })
+    const chooseDefault = defaultCard.locator('button[data-default-background-edit]')
     if (!assignmentsBefore.default_image_id && assignmentsBefore.approved_count === 0) {
       ok(
         await chooseDefault.isDisabled(),
@@ -704,7 +699,7 @@ try {
       )
     } else {
       await chooseDefault.click()
-      const chooser = page.getByRole('dialog', { name: 'Default background image', exact: true })
+      const chooser = page.locator('[role="dialog"][data-image-picker="default"]')
       await chooser.getByRole('combobox', { name: 'Search approved images' }).waitFor()
       await expectPreviewSources(
         chooser,
@@ -728,7 +723,7 @@ try {
         await page.screenshot({ path: `${SHOTS}/admin-background-default-narrow.png` })
         await page.setViewportSize({ width: 1280, height: 820 })
       }
-      await chooser.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await chooser.locator('button[data-image-picker-cancel]').click()
       await chooser.waitFor({ state: 'detached' })
     }
     const firstPreview = page
@@ -740,7 +735,7 @@ try {
       return (
         status?.value === 'pending' &&
         (document.querySelector('[data-background-image]') ||
-          document.body.innerText.includes('No images waiting for review'))
+          document.querySelector('[data-library-empty]'))
       )
     })
     const renderedCards = await page.locator('[data-background-image]').evaluateAll((cards) =>
@@ -764,7 +759,7 @@ try {
       const visibleImageId = await firstPreview.getAttribute('data-background-image')
       const selectedImage = imagesById.get(visibleImageId)
       await expectImageFileInfo(page, firstPreview, selectedImage, 'operator: image card')
-      await firstPreview.getByRole('button', { name: `Preview ${imageTitle}`, exact: true }).click()
+      await firstPreview.locator('button[data-image-preview]').click()
       const preview = page.getByRole('dialog', { name: imageTitle, exact: true })
       await expectImageFileInfo(page, preview, selectedImage, 'operator: preview window')
       ok(
@@ -786,7 +781,7 @@ try {
       await board.locator('img').evaluate((image) => image.decode())
       ok(
         (await preview
-          .getByRole('tab', { name: 'Board preview', exact: true })
+          .locator('[role="tab"][data-image-preview-mode="board"]')
           .getAttribute('aria-selected')) === 'true' &&
           (await board.locator('img').evaluate((image) => image.naturalWidth > 0)),
         'operator: a pending library image opens as a decoded sample Canvas board',
@@ -805,13 +800,12 @@ try {
         'operator: the board preview decodes the selected compressed image',
       )
       ok(
-        (await preview
-          .getByRole('link', { name: 'Open preview image', exact: true })
-          .getAttribute('href')) === selectedImage.preview_url,
+        (await preview.locator('a[data-image-open-preview]').getAttribute('href')) ===
+          selectedImage.preview_url,
         'operator: opening the image separately also links to the compressed preview',
       )
       await page.screenshot({ path: `${SHOTS}/admin-background-board-preview.png` })
-      await preview.getByRole('tab', { name: 'Image only', exact: true }).click()
+      await preview.locator('[role="tab"][data-image-preview-mode="photo"]').click()
       const photo = preview
         .getByRole('tabpanel', { name: 'Image only', exact: true })
         .getByRole('img', { name: imageTitle, exact: true })
@@ -828,7 +822,7 @@ try {
       )
       await preview
         .locator('[data-slot="dialog-footer"]')
-        .getByRole('button', { name: 'Close', exact: true })
+        .locator('button[data-image-preview-close]')
         .click()
       await preview.waitFor({ state: 'detached' })
       ok(
@@ -1021,7 +1015,7 @@ try {
       (await page.locator('#background-status').inputValue()) === 'approved',
       'operator: image review filter changes',
     )
-    await page.getByRole('tab', { name: 'Calendar', exact: true }).click()
+    await page.locator('[role="tab"][data-background-tab="calendar"]').click()
     await page.locator('[data-calendar-day="M01"]').waitFor({ timeout: 10000 })
     await page.getByRole('heading', { name: 'Image of the month', exact: true }).waitFor()
     await page.getByRole('heading', { name: 'Image overrides', exact: true }).waitFor()
@@ -1051,21 +1045,21 @@ try {
         (assignmentsBefore.approved_count === 0),
       'operator: December remains editable for its recurring assignment',
     )
-    const addOverride = page.getByRole('button', { name: 'Add override', exact: true })
+    const addOverride = page.locator('button[data-image-override-add]')
     ok(
       (await addOverride.isDisabled()) === (assignmentsBefore.approved_count === 0),
       'operator: an override requires an approved image',
     )
     if (pickerImage) {
       await page.locator('[data-calendar-edit="M11"]').click()
-      const chooser = page.getByRole('dialog', { name: 'Image for November', exact: true })
+      const chooser = page.locator('[role="dialog"][data-image-picker="M11"]')
       await chooser.getByRole('combobox', { name: 'Search approved images' }).waitFor()
       await expectImagePickerLayout(page, chooser, pickerImage, 'operator: date chooser')
       await page.setViewportSize({ width: 390, height: 844 })
       await expectImagePickerLayout(page, chooser, pickerImage, 'operator: narrow date chooser')
       await page.screenshot({ path: `${SHOTS}/admin-background-date-narrow.png` })
       await page.setViewportSize({ width: 1280, height: 820 })
-      await chooser.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await chooser.locator('button[data-image-picker-cancel]').click()
       await chooser.waitFor({ state: 'detached' })
     }
     await page.screenshot({ path: `${SHOTS}/admin-background-calendar.png` })
@@ -1084,7 +1078,7 @@ try {
     )
 
     /* the audit trail shows what was just done */
-    await page.click('nav >> text=Audit log')
+    await page.getByRole('navigation').locator('[data-admin-nav="audit"]').click()
     await page.getByRole('heading', { name: 'Audit log', exact: true }).waitFor({ timeout: 10000 })
     for (const label of [
       'Generated recovery link',
@@ -1100,7 +1094,7 @@ try {
     }
     await page.screenshot({ path: `${SHOTS}/admin-08-audit.png` })
 
-    await page.click('nav >> text=Sign out')
+    await page.locator('[data-admin-sign-out]:visible').click()
     const signedOut = await page
       .waitForSelector('input[type=email]', { timeout: 15000 })
       .then(() => true)
@@ -1125,7 +1119,7 @@ try {
       }, EMAIL),
       'isolation: app sign-out preserves the operator session after admin reload',
     )
-    await page.click('nav >> text=Sign out')
+    await page.locator('[data-admin-sign-out]:visible').click()
     await page.locator('input[type=email]').waitFor({ timeout: 15000 })
     ok(true, 'isolation: both surfaces finish signed out')
 

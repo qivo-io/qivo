@@ -1,0 +1,16 @@
+{
+  "weekNumber": "KW{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} Wo.",
+  "today": "Heute",
+  "yesterday": "Gestern",
+  "todayInSentence": "heute",
+  "yesterdayInSentence": "gestern",
+  "onDate": "am {{date}}",
+  "tomorrowAt": "Morgen {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "{{start}} bis {{end}}",
+  "noAutoMoves": "Keine blockierten Aufgaben können automatisch verschoben werden",
+  "autoMove_one": "{{count}} blockierte Aufgabe hinter ihre Vorgänger verschieben, einschließlich abhängiger Aufgaben",
+  "autoMove_other": "{{count}} blockierte Aufgaben hinter ihre Vorgänger verschieben, einschließlich abhängiger Aufgaben"
+}

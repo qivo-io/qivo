@@ -12,6 +12,40 @@
    01:00, and no other week takes its wall time. */
 
 import { LIMITS } from '../../convex/lib/limits'
+import { currentLocale, messages } from '../i18n/text'
+
+const t = messages('dates')
+
+function calendarFormats(locale: string) {
+  const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' })
+  const month = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' })
+  const day = new Intl.DateTimeFormat(locale, { day: 'numeric', timeZone: 'UTC' })
+  return {
+    locale,
+    weekdays: Array.from({ length: 7 }, (_, i) => weekday.format(Date.UTC(2023, 0, 1 + i))),
+    months: Array.from({ length: 12 }, (_, i) => month.format(Date.UTC(2023, i, 1))),
+    days: Array.from({ length: 31 }, (_, i) => day.format(Date.UTC(2023, 0, 1 + i))),
+    number: new Intl.NumberFormat(locale, { useGrouping: false }),
+    padded: new Intl.NumberFormat(locale, { useGrouping: false, minimumIntegerDigits: 2 }),
+    relative: new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }),
+  }
+}
+
+let formats: ReturnType<typeof calendarFormats> | undefined
+
+function calendar() {
+  const locale = currentLocale()
+  if (formats?.locale !== locale) formats = calendarFormats(locale)
+  return formats
+}
+
+function calendarNames(key: 'weekdays' | 'months', length: number) {
+  const names: string[] = []
+  for (let i = 0; i < length; i++) {
+    Object.defineProperty(names, i, { enumerable: true, get: () => calendar()[key][i] })
+  }
+  return names
+}
 
 export const TODAY_WEEK = 11
 const DAY = 86400000
@@ -26,15 +60,7 @@ const DAY = 86400000
      'firstfull' minDays 7 — first full week (the week of Jan 7)
    Defaults are ISO 8601: Monday + first4day. */
 
-export const WEEKDAYS = [
-  'Sunday',
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-]
+export const WEEKDAYS = calendarNames('weekdays', 7)
 export const WEEK_ONE_RULES = ['jan1', 'first4day', 'firstfull'] as const
 type WeekOneRule = (typeof WEEK_ONE_RULES)[number]
 export const DEFAULT_WEEK_START = 1 // JS Date#getDay numbering: Monday
@@ -132,20 +158,7 @@ export function monthStartWeeks(w0: number, w1: number): ReadonlySet<number> {
   return out
 }
 
-export const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-]
+export const MONTHS = calendarNames('months', 12)
 
 /* --- organization date-format setting ----------------------------------- */
 /* Full dates (due dates etc.) render in the organization's format; compact
@@ -171,10 +184,10 @@ export function setDateFormat(f?: string | null): void {
   dateFormat = f && DATE_FORMATS.includes(f) ? f : DEFAULT_DATE_FORMAT
 }
 export function fmtFullWith(f: string, d: Date): string {
-  const p2 = (n: number) => String(n).padStart(2, '0')
-  const y = d.getFullYear(),
-    mm = p2(d.getMonth() + 1),
-    dd = p2(d.getDate())
+  const { number, padded, months } = calendar()
+  const y = number.format(d.getFullYear()),
+    mm = padded.format(d.getMonth() + 1),
+    dd = padded.format(d.getDate())
   switch (f) {
     case 'DD/MM/YYYY':
       return `${dd}/${mm}/${y}`
@@ -183,9 +196,9 @@ export function fmtFullWith(f: string, d: Date): string {
     case 'DD.MM.YYYY':
       return `${dd}.${mm}.${y}`
     case 'D MMM YYYY':
-      return `${d.getDate()} ${MONTHS[d.getMonth()]} ${y}`
+      return `${number.format(d.getDate())} ${months[d.getMonth()]} ${y}`
     case 'MMM D, YYYY':
-      return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${y}`
+      return `${months[d.getMonth()]} ${number.format(d.getDate())}, ${y}`
     default:
       return `${y}-${mm}-${dd}`
   }
@@ -195,7 +208,8 @@ export function fmtFull(d: Date): string {
 }
 /** 24-hour wall-clock time, "09:05" — the app never shows AM/PM. */
 export function fmtTime(d: Date): string {
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const { padded } = calendar()
+  return `${padded.format(d.getHours())}:${padded.format(d.getMinutes())}`
 }
 /** An exact moment for hover help: the org's date format, then the time. */
 export function fmtDateTime(d: Date): string {
@@ -206,15 +220,17 @@ export function fmtDateTime(d: Date): string {
 const monthFirst = () => dateFormat === 'MM/DD/YYYY' || dateFormat === 'MMM D, YYYY'
 
 export function fmtDate(d: Date): string {
-  return monthFirst()
-    ? `${MONTHS[d.getMonth()]} ${d.getDate()}`
-    : `${d.getDate()} ${MONTHS[d.getMonth()]}`
+  const { days, months } = calendar()
+  const month = months[d.getMonth()]
+  const day = days[d.getDate() - 1]
+  return monthFirst() ? `${month} ${day}` : `${day} ${month}`
 }
 /** fmtDate, plus the year when `d` falls in another year than `now`:
     "14 Oct", "12 Jan 2027", or "Jan 12, 2027" in a month-first format. */
 export function fmtDateYear(d: Date, now: Date): string {
   if (d.getFullYear() === now.getFullYear()) return fmtDate(d)
-  return monthFirst() ? `${fmtDate(d)}, ${d.getFullYear()}` : `${fmtDate(d)} ${d.getFullYear()}`
+  const year = calendar().number.format(d.getFullYear())
+  return monthFirst() ? `${fmtDate(d)}, ${year}` : `${fmtDate(d)} ${year}`
 }
 /* --- calendar week numbers ------------------------------------------------ */
 
@@ -234,21 +250,17 @@ export function weekNumberOf(w: number): { year: number; num: number } {
 }
 
 export function weekNumLabel(w: number): string {
-  return `W${weekNumberOf(w).num}`
+  return t('weekNumber', { number: calendar().number.format(weekNumberOf(w).num) })
 }
 
 export function weekLabel(w: number): string {
-  return `${weekNumLabel(w)}, ${fmtDate(weekToDate(w))}`
+  return t('weekDate', { week: weekNumLabel(w), date: fmtDate(weekToDate(w)) })
 }
 /** A week in words relative to this one — "this week", "next week",
     "in 3 weeks", "last week", "2 weeks ago" — as the Overview's milestone
     rows and the Milestones window say it. */
 export function relativeWeek(w: number): string {
-  const d = w - TODAY_WEEK
-  if (d === 0) return 'this week'
-  if (d === 1) return 'next week'
-  if (d === -1) return 'last week'
-  return d > 0 ? `in ${d} weeks` : `${-d} weeks ago`
+  return calendar().relative.format(w - TODAY_WEEK, 'week')
 }
 export function fmtRange(a: number, b: number): string {
   return `${fmtDate(weekToDate(a))} → ${fmtDate(weekToDate(b))}`
@@ -397,8 +409,10 @@ export function winLabel(win: RoadmapWin): string {
     e.mode === 'date'
       ? fmtDate(isoToDate(e.value))
       : e.value === 0
-        ? 'today'
-        : `${(e.value > 0 ? '+' : '−') + Math.abs(e.value)}w`
+        ? t('todayInSentence')
+        : t('weekOffset', {
+            offset: (e.value > 0 ? '+' : '−') + calendar().number.format(Math.abs(e.value)),
+          })
   return `${one(win.start)} … ${one(win.end)}`
 }
 

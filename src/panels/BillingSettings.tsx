@@ -11,8 +11,9 @@ import { useKeptLiveView } from '@/lib/liveView'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { api } from '../../convex/_generated/api'
 import type { BillingDetails, BillingUsageFigures } from '../../convex/lib/billingTypes'
+import { useText } from '../i18n/text'
 import { P } from '../store/planner'
-import { BillingOverview } from './BillingOverview'
+import { BillingOverview, type CancellationResult } from './BillingOverview'
 import { BillingUsage } from './BillingUsage'
 
 /** The organization's Billing page. `setPage` opens another settings page,
@@ -26,24 +27,23 @@ export function BillingSettings({
   setPage: (page: string) => void
   onViewCredentials: (entry: ApiAccessEntry) => void
 }) {
+  const t = useText('billing')
   if (DEMO_MODE) {
+    const [before, after] = t('demoSubscription', { link: '\uFFFC' }).split('\uFFFC')
     return (
       <>
-        <PageTitle>Billing</PageTitle>
-        <SettingsSection title="Demo workspace">
-          <SettingsField label="Users">
-            <p className="text-sm text-text-2">
-              Admins can add users as needed. Monthly subscriptions bill the current active user
-              count at renewal.
-            </p>
+        <PageTitle>{t('billing')}</PageTitle>
+        <SettingsSection title={t('demoWorkspace')}>
+          <SettingsField label={t('users')}>
+            <p className="text-sm text-text-2">{t('demoUsers')}</p>
           </SettingsField>
-          <SettingsField label="Subscription">
+          <SettingsField label={t('subscription')}>
             <p className="text-sm text-text-2">
-              Billing is not enabled in this demo.{' '}
+              {before}
               <a href={WORKSPACE_SIGNUP_URL} className="underline underline-offset-4">
-                Create a workspace
-              </a>{' '}
-              to start your own organization.
+                {t('createWorkspace')}
+              </a>
+              {after}
             </p>
           </SettingsField>
         </SettingsSection>
@@ -70,8 +70,9 @@ function LiveBillingSettings({
   setPage: (page: string) => void
   onViewCredentials: (entry: ApiAccessEntry) => void
 }) {
+  const t = useText('billing')
   const [usage, setUsage] = useState<BillingUsageFigures | null>(null)
-  const [usageError, setUsageError] = useState('')
+  const [usageError, setUsageError] = useState<{ cause: unknown } | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const [measuredAt, setMeasuredAt] = useState(0)
@@ -107,7 +108,7 @@ function LiveBillingSettings({
   useEffect(() => {
     let active = true
     setRefreshing(true)
-    setUsageError('')
+    setUsageError(null)
     convex
       .query(api.billing.usageFigures, { org_id: orgId })
       .then((result) => {
@@ -117,7 +118,7 @@ function LiveBillingSettings({
         }
       })
       .catch((cause: unknown) => {
-        if (active) setUsageError(billingError(cause))
+        if (active) setUsageError({ cause })
       })
       .finally(() => {
         if (active) setRefreshing(false)
@@ -157,8 +158,8 @@ function LiveBillingSettings({
   /** Cancelling stops renewal, and the summary then shows when the
    * subscription ends. Answers the refusal for the dialog to show, or null
    * once Polar accepted the cancellation. */
-  async function cancelSubscription(): Promise<string | null> {
-    if (actionInFlight.current) return 'Another billing action is still running.'
+  async function cancelSubscription(): Promise<CancellationResult> {
+    if (actionInFlight.current) return t('actionRunning')
     const paused = P.cannotSaveText()
     if (paused) return paused
     actionInFlight.current = true
@@ -170,10 +171,10 @@ function LiveBillingSettings({
       const { ends_at } = await convex.action(api.billingActions.cancelSubscription, {
         org_id: orgId,
       })
-      window.showToast?.(`Subscription cancelled. It ends on ${billingDate(ends_at)}.`)
+      window.showToast?.(t('cancelledUntil', { date: billingDate(ends_at) }))
       return null
     } catch (cause) {
-      return billingError(cause)
+      return { cause }
     } finally {
       actionInFlight.current = false
       setBusy(false)
@@ -185,11 +186,7 @@ function LiveBillingSettings({
   return (
     <>
       <PageTitle
-        sub={
-          summary?.status === 'free'
-            ? undefined
-            : 'Your organization’s subscription and shared usage.'
-        }
+        sub={summary?.status === 'free' ? undefined : t('billingSummary')}
         action={
           <Button
             type="button"
@@ -200,11 +197,11 @@ function LiveBillingSettings({
               setRefresh((value) => value + 1)
             }}
           >
-            {refreshing ? 'Refreshing…' : 'Refresh'}
+            {refreshing ? t('refreshing') : t('refresh')}
           </Button>
         }
       >
-        Billing
+        {t('billing')}
       </PageTitle>
       {summaryError && (
         <p role="alert" className="mb-4 text-sm text-danger">
@@ -213,17 +210,17 @@ function LiveBillingSettings({
       )}
       {openFailure && summary?.status !== 'free' && (
         <p role="alert" data-billing-open-failure className="mb-4 text-sm text-danger">
-          {`Payment could not be opened. ${openFailure}`}
+          {t('paymentFailed', { reason: openFailure })}
         </p>
       )}
       {waiting && (
         <p role="status" className="mb-4 text-sm text-text-2">
-          {PAYMENT_WAITING}
+          {PAYMENT_WAITING()}
         </p>
       )}
       {!summary && !summaryError && (
         <p role="status" className="text-sm text-text-2">
-          Loading billing…
+          {t('loadingBilling')}
         </p>
       )}
       {summary && (
@@ -242,7 +239,7 @@ function LiveBillingSettings({
       {summary && (
         <BillingUsage
           usage={usage}
-          error={usageError}
+          error={usageError ? billingError(usageError.cause) : ''}
           currency={summary.plan?.currency}
           status={summary.status}
           measuredAt={measuredAt}

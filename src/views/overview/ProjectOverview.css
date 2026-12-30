@@ -167,6 +167,8 @@
   flex-shrink: 0;
 }
 .pov-reading {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin-left: 10px;
 }
 .pov-reading .pov-sentence {
@@ -509,6 +511,7 @@
 }
 .pov-sub-num {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: var(--fs-xs);
@@ -573,7 +576,7 @@
 
 .pov-person {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 96px 52px;
+  grid-template-columns: 28px minmax(0, 1fr) 96px minmax(52px, auto);
   align-items: center;
   column-gap: 12px;
   min-height: 48px;
@@ -743,6 +746,8 @@
   }
   .pov-need-fact {
     flex-direction: row;
+    flex-wrap: wrap;
+    white-space: normal;
     align-items: baseline;
     gap: 6px;
     align-self: center;

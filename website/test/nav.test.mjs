@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
+import { JSDOM } from 'jsdom'
 import { describe, expect, it } from 'vitest'
 import { homepage } from '../scripts/build.mjs'
 import { build } from '../site/pages.mjs'
@@ -49,13 +50,37 @@ function load({ scrollY = 0, withHeader = true, sidebar = null } = {}) {
     addEventListener: (type, listener, options) => listeners.push({ type, listener, options }),
   }
   const elements = { 'header.top': withHeader ? header : null, '.docnav': sidebar }
-  runInNewContext(source, { window, document: { querySelector: (s) => elements[s] ?? null } })
+  const document = { documentElement: { lang: 'en' }, querySelector: (s) => elements[s] ?? null }
+  runInNewContext(source, { window, document })
   const scrollTo = (y) => {
     window.scrollY = y
     for (const { type, listener } of listeners) if (type === 'scroll') listener()
   }
   return { header, listeners, scrollTo }
 }
+
+it('passes the page language only to sign-in and signup, keeping the signup fragment', () => {
+  const other = [
+    '/app?next=tasks',
+    '/app#board',
+    '/app/my/board',
+    '/#features',
+    'https://demo.qivo.io/app',
+  ]
+  const original = ['/app', '/app#signup', 'https://preview.qivo.io/app', ...other]
+  const { window } = new JSDOM(
+    `<html lang="en"><body>${original.map((href) => `<a href="${href}"></a>`).join('')}</body></html>`,
+    { url: 'https://preview.qivo.io/pricing/?lang=fr' },
+  )
+  const { document } = window
+  const links = () => Array.from(document.links, (link) => link.getAttribute('href'))
+  runInNewContext(source, { window, document })
+  expect(links()).toEqual(original)
+
+  document.documentElement.lang = 'de'
+  runInNewContext(source, { window, document })
+  expect(links()).toEqual(['/app?lang=de', '/app?lang=de#signup', '/app?lang=de', ...other])
+})
 
 describe('sticky header line', () => {
   it('marks the header only while the page is scrolled', () => {

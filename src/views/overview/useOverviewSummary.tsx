@@ -1,3 +1,4 @@
+import { useText } from '@/i18n/text'
 import { fmtHours } from '@/lib/workload'
 import type { OverviewView } from '@/store/overviewLists'
 import { ProjectName } from '../../components/qivo'
@@ -5,6 +6,7 @@ import { useWorkspaceBar } from '../../components/useWorkspaceBar'
 import { WorkspaceBar } from '../../components/WorkspaceShell'
 import type { ScopeInfo } from '../../store/planner'
 import { OvSection } from './OvSection'
+import { overviewNumber } from './overviewFacts'
 import { given, narrower, placeholder, shownOf } from './overviewParts'
 import { Fact, LeadFact, Sentence, type SentenceFacts } from './overviewRows'
 
@@ -13,6 +15,7 @@ export function useOverviewSummary(
   summary: OverviewView['summary'],
   facts: SentenceFacts,
 ) {
+  const t = useText('overview')
   const bar = useWorkspaceBar()
   const counts = shownOf(summary, (s) => s.counts)
   const c = given(counts)
@@ -22,20 +25,18 @@ export function useOverviewSummary(
   const sentence = <Sentence facts={facts} tasksLeft={tasksLeft} />
   const figures = (
     <>
-      <Fact label="Tasks left" name="tasks-left" state={counts.state}>
-        {tasksLeft ?? placeholder(counts)}
+      <Fact label={t('tasksLeft')} name="tasks-left" state={counts.state}>
+        {tasksLeft === null ? placeholder(counts) : overviewNumber(tasksLeft)}
       </Fact>
-      <Fact label="Hours left" name="hours-left" state={counts.state}>
-        {c ? `${fmtHours(c.left_tenths / 10)}h` : placeholder(counts)}
+      <Fact label={t('hoursLeft')} name="hours-left" state={counts.state}>
+        {c ? t('shortHours', { hours: fmtHours(c.left_tenths / 10) }) : placeholder(counts)}
       </Fact>
       {!info.mine && <LeadFact info={info} bar={bar} />}
     </>
   )
   const note = counts.state === 'unavailable' && (
     <p className={info.mine || bar ? 'pov-note' : 'pov-page-note'} data-ov-counts-note>
-      {info.mine
-        ? 'Qivo could not count your tasks in one request.'
-        : 'Qivo could not count the tasks here in one request.'}
+      {info.mine ? t('countMineFailed') : t('countFailed')}
       {narrower(info)}
     </p>
   )
@@ -44,7 +45,7 @@ export function useOverviewSummary(
       panel: (
         <WorkspaceBar kind="overview">
           <span className="pov-scope">
-            {info.mine ? 'My view' : <ProjectName project={info} />}
+            {info.mine ? t('myView') : <ProjectName project={info} />}
           </span>
           <span aria-hidden="true" className="workspace-bar-divider" />
           {figures}
@@ -64,7 +65,7 @@ export function useOverviewSummary(
     </div>
   )
   const panel = info.mine ? (
-    <OvSection title="Your status">
+    <OvSection title={t('yourStatus')}>
       <div className="mov-status-panel" data-ov-status>
         {sentence}
         {totals}
@@ -73,7 +74,7 @@ export function useOverviewSummary(
     </OvSection>
   ) : (
     <>
-      <section className="pov-head" data-ov-head aria-label="Summary">
+      <section className="pov-head" data-ov-head aria-label={t('summary')}>
         {sentence}
         {totals}
       </section>

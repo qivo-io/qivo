@@ -1,40 +1,52 @@
 /* The Usage view's columns, month picker and CSV export
    (views/Usage.tsx), kept apart so the view file exports only components. */
+import { currentLocale, messages, type TextKey } from '@/i18n/text'
 import { monthOf, retentionCutoff, type UsageField } from '../../convex/lib/usage'
 import type { UsageMonth } from './api'
 
 /** One column of the usage table, in the order shown. */
 export type Column = { key: UsageField; label: string; bytes?: boolean; hint: string }
 
+const t = messages('adminOps')
+
+function column(
+  key: UsageField,
+  label: TextKey<'adminOps'>,
+  hint: TextKey<'adminOps'>,
+  bytes = false,
+): Column {
+  return {
+    key,
+    bytes,
+    get label() {
+      return t(label)
+    },
+    get hint() {
+      return t(hint)
+    },
+  }
+}
+
 export const USAGE_COLUMNS: readonly Column[] = [
-  { key: 'billable', label: 'Billable', hint: 'Users who would count on a paid plan' },
-  { key: 'guests', label: 'Guests', hint: 'Active guests' },
-  { key: 'agents', label: 'Agents', hint: 'Active organization agents' },
-  {
-    key: 'active_people',
-    label: 'Active',
-    hint: 'People who signed in, made a change, commented or called the API',
-  },
-  { key: 'active_tasks', label: 'Tasks', hint: 'Active tasks' },
-  { key: 'live_projects', label: 'Projects', hint: 'Projects, archived ones included' },
-  { key: 'changes', label: 'Changes', hint: 'Logged changes' },
-  { key: 'comments', label: 'Comments', hint: 'Comments written' },
-  { key: 'api_calls', label: 'API calls', hint: 'REST and MCP calls' },
-  { key: 'file_bytes', label: 'Files', bytes: true, hint: 'Task attachments' },
-  { key: 'image_bytes', label: 'Images', bytes: true, hint: 'Description images' },
-  {
-    key: 'deleted_file_bytes',
-    label: 'Deleted files',
-    bytes: true,
-    hint: 'Attachments held in Deleted items',
-  },
-  { key: 'avatar_bytes', label: 'Pictures', bytes: true, hint: 'Profile pictures' },
-  { key: 'webhook_deliveries', label: 'Webhooks', hint: 'Webhook deliveries finished' },
-  { key: 'webhook_attempts', label: 'Requests', hint: 'Webhook requests sent' },
-  { key: 'mail_invitations', label: 'Invites', hint: 'Invitation emails' },
-  { key: 'mail_billing_reminders', label: 'Billing mail', hint: 'Billing reminders' },
-  { key: 'mail_deletion_notices', label: 'Deletion mail', hint: 'Deletion notices' },
-  { key: 'mail_notifications', label: 'Task mail', hint: 'Task notification emails' },
+  column('billable', 'billable', 'billableHint'),
+  column('guests', 'guests', 'guestsHint'),
+  column('agents', 'agents', 'agentsHint'),
+  column('active_people', 'activePeople', 'activePeopleHint'),
+  column('active_tasks', 'activeTasks', 'activeTasksHint'),
+  column('live_projects', 'liveProjects', 'liveProjectsHint'),
+  column('changes', 'changes', 'changesHint'),
+  column('comments', 'comments', 'commentsHint'),
+  column('api_calls', 'apiCalls', 'apiCallsHint'),
+  column('file_bytes', 'fileBytes', 'fileBytesHint', true),
+  column('image_bytes', 'imageBytes', 'imageBytesHint', true),
+  column('deleted_file_bytes', 'deletedFileBytes', 'deletedFileBytesHint', true),
+  column('avatar_bytes', 'avatarBytes', 'avatarBytesHint', true),
+  column('webhook_deliveries', 'webhookDeliveries', 'webhookDeliveriesHint'),
+  column('webhook_attempts', 'webhookAttempts', 'webhookAttemptsHint'),
+  column('mail_invitations', 'mailInvitations', 'mailInvitationsHint'),
+  column('mail_billing_reminders', 'mailBillingReminders', 'mailBillingRemindersHint'),
+  column('mail_deletion_notices', 'mailDeletionNotices', 'mailDeletionNoticesHint'),
+  column('mail_notifications', 'mailNotifications', 'mailNotificationsHint'),
 ]
 
 /** The months the picker offers, newest first: this month back to the
@@ -50,13 +62,12 @@ export function pickerMonths(now: number): string[] {
   }
 }
 
-const MONTH_LABEL = new Intl.DateTimeFormat(undefined, {
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC',
-})
 export const fmtMonth = (month: string): string =>
-  MONTH_LABEL.format(new Date(`${month}-01T00:00:00Z`))
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString(currentLocale(), {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
 
 /** The figures that belong to no organization, in the order shown. */
 export const UNATTRIBUTED_COLUMNS = [

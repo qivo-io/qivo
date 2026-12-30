@@ -1,5 +1,8 @@
 import { ConvexError } from 'convex/values'
 import { DEMO_UNAVAILABLE } from '../../convex/lib/demoRefusals'
+import { currentLocale, messages } from '../i18n/text'
+
+const t = messages('workspace')
 
 export const DEMO_MARKER_KEY = 'qivo-demo-lifecycle-v1'
 export const DEMO_STARTUP_TIMEOUT_MS = 30_000
@@ -47,9 +50,7 @@ export function saveDemoMarker(storage: StorageLike, marker: DemoMarker) {
 
 export class DemoSessionEnded extends Error {
   constructor(public readonly phase: 'expired' | 'lost') {
-    super(
-      phase === 'expired' ? 'Your demo has expired.' : 'Your demo session is no longer available.',
-    )
+    super(phase === 'expired' ? t('demoExpired') : t('demoLost'))
   }
 }
 
@@ -74,9 +75,18 @@ export function demoEnding(error: unknown): DemoEnding | null {
   return { phase: 'lost', detail }
 }
 
-class DemoStartupTimeout extends Error {
-  constructor() {
-    super('The demo is taking too long to respond. Please retry in a moment.')
+type DemoStartupMessage =
+  | 'demoTimeout'
+  | 'demoConfigError'
+  | 'demoUnavailable'
+  | 'demoStopped'
+  | 'demoNotReady'
+  | 'demoSignInFailed'
+  | 'demoStartFailed'
+
+export class DemoStartupError extends Error {
+  constructor(readonly key: DemoStartupMessage) {
+    super(t(key))
   }
 }
 
@@ -123,7 +133,10 @@ export async function runDemoStartup<T>(
   const arm = () => {
     clearTimeout(timer)
     if (controller.signal.aborted) return
-    timer = setTimeout(() => controller.abort(new DemoStartupTimeout()), DEMO_STARTUP_TIMEOUT_MS)
+    timer = setTimeout(
+      () => controller.abort(new DemoStartupError('demoTimeout')),
+      DEMO_STARTUP_TIMEOUT_MS,
+    )
   }
   arm()
   const tabs =
@@ -175,13 +188,12 @@ export async function startDemo(
   const recoveryPhase = marker?.expiresAt && marker.expiresAt <= Date.now() ? 'expired' : 'lost'
   const config = await demoStartupStep(deps.configuration, signal)
   signal?.throwIfAborted()
-  if (config.mode !== 'demo') throw new Error('The demo service is not configured correctly.')
+  if (config.mode !== 'demo') throw new DemoStartupError('demoConfigError')
   const hasSession = await demoStartupStep(deps.hasSession, signal)
   signal?.throwIfAborted()
   if (!hasSession) {
     if (marker) throw new DemoSessionEnded(recoveryPhase)
-    if (!config.admissionOpen)
-      throw new Error('The demo is temporarily unavailable. Please try again later.')
+    if (!config.admissionOpen) throw new DemoStartupError('demoUnavailable')
     saveDemoMarker(deps.storage, { state: 'started', expiresAt: null })
     await demoStartupStep(deps.signIn, signal)
   }
@@ -199,10 +211,10 @@ export async function startDemo(
     ready = await demoStartupStep(deps.ensureMine, signal)
     signal?.throwIfAborted()
     if (ready.status === 'unprovisioned' && (ready.progress?.step ?? 0) <= done)
-      throw new Error('Your demo stopped while it was being prepared. Please retry.')
+      throw new DemoStartupError('demoStopped')
   }
   if (ready.status !== 'ready' || !ready.expiresAt || !ready.orgId || !ready.orgSlug)
-    throw new Error('Your demo is still being prepared. Please retry.')
+    throw new DemoStartupError('demoNotReady')
   saveDemoMarker(deps.storage, { state: 'started', expiresAt: ready.expiresAt })
   return ready
 }
@@ -221,7 +233,10 @@ export async function withDemoStartupLock<T>(
 
 export function demoCountdown(milliseconds: number): string {
   const minutes = Math.max(0, Math.ceil(milliseconds / 60_000))
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`
+  const locale = currentLocale()
+  if (minutes < 60) return t('minutes', { minutes: minutes.toLocaleString(locale) })
+  const hours = Math.floor(minutes / 60).toLocaleString(locale)
+  return minutes % 60
+    ? t('hoursMinutes', { hours, minutes: (minutes % 60).toLocaleString(locale) })
+    : t('hours', { hours })
 }

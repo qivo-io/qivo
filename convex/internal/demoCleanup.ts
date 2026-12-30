@@ -30,6 +30,7 @@ import { deleteLabelCount } from '../model/labelCounts'
 import { jobsOf, partsOf, requestsOf } from '../model/orgExports'
 import { deleteOrgBookkeeping, tallyRow } from '../model/orgs'
 import { OVERVIEW_TABLES, unstampOverview } from '../model/overviewCounts'
+import { preferencesFor } from '../model/preferences'
 import { favoritesOfOrg } from '../model/projectFavorites'
 import { reachOfOrg } from '../model/projectNav'
 import { uncountFile } from '../model/storageTotals'
@@ -567,13 +568,14 @@ async function strayCounts(ctx: MutationCtx, orgId: string, budget: Budget): Pro
 }
 
 /* The demo login's own rows: its backgrounds and their files, upload
- * tickets, appearance, roadmap undo receipts, notification setting,
+ * tickets, appearance, preferences, roadmap undo receipts, notification setting,
  * sessions and delivery records, and its OAuth connections. The
  * notification session rows go here, not with their Better Auth sessions,
  * since the sessions phase deletes those without the session delete
  * trigger. requireActiveDemo refuses every call of a deleting demo, so
  * none of these rows comes back before the finish phase. */
 async function accountRows(ctx: MutationCtx, authId: string, budget: Budget): Promise<boolean> {
+  if (!(await drain(ctx, budget, (n) => preferencesFor(ctx, authId).take(n)))) return false
   if (
     !(await drain(
       ctx,

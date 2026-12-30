@@ -4,6 +4,7 @@ import React, { useState as useStateK } from 'react'
 import { DeferredList } from '@/components/DeferredList'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { appRect, appScale } from '@/lib/appScale'
 import {
   type BoardCellGroup,
@@ -98,7 +99,6 @@ const FIRST_SCREEN_EXTRA_PX = 500
 
 type CardGroup = BoardCellGroup<IssueVM>
 const groupKey = (group: CardGroup) => group.key
-const pendingLabel = (n: number) => `Loading ${n} more ${n === 1 ? 'card' : 'cards'}`
 
 /** One status cell's tasks and cards, with the id its list mounts under. */
 type BoardCellCards = { key: string; items: IssueVM[]; groups: CardGroup[] }
@@ -485,14 +485,15 @@ function LaneHeader({
       whose lanes are top-level projects */
   onAdd?: (id: string) => void
 }) {
+  const t = useText('board')
   // a project lane's lead, or a person lane's owner, as P.person names
   // them: "Loading…" while their details are on their way, never "Unknown
   // user" before the server's answer says so
   const leadId = proj ? P.leadOf(proj.id) : owner
   const lead = leadId ? P.person(leadId, proj?.org) : null
   const name = loading
-    ? 'Loading…'
-    : proj?.name || personLabel(lead, owner ? 'Unknown user' : 'Unassigned')
+    ? t('loading')
+    : proj?.name || personLabel(lead, owner ? t('unknownUser') : t('unassigned'))
   return (
     <div
       data-lane={proj?.id || `assignee:${owner || 'unassigned'}`}
@@ -549,8 +550,8 @@ function LaneHeader({
           size="icon"
           className="w-control-xs h-control-xs shrink-0"
           data-lane-add={proj.id}
-          aria-label={`New task in ${name}`}
-          title={`New task in ${name}`}
+          aria-label={t('newTaskInProject', { name })}
+          title={t('newTaskInProject', { name })}
           onClick={() => onAdd(proj.id)}
         >
           <Icon name="plus" size={16} />
@@ -560,7 +561,7 @@ function LaneHeader({
           #232): the status columns already count, and a lane's width is the
           measure that matters */}
       {!proj && lead?.state === 'ok' && lead.kind === 'agent' && (
-        <span className="text-xs text-text-3">Agent</span>
+        <span className="text-xs text-text-3">{t('agent')}</span>
       )}
       <div className="[flex:1]" />
       {/* The lane lead's full name stays available through the portrait's
@@ -601,16 +602,19 @@ function LaneFoot() {
 
 function ColHeaderRow({
   statuses,
+  countsFormat,
   counts,
   counted,
   onAdd,
 }: {
   statuses: typeof P.STATUSES
+  countsFormat: Intl.NumberFormat
   counts: Record<string, number>
   /** whether the counts are the Board's answer, else they wait (…) */
   counted: boolean
   onAdd: ((statusId: string) => void) | null
 }) {
+  const t = useText('board')
   return (
     <div className="[display:contents]">
       {statuses.map((s, i) => (
@@ -627,13 +631,13 @@ function ColHeaderRow({
           <StatusDot status={s.id} size={13} />
           <span
             data-status-title
-            className="[font-size:var(--fs-md)] [font-weight:600] [color:var(--text-1)]"
+            className="min-w-0 wrap-anywhere [font-size:var(--fs-md)] [font-weight:600] [color:var(--text-1)]"
           >
             {s.name}
           </span>
           <span data-status-count={s.id} className="[font-size:var(--fs-xs)] [color:var(--text-3)]">
             {/* a count waits for the Board's answer */}
-            {counted ? counts[s.id] || 0 : '…'}
+            {counted ? countsFormat.format(counts[s.id] || 0) : '…'}
           </span>
           <div className="[flex:1]" />
           {/* a column names a status, not a place, so it has a + only where
@@ -647,8 +651,8 @@ function ColHeaderRow({
               // where a task window gives focus once it took the last card
               // of a cell in this column (taskFocus.ts)
               data-status-add={s.id}
-              aria-label={`New task in ${s.name}`}
-              title={`New task in ${s.name}`}
+              aria-label={t('newTaskInStatus', { status: s.name })}
+              title={t('newTaskInStatus', { status: s.name })}
               onClick={() => onAdd(s.id)}
             >
               <Icon name="plus" size={16} />
@@ -663,6 +667,7 @@ function ColHeaderRow({
 /** The note over the columns of a Board whose answer matches no task under
     a filter Clear clears. It shows only once that answer is whole. */
 function NoMatchNote({ onClear }: { onClear: () => void }) {
+  const t = useText('board')
   return (
     <div
       // an empty state, as taskFocus.ts reads it
@@ -670,10 +675,10 @@ function NoMatchNote({ onClear }: { onClear: () => void }) {
       className="board-empty-note animate-in fade-in slide-in-from-bottom-1 [display:flex] [flex-direction:column] [align-items:center] [gap:6px] [padding:26px_16px]"
     >
       <span data-empty-state-title className="[font-size:var(--fs-base)] [color:var(--text-3)]">
-        Nothing matches your filters
+        {t('noMatches')}
       </span>
       <Button type="button" onClick={onClear}>
-        Clear filters
+        {t('clearFilters')}
       </Button>
     </div>
   )
@@ -710,6 +715,12 @@ function KanbanBoard({
   onRevealConsumed,
   view,
 }: KanbanProps & { view: BoardView }) {
+  const t = useText('board')
+  const locale = useCurrentLocale()
+  const countsFormat = React.useMemo(
+    () => new Intl.NumberFormat(locale, { useGrouping: locale !== 'en' }),
+    [locale],
+  )
   // the filter row as the Board applies it
   const filters = view.filters
   // App makes its actions again every render; the cards keep one identity
@@ -922,7 +933,7 @@ function KanbanBoard({
     lane.proj
       ? lane.proj.name
       : lane.owner !== undefined
-        ? personLabel(P.person(lane.owner), lane.owner ? 'Unknown user' : 'Unassigned')
+        ? personLabel(P.person(lane.owner), lane.owner ? t('unknownUser') : t('unassigned'))
         : null
   const laneCells = lanes.map((lane) =>
     statuses.map((s) =>
@@ -973,6 +984,7 @@ function KanbanBoard({
     return new Map(rows.flatMap((row, i) => row.map((cell, j) => [cell.key, counts[i][j]])))
   }
   const layoutKey = `${info.id}:${tweaks.metaViz}`
+  const estimateKey = `${layoutKey}:${locale}`
   const [eager, setEager] = useStateK(() => ({
     key: layoutKey,
     frame: view.frame,
@@ -1038,19 +1050,19 @@ function KanbanBoard({
       known &&
       known.groups === cell.groups &&
       known.width === cardWidth &&
-      known.kind === layoutKey &&
+      known.kind === estimateKey &&
       known.projects === P.projectsVersion &&
       known.dates === dateFormatInUse()
     )
       return known.value
     let cards = 0
     for (const group of cell.groups)
-      cards += estimates(group, place, cardWidth, layoutKey, cell.key) + CARD_GAP
+      cards += estimates(group, place, cardWidth, estimateKey, cell.key) + CARD_GAP
     const value = Math.max(CELL_MIN_H, CELL_PAD_T + cards - (cell.groups.length ? CARD_GAP : 0))
     cellHeights.set(cell.key, {
       groups: cell.groups,
       width: cardWidth,
-      kind: layoutKey,
+      kind: estimateKey,
       projects: P.projectsVersion,
       dates: dateFormatInUse(),
       value,
@@ -1096,7 +1108,7 @@ function KanbanBoard({
     cardWidth: number,
   ) {
     // the place a card shows follows the scope and layout, which key them
-    const estimate = (group: CardGroup) => estimates(group, place, cardWidth, layoutKey, cell.key)
+    const estimate = (group: CardGroup) => estimates(group, place, cardWidth, estimateKey, cell.key)
     return (
       <DeferredList
         // the loading frame's empty list is not the list's first render, which
@@ -1107,6 +1119,7 @@ function KanbanBoard({
         keyOf={groupKey}
         render={(group: CardGroup) => (
           <BoardCard
+            t={t}
             key={group.key}
             group={group}
             place={place}
@@ -1125,7 +1138,7 @@ function KanbanBoard({
         gap={CARD_GAP}
         initial={initialOf(cell.key)}
         scheduler={scheduler}
-        label={pendingLabel}
+        label={(count) => t('loadingCards', { count })}
         listRole
         blockSize={BOARD_BLOCK_SIZE}
       />
@@ -1194,7 +1207,7 @@ function KanbanBoard({
   if (holdsNoSubProject(view, info))
     return <NoSubProjectsNote info={info} actions={actions} variant="desktop" />
   if (empty && grouped) {
-    if (view.busy) return <EmptyState icon="board" title="Loading tasks…" />
+    if (view.busy) return <EmptyState icon="board" title={t('loadingTasks')} />
     // My view empties for a reason of its own — an empty board here doesn't
     // mean nobody has created anything, only that none of it landed on me.
     // Whether the person sees any project or sub-project at all is the
@@ -1204,26 +1217,20 @@ function KanbanBoard({
         return (
           <NoProjects
             icon="layers"
-            title="Nothing to show yet"
+            title={t('nothingYet')}
             onNewProject={() => actions.newProject({ kind: 'program' })}
           />
         )
       if (holds === 'no_sub')
-        return (
-          <EmptyState
-            icon="layers"
-            title="Nothing to show yet"
-            hint="Tasks live in sub-projects."
-          />
-        )
-      return <EmptyState icon="user" title="Nothing assigned to you" />
+        return <EmptyState icon="layers" title={t('nothingYet')} hint={t('tasksInSubprojects')} />
+      return <EmptyState icon="user" title={t('nothingAssigned')} />
     }
     if (onlySub !== null)
       return (
         <EmptyState
           icon="board"
-          title="No tasks yet"
-          actionLabel={addHere ? 'New task' : undefined}
+          title={t('noTasks')}
+          actionLabel={addHere ? t('newTask') : undefined}
           onAction={() => actions.newIssue({ project: onlySub })}
         />
       )
@@ -1233,12 +1240,8 @@ function KanbanBoard({
       return (
         <EmptyState
           icon="board"
-          title="No tasks yet"
-          hint={
-            view.selection?.some((id) => P.canWrite(id))
-              ? 'Open a sub-project to add tasks.'
-              : undefined
-          }
+          title={t('noTasks')}
+          hint={view.selection?.some((id) => P.canWrite(id)) ? t('openSubproject') : undefined}
         />
       )
   }
@@ -1276,7 +1279,7 @@ function KanbanBoard({
           <div className="[position:relative] [display:flex] [align-items:flex-start] [gap:var(--panel-gap)]">
             {boards.map(({ g, cells: boardCells }) => {
               const proj = g.proj
-              const name = proj?.name ?? 'Loading…'
+              const name = proj?.name ?? t('loading')
               return (
                 /* Built like a swimlane, for the same reason: a box whose edges
                  scroll past the pane's is not a box. This layout is a row of
@@ -1339,8 +1342,8 @@ function KanbanBoard({
                           size="icon"
                           className="w-control-xs h-control-xs"
                           data-lane-add={proj.id}
-                          aria-label={`New task in ${name}`}
-                          title={`New task in ${name}`}
+                          aria-label={t('newTaskInProject', { name })}
+                          title={t('newTaskInProject', { name })}
                           onClick={() => actions.newIssue({ project: proj.id })}
                         >
                           <Icon name="plus" size={16} />
@@ -1373,13 +1376,13 @@ function KanbanBoard({
                               <StatusDot status={s.id} size={12} />
                               {s.name}{' '}
                               <span className="[font-weight:400]">
-                                {view.counted ? items.length : '…'}
+                                {view.counted ? countsFormat.format(items.length) : '…'}
                               </span>
                             </div>
                             {/* biome-ignore lint/a11y/useSemanticElements: a styled flex div inside the cell that takes drops */}
                             <div
                               role="list"
-                              aria-label={`${s.name}, ${name}`}
+                              aria-label={t('statusList', { status: s.name, name })}
                               className="[display:flex] [flex-direction:column] [gap:8px] [min-height:8px]"
                             >
                               {cardList(cell, sidePlace, sideCardWidth)}
@@ -1438,7 +1441,13 @@ function KanbanBoard({
           }`}
           data-board-fused={fused}
         >
-          <ColHeaderRow statuses={statuses} counts={counts} counted={view.counted} onAdd={addTo} />
+          <ColHeaderRow
+            statuses={statuses}
+            countsFormat={countsFormat}
+            counts={counts}
+            counted={view.counted}
+            onAdd={addTo}
+          />
         </div>
       </div>
       {view.state === 'incomplete' && (
@@ -1534,6 +1543,7 @@ function KanbanBoard({
                     {statuses.map((s, ci) => {
                       const cell = laneCells[li][ci]
                       const laneKey = cell.key
+                      const name = laneName(lane)
                       const items = cell.items
                       return (
                         <DropCell
@@ -1545,7 +1555,7 @@ function KanbanBoard({
                           laneId={lane.key}
                           status={s.id}
                           last={ci === statuses.length - 1}
-                          label={[s.name, laneName(lane)].filter(Boolean).join(', ')}
+                          label={name ? t('statusList', { status: s.name, name }) : s.name}
                           {...cardDropHandlers(laneKey, s.id, lane)}
                         >
                           {cardList(cell, lanePlace, laneCardWidth)}

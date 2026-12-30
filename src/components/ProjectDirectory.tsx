@@ -79,6 +79,7 @@ import type {
   NavSearch,
   NavSearchRow,
 } from '../../convex/model/projectNavReads'
+import { useText } from '../i18n/text'
 import { restoreFocus } from '../lib/focusVisibility'
 import { menuTrigger } from '../lib/focusWhenGone'
 import { useLiveView } from '../lib/liveView'
@@ -141,6 +142,7 @@ const NO_LEADS: NamedPerson[] = []
 const selectsText = () => window.getSelection()?.isCollapsed === false
 
 function Lead({ row }: { row: NavProject & NavLead }) {
+  const t = useText('projects')
   const lead = P.person(row.lead_id, row.org_id)
   const shown = lead && lead.state !== 'gone' ? lead : null
   return (
@@ -150,7 +152,7 @@ function Lead({ row }: { row: NavProject & NavLead }) {
           <span aria-hidden="true" className="flex">
             <Avatar id={shown.id} size={20} />
           </span>
-          <span className="sr-only">Lead </span>
+          <span className="sr-only">{t('lead')} </span>
           <span data-directory-lead-name="" className="truncate">
             {personLabel(shown, '')}
           </span>
@@ -166,6 +168,7 @@ function Lead({ row }: { row: NavProject & NavLead }) {
  * createOrg.
  */
 export function ProjectDirectory({ actions }: { actions: Actions }) {
+  const t = useText('projects')
   const directory = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const newProject = useRef<HTMLButtonElement>(null)
@@ -298,7 +301,7 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
       data-directory-group={group}
       className="directory-group text-xs font-semibold text-text-2"
     >
-      {group === 'favorites' ? 'Favorites' : 'Other projects'}
+      {group === 'favorites' ? t('favorites') : t('otherProjects')}
     </h2>
   )
 
@@ -318,7 +321,7 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
             aria-pressed={favorite}
             aria-busy={p?.busy || undefined}
             aria-label={
-              favorite ? `Remove ${row.name} from favorites` : `Add ${row.name} to favorites`
+              favorite ? t('unfavorite', { name: row.name }) : t('favorite', { name: row.name })
             }
             onClick={() => star(row)}
             className="shrink-0 text-text-3"
@@ -346,7 +349,7 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
         </div>
         <div className="mobile-project-actions">
           <Button variant="ghost" onClick={() => actions.openSettings(`project:${row.id}`)}>
-            <Icon name="cog" size={16} /> Project settings
+            <Icon name="cog" size={16} /> {t('projectSettings')}
           </Button>
           <RowMenu row={row} actions={actions} />
         </div>
@@ -356,14 +359,14 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
             className="directory-expand"
             data-directory-expand=""
             aria-expanded={isOpen}
-            aria-label={`${isOpen ? 'Hide' : 'Show'} sub-projects of ${row.name}`}
+            aria-label={t(isOpen ? 'hideChildren' : 'showChildren', { name: row.name })}
             onClick={() =>
               setExpanded(
                 isOpen ? null : { id: row.id, org_id: row.org_id, name: row.name, num: row.num },
               )
             }
           >
-            Sub-projects
+            {t('subProjects')}
             <Icon name={isOpen ? 'chevronUp' : 'chevronDown'} size={16} />
           </Button>
           {isOpen && expanded && <SubProjects key={expanded.id} parent={expanded} onOpen={open} />}
@@ -424,7 +427,7 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
             noTooltip
             data-directory-expand=""
             aria-expanded={isOpen}
-            aria-label={`${isOpen ? 'Hide' : 'Show'} sub-projects of ${row.name}`}
+            aria-label={t(isOpen ? 'hideChildren' : 'showChildren', { name: row.name })}
             onClick={(e) => {
               e.stopPropagation()
               toggle(row, isOpen)
@@ -462,7 +465,7 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
               aria-pressed={favorite}
               aria-busy={p?.busy || undefined}
               aria-label={
-                favorite ? `Remove ${row.name} from favorites` : `Add ${row.name} to favorites`
+                favorite ? t('unfavorite', { name: row.name }) : t('favorite', { name: row.name })
               }
               onClick={() => star(row)}
               className="text-text-3"
@@ -555,15 +558,14 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
         retry: answer?.state !== 'not_ready',
       })}
       words={{
-        loading: 'Loading projects…',
-        failed: "Couldn't load your projects.",
-        none: `No projects match “${search.settled}”.`,
+        loading: t('loadingProjects'),
+        failed: t('projectsFailed'),
+        none: t('noProjectMatches', { search: search.settled }),
         empty,
-        nomore: searching ? 'No more matches.' : 'No more projects.',
-        stopped: 'Qivo checked part of your projects. Next continues.',
-        stoppedEmpty:
-          'Qivo checked part of your projects and found nothing there yet. Next continues.',
-        stuck: 'Qivo could not check part of your projects.',
+        nomore: searching ? t('noMoreMatches') : t('noMoreProjects'),
+        stopped: t('directoryStopped'),
+        stoppedEmpty: t('directoryStoppedEmpty'),
+        stuck: t('directoryStuck'),
       }}
     />
   )
@@ -573,8 +575,8 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
       value={text}
       onValue={setText}
       onKeyDown={onKeyDown}
-      placeholder="Filter projects…"
-      aria-label="Filter projects and sub-projects"
+      placeholder={t('filterPlaceholder')}
+      aria-label={t('filterProjects')}
       data-directory-search=""
       width={mobile ? undefined : 180}
       ground={ground}
@@ -589,7 +591,7 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
       onClick={() => actions.newProject({ kind: 'program' })}
     >
       <Icon name="plus" size={16} />
-      <MenuLabel>New project</MenuLabel>
+      <MenuLabel>{t('newProject')}</MenuLabel>
     </Button>
   )
   return (
@@ -632,8 +634,8 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
           {rows.length > 0 && (
             <div className="directory-line directory-head" aria-hidden="true">
               <span />
-              <span className="directory-head-name">Project</span>
-              <span className="directory-lead">Lead</span>
+              <span className="directory-head-name">{t('project')}</span>
+              <span className="directory-lead">{t('lead')}</span>
               <span />
             </div>
           )}
@@ -653,7 +655,7 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
             )
           }}
         >
-          <Icon name="plus" size={16} /> Create your organization
+          <Icon name="plus" size={16} /> {t('createOrganization')}
         </Button>
       )}
     </div>
@@ -671,6 +673,7 @@ function RowMenu({
   actions: Actions
   settings?: boolean
 }) {
+  const t = useText('projects')
   return (
     <Popover
       width={230}
@@ -679,7 +682,7 @@ function RowMenu({
         <Button
           variant="ghost"
           size="icon"
-          aria-label={`${row.name} actions`}
+          aria-label={t('projectActions', { name: row.name })}
           data-directory-menu=""
           onClick={toggle}
         >
@@ -705,6 +708,7 @@ function RowMenuItems({
   actions: Actions
   settings: boolean
 }) {
+  const t = useText('projects')
   const key = JSON.stringify({ id: row.id })
   const read = useLiveView<ProjectSettingsAnswer>(api.projectSettings.get, key)
   const answer = read.key === key ? read.value : undefined
@@ -719,7 +723,7 @@ function RowMenuItems({
             actions.openSettings(`project:${row.id}`)
           }}
         >
-          <Icon name="cog" size={16} /> Project settings
+          <Icon name="cog" size={16} /> {t('projectSettings')}
         </MenuItem>
       )}
       <MenuItem
@@ -728,7 +732,7 @@ function RowMenuItems({
           actions.openArchivedTasks(row.id)
         }}
       >
-        <Icon name="inbox" size={16} /> Archived tasks
+        <Icon name="inbox" size={16} /> {t('archivedTasks')}
       </MenuItem>
       {creates && (
         <MenuItem
@@ -739,7 +743,7 @@ function RowMenuItems({
             actions.newProject({ parent: row.id }, () => trigger)
           }}
         >
-          <Icon name="plus" size={16} /> New sub-project…
+          <Icon name="plus" size={16} /> {t('newSubProject')}
         </MenuItem>
       )}
     </>
@@ -866,6 +870,7 @@ function BatchNote({
   batch: PagedList<NavChildren, NavChildRow>['batches'][number]
   last: boolean
 }) {
+  const t = useText('projects')
   if (batch.note === null || (batch.note === 'failed' && last)) return null
   return (
     <div
@@ -880,7 +885,7 @@ function BatchNote({
         aria-disabled={batch.retrying || undefined}
         onClick={() => !batch.retrying && list.retry(batch.id)}
       >
-        {batch.retrying ? 'Retrying…' : 'Retry'}
+        {batch.retrying ? t('retrying') : t('retry')}
       </Button>
     </div>
   )
@@ -900,6 +905,7 @@ function ChildrenEnd({
   end: ListEnd
   onMore: () => void
 }) {
+  const t = useText('projects')
   const line = (text: string, role?: 'status' | 'alert') => (
     <p data-directory-children-end={end} role={role} className={noteClass}>
       {text}
@@ -928,7 +934,7 @@ function ChildrenEnd({
             data-directory-children-retry=""
             onClick={() => list.retry()}
           >
-            Retry
+            {t('retry')}
           </Button>
         </div>
       )
@@ -942,7 +948,7 @@ function ChildrenEnd({
         >
           {list.rows.length === 0 ? CHILDREN_WORDS.failed : CHILDREN_WORDS.failedMore}
           <Button variant="ghost" className="h-control-sm text-sm" onClick={() => list.retry()}>
-            Retry
+            {t('retry')}
           </Button>
         </div>
       )
@@ -959,7 +965,7 @@ function ChildrenEnd({
             onClick={() => list.phase !== 'more' && onMore()}
             className="h-control-sm text-sm"
           >
-            {list.phase === 'more' ? 'Loading…' : 'Load more'}
+            {list.phase === 'more' ? t('loading') : t('loadMore')}
           </Button>
         </div>
       )

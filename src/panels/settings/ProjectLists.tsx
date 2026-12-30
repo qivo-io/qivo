@@ -24,10 +24,12 @@
    created here until its open list holds it or tells that it does not.
    Each read stops while the tab is hidden and when the page is left, and
    keeps no answer past it. */
+
 import React, { useState as useStateS } from 'react'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useText } from '@/i18n/text'
 import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
 import { LIMITS } from '../../../convex/lib/limits'
@@ -134,12 +136,13 @@ function OrgChoice({
   onChange: (org: string) => void
   hook: string
 }) {
+  const t = useText('projectSettings')
   const id = React.useId()
   const choices = orgChoices()
   if (choices.length < 2) return null
   return (
     <div className="settings-list-org mb-2 flex flex-wrap items-center gap-2 text-base text-text-2">
-      <label htmlFor={id}>Organization</label>
+      <label htmlFor={id}>{t('organization')}</label>
       <NativeSelect
         id={id}
         {...{ [hook]: '' }}
@@ -286,6 +289,7 @@ export function OrgProjectsPage({
   ) => void
   onOpenArchivedTasks: (projectId: string) => void
 }) {
+  const t = useText('projectSettings')
   const kept = projectsKept?.login === loginNow() ? projectsKept : null
   const [open, setOpen] = useStateS<string | null>(kept?.open ?? null)
   const [org, setOrg] = useChosenOrg(
@@ -378,7 +382,7 @@ export function OrgProjectsPage({
           >
             <TaggedName name={row.name} tag={tags.get(row.id)} />
           </Button>
-          <Popover width={196} align="right" button={menuButton('Project actions')}>
+          <Popover width={196} align="right" button={menuButton(t('projectActions'))}>
             {(close) => (
               <>
                 <MenuItem
@@ -388,7 +392,7 @@ export function OrgProjectsPage({
                   }}
                 >
                   <Icon name="cog" size={16} />
-                  Project settings
+                  {t('projectSettings')}
                 </MenuItem>
                 <MenuItem
                   onClick={() => {
@@ -397,7 +401,7 @@ export function OrgProjectsPage({
                   }}
                 >
                   <Icon name="inbox" size={14} />
-                  Archived tasks
+                  {t('archivedTasks')}
                 </MenuItem>
                 {offersSubProject(row) && (
                   <MenuItem
@@ -408,7 +412,7 @@ export function OrgProjectsPage({
                     }}
                   >
                     <Icon name="plus" size={16} />
-                    New sub-project…
+                    {t('newChildMenu')}
                   </MenuItem>
                 )}
               </>
@@ -437,14 +441,14 @@ export function OrgProjectsPage({
           canCreate ? (
             <Button type="button" data-new-settings-project onClick={onNewProject}>
               <Icon name="plus" size={16} />
-              New project
+              {t('newProject')}
             </Button>
           ) : undefined
         }
       >
-        Projects
+        {t('projects')}
       </PageTitle>
-      <SettingsSection title="Projects">
+      <SettingsSection title={t('projects')}>
         <div className="[max-width:480px]">
           <OrgChoice
             value={org}
@@ -457,7 +461,7 @@ export function OrgProjectsPage({
           <ListSearch
             box={searchBox}
             hook="data-settings-projects-search"
-            label="Search projects and sub-projects"
+            label={t('searchProjectsAndChildren')}
             value={text}
             onChange={setText}
           />
@@ -488,18 +492,16 @@ export function OrgProjectsPage({
               focus={move}
               held={(answer) =>
                 heldLine(answer, {
-                  notReady: "Projects can't be listed yet. Try again in a few minutes.",
-                  unavailable: "Couldn't load projects.",
+                  notReady: t('projectsNotReady'),
+                  unavailable: t('projectsFailed'),
                 })
               }
               words={{
-                loading: 'Loading projects…',
-                failed: "Couldn't load projects.",
-                none: 'No projects match.',
-                empty: orgName
-                  ? `No projects in ${orgName} you can see.`
-                  : 'You don’t have access to any project yet.',
-                nomore: searching ? 'No more matches.' : 'No more projects.',
+                loading: t('loadingProjects'),
+                failed: t('projectsFailed'),
+                none: t('noProjectMatches'),
+                empty: orgName ? t('noOrgProjects', { name: orgName }) : t('noProjectAccess'),
+                nomore: searching ? t('noMoreMatches') : t('noMoreProjects'),
               }}
             />
           </div>
@@ -525,6 +527,7 @@ function SubProjectRow({
   setPage: (page: string) => void
   onOpenArchivedTasks: (projectId: string) => void
 }) {
+  const t = useText('projectSettings')
   return (
     <div
       data-subproject-row={id}
@@ -549,12 +552,12 @@ function SubProjectRow({
           <>
             {' '}
             <span data-subproject-in="" className="ml-1 text-xs font-normal text-text-2">
-              in {within}
+              {t('inProject', { name: within })}
             </span>
           </>
         )}
       </Button>
-      <Popover width={206} align="right" button={menuButton('Sub-project actions')}>
+      <Popover width={206} align="right" button={menuButton(t('childActions'))}>
         {(close) => (
           <>
             <MenuItem
@@ -564,7 +567,7 @@ function SubProjectRow({
               }}
             >
               <Icon name="cog" size={16} />
-              Sub-project settings
+              {t('childSettings')}
             </MenuItem>
             <MenuItem
               onClick={() => {
@@ -573,7 +576,7 @@ function SubProjectRow({
               }}
             >
               <Icon name="inbox" size={14} />
-              Archived tasks
+              {t('archivedTasks')}
             </MenuItem>
           </>
         )}
@@ -589,13 +592,12 @@ export function BatchNotes<A, Row>({
   list,
   batch,
   last,
-  what,
 }: {
   list: PagedList<A, Row>
   batch: PagedList<A, Row>['batches'][number]
   last: boolean
-  what: string
 }) {
+  const t = useText('projectSettings')
   if (batch.note === null || (batch.note === 'failed' && last)) return null
   return (
     <div
@@ -603,9 +605,7 @@ export function BatchNotes<A, Row>({
       data-batch-note={batch.note}
       className={cn(noteClass, 'flex items-center gap-2')}
     >
-      {batch.note === 'failed'
-        ? `Couldn't load these ${what}.`
-        : 'Qivo could not check part of the list.'}
+      {batch.note === 'failed' ? t('childBatchFailed') : t('partialList')}
       <Button
         type="button"
         variant="ghost"
@@ -613,7 +613,7 @@ export function BatchNotes<A, Row>({
         aria-disabled={batch.retrying || undefined}
         onClick={() => !batch.retrying && list.retry(batch.id)}
       >
-        {batch.retrying ? 'Loading…' : 'Retry'}
+        {batch.retrying ? t('loading') : t('retry')}
       </Button>
     </div>
   )
@@ -648,6 +648,7 @@ export function SubProjectsEnd({
   hooks: { end: string; more: string }
   emptyLine: string
 }) {
+  const t = useText('projectSettings')
   const hook = hooks.end
   const line = (text: string, status = false) => (
     <p {...{ [hook]: end }} role={status ? 'status' : undefined} className={noteClass}>
@@ -656,12 +657,12 @@ export function SubProjectsEnd({
   )
   switch (end) {
     case 'loading':
-      return line('Loading sub-projects…', true)
+      return line(t('loadingChildren'), true)
     case 'held':
       return line(
         heldSentence(list.answers[0], {
-          notReady: `Sub-projects can't be listed yet. Try again in a few minutes.`,
-          unavailable: "This project's sub-projects can't be listed.",
+          notReady: t('childrenNotReady'),
+          unavailable: t('childrenUnavailable'),
         }),
       )
     case 'failed':
@@ -671,33 +672,25 @@ export function SubProjectsEnd({
           {...{ [hook]: end }}
           className={cn(noteClass, 'flex flex-wrap items-center gap-2 text-danger')}
         >
-          {list.rows.length === 0
-            ? "Couldn't load its sub-projects."
-            : "Couldn't load more sub-projects."}
+          {list.rows.length === 0 ? t('childrenFailed') : t('moreChildrenFailed')}
           <Button
             type="button"
             variant="ghost"
             className="h-control-sm text-sm"
             onClick={() => list.retry()}
           >
-            Retry
+            {t('retry')}
           </Button>
         </div>
       )
     case 'full':
-      return line(
-        place === 'settings'
-          ? 'Search to find more sub-projects.'
-          : 'Open Settings › Projects and search to find more sub-projects.',
-      )
+      return line(place === 'settings' ? t('searchMoreChildren') : t('searchChildrenSettings'))
     case 'more':
       return (
         <div {...{ [hook]: end }} className="flex flex-col items-start gap-1">
           {list.stopped && (
             <p className={noteClass}>
-              {list.rows.length === 0
-                ? 'Qivo checked part of the list and found nothing there yet. Load more continues.'
-                : 'Qivo checked part of the list. Load more continues.'}
+              {list.rows.length === 0 ? t('partialNoneYet') : t('partialLoadMore')}
             </p>
           )}
           <Button
@@ -708,7 +701,7 @@ export function SubProjectsEnd({
             onClick={() => list.phase !== 'more' && onMore()}
             className="h-control-sm text-sm"
           >
-            {list.phase === 'more' ? 'Loading…' : 'Load more'}
+            {list.phase === 'more' ? t('loading') : t('loadMore')}
           </Button>
         </div>
       )
@@ -726,7 +719,7 @@ export function SubProjectsEnd({
             className="[margin:8px_0_8px_24px] h-control-sm [font-size:var(--fs-sm)] [color:var(--text-3)]"
           >
             <Icon name="plus" size={16} />
-            Add sub-project
+            {t('addChild')}
           </Button>
         )
       return line(emptyLine)
@@ -770,6 +763,7 @@ function SettingsSubProjects({
   onOpenArchivedTasks: (projectId: string) => void
   onAdd: () => void
 }) {
+  const t = useText('projectSettings')
   const list = useSubProjects({ org, project: parent.id })
   const end = listEnd(list, false)
   const loaded = new Set(list.rows.map((r) => r.id))
@@ -837,7 +831,6 @@ function SettingsSubProjects({
               list={list}
               batch={batch}
               last={i === list.batches.length - 1}
-              what="sub-projects"
             />,
           ]),
         ]}
@@ -852,7 +845,7 @@ function SettingsSubProjects({
           onAdd={offersSubProject(parent) ? onAdd : null}
           onMore={more}
           hooks={{ end: 'data-subprojects-end', more: 'data-subproject-more' }}
-          emptyLine="No sub-projects."
+          emptyLine={t('noChildren')}
         />
       </div>
     </div>
@@ -886,6 +879,7 @@ type Deleting = { row: ArchivedProjectRow; orgId: string }
  * through that project's Restore.
  */
 export function ArchivedProjectsPage() {
+  const t = useText('projectSettings')
   // the entry whose Delete window is open, and the rows on either side of
   // it when it opened, for focus
   const [deleting, setDeleting] = useStateS<Deleting | null>(null)
@@ -1006,7 +1000,7 @@ export function ArchivedProjectsPage() {
     void P.unarchiveProject(target.id, { orgId: org }).then((ok: boolean) => {
       busyAs(target.id, false)
       if (ok) {
-        window.showToast?.(`Restored “${target.name}”`)
+        window.showToast?.(t('projectRestored', { name: target.name }))
         return
       }
       // the row stays, so a later change that takes it away moves nothing,
@@ -1025,18 +1019,18 @@ export function ArchivedProjectsPage() {
   const del = async ({ row: r, orgId }: Deleting, reason: string) => {
     if (!(await P.removeProject(r.id, reason, { orgId }))) return false
     setDeleting(null)
-    window.showToast?.(`Deleted “${r.name}”`)
+    window.showToast?.(t('projectDeleted', { name: r.name }))
     return true
   }
   /** Restore's title for entry `r`: a top-level project with archived
       sub-projects names those archived with it once they loaded, and says
       they come back too before. */
   const restoreTitle = (r: ArchivedProjectRow) => {
-    if (r.parent !== null || !r.has_sub_projects) return `Restore “${r.name}”`
+    if (r.parent !== null || !r.has_sub_projects) return t('restoreProject', { name: r.name })
     const told = chips?.id === r.id ? chips : null
-    if (told?.withParent) return `Restore “${r.name}” and the sub-projects archived with it`
-    if (told?.complete) return `Restore “${r.name}”`
-    return `Restore “${r.name}”. Sub-projects archived with it come back too.`
+    if (told?.withParent) return t('restoreTogether', { name: r.name })
+    if (told?.complete) return t('restoreProject', { name: r.name })
+    return t('restoreWithChildren', { name: r.name })
   }
 
   const entry = (r: ArchivedProjectRow) => {
@@ -1056,8 +1050,7 @@ export function ArchivedProjectsPage() {
               <TaggedName name={r.name} tag={tags.get(r.id)} />
               {parent && (
                 <span className="[margin-left:7px] [font-size:var(--fs-xs)] [font-weight:500] [color:var(--text-2)]">
-                  sub-project of {parent.name}
-                  {r.under ? ' (archived)' : ''}
+                  {t(r.under ? 'childOfArchived' : 'childOf', { name: parent.name })}
                 </span>
               )}
             </div>
@@ -1066,14 +1059,14 @@ export function ArchivedProjectsPage() {
                 data-archived-when
                 className="[font-size:var(--fs-xs)] [color:var(--text-2)] !font-mono"
               >
-                archived {dayInSentence(new Date(r.archived_at), new Date())}
+                {t('archivedOn', { day: dayInSentence(new Date(r.archived_at), new Date()) })}
               </div>
             </HoverTooltip>
             {r.under && parent && (
               <div data-archived-under-note="" className="text-xs text-text-2">
                 {r.with_parent
-                  ? `Comes back when “${parent.name}” is restored.`
-                  : `Archived separately. Restore “${parent.name}” first, then restore this sub-project.`}
+                  ? t('restoredWithParent', { name: parent.name })
+                  : t('restoreSeparately', { name: parent.name })}
               </div>
             )}
           </div>
@@ -1083,20 +1076,20 @@ export function ArchivedProjectsPage() {
                 type="button"
                 data-restore-parent={r.id}
                 disabled={busy.has(target)}
-                title={`Restore “${parent.name}”. Sub-projects archived with it come back too.`}
+                title={t('restoreWithChildren', { name: parent.name })}
                 onClick={() => restore(r)}
               >
                 <Icon name="rotateCcw" size={16} />
-                {busy.has(target) ? 'Restoring…' : `Restore “${parent.name}”`}
+                {busy.has(target) ? t('restoring') : t('restoreProject', { name: parent.name })}
               </Button>
             ) : (
               <span className="[font-size:var(--fs-xs)] [color:var(--text-2)] [font-style:italic]">
-                only the project's lead can restore it
+                {t('restoreLeadOnly')}
               </span>
             )
           ) : shut ? (
             <span className="[font-size:var(--fs-xs)] [color:var(--text-2)] [font-style:italic]">
-              only the project's lead can restore it
+              {t('restoreLeadOnly')}
             </span>
           ) : (
             <>
@@ -1109,7 +1102,7 @@ export function ArchivedProjectsPage() {
                   onClick={() => restore(r)}
                 >
                   <Icon name="rotateCcw" size={16} />
-                  {busy.has(r.id) ? 'Restoring…' : 'Restore'}
+                  {busy.has(r.id) ? t('restoring') : t('restore')}
                 </Button>
               )}
               {r.can_delete && (
@@ -1120,7 +1113,7 @@ export function ArchivedProjectsPage() {
                   onClick={() => askDelete(r)}
                 >
                   <Icon name="trash" size={16} />
-                  Delete
+                  {t('delete')}
                 </Button>
               )}
             </>
@@ -1144,7 +1137,7 @@ export function ArchivedProjectsPage() {
                 size={14}
                 className={chipsOpen === r.id ? '[transform:rotate(90deg)]' : undefined}
               />
-              {chipsOpen === r.id ? 'Hide sub-projects' : 'Show sub-projects'}
+              {chipsOpen === r.id ? t('hideChildren') : t('showChildren')}
             </Button>
             {chipsOpen === r.id && <ArchivedChips org={org} entry={r} onInfo={setChips} />}
           </div>
@@ -1155,8 +1148,8 @@ export function ArchivedProjectsPage() {
 
   return (
     <>
-      <PageTitle>Archived projects</PageTitle>
-      <SettingsSection title="Archived projects">
+      <PageTitle>{t('archivedProjects')}</PageTitle>
+      <SettingsSection title={t('archivedProjects')}>
         <OrgChoice
           value={org}
           hook="data-archived-projects-org"
@@ -1165,7 +1158,7 @@ export function ArchivedProjectsPage() {
         <ListSearch
           box={searchBox}
           hook="data-archived-projects-search"
-          label="Search archived projects and sub-projects"
+          label={t('searchArchivedProjects')}
           value={text}
           onChange={setText}
         />
@@ -1184,25 +1177,20 @@ export function ArchivedProjectsPage() {
             focus={move}
             held={(answer) =>
               heldLine(answer, {
-                notReady: "Archived projects can't be listed yet. Try again in a few minutes.",
-                unavailable: "Couldn't load archived projects.",
+                notReady: t('archivedNotReady'),
+                unavailable: t('archivedFailed'),
               })
             }
             words={{
-              loading: 'Loading archived projects…',
-              failed: "Couldn't load archived projects.",
-              none: 'No archived projects match.',
-              empty: orgName ? `No archived projects in ${orgName}.` : 'No archived projects.',
-              nomore: searching ? 'No more matches.' : 'No more archived projects.',
+              loading: t('loadingArchivedProjects'),
+              failed: t('archivedFailed'),
+              none: t('noArchivedMatches'),
+              empty: orgName ? t('noOrgArchived', { name: orgName }) : t('noArchivedProjects'),
+              nomore: searching ? t('noMoreMatches') : t('noMoreArchived'),
             }}
           />
         </div>
-        {rows.length > 0 && (
-          <FieldHint>
-            Sub-projects archived separately need to be restored separately. Deleting a project
-            deletes its sub-projects and tasks.
-          </FieldHint>
-        )}
+        {rows.length > 0 && <FieldHint>{t('archivedWarning')}</FieldHint>}
       </SettingsSection>
       {deleting && (
         <ArchiveOrDeleteProjectModal
@@ -1238,6 +1226,7 @@ function ArchivedChips({
   entry: ArchivedProjectRow
   onInfo: (info: ChipsInfo) => void
 }) {
+  const t = useText('projectSettings')
   const list = usePagedList({
     key: JSON.stringify(childArgs(org, entry.id, BATCH_START)),
     source: {
@@ -1273,8 +1262,8 @@ function ArchivedChips({
             <HoverTooltip
               content={
                 k.with_parent
-                  ? `Comes back when “${entry.name}” is restored`
-                  : 'Archived separately. Restore the project first, then restore this sub-project.'
+                  ? t('restoredWithParentHint', { name: entry.name })
+                  : t('restoreParentFirst')
               }
               key={k.id}
             >
@@ -1296,13 +1285,7 @@ function ArchivedChips({
         </div>
       )}
       {list.batches.map((batch, i) => (
-        <BatchNotes
-          key={batch.id}
-          list={list}
-          batch={batch}
-          last={i === list.batches.length - 1}
-          what="sub-projects"
-        />
+        <BatchNotes key={batch.id} list={list} batch={batch} last={i === list.batches.length - 1} />
       ))}
       <SubProjectsEnd
         list={list}
@@ -1311,7 +1294,7 @@ function ArchivedChips({
         shown={list.rows.length > 0}
         onMore={more}
         hooks={{ end: 'data-archived-subs-end', more: 'data-archived-subs-more' }}
-        emptyLine="No archived sub-projects."
+        emptyLine={t('noArchivedChildren')}
       />
     </div>
   )

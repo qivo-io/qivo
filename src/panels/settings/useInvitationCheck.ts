@@ -1,4 +1,5 @@
 import { type FocusEvent, type PointerEvent, useRef } from 'react'
+import { useText } from '@/i18n/text'
 import type { useInviteDomains } from '@/lib/inviteMethods'
 import type { PersonShown } from '../../store/planner'
 
@@ -17,6 +18,7 @@ export function invitationAccessChanged(before: PersonShown, now: PersonShown) {
 }
 
 export function useInvitationCheck(user: PersonShown | null, domains: InviteDomains) {
+  const t = useText('people')
   const began = useRef<{ user: PersonShown; domains: InviteDomains } | null>(null)
   const focused = useRef<PersonShown | null>(null)
   function begin() {
@@ -55,7 +57,7 @@ export function useInvitationCheck(user: PersonShown | null, domains: InviteDoma
     if (!user) return false
     if (!previous || sameRecipient(previous, user)) return true
     focused.current = user.pending ? user : null
-    window.showToast?.('The invitation changed. Check the recipient and try again.', 'error')
+    window.showToast?.(t('recipientChanged'), 'error')
     return false
   }
   function current(destination?: string) {
@@ -63,7 +65,7 @@ export function useInvitationCheck(user: PersonShown | null, domains: InviteDoma
     const seen = began.current
     if (!destination && !currentRecipient()) return false
     if (user.pending && !domains.ready) {
-      window.showToast?.('Wait for current sign-in settings and try again.', 'error')
+      window.showToast?.(t('waitAndRetry'), 'error')
       return false
     }
     if (
@@ -75,10 +77,7 @@ export function useInvitationCheck(user: PersonShown | null, domains: InviteDoma
         (destination && seen.domains.required(destination) !== domains.required(destination)))
     ) {
       if (destination) begin()
-      window.showToast?.(
-        'The invitation or sign-in settings changed. Check the invitation and try again.',
-        'error',
-      )
+      window.showToast?.(t('invitationOrSignInChanged'), 'error')
       return false
     }
     return true

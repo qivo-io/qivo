@@ -23,7 +23,13 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { billingDate, billingUserPrice, FREE_PLAN_TERMS } from '@/lib/billingDisplay'
+import { useCurrentLocale, useText } from '@/i18n/text'
+import {
+  BILLING_STATUS_LABELS,
+  billingDate,
+  billingUserPrice,
+  FREE_PLAN_TERMS,
+} from '@/lib/billingDisplay'
 import { pasteIntoEmail, pasteIntoName } from '@/lib/contactPaste'
 import { overLimit } from '@/lib/fieldLimits'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -93,9 +99,6 @@ const EMAIL_INPUT = {
 type Plan = BillingPlans['plans'][number]
 
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
-
-const planLabel = (plan: Plan) =>
-  `${plan.name}, ${billingUserPrice(plan)}, ${plan.minimum_seats}-user minimum`
 
 /* `value`, once it has stopped changing for `ms`. */
 function useSettled<T>(value: T, ms: number): T {
@@ -236,13 +239,12 @@ function PeopleRows({
   lockFirst: boolean
   disabled: boolean
 }) {
+  const t = useText('adminOrgs')
   const ids = useId()
+  const locale = useCurrentLocale()
   const { rows, review } = people
   const firstReady = isCompleteRow(rows[0])
-  const firstHint = [
-    lockFirst ? 'The first person must be an org admin.' : '',
-    firstReady ? '' : 'Fill in this row to add more people.',
-  ]
+  const firstHint = [lockFirst ? t('adminFirst') : '', firstReady ? '' : t('fillRow')]
     .filter(Boolean)
     .join(' ')
   const fieldId = (field: 'name' | 'email' | 'method', id: number) => `${ids}-${field}-${id}`
@@ -260,10 +262,10 @@ function PeopleRows({
   return (
     <div>
       <div aria-hidden="true" className={cn(ROW, 'mb-2 hidden text-sm text-text-1 md:grid')}>
-        <span>Name</span>
-        <span>Email address</span>
-        <span>Role</span>
-        <span>Sign-in method</span>
+        <span>{t('name')}</span>
+        <span>{t('emailAddress')}</span>
+        <span>{t('role')}</span>
+        <span>{t('method')}</span>
         <span />
       </div>
       <div className="space-y-3">
@@ -273,7 +275,7 @@ function PeopleRows({
           const noteId = `${ids}-note-${row.id}`
           const locked = lockFirst && i === 0
           const method = people.required(row)
-          const person = `person ${i + 1}`
+          const number = (i + 1).toLocaleString(locale)
           return (
             <div
               key={row.id}
@@ -297,8 +299,8 @@ function PeopleRows({
                   onPaste={(event) =>
                     pasteIntoName(event, row.email, (patch) => people.update(row.id, patch))
                   }
-                  placeholder="Full name"
-                  aria-label={`Name, ${person}`}
+                  placeholder={t('fullName')}
+                  aria-label={t('personName', { number })}
                   aria-invalid={shown?.field === 'name' ? true : undefined}
                   aria-describedby={noteIds(noteId)}
                   autoFocus={row.id === people.addedId}
@@ -314,8 +316,8 @@ function PeopleRows({
                   onPaste={(event) =>
                     pasteIntoEmail(event, row.name, (patch) => people.update(row.id, patch))
                   }
-                  placeholder="Email address"
-                  aria-label={`Email address, ${person}`}
+                  placeholder={t('emailAddress')}
+                  aria-label={t('personEmail', { number })}
                   aria-invalid={shown?.field === 'email' ? true : undefined}
                   aria-describedby={noteIds(noteId)}
                   disabled={disabled}
@@ -326,7 +328,7 @@ function PeopleRows({
                 ) : (
                   <RoleSelect
                     className="col-span-2 md:col-span-1"
-                    aria-label={`Role, ${person}`}
+                    aria-label={t('personRole', { number })}
                     value={row.role}
                     disabled={disabled}
                     onChange={(role) => people.update(row.id, { role })}
@@ -336,17 +338,14 @@ function PeopleRows({
                   htmlFor={fieldId('method', row.id)}
                   className="flex min-w-0 items-center gap-2 text-sm max-md:flex-col max-md:items-start"
                 >
-                  <span className="shrink-0 md:hidden">Sign-in method</span>
+                  <span className="shrink-0 md:hidden">{t('method')}</span>
                   <InviteMethod
                     id={fieldId('method', row.id)}
-                    label={`Sign-in method, ${person}`}
+                    label={t('personMethod', { number })}
                     value={method ?? row.sign_in_method ?? 'any'}
                     disabled={disabled || !people.domains.ready}
                     locked={
-                      method &&
-                      (people.adminMethod
-                        ? 'Set for all initial org admins.'
-                        : 'Required by the email domain.')
+                      method && (people.adminMethod ? t('initialAdmins') : t('domainRequired'))
                     }
                     onChange={(sign_in_method) => people.update(row.id, { sign_in_method })}
                   />
@@ -358,7 +357,7 @@ function PeopleRows({
                     type="button"
                     variant="quiet"
                     size="icon"
-                    aria-label={`Remove ${person}`}
+                    aria-label={t('personRemove', { number })}
                     disabled={disabled}
                     onClick={() => remove(i)}
                   >
@@ -386,7 +385,7 @@ function PeopleRows({
         onClick={people.add}
       >
         <Plus />
-        Add person
+        {t('addPerson')}
       </Button>
     </div>
   )
@@ -466,13 +465,19 @@ function SendFooter({
   canSubmit: boolean
   onCancel: () => void
 }) {
+  const t = useText('adminOrgs')
   return (
-    <DialogFooter className="border-t border-border pt-5 sm:items-center">
-      <p className="text-sm text-text-2 sm:mr-auto">Invites are emailed from no-reply@qivo.io.</p>
+    <DialogFooter className="border-t border-border pt-5 sm:flex-wrap sm:items-center">
+      <p className="text-sm text-text-2 sm:mr-auto">{t('sender')}</p>
       <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
-        Cancel
+        {t('cancel')}
       </Button>
-      <Button type="submit" variant="primary" disabled={!canSubmit}>
+      <Button
+        type="submit"
+        variant="primary"
+        className="h-auto min-h-control max-w-full whitespace-normal"
+        disabled={!canSubmit}
+      >
         {label}
       </Button>
     </DialogFooter>
@@ -488,7 +493,7 @@ function SendFooter({
 function useAddress(name: string) {
   const [typed, setTyped] = useState<string | null>(null)
   const [suggestion, setSuggestion] = useState('')
-  const [refusal, setRefusal] = useState<{ slug: string; message: string } | null>(null)
+  const [refusal, setRefusal] = useState<{ slug: string; reason: string } | null>(null)
   const following = !typed
   const settledName = useSettled(name.trim(), 250)
   useEffect(() => {
@@ -517,11 +522,7 @@ function useAddress(name: string) {
     checkAddress(settledTyped)
       .then((result) => {
         if (!active) return
-        setRefusal(
-          'reason' in result
-            ? { slug: settledTyped, message: addressMessage(result.reason) }
-            : null,
-        )
+        setRefusal('reason' in result ? { slug: settledTyped, reason: result.reason } : null)
       })
       // Create checks the address again and reports a failure there.
       .catch(() => undefined)
@@ -537,7 +538,8 @@ function useAddress(name: string) {
     slug: typed ?? '',
     edited: typed !== null,
     issue:
-      (typed && addressIssue(typed)) || (typed && refusal?.slug === typed ? refusal.message : ''),
+      (typed && addressIssue(typed)) ||
+      (typed && refusal?.slug === typed ? addressMessage(refusal.reason) : ''),
     /* Takes the field's change. The field is lowercased in place, so the
        caret stays where the operator is typing. */
     type(event: ChangeEvent<HTMLInputElement>) {
@@ -550,7 +552,7 @@ function useAddress(name: string) {
       }
       setTyped(clean)
     },
-    refuse: (slug: string, reason: string) => setRefusal({ slug, message: addressMessage(reason) }),
+    refuse: (slug: string, reason: string) => setRefusal({ slug, reason }),
   }
 }
 
@@ -573,6 +575,7 @@ export function NewOrganizationDialog({
   /* Resolves once the new organization's page is ready to open. */
   onCreated: (created: { org_id: string; name: string }) => Promise<void>
 }) {
+  const t = useText('adminOrgs')
   const ids = useId()
   const [name, setName] = useState('')
   const address = useAddress(name)
@@ -662,12 +665,12 @@ export function NewOrganizationDialog({
   }
 
   return (
-    <InviteDialog title="New organization" busy={busy} dirty={dirty} onClose={onClose}>
+    <InviteDialog title={t('newOrg')} busy={busy} dirty={dirty} onClose={onClose}>
       <form className="contents" onSubmit={submit} onKeyDown={holdEnter} data-new-org-form="">
         <div className="space-y-4">
           <div className="min-w-0">
             <label htmlFor={`${ids}-name`} className={LABEL}>
-              Organization name
+              {t('orgName')}
             </label>
             <LimitedInput
               limit={LIMITS.orgName}
@@ -679,12 +682,12 @@ export function NewOrganizationDialog({
               className="bg-surface-1"
             />
             <p id={`${ids}-name-hint`} className={cn(HINT, 'mt-2')}>
-              The starter team gets the same name.
+              {t('starterTeam')}
             </p>
           </div>
           <div className="min-w-0">
             <label htmlFor={`${ids}-address`} className={LABEL}>
-              Address
+              {t('address')}
             </label>
             <div
               className={cn(
@@ -718,7 +721,7 @@ export function NewOrganizationDialog({
           <div className="space-y-3 border-t border-border pt-5">
             <div className="min-w-0">
               <label htmlFor={`${ids}-plan`} className={LABEL}>
-                Billing plan
+                {t('billingPlan')}
               </label>
               <NativeSelect
                 id={`${ids}-plan`}
@@ -731,23 +734,27 @@ export function NewOrganizationDialog({
                 disabled={busy}
                 className="w-full bg-surface-1"
               >
-                {plans.length === 0 && <option value="">No plan assigned</option>}
+                {plans.length === 0 && <option value="">{t('planUnassigned')}</option>}
                 {plans.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {planLabel(p)}
+                    {t('planOption', {
+                      name: p.name,
+                      price: billingUserPrice(p),
+                      count: p.minimum_seats,
+                    })}
                   </option>
                 ))}
-                <option value={FREE_PLAN_ID}>Free</option>
+                <option value={FREE_PLAN_ID}>{BILLING_STATUS_LABELS.free}</option>
               </NativeSelect>
             </div>
             {free && (
               <p id={`${ids}-plan-hint`} className={HINT}>
-                {FREE_PLAN_TERMS}
+                {FREE_PLAN_TERMS()}
               </p>
             )}
             {planId && !free && (
               <div className="min-w-0">
-                <div className="flex h-control items-center gap-2">
+                <div className="flex min-h-control items-center gap-2">
                   <Checkbox
                     id={`${ids}-grant`}
                     checked={grant}
@@ -756,13 +763,13 @@ export function NewOrganizationDialog({
                     disabled={busy}
                   />
                   <label htmlFor={`${ids}-grant`} className="text-base text-text-1">
-                    Grant six months of complimentary access
+                    {t('grant')}
                   </label>
                 </div>
                 {grant && (
                   <p id={`${ids}-grant-hint`} className={cn(HINT, 'pl-6')}>
                     {/* oxlint-disable-next-line react/purity -- six months from today, the day the grant would start */}
-                    Complimentary access until {billingDate(freeUntil(new Date()))}.
+                    {t('complimentaryUntil', { date: billingDate(freeUntil(new Date())) })}
                   </p>
                 )}
               </div>
@@ -771,7 +778,7 @@ export function NewOrganizationDialog({
         )}
         <div className="border-t border-border pt-5">
           <label htmlFor={`${ids}-admin-method`} className={LABEL}>
-            Sign-in method for org admins
+            {t('adminMethod')}
           </label>
           <InviteMethod
             id={`${ids}-admin-method`}
@@ -780,9 +787,7 @@ export function NewOrganizationDialog({
             onChange={setAdminMethod}
             className="w-44"
           />
-          <p className={cn(HINT, 'mt-2 mb-4')}>
-            Applies to org admins invited here and suggests a default for the organization.
-          </p>
+          <p className={cn(HINT, 'mt-2 mb-4')}>{t('methodInfo')}</p>
           <PeopleRows people={people} lockFirst disabled={busy} />
         </div>
         {error && (
@@ -791,7 +796,7 @@ export function NewOrganizationDialog({
           </p>
         )}
         <SendFooter
-          label={busy ? 'Creating…' : createLabel(count)}
+          label={busy ? t('creating') : createLabel(count)}
           busy={busy}
           canSubmit={canSubmit}
           onCancel={onClose}
@@ -819,6 +824,7 @@ export function InvitePeopleDialog({
   /* Resolves once the organization page shows the new people. */
   onInvited: () => Promise<void>
 }) {
+  const t = useText('adminOrgs')
   const people = usePeopleRows({ adminFirst, orgId })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -851,7 +857,7 @@ export function InvitePeopleDialog({
 
   return (
     <InviteDialog
-      title="Invite people to"
+      title={t('inviteTo')}
       orgName={orgName}
       busy={busy}
       dirty={people.dirty}
@@ -865,7 +871,7 @@ export function InvitePeopleDialog({
           </p>
         )}
         <SendFooter
-          label={busy ? 'Sending…' : sendLabel(count)}
+          label={busy ? t('sending') : sendLabel(count)}
           busy={busy}
           canSubmit={canSubmit}
           onCancel={onClose}
@@ -891,6 +897,7 @@ export function EditInviteDialog({
   /* Resolves once the organization page shows the change. */
   onSaved: () => Promise<void>
 }) {
+  const t = useText('adminOrgs')
   const ids = useId()
   const [name, setName] = useState(member.name)
   const [email, setEmail] = useState(member.email ?? '')
@@ -1038,7 +1045,7 @@ export function EditInviteDialog({
 
   return (
     <InviteDialog
-      title="Edit invite"
+      title={t('editInvite')}
       orgName={orgName}
       narrow
       busy={busy}
@@ -1049,7 +1056,7 @@ export function EditInviteDialog({
         <div className="space-y-4">
           <div className="min-w-0">
             <label htmlFor={`${ids}-name`} className={LABEL}>
-              Name
+              {t('name')}
             </label>
             <LimitedInput
               limit={LIMITS.personName}
@@ -1066,7 +1073,7 @@ export function EditInviteDialog({
           </div>
           <div className="min-w-0">
             <label htmlFor={`${ids}-email`} className={LABEL}>
-              Email address
+              {t('emailAddress')}
             </label>
             <Input
               {...EMAIL_INPUT}
@@ -1086,20 +1093,17 @@ export function EditInviteDialog({
           </div>
           <div>
             <label htmlFor={`${ids}-method`} className={LABEL}>
-              Sign-in method
+              {t('method')}
             </label>
             <InviteMethod
               id={`${ids}-method`}
               value={required ?? method}
               disabled={busy || !current}
-              locked={required && 'Required by the email domain.'}
+              locked={required && t('domainRequired')}
               onChange={setChoice}
             />
             <InviteMethodError retry={domains.retry} />
-            <p className={cn(HINT, 'mt-2')}>
-              {allowAny && 'This allows sign-in with a password, even without a work account. '}
-              Changing the address or sign-in method sends a new invite.
-            </p>
+            <p className={cn(HINT, 'mt-2')}>{allowAny ? t('allowPassword') : t('resendInfo')}</p>
           </div>
         </div>
         {transfer !== null && (
@@ -1107,22 +1111,27 @@ export function EditInviteDialog({
             id={`${ids}-transfer`}
             className="min-w-0 text-sm text-text-1 [overflow-wrap:anywhere]"
           >
-            Transfer existing project access and team memberships from{' '}
-            <bdi className="font-semibold">{member.email ?? 'this invitation'}</bdi> to{' '}
-            <bdi className="font-semibold">{cleanedEmail}</bdi>? This includes access to projects
-            restored from Deleted items. Guests cannot join teams.
+            {t('transferQuestion', { from: '{from}', to: '{to}' })
+              .split(/(\{from\}|\{to\})/)
+              .map((part) =>
+                part === '{from}' || part === '{to}' ? (
+                  <bdi key={part} className="font-semibold">
+                    {part === '{from}' ? (member.email ?? t('thisInvite')) : cleanedEmail}
+                  </bdi>
+                ) : (
+                  part
+                ),
+              )}
           </p>
         )}
         {(stale || error) && (
           <p role="alert" className={cn(ERROR, 'min-w-0 [overflow-wrap:anywhere]')}>
-            {stale
-              ? 'Sign-in settings changed. Reload the page and check the invitation before editing it again.'
-              : error}
+            {stale ? t('settingsChanged') : error}
           </p>
         )}
-        <DialogFooter className="border-t border-border pt-5 sm:items-center">
+        <DialogFooter className="border-t border-border pt-5 sm:flex-wrap sm:items-center">
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-            Cancel
+            {t('cancel')}
           </Button>
           {transfer !== null ? (
             <Button
@@ -1134,11 +1143,11 @@ export function EditInviteDialog({
               disabled={!canSave}
               onClick={() => save(transfer)}
             >
-              {busy ? 'Saving…' : 'Transfer access'}
+              {busy ? t('saving') : t('transfer')}
             </Button>
           ) : (
             <Button ref={saveButton} type="submit" variant="primary" disabled={!canSave}>
-              {busy ? 'Saving…' : allowAny ? 'Allow any method' : 'Save'}
+              {busy ? t('saving') : allowAny ? t('allowAny') : t('save')}
             </Button>
           )}
         </DialogFooter>

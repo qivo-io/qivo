@@ -29,6 +29,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { messages, useCurrentLocale, useText } from '@/i18n/text'
 import {
   type BackgroundImageBatchProgress,
   type BackgroundImageBatchResult,
@@ -47,14 +48,10 @@ import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { LIMITS } from '../../../convex/lib/limits'
 import { panoramaFilename } from '../../../convex/lib/panoramaFilename'
-import {
-  MANUAL_IMAGE_REQUIREMENTS,
-  PANORAMA_IMAGE_REQUIREMENTS,
-} from '../../../convex/lib/panoramaImage'
 import { calendarMonthForKey } from '../../../convex/lib/panoramaMonths'
 import { convex } from '../../lib/convex'
 import { fmtBytes } from '../api'
-import { readBackgroundReviewQueue } from '../backgroundReview'
+import { BackgroundError, readBackgroundReviewQueue } from '../backgroundReview'
 import { BackgroundBoardPreview } from '../components/BackgroundBoardPreview'
 import { runAction, sendMutation } from '../convex'
 import { AdminPageHeader, Badge, Loading } from '../ui'
@@ -97,20 +94,33 @@ const IMAGE_FRAME = 'relative block aspect-[16/10] overflow-hidden bg-surface-2'
 const IMAGE_THUMBNAIL_SIZE = `${IMAGE_FRAME} w-64 max-w-full shrink-0`
 const IMAGE_GALLERY_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-4'
 
-const STATUS_LABEL: Record<ImageStatus, string> = {
-  pending: 'Pending review',
-  approved: 'Approved',
-  removed: 'Removed',
+type FailureCause = { cause: unknown }
+const translate = messages('adminBackgrounds')
+
+function imageNumber(value: number, locale: string) {
+  return value.toLocaleString(locale, { useGrouping: locale !== 'en' })
 }
+
+function imageDimensions({ width, height }: { width: number; height: number }, locale: string) {
+  return { width: imageNumber(width, locale), height: imageNumber(height, locale) }
+}
+
 function errorMessage(error: unknown): string {
+  if (error instanceof BackgroundError) return translate(error.key)
   if (error instanceof ConvexError) {
     const data = error.data
     if (typeof data === 'object' && data !== null && 'message' in data) {
+      if ('code' in data && data.code === 'conflict' && 'reason' in data) {
+        if (data.reason === 'override_changed') return translate('overrideChanged')
+        if (data.reason === 'calendar_changed') return translate('monthChanged')
+        if (data.reason === 'agent_review_changed') return translate('precheckChanged')
+        if (data.reason === 'source_file_changed') return translate('sourceFileChanged')
+      }
       return String(data.message)
     }
     if (typeof data === 'string') return data
   }
-  return error instanceof Error ? error.message : 'Something went wrong. Try again.'
+  return error instanceof Error ? error.message : translate('unexpected')
 }
 
 /* AdminGate authenticates the vanilla ConvexClient. These local adapters
@@ -125,13 +135,13 @@ function useLiveQuery<Q extends FunctionReference<'query'>>(query: Q, args: Func
   const [state, setState] = useState<{
     key: string
     data?: FunctionReturnType<Q>
-    error: string
-  }>({ key, error: '' })
+    error?: FailureCause
+  }>({ key })
   useEffect(() => {
     let active = true
-    setState({ key, error: '' })
+    setState({ key })
     const receiveError = (error: unknown) => {
-      if (active) setState({ key, error: errorMessage(error) })
+      if (active) setState({ key, error: { cause: error } })
     }
     let unsubscribe: (() => void) | undefined
     try {
@@ -139,7 +149,7 @@ function useLiveQuery<Q extends FunctionReference<'query'>>(query: Q, args: Func
         stableQuery,
         stableArgs,
         (data) => {
-          if (active) setState({ key, data, error: '' })
+          if (active) setState({ key, data })
         },
         receiveError,
       )
@@ -153,7 +163,7 @@ function useLiveQuery<Q extends FunctionReference<'query'>>(query: Q, args: Func
   }, [stableQuery, stableArgs, key, attempt])
   return {
     data: state.key === key ? state.data : undefined,
-    error: state.key === key ? state.error : '',
+    error: state.key === key && state.error ? errorMessage(state.error.cause) : '',
     retry: () => setAttempt((n) => n + 1),
   }
 }
@@ -212,12 +222,13 @@ function useReturnFocus(focusAfter?: () => HTMLElement | null) {
 }
 
 function Failure({ message, retry }: { message: string; retry?: () => void }) {
+  const t = useText('adminBackgrounds')
   return (
     <div role="alert" className="rounded-md border border-danger/40 bg-danger-soft p-3 text-sm">
       <p className="break-words text-danger">{message}</p>
       {retry && (
         <Button type="button" className="mt-2" onClick={retry}>
-          Try again
+          {t('tryAgain')}
         </Button>
       )}
     </div>
@@ -231,6 +242,7 @@ function Photo({
   image: Pick<BackgroundImage, 'preview_url' | 'title'>
   className?: string
 }) {
+  const t = useText('adminBackgrounds')
   const [failed, setFailed] = useState(false)
   useEffect(() => setFailed(false), [image.preview_url])
   return image.preview_url && !failed ? (
@@ -249,12 +261,13 @@ function Photo({
       )}
     >
       <ImageIcon className="size-5 shrink-0" aria-hidden="true" />
-      <span>Preview unavailable</span>
+      <span>{t('previewUnavailable')}</span>
     </div>
   )
 }
 
 function Credit({ image, compact = false }: { image: BackgroundImage; compact?: boolean }) {
+  const t = useText('adminBackgrounds')
   return (
     <div className="space-y-1 text-xs text-text-2">
       {image.location?.trim() && <p className="break-words">{image.location.trim()}</p>}
@@ -271,7 +284,7 @@ function Credit({ image, compact = false }: { image: BackgroundImage; compact?: 
             rel="noopener noreferrer"
             className="text-text-1 underline underline-offset-4"
           >
-            Source
+            {t('source')}
           </a>
         )}
         {image.license_url ? (
@@ -292,6 +305,8 @@ function Credit({ image, compact = false }: { image: BackgroundImage; compact?: 
 }
 
 function ImageFileDetails({ image }: { image: BackgroundImage }) {
+  const t = useText('adminBackgrounds')
+  const locale = useCurrentLocale()
   const [decoded, setDecoded] = useState<{ url: string; width: number; height: number } | null>(
     null,
   )
@@ -314,18 +329,20 @@ function ImageFileDetails({ image }: { image: BackgroundImage }) {
   return (
     <span className="block space-y-1">
       <span data-image-file-info="original" className="block">
-        Original: {image.width} × {image.height}, {fmtBytes(image.byte_size)}
+        {t('originalDetails', {
+          ...imageDimensions(image, locale),
+          size: fmtBytes(image.byte_size),
+        })}
       </span>
       <span data-image-file-info="preview" className="block">
-        {preview?.width && preview.height && image.preview_byte_size ? (
-          <>
-            Preview: {preview.width} × {preview.height}, {fmtBytes(image.preview_byte_size)}
-          </>
-        ) : image.preview_url && !preview ? (
-          'Preview: Loading details…'
-        ) : (
-          'Preview unavailable'
-        )}
+        {preview?.width && preview.height && image.preview_byte_size
+          ? t('previewDetails', {
+              ...imageDimensions(preview, locale),
+              size: fmtBytes(image.preview_byte_size),
+            })
+          : image.preview_url && !preview
+            ? t('loadingDetails')
+            : t('previewUnavailable')}
       </span>
     </span>
   )
@@ -367,6 +384,7 @@ function ImagePreview({
   close: () => void
   focusAfter?: () => HTMLElement | null
 }) {
+  const t = useText('adminBackgrounds')
   const returnFocus = useReturnFocus(focusAfter)
   const [selectedImage, setSelectedImage] = useState(initialImage)
   // An open modal follows asynchronous preview generation and backfills too.
@@ -382,8 +400,10 @@ function ImagePreview({
   const approveButton = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   const operation = useRef(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [error, setError] = useState<FailureCause | null>(null)
+  const [notice, setNotice] = useState<
+    { title: string } | 'queueEmpty' | 'filteredQueueEmpty' | null
+  >(null)
   const [approvedId, setApprovedId] = useState<string | null>(null)
   const [nextFailed, setNextFailed] = useState(false)
   useUpdateBlocker(busy)
@@ -414,17 +434,13 @@ function ImagePreview({
       if (next) {
         setSelectedImage(next)
         setApprovedId(null)
-        setNotice(`Image approved. Reviewing ${next.title}.`)
+        setNotice({ title: next.title })
       } else {
-        setNotice(
-          agentFilter === 'all'
-            ? 'Image approved. No more images waiting for review.'
-            : 'Image approved. No more images waiting for review with this precheck filter.',
-        )
+        setNotice(agentFilter === 'all' ? 'queueEmpty' : 'filteredQueueEmpty')
       }
     } catch (error) {
       setNextFailed(true)
-      setError(`The image was approved, but the next image could not load. ${errorMessage(error)}`)
+      setError({ cause: error })
     }
   }
 
@@ -432,15 +448,15 @@ function ImagePreview({
     if (operation.current) return
     operation.current = true
     setBusy(true)
-    setError('')
-    setNotice('')
+    setError(null)
+    setNotice(null)
     try {
       await approve({ id: image.id, expected_agent_review_id: image.agent_review_id ?? null })
       setApprovedId(image.id)
       setSelectedImage({ ...image, status: 'approved' })
       await showNextPending(image.id)
     } catch (error) {
-      setError(errorMessage(error))
+      setError({ cause: error })
     } finally {
       operation.current = false
       setBusy(false)
@@ -451,7 +467,7 @@ function ImagePreview({
     if (operation.current || !approvedId) return
     operation.current = true
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       await showNextPending(approvedId)
     } finally {
@@ -481,16 +497,20 @@ function ImagePreview({
           </DialogDescription>
         </DialogHeader>
         <Tabs defaultValue="board">
-          <TabsList aria-label="Image preview mode">
-            <TabsTrigger value="board">Board preview</TabsTrigger>
-            <TabsTrigger value="photo">Image only</TabsTrigger>
+          <TabsList
+            aria-label={t('previewMode')}
+            className="max-w-full flex-wrap group-data-[orientation=horizontal]/tabs:h-auto"
+          >
+            <TabsTrigger data-image-preview-mode="board" value="board">
+              {t('boardPreview')}
+            </TabsTrigger>
+            <TabsTrigger data-image-preview-mode="photo" value="photo">
+              {t('imageOnly')}
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="board">
             <BackgroundBoardPreview image={image} />
-            <p className="mt-2 text-xs text-text-2">
-              Sample board with Canvas tint, blur and centered crop. The crop follows the window
-              size.
-            </p>
+            <p className="mt-2 text-xs text-text-2">{t('boardHint')}</p>
           </TabsContent>
           <TabsContent value="photo">
             <div className="relative h-[min(60dvh,650px)] overflow-hidden rounded-lg bg-surface-2">
@@ -506,17 +526,30 @@ function ImagePreview({
           reviewedAt={image.agent_reviewed_at}
         />
         {queryError && <Failure message={queryError} retry={retry} />}
-        {error && <Failure message={error} />}
+        {error && (
+          <Failure
+            message={
+              nextFailed
+                ? t('nextFailed', { error: errorMessage(error.cause) })
+                : errorMessage(error.cause)
+            }
+          />
+        )}
         {notice && (
           <p role="status" data-image-review-notice className="text-sm text-text-2">
-            {notice}
+            {typeof notice === 'string' ? t(notice) : t('reviewing', { title: notice.title })}
           </p>
         )}
         <DialogFooter>
           {image.preview_url && (
             <Button asChild>
-              <a href={image.preview_url} target="_blank" rel="noopener noreferrer">
-                Open preview image
+              <a
+                data-image-open-preview
+                href={image.preview_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t('openPreview')}
               </a>
             </Button>
           )}
@@ -529,16 +562,16 @@ function ImagePreview({
               disabled={busy || data === undefined || data === null || !!queryError}
               onClick={() => void approveAndNext()}
             >
-              {busy ? 'Approving…' : 'Approve and next'}
+              {busy ? t('approving') : t('approveNext')}
             </Button>
           )}
           {nextFailed && (
             <Button type="button" disabled={busy} onClick={() => void retryNext()}>
-              {busy ? 'Loading next image…' : 'Try next image again'}
+              {busy ? t('loadingNext') : t('retryNext')}
             </Button>
           )}
-          <Button type="button" disabled={busy} onClick={close}>
-            Close
+          <Button type="button" data-image-preview-close disabled={busy} onClick={close}>
+            {t('close')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -547,30 +580,32 @@ function ImagePreview({
 }
 
 export function Backgrounds() {
+  const t = useText('adminBackgrounds')
   return (
     <div data-background-images>
-      <AdminPageHeader
-        title="Background images"
-        description="Curate the library, schedule background images and review agent submissions."
-      />
+      <AdminPageHeader title={t('backgroundImages')} description={t('description')} />
       <LibrarySummary />
       <DefaultBackground />
       <Tabs defaultValue="library" className="mt-6 gap-6">
         <TabsList
-          aria-label="Background image management"
+          aria-label={t('management')}
           className="max-w-full flex-wrap justify-start gap-1 border border-border bg-surface-1 group-data-[orientation=horizontal]/tabs:h-auto"
         >
-          <TabsTrigger value="library" className="px-4 text-text-2">
-            Library
+          <TabsTrigger data-background-tab="library" value="library" className="px-4 text-text-2">
+            {t('library')}
           </TabsTrigger>
-          <TabsTrigger value="calendar" className="px-4 text-text-2">
-            Calendar
+          <TabsTrigger data-background-tab="calendar" value="calendar" className="px-4 text-text-2">
+            {t('calendar')}
           </TabsTrigger>
-          <TabsTrigger value="submissions" className="px-4 text-text-2">
-            Agent submissions
+          <TabsTrigger
+            data-background-tab="submissions"
+            value="submissions"
+            className="px-4 text-text-2"
+          >
+            {t('submissions')}
           </TabsTrigger>
-          <TabsTrigger value="access" className="px-4 text-text-2">
-            Agent access
+          <TabsTrigger data-background-tab="access" value="access" className="px-4 text-text-2">
+            {t('agentAccess')}
           </TabsTrigger>
         </TabsList>
         <TabsContent value="library">
@@ -591,6 +626,7 @@ export function Backgrounds() {
 }
 
 function DefaultBackground() {
+  const t = useText('adminBackgrounds')
   const { data, error, retry } = useLiveQuery(api.panoramaImages.calendar, { monthly: true })
   const [editing, setEditing] = useState(false)
   const [preview, setPreview] = useState(false)
@@ -610,7 +646,7 @@ function DefaultBackground() {
             type="button"
             variant="unstyled"
             className={cn(IMAGE_THUMBNAIL_SIZE, 'shrink-0 overflow-hidden rounded-md')}
-            aria-label={`Preview default background: ${current.title}`}
+            aria-label={t('previewDefault', { title: current.title })}
             onClick={() => setPreview(true)}
           >
             <Photo image={current} />
@@ -618,31 +654,27 @@ function DefaultBackground() {
         )}
         {!current && (
           <div className="grid aspect-[16/10] w-64 max-w-full shrink-0 place-items-center rounded-lg border border-dashed border-border bg-surface-2 p-4 text-center text-sm text-text-2">
-            No image selected
+            {t('noSelection')}
           </div>
         )}
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wide text-text-2">
-            Canvas fallback
+            {t('canvasFallback')}
           </p>
-          <h2 className="text-md font-semibold">Default background</h2>
+          <h2 className="text-md font-semibold">{t('defaultBackground')}</h2>
           <p className="mt-1 text-sm text-text-2">
-            {current?.title ||
-              (data.default_image_id
-                ? 'Default image unavailable. Choose another image.'
-                : 'No default selected. Dates without an image use a solid background.')}
+            {current?.title || (data.default_image_id ? t('defaultUnavailable') : t('noDefault'))}
           </p>
-          <p className="mt-1 text-sm text-text-2">
-            Used when neither an override nor a monthly image is available for the current date.
-          </p>
+          <p className="mt-1 text-sm text-text-2">{t('defaultHint')}</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <Button
             type="button"
+            data-default-background-edit
             onClick={() => setEditing(true)}
             disabled={!data.default_image_id && data.approved_images.length === 0}
           >
-            {current ? 'Change default' : 'Choose default'}
+            {current ? t('changeDefault') : t('chooseDefault')}
           </Button>
         </div>
       </div>
@@ -660,6 +692,8 @@ function DefaultBackground() {
 }
 
 function LibrarySummary() {
+  const t = useText('adminBackgrounds')
+  const locale = useCurrentLocale()
   const { data, error, retry } = useLiveQuery(api.panoramaImages.summary, {})
   if (error) return <Failure message={error} retry={retry} />
   if (!data) return <Loading />
@@ -668,15 +702,17 @@ function LibrarySummary() {
       <dl className="grid min-w-0 grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
         {(
           [
-            ['Pending review', data.pending],
-            ['Approved', data.approved],
-            ['Removed', data.removed],
-            ['In library', data.total],
+            ['pending', data.pending],
+            ['approved', data.approved],
+            ['removed', data.removed],
+            ['inLibrary', data.total],
           ] as const
         ).map(([label, count]) => (
           <div key={label}>
-            <dt className="text-sm text-text-2">{label}</dt>
-            <dd className="mt-1 text-xl font-semibold text-text-1">{count.toLocaleString()}</dd>
+            <dt className="text-sm text-text-2">{t(label)}</dt>
+            <dd className="mt-1 text-xl font-semibold text-text-1">
+              {count.toLocaleString(locale)}
+            </dd>
           </div>
         ))}
       </dl>
@@ -685,6 +721,7 @@ function LibrarySummary() {
 }
 
 function Library() {
+  const t = useText('adminBackgrounds')
   const [filter, setFilter] = useState<LibraryFilter>('pending')
   const [agentFilter, setAgentFilter] = useState<AgentFilter>('all')
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined])
@@ -743,14 +780,12 @@ function Library() {
         className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-border bg-surface-1 p-4"
       >
         <div className="min-w-0">
-          <h2 className="text-md font-semibold">Review queue</h2>
-          <p className="mt-1 text-sm text-text-2">
-            Narrow the library before opening an image for review.
-          </p>
+          <h2 className="text-md font-semibold">{t('reviewQueue')}</h2>
+          <p className="mt-1 text-sm text-text-2">{t('queueHint')}</p>
         </div>
         <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="min-w-0 space-y-2">
-            <Label htmlFor="background-status">Status</Label>
+            <Label htmlFor="background-status">{t('status')}</Label>
             <NativeSelect
               ref={statusFilter}
               id="background-status"
@@ -762,14 +797,14 @@ function Library() {
               }}
               className="w-full min-w-44 bg-surface-1"
             >
-              <option value="pending">Pending review</option>
-              <option value="approved">Approved</option>
-              <option value="removed">Removed</option>
-              <option value="all">All images</option>
+              <option value="pending">{t('pending')}</option>
+              <option value="approved">{t('approved')}</option>
+              <option value="removed">{t('removed')}</option>
+              <option value="all">{t('allImages')}</option>
             </NativeSelect>
           </div>
           <div className="min-w-0 space-y-2">
-            <Label htmlFor="background-precheck">Agent precheck</Label>
+            <Label htmlFor="background-precheck">{t('agentPrecheck')}</Label>
             <NativeSelect
               id="background-precheck"
               value={agentFilter}
@@ -780,10 +815,10 @@ function Library() {
               }}
               className="w-full min-w-44 bg-surface-1"
             >
-              <option value="all">All prechecks</option>
-              <option value="unreviewed">Not prechecked</option>
-              <option value="approved">Agent-approved</option>
-              <option value="declined">Agent-declined</option>
+              <option value="all">{t('allPrechecks')}</option>
+              <option value="unreviewed">{t('unreviewed')}</option>
+              <option value="approved">{t('agentApproved')}</option>
+              <option value="declined">{t('agentDeclined')}</option>
             </NativeSelect>
           </div>
         </div>
@@ -795,16 +830,16 @@ function Library() {
       ) : data.images.length === 0 ? (
         <Card className="items-center gap-2 px-5 py-10 text-center">
           <ImageIcon className="mb-1 size-7 text-text-2" aria-hidden="true" />
-          <h2 ref={empty} tabIndex={-1} className="text-md font-semibold">
+          <h2 data-library-empty ref={empty} tabIndex={-1} className="text-md font-semibold">
             {agentFilter !== 'all'
-              ? 'No images match these filters'
+              ? t('noMatches')
               : page > 0
-                ? 'No images on this page'
+                ? t('emptyPage')
                 : filter === 'pending'
-                  ? 'No images waiting for review'
+                  ? t('noPending')
                   : filter === 'all'
-                    ? 'The image library is empty'
-                    : `No ${filter} images`}
+                    ? t('emptyLibrary')
+                    : t(filter === 'approved' ? 'noApproved' : 'noRemoved')}
           </h2>
         </Card>
       ) : (
@@ -829,14 +864,15 @@ function Library() {
           ))}
         </div>
       )}
-      <div className="flex items-center justify-between gap-2 border-t border-border pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-6">
         <p className="text-sm text-text-2">
-          Page {page + 1}
-          {data ? `, ${data.images.length} images` : ''}
+          {data
+            ? t('imagePage', { page: page + 1, count: data.images.length })
+            : t('page', { page: page + 1 })}
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button type="button" disabled={page === 0} onClick={() => setPage((n) => n - 1)}>
-            Previous
+            {t('previous')}
           </Button>
           <Button
             type="button"
@@ -847,7 +883,7 @@ function Library() {
               setPage((n) => n + 1)
             }}
           >
-            Next
+            {t('next')}
           </Button>
         </div>
       </div>
@@ -864,21 +900,19 @@ function Library() {
 }
 
 function ManualImageUpload() {
+  const t = useText('adminBackgrounds')
   const [imageId, setImageId] = useState<string | null>(null)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<'alreadyAdded' | 'added' | null>(null)
   const [batchResult, setBatchResult] = useState<BackgroundImageBatchResult | null>(null)
   const [formVersion, setFormVersion] = useState(0)
   return (
     <Card data-manual-image-add className="gap-6 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-md font-semibold">Upload images</h2>
-          <p className="mt-1 max-w-2xl text-sm text-text-2">
-            Add a licensed image to the review queue. You can enter credits for one image or use
-            embedded metadata for a batch.
-          </p>
+          <h2 className="text-md font-semibold">{t('uploadImages')}</h2>
+          <p className="mt-1 max-w-2xl text-sm text-text-2">{t('uploadHint')}</p>
         </div>
-        <Badge kind="muted">Manual upload</Badge>
+        <Badge kind="muted">{t('manualUpload')}</Badge>
       </div>
       <ImageUpload
         key={formVersion}
@@ -886,13 +920,11 @@ function ManualImageUpload() {
           added: (image, reused) => {
             setBatchResult(null)
             setImageId(image.id)
-            setNotice(
-              reused ? 'Already in the library. Review it below.' : 'Image added for review.',
-            )
+            setNotice(reused ? 'alreadyAdded' : 'added')
           },
           batchAdded: (result) => {
             setImageId(null)
-            setNotice('')
+            setNotice(null)
             setBatchResult(result)
           },
         }}
@@ -900,7 +932,7 @@ function ManualImageUpload() {
       />
       {notice && (
         <p role="status" className="text-sm text-text-1">
-          {notice}
+          {t(notice)}
         </p>
       )}
       {batchResult && (
@@ -910,21 +942,14 @@ function ManualImageUpload() {
           className="space-y-2 rounded-md border border-border bg-surface-2 p-3 text-sm"
         >
           <p>
-            {batchResult.added} {batchResult.added === 1 ? 'image added' : 'images added'} for
-            review.
-            {batchResult.reused > 0 &&
-              ` ${batchResult.reused} ${batchResult.reused === 1 ? 'image was' : 'images were'} already in the library.`}
+            {t('batchAdded', { count: batchResult.added })}
+            {batchResult.reused > 0 && <> {t('batchReused', { count: batchResult.reused })}</>}
           </p>
           {batchResult.missingMetadata.length > 0 && (
             <div>
-              <p>
-                {batchResult.missingMetadata.length}{' '}
-                {batchResult.missingMetadata.length === 1 ? 'image was' : 'images were'} skipped
-                because title or author was missing from the metadata. Select these images one at a
-                time to add the missing details.
-              </p>
+              <p>{t('batchSkipped', { count: batchResult.missingMetadata.length })}</p>
               <details className="mt-2">
-                <summary className="cursor-pointer">Skipped images</summary>
+                <summary className="cursor-pointer">{t('skippedImages')}</summary>
                 <ul className="mt-2 list-disc space-y-1 pl-5">
                   {Array.from(new Set(batchResult.missingMetadata)).map((name) => (
                     <li key={name} className="break-words">
@@ -937,10 +962,14 @@ function ManualImageUpload() {
           )}
           {batchResult.failed.length > 0 && (
             <div>
-              <p>{batchResult.failed.length} files could not be added:</p>
+              <p>{t('batchFailed', { count: batchResult.failed.length })}</p>
               <ul className="mt-2 list-disc space-y-1 pl-5">
                 {Array.from(
-                  new Set(batchResult.failed.map(({ name, message }) => `${name}: ${message}`)),
+                  new Set(
+                    batchResult.failed.map(({ name, message }) =>
+                      t('fileError', { name, message }),
+                    ),
+                  ),
                 ).map((failure) => (
                   <li key={failure} className="break-words">
                     {failure}
@@ -957,7 +986,7 @@ function ManualImageUpload() {
           id={imageId}
           dismiss={() => {
             setImageId(null)
-            setNotice('')
+            setNotice(null)
           }}
         />
       )}
@@ -966,6 +995,7 @@ function ManualImageUpload() {
 }
 
 function ManualImageResult({ id, dismiss }: { id: string; dismiss: () => void }) {
+  const t = useText('adminBackgrounds')
   const { data, error, retry } = useLiveQuery(api.panoramaCuration.libraryImage, { id })
   const [preview, setPreview] = useState(false)
   if (error) return <Failure message={error} retry={retry} />
@@ -973,9 +1003,9 @@ function ManualImageResult({ id, dismiss }: { id: string; dismiss: () => void })
   return (
     <div data-manual-image-result className="space-y-6 border-t border-border pt-6">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-md font-semibold">Selected image</h3>
+        <h3 className="text-md font-semibold">{t('selectedImage')}</h3>
         <Button type="button" onClick={dismiss}>
-          Dismiss
+          {t('dismiss')}
         </Button>
       </div>
       {data ? (
@@ -983,7 +1013,7 @@ function ManualImageResult({ id, dismiss }: { id: string; dismiss: () => void })
           <ImageCard image={data} preview={() => setPreview(true)} />
         </div>
       ) : (
-        <p className="text-sm text-text-2">This image is no longer available.</p>
+        <p className="text-sm text-text-2">{t('unavailable')}</p>
       )}
       {preview && data && <ImagePreview image={data} close={() => setPreview(false)} />}
     </div>
@@ -1004,13 +1034,15 @@ function ImageCard({
   acting?: (action: 'approve' | 'remove' | 'landed' | null) => void
   inLibrary?: boolean
 }) {
+  const t = useText('adminBackgrounds')
+  const locale = useCurrentLocale()
   const removeNoteId = useId()
   const approve = useLiveMutation(api.panoramaImages.approve)
   const remove = useLiveMutation(api.panoramaImages.remove)
   const [removing, setRemoving] = useState(false)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<FailureCause | null>(null)
   useUpdateBlocker(removing || busy)
   const previewButton = useRef<HTMLButtonElement>(null)
   const approveButton = useRef<HTMLButtonElement>(null)
@@ -1028,7 +1060,7 @@ function ImageCard({
   const perform = async (action: 'approve' | 'remove') => {
     acting?.(action)
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       if (action === 'approve')
         await approve({ id: image.id, expected_agent_review_id: image.agent_review_id ?? null })
@@ -1041,7 +1073,7 @@ function ImageCard({
       focusAfterRender(() => previewButton.current)
       acting?.('landed')
     } catch (error) {
-      setError(errorMessage(error))
+      setError({ cause: error })
       acting?.(null)
     } finally {
       setBusy(false)
@@ -1055,10 +1087,11 @@ function ImageCard({
     >
       <Button
         ref={previewButton}
+        data-image-preview={image.id}
         type="button"
         variant="unstyled"
         onClick={preview}
-        aria-label={`Preview ${image.title}`}
+        aria-label={t('preview', { title: image.title })}
         className={cn(
           IMAGE_FRAME,
           'group w-full text-left focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring',
@@ -1080,7 +1113,7 @@ function ImageCard({
                   : 'muted'
             }
           >
-            {STATUS_LABEL[image.status]}
+            {t(image.status)}
           </Badge>
           <h2 className="mt-2 break-words text-md leading-snug font-semibold">{image.title}</h2>
         </div>
@@ -1093,25 +1126,24 @@ function ImageCard({
         />
         {image.requested_day && (
           <p className="text-sm text-text-2">
-            Suggested month: {displayMonth(image.requested_day)}
+            {t('suggestedMonth', { month: displayMonth(image.requested_day, locale) })}
           </p>
         )}
         <p className="text-sm text-text-2">
           <ImageFileDetails image={image} />
         </p>
         {image.review_note && (
-          <p className="break-words text-sm text-text-2">Review note: {image.review_note}</p>
+          <p className="break-words text-sm text-text-2">
+            {t('reviewNote', { note: image.review_note })}
+          </p>
         )}
-        {error && <Failure message={error} />}
+        {error && <Failure message={errorMessage(error.cause)} />}
         {image.status !== 'removed' &&
           (removing ? (
             <div className="space-y-2 rounded-md border border-danger/40 bg-danger-soft p-5">
-              <p className="text-sm text-text-1">
-                Remove this image? This also clears any monthly assignments, overrides and default
-                background that use it.
-              </p>
+              <p className="text-sm text-text-1">{t('removePrompt')}</p>
               <div className="space-y-2">
-                <Label htmlFor={removeNoteId}>Reason (optional)</Label>
+                <Label htmlFor={removeNoteId}>{t('optionalReason')}</Label>
                 <LimitedTextarea
                   ref={noteField}
                   id={removeNoteId}
@@ -1133,17 +1165,17 @@ function ImageCard({
                   disabled={busy || overLimit(LIMITS.imageRemoveNote, note)}
                   onClick={() => void perform('remove')}
                 >
-                  {busy ? 'Removing…' : 'Remove image'}
+                  {busy ? t('removing') : t('removeImage')}
                 </Button>
                 <Button
                   type="button"
                   disabled={busy}
                   onClick={() => {
                     setRemoving(false)
-                    setError('')
+                    setError(null)
                   }}
                 >
-                  Cancel
+                  {t('cancel')}
                 </Button>
               </div>
             </div>
@@ -1159,7 +1191,7 @@ function ImageCard({
                   disabled={busy}
                   onClick={() => void perform('approve')}
                 >
-                  {busy ? 'Approving…' : 'Approve'}
+                  {busy ? t('approving') : t('approve')}
                 </Button>
               )}
               <Button
@@ -1170,7 +1202,7 @@ function ImageCard({
                 className="text-danger"
                 onClick={() => setRemoving(true)}
               >
-                Remove
+                {t('remove')}
               </Button>
             </div>
           ))}
@@ -1179,9 +1211,9 @@ function ImageCard({
   )
 }
 
-function displayMonth(day: string) {
+function displayMonth(day: string, locale: string) {
   const month = calendarMonthForKey(day).slice(1)
-  return new Date(`2026-${month}-01T00:00:00Z`).toLocaleString('en', {
+  return new Date(`2026-${month}-01T00:00:00Z`).toLocaleString(locale, {
     month: 'long',
     timeZone: 'UTC',
   })
@@ -1198,19 +1230,24 @@ function AgentPrecheck({
   reviewer?: string
   reviewedAt?: string
 }) {
-  if (!review) return <p className="text-sm text-text-2">Not prechecked</p>
+  const t = useText('adminBackgrounds')
+  const locale = useCurrentLocale()
+  const date = reviewedAt ? new Date(reviewedAt).toLocaleString(locale, { hourCycle: 'h23' }) : ''
+  if (!review) return <p className="text-sm text-text-2">{t('unreviewed')}</p>
   return (
     <details className="rounded-md border border-border px-2.5 py-2 text-sm">
       <summary className="cursor-pointer text-text-2">
-        {review === 'approved' ? 'Agent-approved' : 'Agent-declined'}, precheck
+        {t(review === 'approved' ? 'approvedPrecheck' : 'declinedPrecheck')}
       </summary>
       <div className="mt-2 space-y-1 text-text-2">
-        <p className="break-words text-text-1">{note || 'No review note provided.'}</p>
+        <p className="break-words text-text-1">{note || t('noNote')}</p>
         {(reviewer || reviewedAt) && (
           <p>
-            {reviewer ? `By ${reviewer}` : ''}
-            {reviewer && reviewedAt ? ', ' : ''}
-            {reviewedAt ? new Date(reviewedAt).toLocaleString() : ''}
+            {reviewer
+              ? date
+                ? t('reviewedAt', { name: reviewer, date })
+                : t('reviewer', { name: reviewer })
+              : date}
           </p>
         )}
       </div>
@@ -1229,11 +1266,12 @@ type CurationKey = {
 }
 
 function AgentAccess() {
+  const t = useText('adminBackgrounds')
   const { data, error, retry } = useLiveQuery(api.panoramaCuration.keys, {})
   const mint = useLiveMutation(api.panoramaCuration.mintKey)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState('')
+  const [failure, setFailure] = useState<FailureCause | null>(null)
   const [revealed, setRevealed] = useState<{ secret: string; name: string } | null>(null)
   useUpdateBlocker(!!name || busy || !!revealed)
   const endpoint = `${String(import.meta.env.VITE_CONVEX_SITE_URL || '').replace(/\/+$/, '')}/v1/curation`
@@ -1241,7 +1279,7 @@ function AgentAccess() {
     event.preventDefault()
     if (busy || revealed || !name.trim()) return
     setBusy(true)
-    setFailure('')
+    setFailure(null)
     try {
       const result = await mint({ name: name.trim() })
       // Plaintext lives only in this mounted reveal. Never cache it or include
@@ -1249,7 +1287,7 @@ function AgentAccess() {
       setRevealed({ secret: result.secret, name: name.trim() })
       setName('')
     } catch (error) {
-      setFailure(errorMessage(error))
+      setFailure({ cause: error })
     } finally {
       setBusy(false)
     }
@@ -1258,23 +1296,17 @@ function AgentAccess() {
     <div data-curation-access className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border bg-surface-1 p-4">
         <div className="min-w-0">
-          <h2 className="text-md font-semibold">Agent access</h2>
-          <p className="mt-1 max-w-2xl text-sm text-text-2">
-            Issue scoped keys for agents that can propose and precheck images. Only Qivo IT
-            administrators can approve or schedule them.
-          </p>
+          <h2 className="text-md font-semibold">{t('agentAccess')}</h2>
+          <p className="mt-1 max-w-2xl text-sm text-text-2">{t('accessHint')}</p>
         </div>
-        <Badge kind="muted">Controlled by Qivo IT administrators</Badge>
+        <Badge kind="muted">{t('controlled')}</Badge>
       </div>
       <Card className="gap-2 p-5">
-        <h2 className="text-md font-semibold">Agent access keys</h2>
-        <p className="max-w-3xl text-sm text-text-2">
-          Agents can read the library, precheck images and propose images for a month. Only human
-          reviewers can approve and schedule images. Keys expire after one year.
-        </p>
+        <h2 className="text-md font-semibold">{t('accessKeys')}</h2>
+        <p className="max-w-3xl text-sm text-text-2">{t('keysHint')}</p>
         <form onSubmit={(event) => void create(event)} className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-64 space-y-2">
-            <Label htmlFor="curation-key-name">Agent name</Label>
+            <Label htmlFor="curation-key-name">{t('agentName')}</Label>
             <LimitedInput
               id="curation-key-name"
               limit={LIMITS.curationKeyName}
@@ -1291,10 +1323,10 @@ function AgentAccess() {
             className="border-blue-600 bg-blue-600 text-white hover:border-blue-700 hover:bg-blue-700"
             disabled={busy || !!revealed || !name.trim() || overLimit(LIMITS.curationKeyName, name)}
           >
-            {busy ? 'Creating…' : 'Create access key'}
+            {busy ? t('creating') : t('createKey')}
           </Button>
         </form>
-        {failure && <Failure message={failure} />}
+        {failure && <Failure message={errorMessage(failure.cause)} />}
         {revealed && (
           <CurationSecret
             secret={revealed.secret}
@@ -1309,7 +1341,7 @@ function AgentAccess() {
         <Loading />
       ) : data.length === 0 ? (
         <Card className="gap-2 p-5">
-          <h3 className="text-md font-semibold">No agent keys yet</h3>
+          <h3 className="text-md font-semibold">{t('noKeys')}</h3>
         </Card>
       ) : (
         <div className="space-y-3">
@@ -1319,13 +1351,11 @@ function AgentAccess() {
         </div>
       )}
       <Card className="gap-2 p-5">
-        <h2 className="text-md font-semibold">Connect an agent</h2>
+        <h2 className="text-md font-semibold">{t('connectAgent')}</h2>
         <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 p-3 text-sm text-text-1">
           <code>{`POST ${endpoint}/submissions\nAuthorization: Bearer YOUR_KEY\nContent-Type: application/json\n\n${JSON.stringify({ url: 'https://unsplash.com/photos/PHOTO_ID', date: 'M12' }, null, 2)}`}</code>
         </pre>
-        <p className="text-sm text-text-2">
-          URL proposals need a licensed image file before a reviewer can approve them.
-        </p>
+        <p className="text-sm text-text-2">{t('urlHint')}</p>
       </Card>
     </div>
   )
@@ -1340,52 +1370,55 @@ function CurationSecret({
   name: string
   done: () => void
 }) {
+  const t = useText('adminBackgrounds')
   const [copied, setCopied] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<'clipboardFailed' | 'clipboardUnavailable' | null>(null)
   return (
     <div
       data-curation-secret
       className="space-y-6 rounded-md border border-border-strong bg-surface-2 p-5"
     >
       <div>
-        <h3 className="text-md font-semibold">Access key for {name}</h3>
-        <p className="mt-2 text-sm text-text-2">Copy this key now. It won’t be shown again.</p>
+        <h3 className="text-md font-semibold">{t('accessKeyFor', { name })}</h3>
+        <p className="mt-2 text-sm text-text-2">{t('copyHint')}</p>
       </div>
       <code className="block select-all break-all rounded-md bg-surface-1 p-3 text-sm text-text-1">
         {secret}
       </code>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
           data-curation-copy
           onClick={() => {
-            setError('')
+            setError(null)
             if (!navigator.clipboard?.writeText) {
-              setError('Clipboard access is unavailable. Select and copy the key above.')
+              setError('clipboardUnavailable')
               return
             }
             void navigator.clipboard
               .writeText(secret)
               .then(() => setCopied(true))
-              .catch(() => setError('Clipboard access failed. Select and copy the key above.'))
+              .catch(() => setError('clipboardFailed'))
           }}
         >
-          {copied ? 'Copied' : 'Copy key'}
+          {copied ? t('copied') : t('copyKey')}
         </Button>
         <Button type="button" data-curation-secret-done onClick={done}>
-          Done
+          {t('done')}
         </Button>
       </div>
-      {error && <Failure message={error} />}
+      {error && <Failure message={t(error)} />}
     </div>
   )
 }
 
 function CurationKeyRow({ item }: { item: CurationKey }) {
+  const t = useText('adminBackgrounds')
+  const locale = useCurrentLocale()
   const revoke = useLiveMutation(api.panoramaCuration.revokeKey)
   const [armed, setArmed] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<FailureCause | null>(null)
   useUpdateBlocker(armed || busy)
   // oxlint-disable-next-line react/purity -- a key past its expiry shows as expired at the next render
   const expired = new Date(item.expires_at).getTime() <= Date.now()
@@ -1398,30 +1431,32 @@ function CurationKeyRow({ item }: { item: CurationKey }) {
           <p className="mt-2 break-all font-mono text-xs text-text-2">{item.key_prefix}</p>
         </div>
         <Badge kind={active ? 'muted' : 'danger'}>
-          {item.revoked_at ? 'Revoked' : expired ? 'Expired' : 'Active'}
+          {item.revoked_at ? t('revoked') : expired ? t('expired') : t('active')}
         </Badge>
       </div>
       <dl className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
         <div>
-          <dt className="text-text-2">Created</dt>
-          <dd>{new Date(item.created_at).toLocaleString()}</dd>
+          <dt className="text-text-2">{t('created')}</dt>
+          <dd>{new Date(item.created_at).toLocaleString(locale, { hourCycle: 'h23' })}</dd>
         </div>
         <div>
-          <dt className="text-text-2">Last used</dt>
-          <dd>{item.last_used_at ? new Date(item.last_used_at).toLocaleString() : 'Never used'}</dd>
+          <dt className="text-text-2">{t('lastUsed')}</dt>
+          <dd>
+            {item.last_used_at
+              ? new Date(item.last_used_at).toLocaleString(locale, { hourCycle: 'h23' })
+              : t('neverUsed')}
+          </dd>
         </div>
         <div>
-          <dt className="text-text-2">Expires</dt>
-          <dd>{new Date(item.expires_at).toLocaleString()}</dd>
+          <dt className="text-text-2">{t('expires')}</dt>
+          <dd>{new Date(item.expires_at).toLocaleString(locale, { hourCycle: 'h23' })}</dd>
         </div>
       </dl>
-      {error && <Failure message={error} />}
+      {error && <Failure message={errorMessage(error.cause)} />}
       {active &&
         (armed ? (
           <div className="space-y-2 rounded-md border border-danger/40 bg-danger-soft p-5">
-            <p className="text-sm">
-              Revoke access for {item.name}? This key will stop working immediately.
-            </p>
+            <p className="text-sm">{t('revokePrompt', { name: item.name })}</p>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -1431,17 +1466,17 @@ function CurationKeyRow({ item }: { item: CurationKey }) {
                 disabled={busy}
                 onClick={() => {
                   setBusy(true)
-                  setError('')
+                  setError(null)
                   void revoke({ id: item.id })
                     .then(() => setArmed(false))
-                    .catch((error) => setError(errorMessage(error)))
+                    .catch((error) => setError({ cause: error }))
                     .finally(() => setBusy(false))
                 }}
               >
-                {busy ? 'Revoking…' : 'Revoke key'}
+                {busy ? t('revoking') : t('revokeKey')}
               </Button>
               <Button type="button" disabled={busy} onClick={() => setArmed(false)}>
-                Cancel
+                {t('cancel')}
               </Button>
             </div>
           </div>
@@ -1453,7 +1488,7 @@ function CurationKeyRow({ item }: { item: CurationKey }) {
               className="text-danger"
               onClick={() => setArmed(true)}
             >
-              Revoke access
+              {t('revokeAccess')}
             </Button>
           </div>
         ))}
@@ -1483,17 +1518,18 @@ type Submission = {
   existing_image_title: string | null
   review_note?: string
 }
-const SUBMISSION_STATUS: Record<Submission['status'], string> = {
-  needs_file: 'Needs image file',
-  pending: 'Pending human review',
-  accepted: 'Accepted',
-  declined: 'Declined',
-}
+const SUBMISSION_STATUS = {
+  needs_file: 'needsFile',
+  pending: 'pendingHuman',
+  accepted: 'accepted',
+  declined: 'declined',
+} as const
 
 function AgentSubmissions() {
+  const t = useText('adminBackgrounds')
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined])
   const [page, setPage] = useState(0)
-  const [failure, setFailure] = useState('')
+  const [failure, setFailure] = useState<FailureCause | null>(null)
   const proposals = useLiveQuery(
     api.panoramaCuration.submissions,
     cursors[page] ? { cursor: cursors[page] } : {},
@@ -1504,14 +1540,12 @@ function AgentSubmissions() {
     <div data-curation-submissions className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border bg-surface-1 p-4">
         <div className="min-w-0">
-          <h2 className="text-md font-semibold">Agent submissions</h2>
-          <p className="mt-1 max-w-2xl text-sm text-text-2">
-            Review proposed images before they enter the shared library or replace a monthly image.
-          </p>
+          <h2 className="text-md font-semibold">{t('submissions')}</h2>
+          <p className="mt-1 max-w-2xl text-sm text-text-2">{t('submissionsHint')}</p>
         </div>
-        <Badge kind="muted">Human approval required</Badge>
+        <Badge kind="muted">{t('approvalRequired')}</Badge>
       </div>
-      {failure && <Failure message={failure} />}
+      {failure && <Failure message={errorMessage(failure.cause)} />}
       {calendar.error && <Failure message={calendar.error} retry={calendar.retry} />}
       {error ? (
         <Failure message={error} retry={retry} />
@@ -1520,7 +1554,7 @@ function AgentSubmissions() {
       ) : data.submissions.length === 0 ? (
         <Card className="gap-2 p-5">
           <h2 className="text-md font-semibold">
-            {page ? 'No submissions on this page' : 'No agent submissions yet'}
+            {page ? t('emptySubmissionsPage') : t('noSubmissions')}
           </h2>
         </Card>
       ) : (
@@ -1534,8 +1568,8 @@ function AgentSubmissions() {
                   (slot) => slot.day === calendarMonthForKey(submission.day),
                 )?.image || null
               }
-              onReviewError={(message) => {
-                setFailure(message)
+              onReviewError={(cause) => {
+                setFailure({ cause })
                 proposals.retry()
                 calendar.retry()
               }}
@@ -1545,19 +1579,20 @@ function AgentSubmissions() {
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-6">
         <p className="text-sm text-text-2">
-          Page {page + 1}
-          {data ? `, ${data.submissions.length} submissions` : ''}
+          {data
+            ? t('submissionPage', { page: page + 1, count: data.submissions.length })
+            : t('page', { page: page + 1 })}
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             disabled={page === 0}
             onClick={() => {
-              setFailure('')
+              setFailure(null)
               setPage((n) => n - 1)
             }}
           >
-            Previous
+            {t('previous')}
           </Button>
           <Button
             type="button"
@@ -1566,10 +1601,10 @@ function AgentSubmissions() {
               if (!data?.continueCursor) return
               setCursors((prev) => [...prev.slice(0, page + 1), data.continueCursor])
               setPage((n) => n + 1)
-              setFailure('')
+              setFailure(null)
             }}
           >
-            Next
+            {t('next')}
           </Button>
         </div>
       </div>
@@ -1584,8 +1619,10 @@ function SubmissionCard({
 }: {
   submission: Submission
   assignedImage: BackgroundImage | null
-  onReviewError: (message: string) => void
+  onReviewError: (error: unknown) => void
 }) {
+  const t = useText('adminBackgrounds')
+  const locale = useCurrentLocale()
   const accept = useLiveMutation(api.panoramaCuration.accept)
   const decline = useLiveMutation(api.panoramaCuration.decline)
   const [uploading, setUploading] = useState(false)
@@ -1604,7 +1641,9 @@ function SubmissionCard({
   const open = submission.status === 'needs_file' || submission.status === 'pending'
   const canAccept =
     submission.status === 'pending' && !!submission.image_id && !!submission.image_url
-  const sourceName = submission.title || 'Image proposal'
+  const month = displayMonth(submission.day, locale)
+  const [beforeTitle, afterTitle] = t('replaceHint', { title: '\uFFFC', month }).split('\uFFFC')
+  const sourceName = submission.title || t('proposal')
   const finalize = async (decision: 'accept' | 'decline') => {
     if (busy || (decision === 'accept' && !confirmation)) return
     setBusy(true)
@@ -1621,7 +1660,7 @@ function SubmissionCard({
       setDeclining(false)
     } catch (error) {
       setConfirmation(null)
-      onReviewError(errorMessage(error))
+      onReviewError(error)
     } finally {
       setBusy(false)
     }
@@ -1634,7 +1673,7 @@ function SubmissionCard({
             type="button"
             variant="unstyled"
             onClick={() => setPreview(true)}
-            aria-label={`Preview ${sourceName}`}
+            aria-label={t('preview', { title: sourceName })}
             className={cn(
               IMAGE_THUMBNAIL_SIZE,
               'shrink-0 overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-ring',
@@ -1654,17 +1693,19 @@ function SubmissionCard({
                     : 'muted'
               }
             >
-              {SUBMISSION_STATUS[submission.status]}
+              {t(SUBMISSION_STATUS[submission.status])}
             </Badge>
-            <span className="text-sm font-semibold">{displayMonth(submission.day)}</span>
+            <span className="text-sm font-semibold">{month}</span>
           </div>
           <h2 className="break-words text-md font-semibold">{sourceName}</h2>
           <p className="text-sm text-text-2">
-            Proposed by {submission.submitted_by},{' '}
-            {new Date(submission.submitted_at).toLocaleString()}
+            {t('proposedBy', {
+              name: submission.submitted_by,
+              date: new Date(submission.submitted_at).toLocaleString(locale, { hourCycle: 'h23' }),
+            })}
           </p>
           {submission.creator && (
-            <p className="text-sm text-text-2">Photo by {submission.creator}</p>
+            <p className="text-sm text-text-2">{t('photoBy', { creator: submission.creator })}</p>
           )}
           <a
             href={submission.source_url}
@@ -1672,13 +1713,13 @@ function SubmissionCard({
             rel="noopener noreferrer"
             className="inline-block break-all text-sm text-text-1 underline underline-offset-4"
           >
-            View image source
+            {t('viewSource')}
           </a>
         </div>
       </div>
       {submission.reason && (
         <details className="text-sm">
-          <summary className="cursor-pointer text-text-2">Why this image was proposed</summary>
+          <summary className="cursor-pointer text-text-2">{t('proposalReason')}</summary>
           <p className="mt-2 break-words">{submission.reason}</p>
         </details>
       )}
@@ -1690,13 +1731,11 @@ function SubmissionCard({
       />
       {submission.review_note && (
         <p className="break-words text-sm text-text-2">
-          Human review note: {submission.review_note}
+          {t('humanNote', { note: submission.review_note })}
         </p>
       )}
       {submission.status === 'pending' && !submission.image_url && (
-        <p className="text-sm text-text-2">
-          The image is unavailable. Decline this proposal and submit a new one with another image.
-        </p>
+        <p className="text-sm text-text-2">{t('proposalUnavailable')}</p>
       )}
       {open && (
         <div className="flex items-center gap-2 rounded-md border border-border bg-surface-1 p-3">
@@ -1706,20 +1745,17 @@ function SubmissionCard({
             </div>
           )}
           <div className="min-w-0 text-sm">
-            <p className="text-text-2">Currently assigned to {displayMonth(submission.day)}</p>
+            <p className="text-text-2">{t('assignedTo', { month })}</p>
             <p className="break-words text-text-1">
               {submission.existing_image_title ||
-                (submission.existing_image_id ? 'Assigned image' : 'No image assigned')}
+                (submission.existing_image_id ? t('assignedImage') : t('noAssignment'))}
             </p>
           </div>
         </div>
       )}
       {submission.status === 'needs_file' && (
         <div className="space-y-3">
-          <p className="text-sm text-text-2">
-            Add a JPEG obtained under the standard Unsplash license before approving. Unsplash+ is
-            not covered.
-          </p>
+          <p className="text-sm text-text-2">{t('jpegHint')}</p>
           {uploading ? (
             <ImageUpload target={{ submission }} cancel={() => setUploading(false)} />
           ) : (
@@ -1729,7 +1765,7 @@ function SubmissionCard({
                 data-curation-upload-open={submission.id}
                 onClick={() => setUploading(true)}
               >
-                Add licensed image file
+                {t('addFile')}
               </Button>
             </div>
           )}
@@ -1739,7 +1775,7 @@ function SubmissionCard({
         (confirmation ? (
           <div className="space-y-6 rounded-md border border-border-strong bg-surface-2 p-5">
             <h3 className="text-md font-semibold">
-              Approve {sourceName} for {displayMonth(submission.day)}?
+              {t('approvePrompt', { title: sourceName, month })}
             </h3>
             {confirmation.id ? (
               <div className="flex items-center gap-2">
@@ -1750,18 +1786,18 @@ function SubmissionCard({
                         assignedImage?.id === confirmation.id
                           ? assignedImage.preview_url
                           : confirmation.previewUrl,
-                      title: confirmation.title || 'Current calendar image',
+                      title: confirmation.title || t('calendarImage'),
                     }}
                   />
                 </div>
                 <p className="text-sm text-text-2">
-                  This replaces{' '}
-                  <span className="text-text-1">{confirmation.title || 'the current image'}</span>{' '}
-                  each {displayMonth(submission.day)}. The previous image stays in the library.
+                  {beforeTitle}
+                  <span className="text-text-1">{confirmation.title || t('currentImage')}</span>
+                  {afterTitle}
                 </p>
               </div>
             ) : (
-              <p className="text-sm text-text-2">This assignment repeats every year.</p>
+              <p className="text-sm text-text-2">{t('repeats')}</p>
             )}
             <div className="flex flex-wrap gap-2">
               <Button
@@ -1772,23 +1808,19 @@ function SubmissionCard({
                 disabled={busy || !canAccept}
                 onClick={() => void finalize('accept')}
               >
-                {busy
-                  ? 'Accepting…'
-                  : confirmation.id
-                    ? 'Approve and replace image'
-                    : 'Approve and assign image'}
+                {busy ? t('accepting') : confirmation.id ? t('approveReplace') : t('approveAssign')}
               </Button>
               <Button type="button" disabled={busy} onClick={() => setConfirmation(null)}>
-                Cancel
+                {t('cancel')}
               </Button>
             </div>
           </div>
         ) : declining ? (
           <div className="space-y-2 rounded-md border border-danger/40 bg-danger-soft p-5">
-            <p className="text-sm">Decline this proposal?</p>
-            <p className="text-sm text-text-2">Any linked image stays in the library.</p>
+            <p className="text-sm">{t('declinePrompt')}</p>
+            <p className="text-sm text-text-2">{t('linkedHint')}</p>
             <div className="space-y-2">
-              <Label htmlFor={`submission-note-${submission.id}`}>Reason (optional)</Label>
+              <Label htmlFor={`submission-note-${submission.id}`}>{t('optionalReason')}</Label>
               <LimitedTextarea
                 id={`submission-note-${submission.id}`}
                 limit={LIMITS.proposalDeclineNote}
@@ -1799,7 +1831,7 @@ function SubmissionCard({
                 className="bg-surface-1"
               />
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 data-curation-decline-confirm={submission.id}
@@ -1808,10 +1840,10 @@ function SubmissionCard({
                 disabled={busy || overLimit(LIMITS.proposalDeclineNote, note)}
                 onClick={() => void finalize('decline')}
               >
-                {busy ? 'Declining…' : 'Decline proposal'}
+                {busy ? t('declining') : t('declineProposal')}
               </Button>
               <Button type="button" disabled={busy} onClick={() => setDeclining(false)}>
-                Cancel
+                {t('cancel')}
               </Button>
             </div>
           </div>
@@ -1835,7 +1867,7 @@ function SubmissionCard({
                   })
                 }}
               >
-                Review acceptance
+                {t('reviewAcceptance')}
               </Button>
             )}
             <Button
@@ -1845,7 +1877,7 @@ function SubmissionCard({
               disabled={uploading}
               onClick={() => setDeclining(true)}
             >
-              Decline
+              {t('decline')}
             </Button>
           </div>
         ))}
@@ -1863,8 +1895,12 @@ function SubmissionCard({
             <DialogHeader className="pr-7">
               <DialogTitle>{sourceName}</DialogTitle>
               <DialogDescription>
-                {submission.creator ? `Photo by ${submission.creator}. ` : ''}Proposed for{' '}
-                {displayMonth(submission.day)}.
+                {submission.creator
+                  ? t('proposalCredit', {
+                      creator: submission.creator,
+                      month,
+                    })
+                  : t('proposedFor', { month })}
               </DialogDescription>
             </DialogHeader>
             <div className="relative h-[min(60dvh,650px)] overflow-hidden rounded-lg bg-surface-2">
@@ -1879,11 +1915,11 @@ function SubmissionCard({
               rel="noopener noreferrer"
               className="text-sm underline underline-offset-4"
             >
-              View original source and credit
+              {t('viewCredit')}
             </a>
             <DialogFooter>
               <Button type="button" onClick={() => setPreview(false)}>
-                Close
+                {t('close')}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1901,6 +1937,8 @@ type ImageUploadTarget =
     }
 
 function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: () => void }) {
+  const t = useText('adminBackgrounds')
+  const locale = useCurrentLocale()
   const submission = 'submission' in target ? target.submission : null
   const sourceUrl = submission?.source_url || ''
   const formId = submission?.id ?? 'manual'
@@ -1923,7 +1961,7 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
   const [checking, setChecking] = useState(false)
   const creditsOver = creditsProblem({ title, creator, location }) !== ''
   const [batchProgress, setBatchProgress] = useState<BackgroundImageBatchProgress | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<FailureCause | null>(null)
   useUpdateBlocker(
     busy ||
       checking ||
@@ -1946,7 +1984,7 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
     setFile(null)
     setPreviewBlob(null)
     setDimensions(null)
-    setError('')
+    setError(null)
     setConfirmed(false)
     if (!picked) return
     setChecking(true)
@@ -1975,7 +2013,7 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
       previousMetadata.current = metadata
       setFile(picked)
     } catch (error) {
-      setError(errorMessage(error))
+      setError({ cause: error })
     } finally {
       setChecking(false)
     }
@@ -1997,7 +2035,7 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
       headers: { 'Content-Type': picked.type },
       body: namedFile,
     })
-    if (!response.ok) throw new Error('The upload failed. Please try again.')
+    if (!response.ok) throw new BackgroundError('uploadFailed')
     const uploaded: { storageId: string } = await response.json()
     const fields = {
       storage_id: uploaded.storageId as Id<'_storage'>,
@@ -2023,13 +2061,13 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
     setFile(null)
     setPreviewBlob(null)
     setDimensions(null)
-    setError('')
+    setError(null)
     try {
       const result = await importBackgroundImages(
         files,
         async (file, credits) => {
           const saved = await saveFile(file, credits)
-          if (!saved) throw new Error('The image was not added. Please try again.')
+          if (!saved) throw new BackgroundError('addFailed')
           return saved
         },
         setBatchProgress,
@@ -2059,13 +2097,13 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
     // action, including when a view is closed while the upload finishes.
     const releaseUpdateBlock = beginUpdateBlock()
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       const result = await saveFile(file, { title, location, creator })
       if (result && 'added' in target) target.added(result.image, result.reused)
       cancel()
     } catch (error) {
-      setError(errorMessage(error))
+      setError({ cause: error })
     } finally {
       setBusy(false)
       releaseUpdateBlock()
@@ -2080,7 +2118,7 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
     >
       {submission && (
         <>
-          <h3 className="text-md font-semibold">Add the licensed image</h3>
+          <h3 className="text-md font-semibold">{t('addLicensed')}</h3>
           <p className="text-sm text-text-2">
             <a
               href={sourceUrl}
@@ -2088,28 +2126,24 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
               rel="noopener noreferrer"
               className="text-text-1 underline underline-offset-4"
             >
-              Open photo on Unsplash
+              {t('openUnsplash')}
             </a>
           </p>
         </>
       )}
       <div className="space-y-2">
         <Label htmlFor={fieldId('file')}>
-          {submission ? `JPEG file, up to ${LIMITS.backgroundSize.max} MiB` : 'Image file'}
+          {submission ? t('jpegFile', { max: LIMITS.backgroundSize.max }) : t('imageFile')}
         </Label>
         <p id={fieldId('file-hint')} className="text-sm text-text-2">
-          {submission ? PANORAMA_IMAGE_REQUIREMENTS : MANUAL_IMAGE_REQUIREMENTS}
+          {t(submission ? 'jpegRequirements' : 'manualRequirements', {
+            max: LIMITS.backgroundSize.max,
+          })}
         </p>
         {!submission && (
           <div id={fieldId('batch-hint')} className="space-y-2 text-sm text-text-2">
-            <p>
-              Choose one image to edit its details before saving. Select multiple images to upload
-              them immediately using their embedded title and author. Images missing either field
-              are skipped. New images are added for review.
-            </p>
-            <p>
-              By uploading images, I confirm that I have permission to use them for this purpose.
-            </p>
+            <p>{t('batchHint')}</p>
+            <p>{t('permission')}</p>
           </div>
         )}
         <Input
@@ -2132,12 +2166,16 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
       </div>
       {checking && (
         <p role="status" className="text-sm text-text-2">
-          Checking image…
+          {t('checking')}
         </p>
       )}
       {batchProgress && (
         <p role="status" className="break-words text-sm text-text-2">
-          Adding image {batchProgress.current} of {batchProgress.total}: {batchProgress.name}
+          {t('progress', {
+            current: imageNumber(batchProgress.current, locale),
+            total: imageNumber(batchProgress.total, locale),
+            name: batchProgress.name,
+          })}
         </p>
       )}
       {file && (
@@ -2149,15 +2187,26 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
             />
           </div>
           <p className="break-words text-sm text-text-2">
-            {file.name}, {fmtBytes(file.size)}
-            {dimensions &&
-              `, ${dimensions.width} × ${dimensions.height} pixels, ${(dimensions.width / dimensions.height).toFixed(2)}:1`}
+            {dimensions
+              ? t('fileDetails', {
+                  name: file.name,
+                  size: fmtBytes(file.size),
+                  ...imageDimensions(dimensions, locale),
+                  ratio:
+                    locale === 'en'
+                      ? (dimensions.width / dimensions.height).toFixed(2)
+                      : (dimensions.width / dimensions.height).toLocaleString(locale, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        }),
+                })
+              : t('fileSize', { name: file.name, size: fmtBytes(file.size) })}
           </p>
         </div>
       )}
       <div className="grid gap-6 sm:grid-cols-3">
         <div className="space-y-2">
-          <Label htmlFor={fieldId('title')}>Title</Label>
+          <Label htmlFor={fieldId('title')}>{t('title')}</Label>
           <LimitedInput
             id={fieldId('title')}
             limit={LIMITS.imageTitle}
@@ -2169,7 +2218,7 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor={fieldId('location')}>Location</Label>
+          <Label htmlFor={fieldId('location')}>{t('location')}</Label>
           <LimitedInput
             id={fieldId('location')}
             limit={LIMITS.imageLocation}
@@ -2180,7 +2229,7 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor={fieldId('creator')}>Creator</Label>
+          <Label htmlFor={fieldId('creator')}>{t('creator')}</Label>
           <LimitedInput
             id={fieldId('creator')}
             limit={LIMITS.imageCreator}
@@ -2195,14 +2244,14 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
       <div className="space-y-2">
         {submission && (
           <p className="text-sm text-text-2">
-            Source:{' '}
+            {t('sourceLabel')}{' '}
             <a
               href={sourceUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="text-text-1 underline underline-offset-4"
             >
-              Unsplash photo
+              {t('unsplashPhoto')}
             </a>
           </p>
         )}
@@ -2216,17 +2265,13 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
               className="mt-0.5"
             />
             <Label htmlFor={fieldId('license')} className="leading-normal">
-              I obtained this image under the standard Unsplash license
+              {t('licenseConfirmation')}
             </Label>
           </div>
         )}
-        {submission && (
-          <p className="text-sm text-text-2">
-            Unsplash+ content is not covered by this confirmation.
-          </p>
-        )}
+        {submission && <p className="text-sm text-text-2">{t('licenseExclusion')}</p>}
       </div>
-      {error && <Failure message={error} />}
+      {error && <Failure message={errorMessage(error.cause)} />}
       <div className="flex flex-wrap gap-2">
         <Button
           type="submit"
@@ -2244,10 +2289,10 @@ function ImageUpload({ target, cancel }: { target: ImageUploadTarget; cancel: ()
             (!!submission && !confirmed)
           }
         >
-          {batchProgress ? 'Adding images…' : busy ? 'Saving image…' : 'Save image'}
+          {batchProgress ? t('adding') : busy ? t('savingImage') : t('saveImage')}
         </Button>
         <Button type="button" disabled={busy || checking} onClick={cancel}>
-          {submission ? 'Cancel' : 'Clear'}
+          {submission ? t('cancel') : t('clear')}
         </Button>
       </div>
     </form>
@@ -2261,26 +2306,37 @@ function originalOverride({ id, start_date, end_date, image_id }: ImageOverride)
   return { id, start_date, end_date, image_id }
 }
 
-function overrideConflict(opened: ImageOverride | null, overrides: ImageOverride[]) {
+type OverrideConflict = 'overrideMissing' | 'overrideChanged' | ''
+
+function overrideConflict(
+  opened: ImageOverride | null,
+  overrides: ImageOverride[],
+): OverrideConflict {
   if (!opened) return ''
   const latest = overrides.find((entry) => entry.id === opened.id)
-  if (!latest) return 'This override no longer exists. Close this dialog to see the calendar.'
+  if (!latest) return 'overrideMissing'
   if (
     latest.start_date !== opened.start_date ||
     latest.end_date !== opened.end_date ||
     latest.image_id !== opened.image_id
   )
-    return 'This override changed. Close this dialog and review the updated dates and image.'
+    return 'overrideChanged'
   return ''
 }
 
-function overrideDates(entry: ImageOverride) {
-  return entry.start_date === entry.end_date
-    ? entry.start_date
-    : `${entry.start_date} to ${entry.end_date}`
-}
-
 function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
+  const t = useText('adminBackgrounds')
+  const datesText = useText('dates')
+  const locale = useCurrentLocale()
+  const dateFormat = useMemo(
+    () => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }),
+    [locale],
+  )
+  const formatDate = (date: string) => (locale === 'en' ? date : dateFormat.format(new Date(date)))
+  const overrideDates = ({ start_date, end_date }: ImageOverride) =>
+    start_date === end_date
+      ? formatDate(start_date)
+      : datesText('timeSpan', { start: formatDate(start_date), end: formatDate(end_date) })
   const [today, setToday] = useState(canvasDate)
   useEffect(() => watchCanvasDate(setToday), [])
   const [editing, setEditing] = useState<ImageOverride | null | undefined>(undefined)
@@ -2293,7 +2349,7 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
   const past = calendar.overrides.filter((entry) => entry.end_date < today)
   const row = (entry: ImageOverride) => {
     const status =
-      entry.end_date < today ? 'Past' : entry.start_date > today ? 'Upcoming' : 'Active'
+      entry.end_date < today ? 'past' : entry.start_date > today ? 'upcoming' : 'overrideActive'
     const dates = overrideDates(entry)
     return (
       <li
@@ -2309,25 +2365,25 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
         <div className="min-w-0 flex-1 basis-56 space-y-1 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold tabular-nums">{dates}</span>
-            <Badge kind={status === 'Active' ? 'accent' : 'muted'}>{status}</Badge>
+            <Badge kind={status === 'overrideActive' ? 'accent' : 'muted'}>{t(status)}</Badge>
           </div>
-          <p className="break-words text-text-2">{entry.image?.title || 'Image unavailable'}</p>
+          <p className="break-words text-text-2">{entry.image?.title || t('imageUnavailable')}</p>
         </div>
         <div className="flex gap-2">
           <Button
             type="button"
-            aria-label={`Edit override for ${dates}`}
+            aria-label={t('editOverrideFor', { dates })}
             onClick={() => setEditing(entry)}
           >
-            Edit
+            {t('edit')}
           </Button>
           <Button
             type="button"
-            aria-label={`Remove override for ${dates}`}
+            aria-label={t('removeOverrideFor', { dates })}
             className="text-danger"
             onClick={() => setRemoving(entry)}
           >
-            Remove
+            {t('remove')}
           </Button>
         </div>
       </li>
@@ -2338,27 +2394,25 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-80">
           <h2 ref={heading} tabIndex={-1} className="text-md font-semibold">
-            Image overrides
+            {t('imageOverrides')}
           </h2>
-          <p className="mt-1 max-w-2xl text-sm text-text-2">
-            Replace the monthly image for a special occasion. Each override runs once, including
-            both dates in UTC. Overrides cannot overlap.
-          </p>
+          <p className="mt-1 max-w-2xl text-sm text-text-2">{t('overridesHint')}</p>
         </div>
         <Button
           ref={add}
+          data-image-override-add
           type="button"
           disabled={!calendar.approved_images.length}
           onClick={() => setEditing(null)}
         >
-          Add override
+          {t('addOverride')}
         </Button>
       </div>
       {current.length > 0 && <ul>{current.map(row)}</ul>}
       {past.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm text-text-2">
-            Past overrides ({past.length})
+            {t('pastOverrides', { count: past.length })}
           </summary>
           <ul className="mt-2">{past.reverse().map(row)}</ul>
         </details>
@@ -2377,6 +2431,7 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
       {removing && (
         <RemoveOverride
           entry={removing}
+          dates={overrideDates(removing)}
           conflict={conflict}
           focusAfter={focusAfter}
           close={() => setRemoving(null)}
@@ -2400,30 +2455,33 @@ function useOverrideButtons(conflict: boolean) {
 
 function RemoveOverride({
   entry,
+  dates,
   conflict,
   focusAfter,
   close,
 }: {
   entry: ImageOverride
-  conflict: string
+  dates: string
+  conflict: OverrideConflict
   focusAfter: () => HTMLElement | null
   close: () => void
 }) {
+  const t = useText('adminBackgrounds')
   const returnFocus = useReturnFocus(focusAfter)
   const remove = useLiveMutation(api.panoramaImages.removeOverride)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<FailureCause | null>(null)
   const { confirm, cancel } = useOverrideButtons(!!conflict && !busy)
   const focusAfterRender = useFocusAfterRender()
   const submit = async () => {
     if (busy || conflict) return
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       await remove(originalOverride(entry))
       close()
     } catch (error) {
-      setError(errorMessage(error))
+      setError({ cause: error })
       setBusy(false)
       focusAfterRender(() => confirm.current)
     }
@@ -2441,16 +2499,17 @@ function RemoveOverride({
         showCloseButton={!busy}
       >
         <DialogHeader>
-          <DialogTitle>Remove override?</DialogTitle>
+          <DialogTitle>{t('removeOverridePrompt')}</DialogTitle>
           <DialogDescription className="break-words">
-            Remove {entry.image?.title || 'the override'} for {overrideDates(entry)}? The monthly
-            schedule and image library stay unchanged.
+            {t('removeOverrideHint', { title: entry.image?.title || t('thisOverride'), dates })}
           </DialogDescription>
         </DialogHeader>
-        {!busy && (conflict || error) && <Failure message={conflict || error} />}
+        {!busy && (conflict || error) && (
+          <Failure message={conflict ? t(conflict) : errorMessage(error?.cause)} />
+        )}
         <DialogFooter>
           <Button type="button" ref={cancel} disabled={busy} onClick={close}>
-            Cancel
+            {t('cancel')}
           </Button>
           <Button
             type="button"
@@ -2460,7 +2519,7 @@ function RemoveOverride({
             disabled={busy || !!conflict}
             onClick={() => void submit()}
           >
-            {busy ? 'Removing…' : 'Remove override'}
+            {busy ? t('removing') : t('removeOverride')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2469,6 +2528,8 @@ function RemoveOverride({
 }
 
 function ImageCalendar() {
+  const t = useText('adminBackgrounds')
+  const locale = useCurrentLocale()
   const { data, error, retry } = useLiveQuery(api.panoramaImages.calendar, { monthly: true })
   const [editing, setEditing] = useState<string | null>(null)
   const [preview, setPreview] = useState<BackgroundImage | null>(null)
@@ -2478,16 +2539,13 @@ function ImageCalendar() {
       {data && <ImageOverrides calendar={data} />}
       <div className="flex flex-wrap items-start justify-between gap-4 rounded-lg border border-border bg-surface-1 p-4">
         <div className="min-w-0">
-          <h2 className="text-md font-semibold">Image of the month</h2>
-          <p className="mt-1 max-w-2xl text-sm text-text-2">
-            Each image repeats every year for the full month in UTC. Unassigned months use the
-            default background.
-          </p>
+          <h2 className="text-md font-semibold">{t('monthlyImage')}</h2>
+          <p className="mt-1 max-w-2xl text-sm text-text-2">{t('scheduleHint')}</p>
         </div>
         <Badge kind="muted">
           {data
-            ? `${data.slots.filter((slot) => slot.image).length} of 12 assigned`
-            : '12 recurring months'}
+            ? t('assignedMonths', { assigned: data.slots.filter((slot) => slot.image).length })
+            : t('recurringMonths')}
         </Badge>
       </div>
       {error ? (
@@ -2498,8 +2556,8 @@ function ImageCalendar() {
         <>
           {data.approved_images.length === 0 && (
             <Card className="gap-2 p-5">
-              <h2 className="text-md font-semibold">Approve images to start the calendar</h2>
-              <p className="text-sm text-text-2">Review pending images in the Library tab.</p>
+              <h2 className="text-md font-semibold">{t('startCalendar')}</h2>
+              <p className="text-sm text-text-2">{t('libraryHint')}</p>
             </Card>
           )}
           <Card className="gap-0 overflow-hidden py-0">
@@ -2510,7 +2568,7 @@ function ImageCalendar() {
                 className="flex flex-wrap items-center gap-2 border-b border-border p-2 last:border-b-0 md:flex-nowrap"
               >
                 <div className="w-24 shrink-0 text-sm text-text-1">
-                  <p className="font-semibold">{displayMonth(slot.day)}</p>
+                  <p className="font-semibold">{displayMonth(slot.day, locale)}</p>
                 </div>
                 {slot.image ? (
                   <Button
@@ -2520,7 +2578,7 @@ function ImageCalendar() {
                       IMAGE_THUMBNAIL_SIZE,
                       'shrink-0 overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-ring',
                     )}
-                    aria-label={`Preview ${slot.image.title}`}
+                    aria-label={t('preview', { title: slot.image.title })}
                     onClick={() => setPreview(slot.image)}
                   >
                     <Photo image={slot.image} />
@@ -2528,15 +2586,15 @@ function ImageCalendar() {
                 ) : (
                   <div className="flex min-h-8 min-w-28 shrink-0 items-center gap-2 text-sm text-text-2">
                     <span className="size-2 rounded-full bg-border-strong" aria-hidden="true" />
-                    <span>Unassigned</span>
+                    <span>{t('unassigned')}</span>
                   </div>
                 )}
                 <div className="min-w-0 flex-1 basis-32 sm:basis-auto">
                   <p className="break-words text-sm font-medium text-text-1">
                     {slot.image?.title ||
                       (data.default_image
-                        ? `Default: ${data.default_image.title}`
-                        : 'No image assigned')}
+                        ? t('defaultTitle', { title: data.default_image.title })
+                        : t('noAssignment'))}
                   </p>
                   {slot.image && (
                     <p className="truncate text-sm text-text-2">{slot.image.creator}</p>
@@ -2547,9 +2605,11 @@ function ImageCalendar() {
                   data-calendar-edit={slot.day}
                   disabled={data.approved_images.length === 0 && !slot.image}
                   onClick={() => setEditing(slot.day)}
-                  aria-label={`${slot.image ? 'Change' : 'Assign'} image for ${displayMonth(slot.day)}`}
+                  aria-label={t(slot.image ? 'changeMonth' : 'assignMonth', {
+                    month: displayMonth(slot.day, locale),
+                  })}
                 >
-                  {slot.image ? 'Change' : 'Assign image'}
+                  {slot.image ? t('change') : t('assign')}
                 </Button>
               </div>
             ))}
@@ -2582,13 +2642,15 @@ function DateAssignment({
 }: {
   day?: string
   override?: ImageOverride | null
-  conflict?: string
+  conflict?: OverrideConflict
   focusAfter?: () => HTMLElement | null
   current: BackgroundImage | null
   currentId?: string | null
   images: BackgroundImage[]
   close: () => void
 }) {
+  const t = useText('adminBackgrounds')
+  const locale = useCurrentLocale()
   const assign = useLiveMutation(api.panoramaImages.assignDate)
   const setDefault = useLiveMutation(api.panoramaImages.setDefaultImage)
   const saveOverride = useLiveMutation(api.panoramaImages.saveOverride)
@@ -2604,15 +2666,13 @@ function DateAssignment({
   const [preview, setPreview] = useState(false)
   const savedId = currentId ?? current?.id ?? null
   const [selected, setSelected] = useState<string | null>(savedId)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<FailureCause | null>(null)
   const title = isOverride
-    ? override
-      ? 'Edit override'
-      : 'Add override'
+    ? t(override ? 'editOverride' : 'addOverride')
     : day
-      ? `Image for ${displayMonth(day)}`
-      : 'Default background image'
-  const clearLabel = day ? 'No image assigned (use default)' : 'No default (solid background)'
+      ? t('imageFor', { month: displayMonth(day, locale) })
+      : t('defaultImage')
+  const clearLabel = day ? t('useDefault') : t('solid')
   const selectedImage = images.find((image) => image.id === selected)
   const changed = selected !== savedId || datesChanged
   const canSave =
@@ -2625,7 +2685,7 @@ function DateAssignment({
   const save = async () => {
     if (busy || !canSave) return
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       if (isOverride) {
         await saveOverride({
@@ -2638,7 +2698,7 @@ function DateAssignment({
       else await setDefault({ image_id: selected })
       close()
     } catch (error) {
-      setError(errorMessage(error))
+      setError({ cause: error })
       setBusy(false)
       focusAfterRender(() => saveButton.current)
     }
@@ -2654,21 +2714,18 @@ function DateAssignment({
         {...returnFocus}
         className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-4xl grid-cols-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto"
         showCloseButton={!busy}
+        data-image-picker={isOverride ? 'override' : (day ?? 'default')}
       >
         <DialogHeader className="min-w-0 pr-7 whitespace-normal [overflow-wrap:anywhere]">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {isOverride
-              ? 'Choose an approved image for a one-time override. Both dates are included in UTC. For one day, enter the same date twice.'
-              : day
-                ? 'This assignment repeats every year. Unassigned months use the default background, if set.'
-                : 'Choose an approved image or keep a solid background for dates without an override or monthly image.'}
+            {t(isOverride ? 'overrideHint' : day ? 'monthHint' : 'defaultChoiceHint')}
           </DialogDescription>
         </DialogHeader>
         {isOverride && (
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
             <div className="min-w-0 space-y-2">
-              <Label htmlFor="override-start">Start date</Label>
+              <Label htmlFor="override-start">{t('startDate')}</Label>
               <Input
                 type="date"
                 id="override-start"
@@ -2677,12 +2734,12 @@ function DateAssignment({
                 value={start}
                 onChange={(event) => {
                   setStart(event.target.value)
-                  setError('')
+                  setError(null)
                 }}
               />
             </div>
             <div className="min-w-0 space-y-2">
-              <Label htmlFor="override-end">End date</Label>
+              <Label htmlFor="override-end">{t('endDate')}</Label>
               <Input
                 type="date"
                 id="override-end"
@@ -2693,25 +2750,25 @@ function DateAssignment({
                 aria-invalid={invalidRange}
                 onChange={(event) => {
                   setEnd(event.target.value)
-                  setError('')
+                  setError(null)
                 }}
               />
             </div>
             {invalidRange && (
               <div className="col-span-full">
-                <Failure message="Choose an end date on or after the start date." />
+                <Failure message={t('invalidRange')} />
               </div>
             )}
           </div>
         )}
         <Command className="h-auto min-w-0 rounded-md border border-border">
           <CommandInput
-            placeholder="Search approved images…"
-            aria-label="Search approved images"
+            placeholder={t('searchPlaceholder')}
+            aria-label={t('search')}
             disabled={busy}
           />
           <CommandList className="grid max-h-[min(65dvh,560px)] grid-cols-1 gap-2 p-2 sm:grid-cols-2">
-            <CommandEmpty>No approved images match.</CommandEmpty>
+            <CommandEmpty>{t('noSearchResults')}</CommandEmpty>
             {!isOverride && (
               <CommandItem
                 value={clearLabel}
@@ -2726,7 +2783,7 @@ function DateAssignment({
                   {clearLabel}
                 </span>
                 {selected === null && (
-                  <Check className="size-4 text-text-1" aria-label="Selected" />
+                  <Check className="size-4 text-text-1" aria-label={t('selected')} />
                 )}
               </CommandItem>
             )}
@@ -2739,7 +2796,7 @@ function DateAssignment({
                 disabled={busy}
                 onSelect={() => {
                   setSelected(image.id)
-                  setError('')
+                  setError(null)
                 }}
                 className="group min-w-0 items-start gap-2 rounded-md border border-border p-2"
               >
@@ -2752,7 +2809,7 @@ function DateAssignment({
                   </span>
                 </span>
                 {selected === image.id && (
-                  <Check className="size-4 text-text-1" aria-label="Selected" />
+                  <Check className="size-4 text-text-1" aria-label={t('selected')} />
                 )}
               </CommandItem>
             ))}
@@ -2760,14 +2817,14 @@ function DateAssignment({
         </Command>
         <p role="status" className={selected && !selectedImage ? 'text-sm text-text-2' : 'sr-only'}>
           {selectedImage
-            ? `Selected: ${selectedImage.title}`
+            ? t('selection', { title: selectedImage.title })
             : selected
-              ? 'This image is no longer approved. Choose another image.'
+              ? t('notApproved')
               : isOverride
-                ? 'Select an approved image.'
+                ? t('selectApproved')
                 : day
-                  ? 'This month will use the default background, if set.'
-                  : 'Dates without an image will use a solid background.'}
+                  ? t('willUseDefault')
+                  : t('willUseSolid')}
         </p>
         {selectedImage && (
           <div
@@ -2776,22 +2833,30 @@ function DateAssignment({
           >
             <div className="min-w-0 text-sm">
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-2">
-                Selected image
+                {t('selectedImage')}
               </p>
               <ImageMetadataRows image={selectedImage} />
             </div>
             <Button type="button" onClick={() => setPreview(true)}>
-              Preview in board
+              {t('previewInBoard')}
             </Button>
           </div>
         )}
         {preview && selectedImage && (
           <ImagePreview image={selectedImage} close={() => setPreview(false)} />
         )}
-        {!busy && (conflict || error) && <Failure message={conflict || error} />}
+        {!busy && (conflict || error) && (
+          <Failure message={conflict ? t(conflict) : errorMessage(error?.cause)} />
+        )}
         <DialogFooter>
-          <Button type="button" ref={cancel} disabled={busy} onClick={close}>
-            Cancel
+          <Button
+            type="button"
+            ref={cancel}
+            data-image-picker-cancel
+            disabled={busy}
+            onClick={close}
+          >
+            {t('cancel')}
           </Button>
           <Button
             type="button"
@@ -2804,14 +2869,14 @@ function DateAssignment({
             onClick={() => void save()}
           >
             {busy
-              ? 'Saving…'
+              ? t('saving')
               : isOverride
-                ? 'Save override'
+                ? t('saveOverride')
                 : !day
-                  ? 'Save default'
+                  ? t('saveDefault')
                   : selected === null
-                    ? 'Unassign image'
-                    : 'Save assignment'}
+                    ? t('unassign')
+                    : t('saveAssignment')}
           </Button>
         </DialogFooter>
       </DialogContent>

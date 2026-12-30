@@ -1,6 +1,7 @@
 import { useContext, useState as useStateR } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useCurrentLocale, useText } from '@/i18n/text'
 import { LIMITS } from '../../../convex/lib/limits'
 import { AnchoredPop, DateInput, Icon, MenuItem, Seg } from '../../components/qivo'
 import { appScale } from '../../lib/appScale'
@@ -11,12 +12,12 @@ import { P } from '../../store/planner'
 
 // Preset widths; Custom range supports any valid pair of endpoints.
 const SPANS = [
-  { n: 4, label: '4 weeks', note: 'a month' },
-  { n: 8, label: '8 weeks', note: 'two months' },
-  { n: 13, label: '13 weeks', note: 'a quarter' },
-  { n: 26, label: '26 weeks', note: 'half a year' },
-  { n: 52, label: '52 weeks', note: 'a year' },
-]
+  { n: 4, note: 'month' },
+  { n: 8, note: 'twoMonths' },
+  { n: 13, note: 'quarter' },
+  { n: 26, note: 'halfYear' },
+  { n: 52, note: 'year' },
+] as const
 
 /* two-tab endpoint field: relative weeks (follows today) or an exact date.
    One END of the window; the range picker below stacks two of them. */
@@ -29,6 +30,7 @@ function EndpointFields({
   ep: WinEndpoint
   onApply: (ep: WinEndpoint) => void
 }) {
+  const t = useText('roadmap')
   const [tab, setTab] = useStateR(ep.mode === 'date' ? 'date' : 'weeks')
   const resolved = P.endpointWeek(ep)
   const [wv, setWv] = useStateR<number | ''>(
@@ -54,7 +56,7 @@ function EndpointFields({
   return (
     <div data-win-endpoint={which} className="[display:flex] [flex-direction:column] [gap:8px]">
       <div className="text-md font-semibold text-text-1">
-        Window {which === 'start' ? 'start' : 'end'}
+        {t(which === 'start' ? 'windowStart' : 'windowEnd')}
       </div>
       {/* the one Seg that is NOT on the page: this picker is a --surface-2
           popover, where --surface-3 is the recess rather than a lit slab */}
@@ -67,8 +69,8 @@ function EndpointFields({
           else applyDate(dv)
         }}
         options={[
-          { value: 'weeks', label: 'Relative weeks' },
-          { value: 'date', label: 'Exact date' },
+          { value: 'weeks', label: t('relativeWeeks') },
+          { value: 'date', label: t('exactDate') },
         ]}
       />
       {tab === 'weeks' ? (
@@ -78,8 +80,8 @@ function EndpointFields({
               type="button"
               className="grid size-control-sm cursor-pointer place-items-center rounded-sm border border-border bg-surface-3 p-0 text-md text-text-2"
               onClick={() => applyWeeks(wNum - 1)}
-              aria-label="One week earlier"
-              title="One week earlier"
+              aria-label={t('earlier')}
+              title={t('earlier')}
               variant="unstyled"
             >
               −
@@ -95,16 +97,18 @@ function EndpointFields({
               type="button"
               className="grid size-control-sm cursor-pointer place-items-center rounded-sm border border-border bg-surface-3 p-0 text-md text-text-2"
               onClick={() => applyWeeks(wNum + 1)}
-              aria-label="One week later"
-              title="One week later"
+              aria-label={t('later')}
+              title={t('later')}
               variant="unstyled"
             >
               +
             </Button>
-            <span className="[font-size:var(--fs-sm)] [color:var(--text-2)]">weeks from today</span>
+            <span className="[font-size:var(--fs-sm)] [color:var(--text-2)]">
+              {t('weeksFromToday')}
+            </span>
           </div>
           <div className="[font-size:var(--fs-xs)] [color:var(--text-3)] [line-height:1.5]">
-            Week of {P.fmtFull(P.weekToDate(P.TODAY_WEEK + wNum))}. Moves with the current week.
+            {t('movingWeek', { date: P.fmtFull(P.weekToDate(P.TODAY_WEEK + wNum)) })}
           </div>
         </>
       ) : (
@@ -116,7 +120,7 @@ function EndpointFields({
             className="[align-self:flex-start]"
           />
           <div className="[font-size:var(--fs-xs)] [color:var(--text-3)] [line-height:1.5]">
-            Fixed to the week of {P.fmtFull(P.weekToDate(P.isoToWeek(dv)))}.
+            {t('fixedWeek', { date: P.fmtFull(P.weekToDate(P.isoToWeek(dv))) })}
           </div>
         </>
       )}
@@ -248,13 +252,22 @@ export function WinMenu({
   onCustom: () => void
   onClose: () => void
 }) {
+  const t = useText('roadmap')
+  const locale = useCurrentLocale()
   const canForget = isDefault && !defaultIsStock
   const canSave = !isDefault
   return (
-    <AnchoredPop x={x} y={y} width={244} opener={opener} onClose={onClose} stayOnScroll>
-      <div data-win-menu className="[padding:5px]">
+    <AnchoredPop
+      x={x}
+      y={y}
+      width={locale === 'en' ? 244 : 320}
+      opener={opener}
+      onClose={onClose}
+      stayOnScroll
+    >
+      <div data-win-menu className="[padding:5px] [&_button]:whitespace-normal">
         <div className="[padding:6px_9px_4px] [font-size:var(--fs-xs)] [font-weight:600] [color:var(--text-3)]">
-          Weeks in view
+          {t('weeksInView')}
         </div>
         {SPANS.map((s) => (
           <MenuItem
@@ -266,9 +279,9 @@ export function WinMenu({
               onClose()
             }}
           >
-            {s.label}
+            {t('span', { count: s.n })}
             <span className="[margin-left:auto] !font-mono [font-size:var(--fs-xs)] [color:var(--text-3)]">
-              {s.note}
+              {t(s.note)}
             </span>
           </MenuItem>
         ))}
@@ -290,7 +303,7 @@ export function WinMenu({
           }}
         >
           <Icon name="rotateCcw" size={16} />
-          Default window
+          {t('defaultWindow')}
           <span className="[margin-left:auto] !font-mono [font-size:var(--fs-xs)] [color:var(--text-3)]">
             {P.winLabel(defaultWin)}
           </span>
@@ -299,7 +312,7 @@ export function WinMenu({
           data-win-set-default={canForget ? 'forget' : 'save'}
           checkColumn
           disabled={!canSave && !canForget}
-          title={canForget ? `Restore the standard range: ${P.winLabel(P.DEFAULT_WIN)}` : undefined}
+          title={canForget ? t('restoreRange', { range: P.winLabel(P.DEFAULT_WIN) }) : undefined}
           onClick={() => {
             if (canForget) {
               onForgetDefault()
@@ -311,7 +324,7 @@ export function WinMenu({
           }}
         >
           <Icon name="flag" size={14} />
-          {canForget ? 'Forget my default' : 'Save this as my default'}
+          {canForget ? t('forgetDefault') : t('saveDefault')}
           {canForget && (
             <span className="[margin-left:auto] !font-mono [font-size:var(--fs-xs)] [color:var(--text-3)]">
               {P.winLabel(P.DEFAULT_WIN)}
@@ -321,7 +334,7 @@ export function WinMenu({
         <div className="[height:1px] [background:var(--border)] [margin:5px_0]" />
         <MenuItem data-win-custom onClick={onCustom}>
           <Icon name="calendar" size={16} />
-          Custom range…
+          {t('customRange')}
         </MenuItem>
       </div>
     </AnchoredPop>

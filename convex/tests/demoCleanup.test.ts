@@ -252,6 +252,7 @@ const APP_OWNED: TableNames[] = [
   'oauth_connections',
   'oauth_credential_uses',
   'account_appearance',
+  'account_preferences',
   'custom_backgrounds',
   'background_uploads',
   // the visitor login's notification setting, sessions and delivery
@@ -580,6 +581,7 @@ describe('public Northstar provisioning and bounded deletion', () => {
         .withIndex('by_auth', (q) => q.eq('auth_user_id', b.auth_user_id))
         .first())!
       await ctx.db.patch(profile._id, { avatar_storage_id: file })
+      await ctx.db.insert('account_preferences', { auth_user_id: b.auth_user_id, locale: 'nb' })
       return file
     })
     // the other visitor's notification rows, which must stay
@@ -708,6 +710,7 @@ describe('public Northstar provisioning and bounded deletion', () => {
       // the visitor's notification setting, sessions and records, which the
       // purge's sessions phase leaves, since it runs no session trigger
       await plantNotificationRows(ctx, a.auth_user_id)
+      await ctx.db.insert('account_preferences', { auth_user_id: a.auth_user_id, locale: 'es' })
       const attachment = await ctx.storage.store(new Blob(['attachment']) as never)
       const avatar = await ctx.storage.store(new Blob(['avatar']) as never)
       const background = await ctx.storage.store(new Blob(['background']) as never)

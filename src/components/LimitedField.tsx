@@ -15,6 +15,7 @@
 import * as React from 'react'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { useCurrentLocale } from '@/i18n/text'
 import { countText, limitSentence, nearLimit } from '@/lib/fieldLimits'
 import { cn } from '@/lib/utils'
 import type { Limit } from '../../convex/lib/limits'
@@ -65,6 +66,7 @@ function Counter({
   over: boolean
   className: string
 }) {
+  useCurrentLocale()
   return (
     <span
       id={id}

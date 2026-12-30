@@ -4,25 +4,48 @@
    and the focus rules of a list whose rows can leave. */
 
 import { type FocusEvent, useRef, useState } from 'react'
-import { firstDayOfWeek, fmtDate, isoToDate, isoToWeek, WEEKDAYS, weekNumLabel } from '@/lib/dates'
+import { currentLocale, messages } from '@/i18n/text'
+import { firstDayOfWeek, fmtDate, isoToDate, isoToWeek, weekNumLabel } from '@/lib/dates'
 import { DELAY_LABELS } from '@/lib/delay'
 import { focusAround, useFocusWhenGone } from '@/lib/focusWhenGone'
 import { headingTarget } from '@/lib/taskFocus'
-import { grouped, LIMITS } from '../../../convex/lib/limits'
+import { LIMITS } from '../../../convex/lib/limits'
 import type { NeedsKind } from '../../../convex/lib/overviewNeeds'
 import type { ViewRow } from '../../../convex/lib/viewReads'
 import type { MilestoneVM } from '../../store/planner'
 
+const t = messages('overview')
+
 export const KIND_LABEL: Record<NeedsKind, string> = {
-  overdue: 'Overdue',
-  projected: 'Projected to miss',
-  behind: DELAY_LABELS.behind,
-  blocked: 'Blocked',
-  no_reviewer: 'No reviewer',
-  paused: 'Paused',
+  get overdue() {
+    return t('overdue')
+  },
+  get projected() {
+    return t('projected')
+  },
+  get behind() {
+    return DELAY_LABELS.behind
+  },
+  get blocked() {
+    return t('blocked')
+  },
+  get no_reviewer() {
+    return t('noReviewer')
+  },
+  get paused() {
+    return t('paused')
+  },
 }
 
-export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+export function overviewList(parts: (string | null | undefined)[]) {
+  const locale = currentLocale()
+  return parts.filter(Boolean).join(locale === 'ja' ? '、' : locale.startsWith('zh') ? '，' : ', ')
+}
+
+export function overviewNumber(value: number) {
+  const locale = currentLocale()
+  return locale === 'en' ? String(value) : value.toLocaleString(locale)
+}
 
 function daysSince(at: number, now: number): number {
   const a = new Date(at)
@@ -32,9 +55,17 @@ function daysSince(at: number, now: number): number {
   return Math.round((b.getTime() - a.getTime()) / 86_400_000)
 }
 
+const weekdays = new Map<string, Intl.DateTimeFormat>()
+
 export const dayOf = (iso: string) => {
   const d = isoToDate(iso)
-  return `${WEEKDAYS[d.getDay()]?.slice(0, 3)} ${fmtDate(d)}`
+  const locale = currentLocale()
+  let format = weekdays.get(locale)
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, { weekday: 'short' })
+    weekdays.set(locale, format)
+  }
+  return t('weekdayDate', { weekday: format.format(d), date: fmtDate(d) })
 }
 
 export const weekOf = (iso: string) => weekNumLabel(isoToWeek(iso))
@@ -60,33 +91,40 @@ export function factOf(row: FactRow, day: string): { fact: string; date: string 
         1,
         Math.round((isoToDate(day).getTime() - isoToDate(due ?? day).getTime()) / 86_400_000),
       )
-      return { fact: `${days}d overdue`, date: due ? `due ${dayOf(due)}` : null }
+      return {
+        fact: t('daysOverdue', { count: days }),
+        date: due ? t('dueDate', { date: dayOf(due) }) : null,
+      }
     }
     case 'projected':
       return {
-        fact: fin ? `finishes ${weekOf(fin)}` : 'projected to miss',
-        date: due ? `due ${weekOf(due)}, ${dayOf(due)}` : null,
+        fact: fin ? t('finishes', { week: weekOf(fin) }) : t('factProjected'),
+        date: due ? t('dueWeekDate', { week: weekOf(due), date: dayOf(due) }) : null,
       }
     case 'behind':
       return {
-        fact: fin ? `finishes ${weekOf(fin)}` : DELAY_LABELS.behind.toLowerCase(),
-        date: end ? `planned ${weekOf(end)}` : null,
+        fact: fin ? t('finishes', { week: weekOf(fin) }) : t('factBehind'),
+        date: end ? t('plannedWeek', { week: weekOf(end) }) : null,
       }
     case 'no_reviewer': {
       const at = row.review_at ? Date.parse(row.review_at) : null
       return {
-        fact: 'no reviewer',
+        fact: t('factNoReviewer'),
         date:
-          at === null ? null : `waiting ${plural(Math.max(0, daysSince(at, Date.now())), 'day')}`,
+          at === null ? null : t('waitingDays', { count: Math.max(0, daysSince(at, Date.now())) }),
       }
     }
     default:
       return {
         fact:
           row.needs.kind === 'blocked'
-            ? `blocked by ${plural(row.needs.blocked_by, 'task')}`
-            : 'paused',
-        date: due ? `due ${dayOf(due)}` : end ? `planned ${weekOf(end)}` : null,
+            ? t('blockedBy', { count: row.needs.blocked_by })
+            : t('factPaused'),
+        date: due
+          ? t('dueDate', { date: dayOf(due) })
+          : end
+            ? t('plannedWeek', { week: weekOf(end) })
+            : null,
       }
   }
 }
@@ -101,26 +139,35 @@ export function reasonsOf(
       blocks?: { count: number; first: { title: string } } | null
     }
   },
-): string[] {
-  const out: string[] = []
+) {
+  const out: { kind: 'blocks' | 'blocked' | 'no_reviewer' | 'paused'; text: string }[] = []
   const { needs } = row
   const kinds = needs.also
-  if (needs.blocks)
-    out.push(
-      `blocks ${needs.blocks.first.title}${needs.blocks.count > 1 ? ` and ${plural(needs.blocks.count - 1, 'more')}` : ''}`,
-    )
-  if (kinds.includes('blocked')) out.push(`blocked by ${plural(needs.blocked_by, 'task')}`)
+  if (needs.blocks) {
+    const title = needs.blocks.first.title
+    out.push({
+      kind: 'blocks',
+      text:
+        needs.blocks.count > 1
+          ? t('blocksMore', { title, count: needs.blocks.count - 1 })
+          : t('blocks', { title }),
+    })
+  }
+  if (kinds.includes('blocked'))
+    out.push({ kind: 'blocked', text: t('blockedBy', { count: needs.blocked_by }) })
   if (kinds.includes('no_reviewer')) {
     const days = row.review_at ? daysSince(Date.parse(row.review_at), Date.now()) : null
-    out.push(
-      days === null
-        ? 'no reviewer'
-        : days <= 0
-          ? 'no reviewer since today'
-          : `no reviewer for ${plural(days, 'day')}`,
-    )
+    out.push({
+      kind: 'no_reviewer',
+      text:
+        days === null
+          ? t('factNoReviewer')
+          : days <= 0
+            ? t('noReviewerToday')
+            : t('noReviewerDays', { count: days }),
+    })
   }
-  if (kinds.includes('paused')) out.push('paused')
+  if (kinds.includes('paused')) out.push({ kind: 'paused', text: t('factPaused') })
   return out
 }
 
@@ -223,25 +270,17 @@ export function lateLine(
     return days.reduce((n, d) => (d.due <= day ? n + d.count : n), 0)
   }
   const n = upTo(m) - (before ? upTo(before) : 0)
-  const late = DELAY_LABELS.late.toLowerCase()
-  if (before === null)
-    return n === 0
-      ? `No ${late} task is due before it`
-      : `${plural(n, `${late} task`)} ${n === 1 ? 'is' : 'are'} due before it`
-  return n === 0
-    ? `No other ${late} task is due before it`
-    : `${n} more ${late} ${n === 1 ? 'task is' : 'tasks are'} due before it`
+  if (before === null) return n === 0 ? t('noLate') : t('lateDue', { count: n })
+  return n === 0 ? t('noOtherLate') : t('moreLateDue', { count: n })
 }
-
-/** The line a milestone shows where its Late tasks could not be counted. */
-export const LATE_UNKNOWN = `Qivo could not count the ${DELAY_LABELS.late.toLowerCase()} tasks due before it`
 
 /** What My view's notes add where a read needs more reads than one
     request allows, as My view cannot choose fewer projects. */
-export const MINE_MILESTONES_HINT = 'Open a project to see its milestones.'
+export const mineMilestonesHint = () => t('mineMilestonesHint')
 
 /** My view's note where the person's own work lies in more top-level
     projects than one read names (LIMITS.milestoneProjects), in place of
     the limit's sentence, which asks to choose fewer projects, something My
     view cannot do. */
-export const MINE_TOO_MANY = `Your work spans more than ${grouped(LIMITS.milestoneProjects.max)} projects, so their milestones are not listed here. ${MINE_MILESTONES_HINT}`
+export const mineTooMany = () =>
+  t('mineTooMany', { limit: LIMITS.milestoneProjects.max.toLocaleString(currentLocale()) })

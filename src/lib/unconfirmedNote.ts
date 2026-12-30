@@ -1,3 +1,7 @@
+import { currentLocale, messages } from '../i18n/text'
+
+const t = messages('helpers')
+
 /* A note that survives a crash.
 
    A crash, a killed tab or a shutdown cannot warn while a change waits for
@@ -172,13 +176,18 @@ export const unconfirmedNote = createUnconfirmedNote({
     because the server may have saved them. */
 export function unconfirmedText(changes: UnconfirmedChange[]): string | null {
   if (!changes.length) return null
-  const count = changes.length === 1 ? '1 change' : `${changes.length} changes`
   const [only] = changes
   if (changes.length === 1 && only.task)
-    return `Qivo closed before it could confirm 1 change to ${only.task} (${only.what}). Check the task.`
+    return t('unconfirmedTask', { task: only.task, what: only.what })
   const named = [...new Set(changes.map((c) => (c.task ? `${c.task} (${c.what})` : c.what)))]
   const shown = named.slice(0, 5)
-  if (named.length > shown.length) shown.push(`${named.length - shown.length} more`)
-  const list = shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0]
-  return `Qivo closed before it could confirm ${count}: ${list}. Check ${changes.length === 1 ? 'it' : 'them'}.`
+  if (named.length > shown.length)
+    shown.push(
+      t('unconfirmedMore', {
+        number: (named.length - shown.length).toLocaleString(currentLocale()),
+      }),
+    )
+  const locale = currentLocale()
+  const list = new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale).format(shown)
+  return t('unconfirmed', { count: changes.length, list })
 }

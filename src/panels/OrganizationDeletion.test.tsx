@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { ConvexError } from 'convex/values'
+import { createInstance } from 'i18next'
 import { act, useSyncExternalStore } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import german from '../i18n/locales/de/billing.json'
+import english from '../i18n/locales/en/billing.json'
 import { endClosing, playClosingAnimations } from '../lib/closingAnimation.setup'
 import { isUpdateBlocked } from '../lib/updateSafety'
 import { OrganizationDeletion } from './OrganizationDeletion'
@@ -122,14 +126,46 @@ async function askAndConfirm() {
 }
 
 describe('the Delete organization question', () => {
+  it('updates the deletion warning and retry message without losing the typed address on a language switch', async () => {
+    const language = createInstance()
+    await language.init({
+      lng: 'en',
+      resources: { en: { billing: english, common: {} }, de: { billing: german, common: {} } },
+    })
+    await act(async () =>
+      root.render(
+        <I18nextProvider i18n={language}>
+          <TooltipProvider>
+            <OrganizationDeletion orgId="org-northstar" orgName="Northstar Labs" />
+          </TooltipProvider>
+        </I18nextProvider>,
+      ),
+    )
+    await askAndConfirm()
+    await act(async () => confirm()?.click())
+    await act(async () => server.requests[0].reject(new Error('Network unavailable')))
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(english.deleteFailed)
+    await act(async () => {
+      await language.changeLanguage('de')
+    })
+    expect(dialog()?.textContent).toContain('Northstar Labs löschen?')
+    expect(dialog()?.textContent).toContain(german.deletionTerms)
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(german.deleteFailed)
+    expect(field()?.value).toBe('northstar-labs')
+    expect(confirm()?.disabled).toBe(false)
+    expect(server.requests).toHaveLength(1)
+  })
+
   it('says whether a saved export was confirmed, never that an export was made', async () => {
     const before = server.state
     await act(async () => document.querySelector<HTMLElement>('[data-org-delete]')?.click())
     expect(dialog()?.textContent).toContain('No saved export has been confirmed yet.')
     await act(async () => button('Cancel').click())
     await endClosing()
-    server.state = { ...before, last_export_confirmed_at: '2026-11-05T10:00:00.000Z' }
-    for (const listener of server.listeners) listener()
+    await act(async () => {
+      server.state = { ...before, last_export_confirmed_at: '2026-11-05T10:00:00.000Z' }
+      for (const listener of server.listeners) listener()
+    })
     await act(async () => document.querySelector<HTMLElement>('[data-org-delete]')?.click())
     expect(dialog()?.textContent).toMatch(/The last saved export was confirmed on .*2026\./)
     server.state = { ...server.state, last_export_confirmed_at: null }

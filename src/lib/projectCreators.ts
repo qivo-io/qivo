@@ -1,12 +1,16 @@
-/* The pure rules behind the "Who can create new projects?" setting in
+/* The rules behind the "Who can create new projects?" setting in
    Organization settings, which say how the line under it words the
    server's answer (orgs.projectCreators, convex/model/peopleSettings.ts
    projectCreatorsOf) and which Users rows offer the per-user checkbox. Both follow the shared
    rule in convex/lib/projectCreators.ts, the one projects.create enforces,
    which counts a Standard user agent like a standard user who is a person.
    Nothing here imports the store at runtime. */
+
 import type { CreatorRow, ProjectCreatorsAnswer } from '../../convex/model/peopleSettings'
+import { currentLocale, messages } from '../i18n/text'
 import type { OrgVM, UserVM } from '../store/planner'
+
+const t = messages('projects')
 
 type Setting = OrgVM['projectCreators']
 
@@ -21,7 +25,7 @@ export type CreatorCount = Omit<
 /** How the summary names a creator. An agent's name says it is one, such
  * as "Atlas (agent)", because the roster shows agents as standard users. */
 export function creatorName(creator: Pick<CreatorRow, 'name' | 'agent'>): string {
-  return creator.agent ? `${creator.name} (agent)` : creator.name
+  return creator.agent ? t('creatorAgent', { name: creator.name }) : creator.name
 }
 
 /** One part of a name list, a name or the words that join the names. */
@@ -37,27 +41,29 @@ type NamePart = { text: string; name: boolean }
  * separate parts so the caller can ink them apart; the caller adds " can
  * create projects." */
 export function creatorPhrase(count: CreatorCount): NamePart[] {
-  const name = (text: string): NamePart => ({ text, name: true })
-  const words = (text: string): NamePart => ({ text, name: false })
   const names = count.creators.map(creatorName)
-  const agentWord = (n: number) => `${n} agent${n === 1 ? '' : 's'}`
-  if (count.others > 0 || count.more) {
-    const { others, agents } = count
-    const tail = count.more
-      ? agents === 0
-        ? ` and more than ${others} others`
-        : ` and more than ${others} others, including at least ${agentWord(agents)},`
-      : agents === 0
-        ? ` and ${others} more`
-        : agents === others
-          ? ` and ${agentWord(agents)}`
-          : ` and ${others} more, including ${agentWord(agents)},`
-    return [name(names[0]), words(', '), name(names[1]), words(tail)]
+  const { others, agents, more } = count
+  const items = [...names]
+  if (others > 0 || more) {
+    items.push(
+      agents === 0
+        ? t(more ? 'manyCreators' : 'otherCreators', { count: others })
+        : !more && agents === others
+          ? t('agentCreators', { count: agents })
+          : t(more ? 'includesAtLeastAgents' : 'includesAgents', { others, count: agents }),
+    )
   }
-  return names.flatMap((text, i) => {
-    if (i === 0) return [name(text)]
-    return [words(i === names.length - 1 ? ' and ' : ', '), name(text)]
-  })
+  const locale = currentLocale()
+  const list = new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale)
+  const parts: NamePart[] = []
+  let index = 0
+  for (const { type, value } of list.formatToParts(items)) {
+    const name = type === 'element' && index++ < names.length
+    const last = parts.at(-1)
+    if (!name && last && !last.name) last.text += value
+    else parts.push({ text: value, name })
+  }
+  return parts
 }
 
 /** The "Can create projects" checkbox a Users row shows, which happens only

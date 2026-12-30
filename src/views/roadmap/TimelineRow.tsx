@@ -2,10 +2,12 @@ import { memo, type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { AssigneeAvatar } from '@/components/AssigneeAvatar'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { useText } from '@/i18n/text'
 import { Icon, ProjectName } from '../../components/qivo'
 import { type IssueVM, P, type ProjectFacts } from '../../store/planner'
 import type { StoreVersion } from '../../store/updates'
 import { GUTTER_W, HEAD_STICK, LABEL_W, SUB_STICK } from './layout'
+import { roadmapNumber } from './numbers'
 import type { RowObserver } from './rowObserver'
 import { BAR_RING, Bar, type RevealEdge, WeekCountEdge } from './TimelineMarks'
 import { taskBar } from './taskBar'
@@ -90,6 +92,7 @@ function TimelineRowView({
   onCommit,
   onEdgeReveal,
 }: Props) {
+  const t = useText('roadmap')
   const isTrack = row.kind === 'track'
   const isSub = row.kind === 'sub'
   const isGroup = isTrack || isSub
@@ -159,7 +162,14 @@ function TimelineRowView({
       style={{ width: GUTTER_W, height: h }}
     >
       {bar && (
-        <WeekCountEdge bar={bar} side={side} fade={fade} ring={ring} onReveal={onEdgeReveal} />
+        <WeekCountEdge
+          t={t}
+          bar={bar}
+          side={side}
+          fade={fade}
+          ring={ring}
+          onReveal={onEdgeReveal}
+        />
       )}
     </div>
   )
@@ -243,8 +253,8 @@ function TimelineRowView({
                   data-row-fold={row.pid}
                   className={`absolute top-1/2 z-[1] -translate-y-1/2 ${isSub ? 'left-[26px] size-6' : 'left-3 size-8'}`}
                   onClick={() => onToggle(row.pid)}
-                  aria-label={`Expand / collapse ${isSub ? 'sub-project' : 'track'}`}
-                  title={`Expand / collapse ${isSub ? 'sub-project' : 'track'}`}
+                  aria-label={t(isSub ? 'toggleSubproject' : 'toggleTrack')}
+                  title={t(isSub ? 'toggleSubproject' : 'toggleTrack')}
                 >
                   <Icon name={open ? 'chevronDown' : 'chevronRight'} size={16} />
                 </Button>
@@ -260,28 +270,28 @@ function TimelineRowView({
                   </span>
                 </Button>
                 {remH === 'counting' ? (
-                  <HoverTooltip content="Qivo is still counting the remaining hours of this heading's unfinished tasks">
+                  <HoverTooltip content={t('countingHint')}>
                     <span
                       data-remaining="counting"
                       className="[font-size:var(--fs-xs)] [color:var(--text-3)] [white-space:nowrap]"
                     >
-                      Counting…
+                      {t('counting')}
                     </span>
                   </HoverTooltip>
                 ) : remH === 'unknown' ? (
-                  <HoverTooltip content="The remaining hours of this heading's unfinished tasks could not be counted within the Roadmap's limits">
+                  <HoverTooltip content={t('unknownHoursHint')}>
                     <span
                       data-remaining="unknown"
                       className="[font-size:var(--fs-xs)] [color:var(--text-3)] [font-style:italic] [white-space:nowrap]"
                     >
-                      unknown
+                      {t('unknown')}
                     </span>
                   </HoverTooltip>
                 ) : (
                   remH > 0 && (
-                    <HoverTooltip content={`${remH}h remaining on unfinished tasks`}>
+                    <HoverTooltip content={t('hoursRemaining', { hours: roadmapNumber(remH) })}>
                       <span className="[font-size:var(--fs-xs)] [color:var(--text-3)] !font-mono [white-space:nowrap]">
-                        {remH}h
+                        {t('hours', { hours: roadmapNumber(remH) })}
                       </span>
                     </HoverTooltip>
                   )
@@ -322,7 +332,9 @@ function TimelineRowView({
             {/* The due hover strip stays inside the grid, below a plan's bar
                 and above its run-on and stripes (Roadmap.css). */}
             {due && (
-              <HoverTooltip content={`Due ${P.fmtISO(row.issue.due)}, ${due.state}`}>
+              <HoverTooltip
+                content={t('dueStatus', { date: P.fmtISO(row.issue.due), state: due.state })}
+              >
                 <div
                   style={{ left: Math.min(Math.max(due.x - 4, 0), timelineW - 8) }}
                   className="[position:absolute] [top:3px] [bottom:3px] [width:8px] [cursor:help] [z-index:1]"
@@ -330,7 +342,14 @@ function TimelineRowView({
               </HoverTooltip>
             )}
             {bar && (
-              <Bar bar={bar} onSched={onSchedule} onCommit={onCommit} onOpen={onOpen} ring={ring} />
+              <Bar
+                t={t}
+                bar={bar}
+                onSched={onSchedule}
+                onCommit={onCommit}
+                onOpen={onOpen}
+                ring={ring}
+              />
             )}
             {/* Due lines paint above bars without intercepting drag pointers. */}
             {due && (
@@ -362,7 +381,7 @@ function TimelineRowView({
                       variant="unstyled"
                     >
                       <span>
-                        unplanned
+                        {t('unplannedBadge')}
                         {it.due && (
                           <span
                             style={{
@@ -372,7 +391,7 @@ function TimelineRowView({
                                   : 'var(--text-3)',
                             }}
                           >
-                            , due {P.fmtISO(it.due)}
+                            {t('dueBadge', { date: P.fmtISO(it.due) })}
                           </span>
                         )}
                       </span>

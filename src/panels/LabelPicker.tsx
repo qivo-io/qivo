@@ -48,13 +48,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { LABEL_RIGHTS_UNCHECKED, LIMITS } from '../../convex/lib/limits'
+import { LIMITS } from '../../convex/lib/limits'
 import { nameKey } from '../../convex/lib/nameKey'
 import { allWordsMatcher } from '../../convex/lib/search'
 import { ChoiceEnd } from '../components/pickerParts'
 import { LABEL_WORDS } from '../components/pickerWords'
 import { AnchoredPop, Icon } from '../components/qivo'
-import { overLimit, sentence } from '../lib/fieldLimits'
+import { useText } from '../i18n/text'
+import { overLimit } from '../lib/fieldLimits'
 import { restoreFocus } from '../lib/focusVisibility'
 import { useOwnPicks } from '../lib/ownPicks'
 import { type ListEnd, listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
@@ -90,6 +91,7 @@ export function LabelPickerPopup({
   anchor: PickerAnchor
   onDone: () => void
 }) {
+  const t = useText('tasks')
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const typed = search.typed
@@ -286,14 +288,15 @@ export function LabelPickerPopup({
             ref={searchBox}
             autoFocus
             value={text}
-            aria-label="Search labels"
+            aria-label={t('searchLabels')}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter' || !typed) return
+              if (e.nativeEvent.isComposing || e.keyCode === 229 || e.key !== 'Enter' || !typed)
+                return
               if (answered) onEnter()
               else enterFor.current = typed
             }}
-            placeholder="Add labels…"
+            placeholder={t('addLabels')}
             className="[flex:1] [min-width:0] [background:transparent] [border:none] [outline:none] [color:var(--text-1)] [font-size:var(--fs-base)] [font-family:var(--sans)] [padding:0]"
           />
         </div>
@@ -328,7 +331,7 @@ export function LabelPickerPopup({
                     row.name === null && 'text-text-3',
                   )}
                 >
-                  {row.name ?? (row.failed ? "Couldn't load this label" : 'Loading label…')}
+                  {row.name ?? (row.failed ? t('labelFailed') : t('labelLoading'))}
                 </span>
                 {on && (
                   <Icon name="check" size={16} strokeWidth={2} color="var(--muted-foreground)" />
@@ -358,7 +361,7 @@ export function LabelPickerPopup({
               variant="unstyled"
             >
               <Icon name="plus" size={13} color="var(--text-2)" />
-              <span className="[font-weight:600]">Create new label:</span>
+              <span className="[font-weight:600]">{t('createLabel')}</span>
               <span className="[color:var(--text-3)] [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
                 “{typed}”
               </span>
@@ -366,7 +369,7 @@ export function LabelPickerPopup({
           )}
           {unchecked && (
             <p data-label-create-unchecked="" role="status" className={noteClass}>
-              {sentence(LABEL_RIGHTS_UNCHECKED)}
+              {t('labelRights')}
             </p>
           )}
         </div>

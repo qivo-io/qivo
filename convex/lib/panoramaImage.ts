@@ -5,6 +5,47 @@
 
 import { LIMITS, MIB } from './limits'
 
+type ImageProblem =
+  | 'imageManualFormat'
+  | 'imageFileSize'
+  | 'imageMaximumSize'
+  | 'imageInvalidJpeg'
+  | 'imageInvalidPng'
+  | 'imageTruncatedPng'
+  | 'imageAnimatedPng'
+  | 'imageEndPng'
+  | 'imageInvalidWebp'
+  | 'imageTruncatedWebp'
+  | 'imageAnimatedWebp'
+  | 'imageHeaderWebp'
+  | 'imageFrameWebp'
+  | 'imageDimensionsWebp'
+  | 'imageLosslessWebp'
+  | 'imageMissingWebp'
+  | 'imageMissingFrame'
+  | 'imageJpegOnly'
+  | 'imageMaximumJpeg'
+  | 'imageInvalidDimensions'
+  | 'imageMinimumDimensions'
+  | 'imageAspectRatio'
+  | 'imageMaximumPixels'
+  | 'imageDownloadedJpeg'
+  | 'imageMarkerJpeg'
+  | 'imageTruncatedJpeg'
+  | 'imageFrameJpeg'
+  | 'imageMissingJpeg'
+
+export class ImageValidationError extends Error {
+  readonly code: ImageProblem
+  readonly values: Record<string, number>
+
+  constructor(code: ImageProblem, message: string, values: Record<string, number> = {}) {
+    super(message)
+    this.code = code
+    this.values = values
+  }
+}
+
 const MAX_MIB = LIMITS.backgroundSize.max
 export const PANORAMA_MAX_BYTES = MAX_MIB * MIB
 const PANORAMA_MIN_WIDTH = 1600
@@ -21,10 +62,18 @@ export const MANUAL_IMAGE_REQUIREMENTS = manualImageRequirements()
 
 export function validateManualImageFile(mime: string | undefined, size: number) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime ?? ''))
-    throw new Error('Choose a JPEG, PNG or WebP image.')
+    throw new ImageValidationError('imageManualFormat', 'Choose a JPEG, PNG or WebP image.')
   if (!Number.isSafeInteger(size) || size <= 0)
-    throw new Error('The image file is empty or has an invalid size.')
-  if (size > PANORAMA_MAX_BYTES) throw new Error(`Choose an image no larger than ${MAX_MIB} MiB.`)
+    throw new ImageValidationError(
+      'imageFileSize',
+      'The image file is empty or has an invalid size.',
+    )
+  if (size > PANORAMA_MAX_BYTES)
+    throw new ImageValidationError(
+      'imageMaximumSize',
+      `Choose an image no larger than ${MAX_MIB} MiB.`,
+      { max: MAX_MIB },
+    )
 }
 
 /* Header inspection bounds the pixels before browser decoding. It does not
@@ -41,7 +90,7 @@ export function stillImageDimensions(bytes: Uint8Array, mime: string, check: Che
     // another format under a JPEG name or type, which jpegDimensions words
     // for a downloaded file
     if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8)
-      throw new Error('The file is not a valid JPEG image.')
+      throw new ImageValidationError('imageInvalidJpeg', 'The file is not a valid JPEG image.')
     return jpegFrameDimensions(bytes, check)
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -55,24 +104,28 @@ export function stillImageDimensions(bytes: Uint8Array, mime: string, check: Che
       view.getUint32(8) !== 13 ||
       !signature(12, 'IHDR')
     )
-      throw new Error('The file is not a valid PNG image.')
+      throw new ImageValidationError('imageInvalidPng', 'The file is not a valid PNG image.')
     dimensions = { width: view.getUint32(16), height: view.getUint32(20) }
     let offset = 8
     let ended = false
     while (offset + 12 <= bytes.length) {
       const size = view.getUint32(offset)
-      if (size > bytes.length - offset - 12) throw new Error('The PNG image is truncated.')
+      if (size > bytes.length - offset - 12)
+        throw new ImageValidationError('imageTruncatedPng', 'The PNG image is truncated.')
       if (signature(offset + 4, 'acTL'))
-        throw new Error('Choose a still image. Animated PNG is not supported.')
+        throw new ImageValidationError(
+          'imageAnimatedPng',
+          'Choose a still image. Animated PNG is not supported.',
+        )
       if (signature(offset + 4, 'IEND')) {
         if (size !== 0 || offset + 12 !== bytes.length)
-          throw new Error('The PNG image has an invalid ending.')
+          throw new ImageValidationError('imageEndPng', 'The PNG image has an invalid ending.')
         ended = true
         break
       }
       offset += size + 12
     }
-    if (!ended) throw new Error('The PNG image is truncated.')
+    if (!ended) throw new ImageValidationError('imageTruncatedPng', 'The PNG image is truncated.')
   } else if (mime === 'image/webp') {
     if (
       bytes.length < 20 ||
@@ -80,7 +133,7 @@ export function stillImageDimensions(bytes: Uint8Array, mime: string, check: Che
       !signature(8, 'WEBP') ||
       view.getUint32(4, true) + 8 !== bytes.length
     )
-      throw new Error('The file is not a valid WebP image.')
+      throw new ImageValidationError('imageInvalidWebp', 'The file is not a valid WebP image.')
     const read24 = (offset: number) =>
       bytes[offset] + (bytes[offset + 1] << 8) + (bytes[offset + 2] << 16)
     let offset = 12
@@ -88,16 +141,23 @@ export function stillImageDimensions(bytes: Uint8Array, mime: string, check: Che
     while (offset + 8 <= bytes.length) {
       const size = view.getUint32(offset + 4, true)
       const data = offset + 8
-      if (size > bytes.length - data) throw new Error('The WebP image is truncated.')
+      if (size > bytes.length - data)
+        throw new ImageValidationError('imageTruncatedWebp', 'The WebP image is truncated.')
       if (signature(offset, 'ANIM') || signature(offset, 'ANMF'))
-        throw new Error('Choose a still image. Animated WebP is not supported.')
+        throw new ImageValidationError(
+          'imageAnimatedWebp',
+          'Choose a still image. Animated WebP is not supported.',
+        )
       if (signature(offset, 'VP8X')) {
         // The extended header precedes all image data. A later/repeated one
         // must not replace a frame's dimensions with a smaller canvas.
         if (size !== 10 || offset !== 12 || dimensions || bitstream)
-          throw new Error('The WebP image has an invalid header.')
+          throw new ImageValidationError('imageHeaderWebp', 'The WebP image has an invalid header.')
         if (bytes[data] & 2)
-          throw new Error('Choose a still image. Animated WebP is not supported.')
+          throw new ImageValidationError(
+            'imageAnimatedWebp',
+            'Choose a still image. Animated WebP is not supported.',
+          )
         dimensions = { width: 1 + read24(data + 4), height: 1 + read24(data + 7) }
         check(dimensions.width, dimensions.height)
       } else if (signature(offset, 'VP8 ')) {
@@ -107,56 +167,90 @@ export function stillImageDimensions(bytes: Uint8Array, mime: string, check: Che
           bytes[data] & 1 ||
           ![0x9d, 0x01, 0x2a].every((b, i) => bytes[data + 3 + i] === b)
         )
-          throw new Error('The WebP image has an invalid frame.')
+          throw new ImageValidationError('imageFrameWebp', 'The WebP image has an invalid frame.')
         const frame = {
           width: view.getUint16(data + 6, true) & 0x3fff,
           height: view.getUint16(data + 8, true) & 0x3fff,
         }
         check(frame.width, frame.height)
         if (dimensions && (dimensions.width !== frame.width || dimensions.height !== frame.height))
-          throw new Error('The WebP image dimensions do not match its frame.')
+          throw new ImageValidationError(
+            'imageDimensionsWebp',
+            'The WebP image dimensions do not match its frame.',
+          )
         dimensions = frame
         bitstream = true
       } else if (signature(offset, 'VP8L')) {
         if (bitstream || size < 5 || bytes[data] !== 0x2f || bytes[data + 4] & 0xe0)
-          throw new Error('The WebP image has an invalid lossless frame.')
+          throw new ImageValidationError(
+            'imageLosslessWebp',
+            'The WebP image has an invalid lossless frame.',
+          )
         const bits = view.getUint32(data + 1, true)
         const frame = { width: 1 + (bits & 0x3fff), height: 1 + ((bits >>> 14) & 0x3fff) }
         check(frame.width, frame.height)
         if (dimensions && (dimensions.width !== frame.width || dimensions.height !== frame.height))
-          throw new Error('The WebP image dimensions do not match its frame.')
+          throw new ImageValidationError(
+            'imageDimensionsWebp',
+            'The WebP image dimensions do not match its frame.',
+          )
         dimensions = frame
         bitstream = true
       }
       offset = data + size + (size % 2)
     }
-    if (!bitstream || offset !== bytes.length) throw new Error('The WebP image has no valid frame.')
+    if (!bitstream || offset !== bytes.length)
+      throw new ImageValidationError('imageMissingWebp', 'The WebP image has no valid frame.')
   }
-  if (!dimensions) throw new Error('The image has no supported frame.')
+  if (!dimensions)
+    throw new ImageValidationError('imageMissingFrame', 'The image has no supported frame.')
   check(dimensions.width, dimensions.height)
   return dimensions
 }
 
 export function validatePanoramaFile(mime: string | undefined, size: number) {
   if (mime !== 'image/jpeg')
-    throw new Error('Choose a JPEG image. Other formats are not supported.')
+    throw new ImageValidationError(
+      'imageJpegOnly',
+      'Choose a JPEG image. Other formats are not supported.',
+    )
   if (!Number.isSafeInteger(size) || size <= 0)
-    throw new Error('The image file is empty or has an invalid size.')
-  if (size > PANORAMA_MAX_BYTES) throw new Error(`Choose a JPEG no larger than ${MAX_MIB} MiB.`)
+    throw new ImageValidationError(
+      'imageFileSize',
+      'The image file is empty or has an invalid size.',
+    )
+  if (size > PANORAMA_MAX_BYTES)
+    throw new ImageValidationError(
+      'imageMaximumJpeg',
+      `Choose a JPEG no larger than ${MAX_MIB} MiB.`,
+      { max: MAX_MIB },
+    )
 }
 
 export function validatePanoramaDimensions(width: number, height: number) {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0)
-    throw new Error('The image has invalid pixel dimensions.')
+    throw new ImageValidationError(
+      'imageInvalidDimensions',
+      'The image has invalid pixel dimensions.',
+    )
   if (width < PANORAMA_MIN_WIDTH || height < PANORAMA_MIN_HEIGHT)
-    throw new Error(`This image is ${width} × ${height} pixels; choose at least 1600 × 800 pixels.`)
+    throw new ImageValidationError(
+      'imageMinimumDimensions',
+      `This image is ${width} × ${height} pixels; choose at least 1600 × 800 pixels.`,
+      { width, height },
+    )
   const ratio = width / height
   if (ratio < PANORAMA_MIN_RATIO || ratio > PANORAMA_MAX_RATIO)
-    throw new Error(
+    throw new ImageValidationError(
+      'imageAspectRatio',
       `This ${width} × ${height} image has an unsuitable aspect ratio; choose a landscape ratio between 1.3:1 and 3:1.`,
+      { width, height },
     )
   if (width * height > PANORAMA_MAX_PIXELS)
-    throw new Error('This image exceeds 32 megapixels. Choose a smaller rendition.')
+    throw new ImageValidationError(
+      'imageMaximumPixels',
+      'This image exceeds 32 megapixels. Choose a smaller rendition.',
+    )
 }
 
 /* Read the actual JPEG frame dimensions rather than trusting a remote MIME
@@ -168,19 +262,21 @@ export function jpegDimensions(bytes: Uint8Array): { width: number; height: numb
 
 function jpegFrameDimensions(bytes: Uint8Array, check: CheckDimensions) {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
-    throw new Error('the downloaded file is not a JPEG image')
+    throw new ImageValidationError('imageDownloadedJpeg', 'the downloaded file is not a JPEG image')
   }
   let offset = 2
   while (offset + 3 < bytes.length) {
-    if (bytes[offset] !== 0xff) throw new Error('invalid JPEG marker')
+    if (bytes[offset] !== 0xff)
+      throw new ImageValidationError('imageMarkerJpeg', 'invalid JPEG marker')
     while (bytes[offset] === 0xff) offset++
     const marker = bytes[offset++]
     if (marker === 0xd9 || marker === 0xda) break
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue
     const length = bytes[offset] * 256 + bytes[offset + 1]
-    if (length < 2 || offset + length > bytes.length) throw new Error('truncated JPEG image')
+    if (length < 2 || offset + length > bytes.length)
+      throw new ImageValidationError('imageTruncatedJpeg', 'truncated JPEG image')
     if ([0xc0, 0xc1, 0xc2].includes(marker)) {
-      if (length < 8) throw new Error('invalid JPEG frame')
+      if (length < 8) throw new ImageValidationError('imageFrameJpeg', 'invalid JPEG frame')
       const height = bytes[offset + 3] * 256 + bytes[offset + 4]
       const width = bytes[offset + 5] * 256 + bytes[offset + 6]
       check(width, height)
@@ -188,5 +284,5 @@ function jpegFrameDimensions(bytes: Uint8Array, check: CheckDimensions) {
     }
     offset += length
   }
-  throw new Error('JPEG image has no supported frame')
+  throw new ImageValidationError('imageMissingJpeg', 'JPEG image has no supported frame')
 }

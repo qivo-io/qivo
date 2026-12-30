@@ -19,6 +19,7 @@ const seat = (over: Partial<SeatRow>): SeatRow => ({
   org_role: 'user',
   active: true,
   has_login: true,
+  locale: 'nb',
   last_sign_in_at: null,
   banned_until: null,
   created_at: '2026-01-01T00:00:00.000Z',
@@ -38,6 +39,7 @@ const SEATS = [
     org_role: 'admin',
     active: false,
     has_login: false,
+    locale: null,
   }),
 ]
 
@@ -47,6 +49,7 @@ const LOGINS: OrphanLoginRow[] = [
     name: 'Spare',
     email: 'spare@leftover.test',
     email_verified: true,
+    locale: 'zh-Hant',
     last_sign_in_at: '2026-12-01T10:00:00.000Z',
     banned_until: null,
     // marked as the operator's own row, on a login with no seat
@@ -58,6 +61,7 @@ const LOGINS: OrphanLoginRow[] = [
     name: 'Loose',
     email: 'loose@leftover.test',
     email_verified: true,
+    locale: 'en',
     last_sign_in_at: null,
     banned_until: '9999-12-31T00:00:00.000Z',
     own_login: false,
@@ -69,6 +73,7 @@ const LOGINS: OrphanLoginRow[] = [
     name: 'Fresh',
     email: 'fresh@leftover.test',
     email_verified: false,
+    locale: 'en',
     last_sign_in_at: null,
     banned_until: null,
     own_login: false,
@@ -80,6 +85,7 @@ const LOGINS: OrphanLoginRow[] = [
     name: 'Entra',
     email: 'entra@leftover.test',
     email_verified: false,
+    locale: 'en',
     last_sign_in_at: null,
     banned_until: null,
     own_login: false,
@@ -195,6 +201,15 @@ const pick = (label: string, value: string) => {
 }
 
 describe('the Users page', () => {
+  it('shows native language names for logins and a dash for profiles without one', () => {
+    const column = [...host.querySelectorAll('th')].findIndex((th) => th.textContent === 'Language')
+    const language = (name: string) => row(name).querySelectorAll('td')[column]
+    expect(language('Ada')).toMatchObject({ textContent: 'Norsk bokmål', lang: 'nb' })
+    expect(language('Spare')).toMatchObject({ textContent: '繁體中文', lang: 'zh-Hant' })
+    expect(language('Loose')).toMatchObject({ textContent: 'English', lang: 'en' })
+    expect(language('Bo')).toMatchObject({ textContent: '—', lang: '' })
+  })
+
   it('removes earlier matches and their actions when a new search fails', async () => {
     expect(buttons('Ada')).toContain('Recovery link')
     const input = host.querySelector<HTMLInputElement>('[aria-label="Search users"]')!

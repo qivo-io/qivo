@@ -94,25 +94,51 @@ Desktop build packages have overrides of their own, which
 
 ### Localization
 
-Qivo supports English only. At startup, the planner, demo and Qivo Admin
-load the shared English message catalog separately from the main bundle.
-Each catalog has 15 seconds to load. If English fails or times out,
-**Try again** normally reloads the page. When Qivo holds a sign-in or
-password reset link in memory, it retries in the same page to preserve
-the link. This retry fetches the English JSON directly because browsers
-can remember a failed module download until the page reloads.
+The planner, demo and Qivo Admin use the account language for interface text,
+day and month names and number formatting. The organization still sets the
+date format. The website, guides, emails and task history remain in English.
+Qivo leaves user content as written.
 
-Edit the update notice, **Hide notice** label and desktop sign-in prompt
-in [`common.json`](src/i18n/locales/en/common.json). Name keys by meaning
-so they stay stable when the wording changes. When adding or removing a
-key, update `commonKeys` in [the loader](src/i18n/index.ts) too. It checks
-that a retry received every message before opening the app.
+Production and the public demo offer and save only approved languages.
+English is the only one approved so far. Local development, tests, branch
+previews and staging also let people select and save all nine translations
+for review. A saved choice or link cannot enable an unavailable language.
 
-In a React component, use
-`const { t } = useTranslation('common')`, then `t('actions.hideNotice')`
-for the label. TypeScript derives the keys from the English catalog.
-The [catalog tests](src/i18n/catalogs.test.ts) check for nonempty messages,
-matching keys and placeholders, and the plural forms each language requires.
+Before sign-in, Qivo uses the last language saved locally, then the website's
+`?lang=` hint, then English. It ignores the browser's language preference.
+The planner and Qivo Admin keep separate local choices. Submitting signup
+accepts the language shown for a new account. Complete email verification
+in the same browser within an hour to keep that choice. Otherwise choose it
+again in Preferences. Signing in uses the account's saved language or
+English unless you explicitly choose a language on the sign-in form.
+A failed save restores the previous language.
+
+The [loader](src/i18n/index.ts) fetches the catalogs needed for the current
+app in English and the selected language. Each file has 15 seconds to load.
+If Qivo can't read the account preference or load the selected language,
+it uses English without changing the saved preference. If English fails,
+**Try again** normally reloads the page. When Qivo holds a sign-in or password
+reset link in memory, it retries in place, fetching failed catalogs directly
+as JSON.
+
+Each JSON file in [the English catalog](src/i18n/locales/en/) defines a
+namespace. Name keys by meaning and update every language together. In React,
+use `const t = useText('common')`, then `t('actions.hideNotice')`. Outside
+React, use `messages('common')` and look up the text when you need it so it
+reflects language changes. Register new namespaces in
+[`Catalogs`](src/i18n/text.ts). The [build script](scripts/catalog-keys.mts)
+derives the keys for retry validation from the English files.
+
+To add a language, create `src/i18n/locales/<language-tag>/` with the same
+files, keys and placeholders as English. Include the plural forms required
+by `Intl.PluralRules` for that language. Add the tag to
+[`catalogLocales`](convex/lib/locales.ts) and its name in that language to
+[`languageNames`](src/i18n/locales.ts). Run
+`npx vitest run src/i18n convex/tests/preferences.test.ts` to check catalog
+structure, language switching, fallback and account preferences. Add the tag
+to [`approvedLocales`](convex/lib/locales.ts) only after those checks pass
+and people have reviewed the terminology, plural forms, accessible text
+and layouts in the app.
 
 ## Verification
 

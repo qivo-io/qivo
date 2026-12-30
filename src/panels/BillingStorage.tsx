@@ -10,6 +10,7 @@
    snapshot, so a project can be missed until Refresh, and one the server
    answers again shows once. `refresh` is the page's Refresh count, which
    starts the list over from its first batch and keeps its search. */
+
 import { useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,7 @@ import type { StorageProjectRow, StorageProjects } from '../../convex/lib/billin
 import { LIMITS } from '../../convex/lib/limits'
 import { FilterSearch } from '../components/FilterSearch'
 import { SettingsGroup } from '../components/settingsPage'
+import { useText } from '../i18n/text'
 import { billingBytes, STORAGE_LIST, storageRowId } from '../lib/billingDisplay'
 import { convex } from '../lib/convex'
 import { limitSentence } from '../lib/fieldLimits'
@@ -25,12 +27,12 @@ import { useFocusWhenGone } from '../lib/focusWhenGone'
 import { type ListEnd, listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 
 /** The label beside a project that is not active. */
-const STATUS_LABEL: Record<StorageProjectRow['status'], string | null> = {
+const STATUS_LABEL = {
   active: null,
-  archived: 'Archived',
-  deleted: 'In Deleted items',
-  removed: 'Removed',
-}
+  archived: 'archived',
+  deleted: 'inDeletedItems',
+  removed: 'removed',
+} as const satisfies Record<StorageProjectRow['status'], string | null>
 
 /* One batch read once, or null for a read that failed. Empty fields are
    left out. */
@@ -55,6 +57,7 @@ const noteClass = 'px-0.5 py-1 text-sm text-text-2'
 /** Storage by project for organization `orgId`, started over whenever
     `refresh` changes. */
 export function BillingStorage({ orgId, refresh }: { orgId: string; refresh: number }) {
+  const t = useText('billing')
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const key = JSON.stringify([orgId, refresh, search.settled])
@@ -104,16 +107,16 @@ export function BillingStorage({ orgId, refresh }: { orgId: string; refresh: num
 
   return (
     <SettingsGroup
-      legend="Storage by project"
-      description="Largest first. Archived projects and projects in Deleted items included."
+      legend={t('storageByProject')}
+      description={t('storageOrder')}
       data-billing-storage=""
     >
       <FilterSearch
         limited
         ref={searchBox}
-        aria-label="Search projects"
+        aria-label={t('searchProjects')}
         data-billing-storage-search=""
-        placeholder="Search projects"
+        placeholder={t('searchProjects')}
         value={text}
         onValue={setText}
         className="mb-2"
@@ -126,7 +129,7 @@ export function BillingStorage({ orgId, refresh }: { orgId: string; refresh: num
         {list.rows.length > 0 && (
           <ul ref={listRef} className="flex flex-col gap-2">
             {list.rows.map((row) => (
-              <StorageRow key={storageRowId(row)} row={row} />
+              <StorageRow key={storageRowId(row)} row={row} t={t} />
             ))}
           </ul>
         )}
@@ -149,7 +152,13 @@ export function BillingStorage({ orgId, refresh }: { orgId: string; refresh: num
 /* One project: its key and name, or "Removed project" for a row with no
    name left, its label when it is not active, and its bytes and files. It
    takes focus from the code after Load more, never from Tab. */
-function StorageRow({ row }: { row: StorageProjectRow }) {
+function StorageRow({
+  row,
+  t,
+}: {
+  row: StorageProjectRow
+  t: ReturnType<typeof useText<'billing'>>
+}) {
   const label = STATUS_LABEL[row.status]
   return (
     <li
@@ -160,15 +169,15 @@ function StorageRow({ row }: { row: StorageProjectRow }) {
     >
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
         {row.key !== null && <span className="font-mono text-xs text-text-2">{row.key}</span>}
-        <span className="min-w-0 break-words">{row.name ?? 'Removed project'}</span>
+        <span className="min-w-0 break-words">{row.name ?? t('removedProject')}</span>
         {label !== null && (
           <Badge variant="outline" data-billing-storage-label="" className="font-normal">
-            {label}
+            {t(label)}
           </Badge>
         )}
       </span>
       <span data-billing-storage-size="" className="text-sm whitespace-nowrap text-text-2">
-        {billingBytes(row.bytes)} · {row.files === 1 ? '1 file' : `${row.files} files`}
+        {billingBytes(row.bytes)} · {t('files', { count: row.files })}
       </span>
     </li>
   )
@@ -203,6 +212,7 @@ function EndLine({
   onMore: () => void
   onRetry: () => void
 }) {
+  const t = useText('billing')
   const line = (text: string, status = false) => (
     <p data-billing-storage-note={end} role={status ? 'status' : undefined} className={noteClass}>
       {text}
@@ -225,41 +235,37 @@ function EndLine({
     case 'too_long':
       return line(limitSentence(LIMITS.search))
     case 'loading':
-      return line('Loading storage by project…', true)
+      return line(t('loadingStorage'), true)
     case 'held':
-      return line('Storage is being counted. Check again later.')
+      return line(t('countingStorage'))
     case 'failed':
-      if (counting) return line('Storage is being counted again. Refresh to start the list over.')
+      if (counting) return line(t('recountingStorage'))
       return (
         <div
           role="alert"
           data-billing-storage-note={end}
           className="flex flex-wrap items-center gap-2 px-0.5 py-1 text-sm text-danger"
         >
-          {first ? "Couldn't load storage by project." : "Couldn't load more projects."}
-          {button('Retry', onRetry)}
+          {first ? t('storageFailed') : t('projectsFailed')}
+          {button(t('retry'), onRetry)}
         </div>
       )
     case 'full':
-      return line('Search to find more projects.')
+      return line(t('moreProjects'))
     case 'more':
       return (
         <div data-billing-storage-note={end} className="mt-1 flex flex-col items-start gap-1">
           {stopped && (
-            <p className={noteClass}>
-              {none
-                ? 'Qivo checked part of the list and found no matches there. Load more continues.'
-                : 'Qivo checked part of the list. Load more continues.'}
-            </p>
+            <p className={noteClass}>{none ? t('noPartialMatches') : t('partialMatches')}</p>
           )}
-          {button(loading ? 'Loading…' : 'Load more', onMore, true)}
+          {button(loading ? t('loading') : t('loadMore'), onMore, true)}
         </div>
       )
     case 'partial':
       return null
     case 'none':
-      return line('No projects match.')
+      return line(t('noProjects'))
     case 'end':
-      return none && !searching ? line('No stored files.') : null
+      return none && !searching ? line(t('noFiles')) : null
   }
 }

@@ -284,6 +284,7 @@ const EXCLUDED_REFS: ReadonlySet<string> = new Set([
   // Better Auth login ids — not rows in this schema
   'profiles.auth_user_id',
   'roadmap_history.auth_user_id',
+  'account_preferences.auth_user_id',
   // the months a deleted sign-in session was used in (model/usage.ts)
   'usage_sign_ins.auth_user_id',
   // OAuth identities and clients live inside the Better Auth component.

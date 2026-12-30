@@ -9,6 +9,9 @@
    (panels/RelationPicker.tsx). */
 
 import { LIMITS } from '../../convex/lib/limits'
+import { messages } from '../i18n/text'
+
+const t = messages('helpers')
 
 /** A task as the blocks read it. */
 export type RelationTask = {
@@ -31,13 +34,12 @@ const subtasksFull = (x: RelationTask): boolean => (x.children?.length ?? 0) >= 
  * when it can. The tooltip sits on the full task's own window, so it speaks of
  * "this task" where the server's refusal names the parent. */
 export function subtaskBlock(it: RelationTask): string | undefined {
-  if (isSubtask(it)) return 'A subtask cannot have subtasks'
-  if (subtasksFull(it))
-    return `This task has ${LIMITS.subtasks.max} active subtasks, the most a task can have. Archive or remove one of them first.`
+  if (isSubtask(it)) return t('noSubtasks')
+  if (subtasksFull(it)) return t('subtaskBlock', { max: LIMITS.subtasks.max })
   return undefined
 }
 
 /** Why `it` cannot get a parent, or undefined when it can. */
 export function parentBlock(it: RelationTask): string | undefined {
-  return hasSubtasks(it) ? 'A task with subtasks cannot become a subtask' : undefined
+  return hasSubtasks(it) ? t('noParent') : undefined
 }

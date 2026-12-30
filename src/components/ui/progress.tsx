@@ -1,6 +1,7 @@
 import { Progress as ProgressPrimitive } from 'radix-ui'
 import type * as React from 'react'
 
+import { useCurrentLocale } from '@/i18n/text'
 import { cn } from '@/lib/utils'
 
 /** A bar that shows how far something has got. With `value` null it shows
@@ -17,11 +18,13 @@ function Progress({
   indicatorClassName?: string
   indicatorStyle?: React.CSSProperties
 }) {
+  const locale = useCurrentLocale()
   const indeterminate = value === null
   return (
     <ProgressPrimitive.Root
       data-slot="progress"
       value={value}
+      getValueLabel={(current, max) => (current / max).toLocaleString(locale, { style: 'percent' })}
       className={cn('relative h-2 w-full overflow-hidden rounded-full bg-primary/20', className)}
       {...props}
     >

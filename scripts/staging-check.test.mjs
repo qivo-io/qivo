@@ -16,10 +16,14 @@ import {
 import { COMMENT_PAGE_MAX } from '../convex/model/comments'
 import { parseExpected } from '../convex/model/expected'
 import { moveSubtreeHolderRule, TASK_FIELDS } from '../convex/model/issues'
+import { messages } from '../src/i18n/text'
+import { KEEP_OPEN } from '../src/lib/batchRunner'
 import { billingBytes, CALLS_COUNTING, STORAGE_COUNTING } from '../src/lib/billingDisplay'
 import { endText } from '../src/lib/deletedItems'
 import { LABEL_COLORS } from '../src/lib/labelColors'
 import { creatorPhrase } from '../src/lib/projectCreators'
+import { syncSentence } from '../src/lib/teamSync'
+import { overviewList, overviewNumber } from '../src/views/overview/overviewFacts'
 import {
   ADMIN_MANAGEMENT_CLEANUP,
   ADMIN_MANAGEMENT_MARKS,
@@ -298,10 +302,13 @@ describe('staging check REST contract', () => {
       'utf8',
     )
     expect(page).toContain('overdue: c.overdue,')
-    expect(summary).toContain('label="Tasks left"')
+    expect(summary).toContain("label={t('tasksLeft')}")
     expect(parts).toContain('syncSentence(facts)')
-    const sentence = readFileSync(new URL('../src/lib/teamSync.ts', import.meta.url), 'utf8')
-    expect(sentence).toMatch(/` \$\{tasks\(f\.overdue\)\} \$\{is\(f\.overdue\)\} overdue`/)
+    const sentence = syncSentence({ overdue: 1, projected: 0, blocked: 0 })
+      .map((part) => (typeof part === 'string' ? part : overviewNumber(part.n)))
+      .join('')
+    expect(OVERVIEW_EXPECTED.sentence).toBe(sentence)
+    expect(OVERVIEW_EXPECTED.tasksLeft).toBe(messages('overview')('tasksLeft') + overviewNumber(2))
     expect(OVERVIEW_EXPECTED).toEqual({
       tasksLeft: 'Tasks left2',
       sentence: '1 task is overdue.',
@@ -313,10 +320,14 @@ describe('staging check REST contract', () => {
       new URL('../src/panels/settings/LabelsSettings.tsx', import.meta.url),
       'utf8',
     )
-    expect(page).toMatch(/`\$\{grouped\(n\)\} active task\$\{n === 1 \? '' : 's'\}`/)
-    expect(page).toMatch(/`Used by \$\{activeTasks\(count\)\}\. `/)
-    expect(page).toContain(
-      'Deleting this label removes it from all tasks, including archived tasks. This cannot be undone.',
+    const t = messages('projectSettings')
+    expect(page).toContain("t('activeTasks', { count })")
+    expect(page).toContain("t('labelUsage', { count })")
+    expect(page).toContain("t('deleteLabelWarning')")
+    expect(LABELS_EXPECTED.count).toBe(t('activeTasks', { count: 1 }))
+    expect(t('activeTasks', { count: 2 })).toBe('2 active tasks')
+    expect(LABELS_EXPECTED.confirm).toBe(
+      `${t('labelUsage', { count: 1 })} ${t('deleteLabelWarning')}`,
     )
     expect(LABELS_STEP).toBe('ui/settings-labels')
     expect(LABELS_EXPECTED).toEqual({
@@ -327,17 +338,25 @@ describe('staging check REST contract', () => {
       palette: LABEL_COLORS.map((c) => c.color),
     })
     // New label's check of a typed name, by the page's own marks and words
-    expect(page).toContain("const NAME_TAKEN = 'A label with that name already exists'")
+    expect(page).toContain("t('nameTaken')")
+    expect(LABELS_EXPECTED.taken).toBe(t('nameTaken'))
     expect(page).toContain('data-label-name-check={checked}')
     expect(page).toContain('data-label-add=""')
-    expect(page).toContain('placeholder="New label name"')
+    expect(page).toContain("placeholder={t('newLabelName')}")
+    expect(t('newLabelName')).toBe('New label name')
   })
   it("checks its own team in Settings › Teams and on its page, by the pages' own marks and words", () => {
     const page = readFileSync(
       new URL('../src/panels/settings/TeamSettings.tsx', import.meta.url),
       'utf8',
     )
-    expect(page).toMatch(/`\$\{grouped\(count\)\} member\$\{count === 1 \? '' : 's'\}`/)
+    const t = messages('people')
+    expect(page).toContain("t('memberCount', { count })")
+    expect(TEAMS_EXPECTED.none).toBe(t('memberCount', { count: 0 }))
+    expect(TEAMS_EXPECTED.one).toBe(t('memberCount', { count: 1 }))
+    expect(t('deleteTeamAgain')).toBe('Click again to delete this team')
+    expect(t('confirmAgain')).toBe('Click again to confirm')
+    expect(t('teamName')).toBe('Team name')
     for (const mark of [
       'data-org-teams=""',
       'data-teams-state={state}',
@@ -347,7 +366,7 @@ describe('staging check REST contract', () => {
       'data-team-count=""',
       'data-team-kept=""',
       'data-team-delete',
-      "'Click again to delete this team'",
+      "armed ? t('deleteTeamAgain')",
       'data-team-settings-state={read.state}',
       'data-team-members-state={state}',
       'data-team-member-count=""',
@@ -357,8 +376,8 @@ describe('staging check REST contract', () => {
       'data-team-member-add=""',
       'data-settings-team-member={id}',
       'data-team-member-remove',
-      "'Click again to confirm'",
-      'aria-label="Team name"',
+      "armed ? t('confirmAgain')",
+      "aria-label={t('teamName')}",
     ])
       expect(page, mark).toContain(mark)
     expect(TEAMS_STEP).toBe('ui/settings-teams')
@@ -489,8 +508,8 @@ describe('staging check REST contract', () => {
       'data-milestone-window',
       'data-milestone-editor={m.id}',
       'data-milestone-row={m.id}',
-      'aria-label="Name"',
-      "armDel ? 'Confirm delete' : 'Delete'",
+      "aria-label={t('name')}",
+      "armDel ? t('confirmDelete') : t('delete')",
       // the sections the step waits on and the disclosure it expands
       'data-milestone-section={side}',
       'data-milestone-section-state={open ? view.state : undefined}',
@@ -498,7 +517,12 @@ describe('staging check REST contract', () => {
       'aria-expanded={pastOpen}',
     ])
       expect(modals).toContain(mark)
-    expect(modals).toMatch(/aria-label=\{`Edit \$\{m\.name\}`\}/)
+    expect(modals).toContain("aria-label={t('editMilestone', { name: m.name })}")
+    const t = messages('modals')
+    expect(t('name')).toBe('Name')
+    expect(t('confirmDelete')).toBe('Confirm delete')
+    expect(t('delete')).toBe('Delete')
+    expect(t('editMilestone', { name: 'Launch' })).toBe('Edit Launch')
     // the step presses the row on M's Overview, a project's page, whose
     // milestone panel is the one both Overview pages share
     const overview = readFileSync(
@@ -625,8 +649,11 @@ describe('staging check REST contract', () => {
 
   it("checks the removal window on a sub-project of its own, in the window's words", () => {
     const modals = readFileSync(new URL('../src/panels/Modals.tsx', import.meta.url), 'utf8')
-    expect(modals).toContain("'Reassign and remove'")
-    expect(modals).toMatch(/aria-label=\{`New assignee: \$\{label\}`\}/)
+    const t = messages('modals')
+    expect(modals).toContain("t('reassignAndRemove')")
+    expect(modals).toContain("aria-label={t('newAssignee', { name: label })}")
+    expect(REMOVAL_EXPECTED.submit).toBe(t('reassignAndRemove'))
+    expect(REMOVAL_EXPECTED.chosen('Nora Berg')).toBe(t('newAssignee', { name: 'Nora Berg' }))
     expect(modals).toContain('data-access-removal-task={i.task_id}')
     expect(REMOVAL_STEP).toBe('ui/removal-window')
     expect(REMOVAL_EXPECTED.submit).toBe('Reassign and remove')
@@ -643,9 +670,14 @@ describe('staging check REST contract', () => {
     expect(moveSubtreeHolderRule([{ name: 'Ada Lind', tasks: ['QN-7', 'QN-8'] }])).not.toContain(
       moveRefusalTail('QN-7'),
     )
-    for (const mark of ['aria-label="Task actions"', 'Move to sub-project…'])
-      expect(read('../src/panels/IssueDetail.tsx'), mark).toContain(mark)
-    expect(read('../src/panels/Modals.tsx')).toContain('submitLabel="Move"')
+    const detail = read('../src/panels/IssueDetail.tsx')
+    expect(detail).toMatch(/data-task-actions\s+aria-label=/)
+    expect(detail).toContain("aria-label={t('taskActions')}")
+    expect(detail).toContain("{t('move')}")
+    expect(messages('tasks')('taskActions')).toBe('Task actions')
+    expect(messages('tasks')('move')).toBe('Move to sub-project…')
+    expect(read('../src/panels/Modals.tsx')).toContain("submitLabel={t('move')}")
+    expect(messages('modals')('move')).toBe('Move')
     const picker = read('../src/components/TargetPicker.tsx')
     for (const mark of ["'data-target-search'", 'data-target-picker', 'data-target={row.id}'])
       expect(picker, mark).toContain(mark)
@@ -788,7 +820,10 @@ describe('staging check REST contract', () => {
       ADMIN_MANAGEMENT_MARKS.archived,
     ])
       expect(pages).toContain(mark)
-    expect(pages).toContain(ADMIN_MANAGEMENT_MARKS.unavailable)
+    expect(pages).toContain("t('unavailableProject')")
+    expect(ADMIN_MANAGEMENT_MARKS.unavailable).toBe(
+      messages('projectSettings')('unavailableProject'),
+    )
     expect(ADMIN_MANAGEMENT_STEP).toBe('ui/admin-management')
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
     expect(beforeArchive(ADMIN_MANAGEMENT_STEP)).toBe(true)
@@ -1089,7 +1124,8 @@ describe('staging check REST contract', () => {
     for (const mark of Object.values(STARTUP_SELECTION_MARKS))
       expect(chooser + picker).toContain(mark)
     const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-    expect(app).toContain(`'${STARTUP_LINK_NOTE}'`)
+    expect(app).toContain("workspace('addressUnavailable')")
+    expect(STARTUP_LINK_NOTE).toBe(messages('workspace')('addressUnavailable'))
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
     expect(beforeArchive(STARTUP_SELECTION_STEP)).toBe(true)
     // its own project goes in the cleanup
@@ -1173,11 +1209,15 @@ describe('staging check REST contract', () => {
       none: 'No people match.',
       creators: ' can create projects.',
     })
-    expect(users).toContain(`none: '${SETTINGS_USERS_EXPECTED.none}'`)
+    expect(users).toContain("none: t('noPeopleMatch')")
+    expect(SETTINGS_USERS_EXPECTED.none).toBe(messages('people')('noPeopleMatch'))
     for (const mark of ['data-users-search', 'data-users-state', 'data-users-page-row'])
       expect(users).toContain(mark)
     expect(general).toContain('data-creators-state')
-    expect(general).toMatch(/\{' '\}\s*can create projects\./)
+    expect(general).toContain("t('creators', { names:")
+    expect(messages('settings')('creators', { names: 'Nora' })).toBe(
+      `Nora${SETTINGS_USERS_EXPECTED.creators}`,
+    )
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
     // after the Default key's revoke, which leaves the named key the only one
     expect(waitsFor(SETTINGS_USERS_STEP).has('standard-default-key')).toBe(true)
@@ -1447,13 +1487,12 @@ describe('staging check REST contract', () => {
     expect(DELETED_ITEMS_MARKS.previous).toBe('data-deleted-page-previous')
     // the step waits for the page's own sentence for a search that matches
     // nothing
-    const [before, after] = DELETED_ITEMS_EXPECTED.none('WORDS').split('WORDS')
-    expect(page).toContain(`none: \`${before}\${search.settled}${after}\``)
+    const t = messages('projectSettings')
+    expect(page).toContain("none: t('noDeletedSearch', { query: search.settled })")
+    expect(DELETED_ITEMS_EXPECTED.none('WORDS')).toBe(t('noDeletedSearch', { query: 'WORDS' }))
     // the window's paragraph is the shared runner's keep-open sentence
-    const runner = readFileSync(new URL('../src/lib/batchRunner.ts', import.meta.url), 'utf8')
-    expect(DELETED_ITEMS_EXPECTED.keepOpen).toBe(
-      `Restoring them runs in steps. ${/KEEP_OPEN =\s*'([^']+)'/.exec(runner)?.[1]}`,
-    )
+    expect(page).toContain("{t('restoreSteps')} {KEEP_OPEN()}")
+    expect(DELETED_ITEMS_EXPECTED.keepOpen).toBe(`${t('restoreSteps')} ${KEEP_OPEN()}`)
     // 26 tasks are one more than a call takes, so the restore takes two
     expect(DELETED_ITEMS_EXPECTED.tasks).toBe(LIMITS.restoreBatch.max + 1)
     expect(DELETED_ITEMS_EXPECTED.selected).toBe('26 selected, 25 on other pages')
@@ -1482,7 +1521,10 @@ describe('staging check REST contract', () => {
     expect(step.indexOf('DELETED_ITEMS_EXPECTED.toast')).toBeLessThan(
       step.indexOf('await deleteProjectInApp(w, sub)'),
     )
-    expect(step).toContain("getByRole('radio', { name: 'Tasks', exact: true })")
+    const tasksFilter = `locator('[data-deleted-items] [role="radio"][data-seg-value="task"]')`
+    expect(step).toContain(tasksFilter)
+    expect(page).toContain('data-deleted-items')
+    expect(page).toContain("{ value: 'task', label: t('tasks') }")
     // the 26 deletes are one folded run, opened before the first page counts
     const opened = step.indexOf('await showAll.first().click()')
     expect(opened).toBeGreaterThan(-1)
@@ -1497,7 +1539,7 @@ describe('staging check REST contract', () => {
     // closed, since the open picker lies over the kinds
     const scoped = step.indexOf('await pickProject(app.locator(')
     expect(answered).toBeLessThan(scoped)
-    expect(scoped).toBeLessThan(step.indexOf("getByRole('radio', { name: 'Tasks', exact: true })"))
+    expect(scoped).toBeLessThan(step.indexOf(tasksFilter))
     expect(step.slice(scoped, scoped + 80)).toContain('m.scope}]`), run.tag, M.id)')
     expect(step).not.toContain('[data-project-picker-search]')
     expect(answered).toBeLessThan(step.indexOf('m.selectAll}]`).click()'))
@@ -1515,10 +1557,13 @@ describe('staging check REST contract', () => {
   })
   it("opens task links in the window's own words, with the unknown number past every organization's", () => {
     const window = readFileSync(new URL('../src/panels/IssueDetail.tsx', import.meta.url), 'utf8')
-    expect(window).toContain(
-      " can't be opened. It may not exist, or you may not have access to it.`",
+    const t = messages('tasks')
+    expect(window).toContain("t('cannotOpen', { task: key })")
+    expect(window).toContain("t('canRestore', { task: key })")
+    expect(TASK_LINK_UNKNOWN.note).toBe(t('cannotOpen', { task: 'QN-99999999' }))
+    expect(t('canRestore', { task: 'QN-7' })).toBe(
+      'QN-7 was archived. Restore it to bring it back to the board.',
     )
-    expect(window).toContain(' was archived. Restore it to bring it back to the board.`')
     expect(TASK_LINK_STEP).toBe('ui/task-link')
     expect(TASK_LINK_UNKNOWN).toEqual({
       ref: 'qn-99999999',
@@ -1564,8 +1609,11 @@ describe('staging check REST contract', () => {
     ])
       expect(card).toContain(mark)
     // the line Send shows for a person who lost sight of the task
-    expect(card).toContain(`can no longer be mentioned on this task. Pick someone else.`)
-    expect(card).toContain(MENTION_GONE)
+    expect(card).toContain("kind: 'mentionGone', name: firstName(gone.name)")
+    expect(card).toContain('t(notice.kind, { name: notice.name })')
+    const gone = messages('sync')('mentionGone', { name: 'Leo' })
+    expect(gone).toBe('Leo can no longer be mentioned on this task. Pick someone else.')
+    expect(gone).toContain(MENTION_GONE)
     const check = read('./staging-check.mjs')
     // it runs while M is active
     expect(beforeArchive(OWNER_PICKERS_STEP)).toBe(true)
@@ -1720,7 +1768,12 @@ describe('staging check REST contract', () => {
     // with the mode put back, t0's item removed and the context closed
     expect(step).toContain('await routeBypass(own)')
     expect(step).toContain('signInBrowser(first, cfg.nora)')
-    expect(step).toContain("getByRole('button', { name: 'Sign out', exact: true })")
+    expect(step).toContain("locator('button[data-account-sign-out]')")
+    const account = readFileSync(
+      new URL('../src/panels/settings/AccountSettings.tsx', import.meta.url),
+      'utf8',
+    )
+    expect(account).toContain('data-account-sign-out')
     // a sign-in counts once it went through, before the app shows, so a
     // session whose app never loads is signed out too, by the account
     // page or the app's own sign-out request
@@ -1907,10 +1960,14 @@ describe('staging check REST contract', () => {
     expect(step.indexOf('createOrder(frames)')).toBeLessThan(step.indexOf('[data-card="'))
     // the marks it presses and reads
     const board = readFileSync(new URL('../src/views/Kanban.tsx', import.meta.url), 'utf8')
-    expect(board).toContain('aria-label={`New task in $' + '{s.name}`}')
+    expect(step).toContain('[data-workspace-view] [data-status-add="todo"]')
+    expect(board).toContain('data-status-add={s.id}')
+    expect(board).toContain("aria-label={t('newTaskInStatus', { status: s.name })}")
+    expect(messages('board')('newTaskInStatus', { status: 'To Do' })).toBe('New task in To Do')
     const window = readFileSync(new URL('../src/panels/IssueDetail.tsx', import.meta.url), 'utf8')
-    for (const mark of ['aria-label="Task title"', 'data-task-title', 'data-issue-key'])
-      expect(window).toContain(mark)
+    expect(window).toContain("aria-label={t('taskTitle')}")
+    expect(messages('tasks')('taskTitle')).toBe('Task title')
+    for (const mark of ['data-task-title', 'data-issue-key']) expect(window).toContain(mark)
   })
 
   it("checks Billing's storage on a file of its own, in the page's words", () => {
@@ -1919,7 +1976,7 @@ describe('staging check REST contract', () => {
     // the step compares the size span's text exactly, so the mark is on the
     // span that holds the size and file count alone
     expect(list).toMatch(
-      /data-billing-storage-size=""[^>]*>\s*\{billingBytes\(row\.bytes\)\} · \{row\.files === 1 \? '1 file'/,
+      /data-billing-storage-size=""[^>]*>\s*\{billingBytes\(row\.bytes\)\} · \{t\('files', \{ count: row\.files \}\)\}\s*<\/span>/,
     )
     for (const mark of [
       'data-billing-storage=""',
@@ -1928,12 +1985,13 @@ describe('staging check REST contract', () => {
     ])
       expect(list).toContain(mark)
     expect(usage).toContain('data-billing-storage-bytes=""')
-    expect(usage).toContain('STORAGE_COUNTING')
+    expect(usage).toContain('STORAGE_COUNTING()')
+    expect(messages('billing')('files', { count: 1 })).toBe('1 file')
     expect(BILLING_STORAGE_STEP).toBe('ui/billing-storage')
     expect(BILLING_STORAGE_EXPECTED).toEqual({
       bytes: 2048,
       row: `${billingBytes(2048)} · 1 file`,
-      counting: STORAGE_COUNTING,
+      counting: STORAGE_COUNTING(),
     })
   })
 
@@ -1951,7 +2009,8 @@ describe('staging check REST contract', () => {
     for (const mark of Object.values(BILLING_ACCOUNTS_MARKS)) expect(sources).toContain(mark)
     expect(BILLING_ACCOUNTS_STEP).toBe('ui/billing-accounts')
     // the step tells a counted figure from the counting sentence
-    expect(BILLING_STORAGE_EXPECTED.counting).toBe(CALLS_COUNTING)
+    expect(sources).toContain('CALLS_COUNTING()')
+    expect(BILLING_STORAGE_EXPECTED.counting).toBe(CALLS_COUNTING())
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
     const step = check.slice(
       check.indexOf('async function billingAccountsCheck()'),
@@ -1981,7 +2040,8 @@ describe('staging check REST contract', () => {
     ].join('\n')
     // every mark the step and the credential helpers read is on the page
     for (const mark of Object.values(MCP_ACCESS_MARKS)) expect(sources).toContain(mark)
-    expect(sources).toContain(`line('${MCP_ACCESS_EXPECTED.none}')`)
+    expect(sources).toContain("line(t('noTokensMatch'))")
+    expect(MCP_ACCESS_EXPECTED.none).toBe(messages('access')('noTokensMatch'))
     expect(MCP_ACCESS_LISTS_STEP).toBe('ui/mcp-access-lists')
     const check = read('./staging-check.mjs')
     // while the run's tokens and connections are still live, before the
@@ -2092,10 +2152,11 @@ describe('staging check REST contract', () => {
     expect(step).not.toContain('async function phoneSelectsCheck()')
     expect(step).toContain('setViewportSize({ width: 390, height: 844 })')
     // a phone's window shows the description under Details
-    expect(step).toContain("getByText('Details', { exact: true })")
-    expect(read('../src/panels/IssueDetail.tsx')).toContain(
-      "{ value: 'details', label: 'Details' }",
-    )
+    expect(step).toContain('[data-mobile-task-sections] [data-seg-value="details"]')
+    const detail = read('../src/panels/IssueDetail.tsx')
+    expect(detail).toContain('data-mobile-task-sections')
+    expect(detail).toContain("{ value: 'details', label: t('details') }")
+    expect(messages('tasks')('details')).toBe('Details')
     expect(step).toContain("img.naturalWidth > 0 && img.src.startsWith('blob:')")
     expect(step).toContain('the last image was asked for before it came near view')
     // the gateway's answers wait, and in a window tall enough for all six
@@ -2141,7 +2202,14 @@ describe('staging check REST contract', () => {
       'utf8',
     )
     expect(RELATION_STEP).toBe('ui/relation-pickers')
-    for (const text of Object.values(RELATION_EXPECTED)) expect(picker).toContain(text)
+    const t = messages('tasks')
+    for (const key of ['noMatchesProject', 'allProjects', 'noMatches'])
+      expect(picker).toContain(`t('${key}')`)
+    expect(RELATION_EXPECTED).toEqual({
+      family: t('noMatchesProject'),
+      more: t('allProjects'),
+      none: t('noMatches'),
+    })
     for (const mark of ['data-picker-row', 'data-picker-all', 'data-picker-current'])
       expect(picker).toContain(mark)
   })
@@ -2175,13 +2243,19 @@ describe('staging check REST contract', () => {
       'data-label-picker',
       'data-label-option',
       'data-label-create',
-      'aria-label="Search labels"',
+      "aria-label={t('searchLabels')}",
     ])
       expect(picker).toContain(mark)
     for (const mark of ['data-mention-popup', 'data-mention-id']) expect(popup).toContain(mark)
     // the chip's × the step presses, named by its label
-    expect(window).toContain('`Remove label “$' + '{label.name}”`')
-    expect(window).toContain('ariaLabel="Leave a comment"')
+    const t = messages('tasks')
+    expect(t('searchLabels')).toBe('Search labels')
+    expect(window).toContain("t('removeNamedLabel', { label: label.name })")
+    expect(t('removeNamedLabel', { label: 'Launch' })).toBe('Remove label “Launch”')
+    expect(step).toContain('[data-composer] [role="textbox"]')
+    expect(window).toContain('<div data-composer')
+    expect(window).toContain("ariaLabel={t('leaveComment')}")
+    expect(t('leaveComment')).toBe('Leave a comment')
   })
   it("chooses projects in Archived tasks and Search through the picker's own marks", () => {
     const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -2203,12 +2277,30 @@ describe('staging check REST contract', () => {
       new URL('../src/views/overview/overviewRows.tsx', import.meta.url),
       'utf8',
     )
-    expect(page).toMatch(
-      /`\$\{plural\(left \?\? 0, 'task'\)\} left, \$\{fmtHours\(c\.left_tenths \/ 10\)\} hours left`/,
+    const t = messages('overview')
+    for (const binding of [
+      "t('remainingTasks', { count: left ?? 0 })",
+      "t('remainingHours', { count: c.left_tenths / 10 })",
+      "t('pausedCount', { count: c.paused })",
+      "t('personLead', { person: lead ? personLabel(lead, t('unknownPerson')) : t('loading') })",
+      "t('leadUnassigned')",
+      "t('delayCounts', { late: overviewNumber(d.late), behind: overviewNumber(d.behind) })",
+      'aria-label={overviewList(parts)}',
+    ])
+      expect(page).toContain(binding)
+    const row = (lead, late) =>
+      overviewList([
+        'Overview',
+        lead,
+        t('remainingTasks', { count: 2 }),
+        t('remainingHours', { count: 0 }),
+        t('delayCounts', { late, behind: 0 }),
+        t('pausedCount', { count: 1 }),
+      ])
+    expect(overviewSubLabel('Overview', 'Nora', true)).toBe(
+      row(t('personLead', { person: 'Nora' }), 1),
     )
-    expect(page).toMatch(/c \? `\$\{c\.paused\} paused` : null/)
-    expect(page).toMatch(/`\$\{lead \? personLabel\(lead, 'Unknown person'\) : 'Loading…'\}, Lead`/)
-    expect(page).toContain(": 'No lead assigned',")
+    expect(overviewSubLabel('Overview', null, false)).toBe(row(t('leadUnassigned'), 0))
     expect(overviewSubLabel('Overview', 'Nora', true)).toBe(
       'Overview, Nora, Lead, 2 tasks left, 0 hours left, 1 late, 0 behind plan, 1 paused',
     )

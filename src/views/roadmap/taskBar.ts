@@ -1,6 +1,9 @@
+import { messages } from '@/i18n/text'
 import { roadmapEdges } from '../../lib/roadmapEdges'
 import { type IssueVM, P } from '../../store/planner'
 import { type BarShapeInput, barShape } from './barShape'
+
+const t = messages('roadmap')
 
 type BarPaint = 'done' | 'late' | 'behind' | 'unknown' | 'todo' | 'progress' | 'review'
 const STATUS_PAINT: Record<string, BarPaint> = {
@@ -31,12 +34,12 @@ export function taskBar(
       : unknown
         ? 'unknown'
         : (STATUS_PAINT[status] ?? 'todo')
-  const statusNote = done ? 'Done' : (P.statusOf(status)?.name ?? 'To Do')
+  const statusNote = done ? t('done') : (P.statusOf(status)?.name ?? t('toDo'))
   const delayNote =
     !tracked || done
       ? ''
-      : `, ${verdict ? P.DELAY_LABELS[verdict] : unknown ? 'Delay unknown' : 'no delay signal'}`
-  const notes = `${statusNote}${paused ? ', paused' : ''}${delayNote}`
+      : `, ${verdict ? P.DELAY_LABELS[verdict] : unknown ? t('delayUnknown') : t('noDelaySignal')}`
+  const notes = `${statusNote}${paused ? t('paused') : ''}${delayNote}`
   const shape = barShape({
     ...layout,
     todayWeek: P.TODAY_WEEK,

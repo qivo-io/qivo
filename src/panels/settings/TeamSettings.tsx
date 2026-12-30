@@ -34,9 +34,10 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { type TextKey, useText } from '@/i18n/text'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { api } from '../../../convex/_generated/api'
-import { grouped, LIMITS } from '../../../convex/lib/limits'
+import { LIMITS } from '../../../convex/lib/limits'
 import { FilterSearch } from '../../components/FilterSearch'
 import { LimitedInput } from '../../components/LimitedField'
 import { ChoiceEnd, PickerList, PickerSearch } from '../../components/pickerParts'
@@ -82,6 +83,8 @@ import { BackLink, TextField } from './controls'
 import { PlannableHoursInput } from './UserControls'
 import { type TeamSettingsOk, type TeamSettingsRead, useTeamSettings } from './useTeamSettings'
 
+type PeopleText = ReturnType<typeof useText<'people'>>
+
 /** A team as Settings › Teams lists it. */
 type TeamRowAnswer = Extract<TeamListAnswer, { state: 'ready' }>['rows'][number]
 /** A member as a team's page lists them. */
@@ -118,8 +121,8 @@ const storePerson = (id: string) => {
 
 /** "12 members", "1 member", or "Not counted yet" for a count the server
     does not have. */
-const membersLine = (count: number | null) =>
-  count === null ? 'Not counted yet' : `${grouped(count)} member${count === 1 ? '' : 's'}`
+const membersLine = (t: PeopleText, count: number | null) =>
+  count === null ? t('notCounted') : t('memberCount', { count })
 
 const noteClass = '[font-size:var(--fs-sm)] [color:var(--text-2)] [padding:4px_2px]'
 
@@ -160,36 +163,36 @@ function listState(list: PagedList<unknown, unknown>) {
 type ListWords = {
   /** the data attribute of the end line and of a batch's note */
   probe: string
-  loading: string
-  notReady: string
-  failed: string
-  failedMore: string
-  full: string
-  none: string
+  loading: TextKey<'people'>
+  notReady: TextKey<'people'>
+  failed: TextKey<'people'>
+  failedMore: TextKey<'people'>
+  full: TextKey<'people'>
+  none: TextKey<'people'>
   /** a batch that failed above the last */
-  batchFailed: string
+  batchFailed: TextKey<'people'>
 }
 
 const TEAM_WORDS: ListWords = {
   probe: 'data-teams',
-  loading: 'Loading teams…',
-  notReady: 'The team list is not ready yet. Try again in a few minutes.',
-  failed: "Couldn't load teams.",
-  failedMore: "Couldn't load more teams.",
-  full: 'Search to find more teams.',
-  none: 'No teams match.',
-  batchFailed: "Couldn't load these teams.",
+  loading: 'loadingTeams',
+  notReady: 'teamsNotReady',
+  failed: 'teamsFailed',
+  failedMore: 'moreTeamsFailed',
+  full: 'findMoreTeams',
+  none: 'noTeamsMatch',
+  batchFailed: 'teamBatchFailed',
 }
 
 const MEMBER_LIST_WORDS: ListWords = {
   probe: 'data-team-members',
-  loading: 'Loading members…',
-  notReady: 'The member list is not ready yet. Try again in a few minutes.',
-  failed: "Couldn't load members.",
-  failedMore: "Couldn't load more members.",
-  full: 'Search to find more members.',
-  none: 'No members match.',
-  batchFailed: "Couldn't load these members.",
+  loading: 'loadingMembers',
+  notReady: 'membersNotReady',
+  failed: 'membersFailed',
+  failedMore: 'moreMembersFailed',
+  full: 'findMoreMembers',
+  none: 'noMembersMatch',
+  batchFailed: 'memberBatchFailed',
 }
 
 /* What a batch says in place, after its rows, with Retry: a read that
@@ -206,13 +209,14 @@ function BatchNote({
   retrying: boolean
   onRetry: () => void
 }) {
+  const t = useText('people')
   return (
     <div
       role="alert"
       {...{ [`${words.probe}-batch-note`]: note }}
       className="flex flex-wrap items-center gap-2 px-0.5 py-1 text-sm text-text-2"
     >
-      {note === 'failed' ? words.batchFailed : 'Qivo could not check part of the list.'}
+      {note === 'failed' ? t(words.batchFailed) : t('batchStuck')}
       <Button
         type="button"
         variant="ghost"
@@ -220,7 +224,7 @@ function BatchNote({
         aria-disabled={retrying || undefined}
         onClick={() => !retrying && onRetry()}
       >
-        {retrying ? 'Loading…' : 'Retry'}
+        {retrying ? t('loading') : t('retry')}
       </Button>
     </div>
   )
@@ -257,6 +261,7 @@ function EndLine({
   onMore: () => void
   onRetry: () => void
 }) {
+  const t = useText('people')
   const probe = { [`${words.probe}-end`]: end }
   const line = (text: string, status = false) => (
     <p {...probe} role={status ? 'status' : undefined} className={noteClass}>
@@ -267,7 +272,7 @@ function EndLine({
     case 'too_long':
       return line(limitSentence(LIMITS.search))
     case 'loading':
-      return line(words.loading, true)
+      return line(t(words.loading), true)
     case 'held':
       return line(held)
     case 'failed':
@@ -277,23 +282,19 @@ function EndLine({
           {...probe}
           className="flex flex-wrap items-center gap-2 px-0.5 py-1 text-sm text-danger"
         >
-          {none || first ? words.failed : words.failedMore}
+          {none || first ? t(words.failed) : t(words.failedMore)}
           <Button type="button" variant="ghost" className="h-control-sm text-sm" onClick={onRetry}>
-            Retry
+            {t('retry')}
           </Button>
         </div>
       )
     case 'full':
-      return line(words.full)
+      return line(t(words.full))
     case 'more':
       return (
         <div {...probe} className="flex flex-col items-start gap-1">
           {stopped && (
-            <p className={noteClass}>
-              {none
-                ? 'Qivo checked part of the list and found no matches there. Load more continues.'
-                : 'Qivo checked part of the list. Load more continues.'}
-            </p>
+            <p className={noteClass}>{none ? t('noPartialMatches') : t('partialList')}</p>
           )}
           <Button
             type="button"
@@ -303,14 +304,14 @@ function EndLine({
             onClick={onMore}
             className="h-control-sm text-sm"
           >
-            {loading ? 'Loading…' : 'Load more'}
+            {loading ? t('loading') : t('loadMore')}
           </Button>
         </div>
       )
     case 'partial':
       return null
     case 'none':
-      return line(words.none)
+      return line(t(words.none))
     case 'end':
       return empty
   }
@@ -318,10 +319,14 @@ function EndLine({
 
 /** The line for a list's first answer with no rows: not ready, or the
     server's sentence for a refusal, or a team that is gone. */
-function heldText(words: ListWords, held: { state: string; message?: string } | undefined) {
+function heldText(
+  t: PeopleText,
+  words: ListWords,
+  held: { state: string; message?: string } | undefined,
+) {
   if (held?.state === 'refused' && held.message) return sentence(held.message)
-  if (held?.state === 'unavailable') return 'This team is no longer available.'
-  return words.notReady
+  if (held?.state === 'unavailable') return t('teamUnavailable')
+  return t(words.notReady)
 }
 
 /**
@@ -392,6 +397,7 @@ export function TeamPage({
   setPage: (page: string) => void
   onBackPage?: (page: string) => void
 }) {
+  const t = useText('people')
   const own = useTeamSettings(given ? null : teamId)
   const read = given ?? own
   const answer = read.answer
@@ -401,20 +407,20 @@ export function TeamPage({
       aria-busy={read.state === 'loading' || read.state === 'refreshing' || undefined}
       className="contents"
     >
-      <BackLink to="Teams" onClick={() => onBackPage('org-teams')} />
-      <PageTitle>{answer ? storeTeam(teamId)?.name || answer.team.name : 'Team'}</PageTitle>
+      <BackLink to={t('teams')} onClick={() => onBackPage('org-teams')} />
+      <PageTitle>{answer ? storeTeam(teamId)?.name || answer.team.name : t('team')}</PageTitle>
       {answer ? (
         <TeamFields teamId={teamId} answer={answer} read={read} />
       ) : read.state === 'failed' ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-base text-text-2">
-          Couldn't load this team.
+          {t('teamLoadFailed')}
           <Button type="button" size="sm" onClick={read.retry}>
-            Try again
+            {t('tryAgain')}
           </Button>
         </div>
       ) : (
         <p role="status" className="text-base text-text-2">
-          {read.state === 'unavailable' ? 'This team is no longer available.' : 'Loading the team…'}
+          {read.state === 'unavailable' ? t('teamUnavailable') : t('teamLoading')}
         </p>
       )}
     </div>
@@ -434,6 +440,7 @@ function TeamFields({
   answer: TeamSettingsOk
   read: TeamSettingsRead
 }) {
+  const t = useText('people')
   const org = P.homeOrg
   const team = storeTeam(teamId)
   const name = team?.name ?? answer.team.name
@@ -446,8 +453,7 @@ function TeamFields({
   const [demotions, setDemotions] = useState(0)
   const beforeLeaving = (go: () => Promise<boolean> | undefined) => {
     if (renaming.current || savingHours.current.size) {
-      const field = renaming.current ? 'the team name' : 'plannable hours'
-      window.showToast?.(`Wait for ${field} to save, then try again.`, 'info')
+      window.showToast?.(renaming.current ? t('waitTeamName') : t('waitHours'), 'info')
       return
     }
     closeOrAsk([scope], () => {
@@ -594,15 +600,10 @@ function TeamFields({
 
   return (
     <UnsentScopeContext.Provider value={scope}>
-      <SettingsSection
-        title="Team"
-        description={
-          canManage ? undefined : 'Only team leaders and organization admins can edit this team.'
-        }
-      >
+      <SettingsSection title={t('team')} description={canManage ? undefined : t('editPermissions')}>
         {canManage ? (
           <TextField
-            label="Team name"
+            label={t('teamName')}
             record={teamId}
             value={name}
             limit={LIMITS.teamName}
@@ -613,17 +614,17 @@ function TeamFields({
               void P.updateTeam(teamId, { name: v }, save.as('name'), { orgId: org, name }).then(
                 (saved) => {
                   renaming.current--
-                  if (saved) window.showToast?.('Team renamed')
+                  if (saved) window.showToast?.(t('teamRenamed'))
                 },
               )
             }}
           />
         ) : (
-          <SettingsField label="Team name">
+          <SettingsField label={t('teamName')}>
             <Input
               value={name}
               disabled
-              aria-label="Team name"
+              aria-label={t('teamName')}
               className="h-control bg-surface-1 px-2.5 text-base font-sans opacity-55"
             />
           </SettingsField>
@@ -631,29 +632,28 @@ function TeamFields({
       </SettingsSection>
 
       <SettingsSection
-        title="Members"
-        description={<span data-team-member-count="">{membersLine(answer.member_count)}</span>}
+        title={t('members')}
+        description={<span data-team-member-count="">{membersLine(t, answer.member_count)}</span>}
       >
         {read.afterFailure && read.state !== 'unavailable' && (
           <div role="alert" data-team-settings-failed="" className={`${noteClass} mb-1`}>
-            Couldn't refresh this team. Its name, members and leaders wait until it loads again.
-            Hours still save.{' '}
+            {t('teamRefreshFailed')}{' '}
             <Button
               type="button"
               variant="ghost"
               className="h-control-sm text-sm"
               onClick={read.retry}
             >
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         )}
         <FilterSearch
           limited
           ref={searchBox}
-          aria-label="Search members"
+          aria-label={t('searchMembers')}
           data-team-members-search=""
-          placeholder="Search members"
+          placeholder={t('searchMembers')}
           value={text}
           onValue={setText}
           className="mb-2"
@@ -668,7 +668,7 @@ function TeamFields({
           <EndLine
             words={MEMBER_LIST_WORDS}
             end={end}
-            held={heldText(MEMBER_LIST_WORDS, list.answers[0])}
+            held={heldText(t, MEMBER_LIST_WORDS, list.answers[0])}
             empty={
               shown || search.settled !== '' ? null : (
                 <div
@@ -676,7 +676,7 @@ function TeamFields({
                   tabIndex={-1}
                   className="[font-size:var(--fs-sm)] [color:var(--text-2)] [font-style:italic]"
                 >
-                  No members yet.
+                  {t('noMembers')}
                 </div>
               )
             }
@@ -692,9 +692,7 @@ function TeamFields({
         {canManageMembers && (
           <AddMember org={org} teamId={teamId} disabled={blocked} onAdd={addMember} />
         )}
-        <FieldHint>
-          Removing a member leaves their other team and individual project access intact.
-        </FieldHint>
+        <FieldHint>{t('removeMemberHint')}</FieldHint>
       </SettingsSection>
     </UnsentScopeContext.Provider>
   )
@@ -744,6 +742,7 @@ function MemberRow({
   onRemoved: () => void
   onUnsaved: (id: string, unsaved: boolean, saving: boolean) => void
 }) {
+  const t = useText('people')
   const user = storePerson(id)
   const lastMember = useRef(answer)
   if (answer) lastMember.current = answer
@@ -770,14 +769,14 @@ function MemberRow({
   const role = user?.orgRole ?? answer?.org_role ?? live?.orgRole ?? added?.org_role
   const isAgent = shown?.isAgent ?? added?.kind === 'agent'
   const note = removing
-    ? 'Removing…'
+    ? t('removing')
     : answer
       ? null
       : !added
-        ? 'Not in this list'
+        ? t('notInList')
         : added.saved
-          ? 'Added'
-          : 'Saving…'
+          ? t('added')
+          : t('saving')
   const memberHeld = !!user && user.teams.includes(teamId)
   const membershipKnown = !removing && (memberHeld || !!answer)
   const revision = person?.invitation_revision ?? null
@@ -846,12 +845,12 @@ function MemberRow({
         <HoverTooltip
           content={
             isAgent
-              ? 'Agents cannot lead a team.'
+              ? t('agentsCannotLead')
               : role === 'viewer'
-                ? 'Organization viewers cannot lead a team.'
+                ? t('viewersCannotLead')
                 : !canManageMembers
-                  ? 'Only team leaders and organization admins can change leaders.'
-                  : 'Manage this team’s members and settings.'
+                  ? t('changeLeaders')
+                  : t('manageTeam')
           }
         >
           <label
@@ -885,7 +884,7 @@ function MemberRow({
               }}
               className="enabled:cursor-pointer disabled:opacity-100"
             />
-            Leader
+            {t('leader')}
           </label>
         </HoverTooltip>
       )}
@@ -896,15 +895,11 @@ function MemberRow({
           size="icon"
           style={{ color: armed ? 'var(--danger)' : undefined }}
           className="w-control-sm h-control-sm"
-          aria-label={armed ? 'Click again to confirm' : `Remove ${name} from this team`}
+          aria-label={armed ? t('confirmAgain') : t('removeMember', { name })}
           aria-busy={checking || undefined}
           disabled={checking || blocked || removing || (!membershipKnown && !added?.saved)}
           title={
-            checking
-              ? REMOVAL_CHECKING
-              : armed
-                ? 'Click again to confirm'
-                : `Remove ${name} from this team`
+            checking ? REMOVAL_CHECKING() : armed ? t('confirmAgain') : t('removeMember', { name })
           }
           data-team-member-remove
           onClick={() =>
@@ -947,13 +942,14 @@ function AddMember({
   disabled: boolean
   onAdd: (person: MemberChoice) => void
 }) {
+  const t = useText('people')
   const [target, setTarget] = useState<MemberChoice | null>(null)
   useUpdateBlocker(!!target)
   // the chosen person, named while the button shows them after the picker
   // closes, so their portrait loads
   usePeople(target ? [{ org, id: target.id }] : [])
   return (
-    <SettingsGroup legend="Add a member">
+    <SettingsGroup legend={t('addMember')}>
       <div className="[display:flex] [gap:8px]">
         <Popover
           picker
@@ -965,7 +961,7 @@ function AddMember({
             <FieldTrigger
               data-team-member-picker=""
               data-team-member-target={target?.id ?? ''}
-              aria-label={`Add member: ${target ? target.name : 'none chosen'}`}
+              aria-label={target ? t('addChosen', { name: target.name }) : t('addNone')}
               disabled={disabled}
               onClick={toggle}
               className="w-full"
@@ -973,7 +969,7 @@ function AddMember({
               <span className="flex min-w-0 items-center gap-2">
                 {target && <Avatar id={target.id} size={20} />}
                 <span className={target ? 'min-w-0 truncate' : 'min-w-0 truncate text-text-2'}>
-                  {target?.name ?? 'Add member…'}
+                  {target?.name ?? t('pickMember')}
                 </span>
               </span>
             </FieldTrigger>
@@ -999,7 +995,7 @@ function AddMember({
           }}
         >
           <Icon name="plus" size={16} />
-          Add
+          {t('add')}
         </Button>
       </div>
     </SettingsGroup>
@@ -1019,6 +1015,7 @@ function MemberChoiceList({
   target: { id: string } | null
   onPick: (person: MemberChoice) => void
 }) {
+  const t = useText('people')
   const [text, setText] = useState('')
   const { tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
   const list = usePagedList({
@@ -1039,17 +1036,17 @@ function MemberChoiceList({
       <PickerSearch
         text={text}
         onText={setText}
-        label="Search people"
+        label={t('searchPeople')}
         probe="data-team-member-picker-search"
       />
       <PickerList className="max-h-[300px] overflow-y-auto">
         {list.rows.map((person) => {
           const status = !person.active
-            ? 'Inactive'
+            ? t('inactive')
             : person.pending && !DEMO_MODE
-              ? 'Invited'
+              ? t('invited')
               : person.kind === 'agent'
-                ? 'Agent'
+                ? t('agent')
                 : person.org_role === 'viewer'
                   ? ORG_ROLE_LABELS.viewer
                   : null
@@ -1083,9 +1080,10 @@ function MemberChoiceList({
    leader leads for anyone else; a seat that does neither reads nothing, and
    Settings moves it on. */
 export function OrgTeamsPage({ setPage }: { setPage: (page: string) => void }) {
+  const t = useText('people')
   const admin = P.isAdmin()
   const org = P.homeOrg
-  const leads = admin || P.teams.some((t) => t.org === org && P.isTeamLeader(t.id))
+  const leads = admin || P.teams.some((team) => team.org === org && P.isTeamLeader(team.id))
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const list = usePagedList({
@@ -1154,7 +1152,7 @@ export function OrgTeamsPage({ setPage }: { setPage: (page: string) => void }) {
       setAdding(false)
       if (!saved) return
       setMade((m) => new Map(m).set(id, name))
-      window.showToast?.(`Team “${name}” created`)
+      window.showToast?.(t('teamCreated', { name }))
       setTeamName((typed) => (typed.trim() === name ? '' : typed))
     })
   }
@@ -1189,7 +1187,7 @@ export function OrgTeamsPage({ setPage }: { setPage: (page: string) => void }) {
       }
     />
   )
-  const items: ReactNode[] = kept.map((id) => row(id, null, 'Added'))
+  const items: ReactNode[] = kept.map((id) => row(id, null, t('added')))
   list.batches.forEach((batch, i) => {
     for (const team of batch.rows) if (!removing(team.id)) items.push(row(team.id, team, null))
     const lastBatch = i === list.batches.length - 1
@@ -1209,21 +1207,16 @@ export function OrgTeamsPage({ setPage }: { setPage: (page: string) => void }) {
 
   return (
     <>
-      <PageTitle>Teams</PageTitle>
-      <SettingsSection
-        title="Teams"
-        description={
-          admin ? undefined : 'Teams you lead. Only organization admins can create or delete teams.'
-        }
-      >
+      <PageTitle>{t('teams')}</PageTitle>
+      <SettingsSection title={t('teams')} description={admin ? undefined : t('leadTeams')}>
         {leads ? (
           <>
             <FilterSearch
               limited
               ref={searchBox}
-              aria-label="Search teams"
+              aria-label={t('searchTeams')}
               data-teams-search=""
-              placeholder="Search teams"
+              placeholder={t('searchTeams')}
               value={text}
               onValue={setText}
               className="mb-2"
@@ -1238,11 +1231,11 @@ export function OrgTeamsPage({ setPage }: { setPage: (page: string) => void }) {
               <EndLine
                 words={TEAM_WORDS}
                 end={end}
-                held={heldText(TEAM_WORDS, list.answers[0])}
+                held={heldText(t, TEAM_WORDS, list.answers[0])}
                 empty={
                   shown || search.settled !== '' || admin ? null : (
                     <div className="[font-size:var(--fs-sm)] [color:var(--text-2)] [font-style:italic]">
-                      You lead no team yet.
+                      {t('noLedTeams')}
                     </div>
                   )
                 }
@@ -1257,18 +1250,18 @@ export function OrgTeamsPage({ setPage }: { setPage: (page: string) => void }) {
           </>
         ) : (
           <div className="[font-size:var(--fs-sm)] [color:var(--text-2)] [font-style:italic]">
-            You lead no team yet.
+            {t('noLedTeams')}
           </div>
         )}
         {removal.window}
         {admin && (
-          <SettingsGroup legend="New team">
+          <SettingsGroup legend={t('newTeam')}>
             <div className="[display:flex] [gap:8px]">
               <LimitedInput
                 limit={LIMITS.teamName}
                 value={teamName}
                 onChange={(e) => setTeamName(e.target.value)}
-                placeholder="New team name"
+                placeholder={t('newTeamName')}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') addTeam()
                 }}
@@ -1281,7 +1274,7 @@ export function OrgTeamsPage({ setPage }: { setPage: (page: string) => void }) {
                 onClick={addTeam}
               >
                 <Icon name="plus" size={16} />
-                Add team
+                {t('addTeam')}
               </Button>
             </div>
           </SettingsGroup>
@@ -1328,13 +1321,14 @@ function TeamRow({
       of the team (teams.get) says it is gone */
   onGone?: () => void
 }) {
+  const t = useText('people')
   const read = useTeamSettings(onGone ? id : null)
   useEffect(() => {
     if (read.state === 'unavailable') onGone?.()
   }, [read.state])
   const team = storeTeam(id)
   const name = team?.name ?? answer?.name ?? madeName ?? ''
-  const lastLine = "The last team can't be deleted. Create another team first."
+  const lastLine = t('lastTeam')
   return (
     <div
       data-team-row={id}
@@ -1344,7 +1338,7 @@ function TeamRow({
         type="button"
         data-team-open
         onClick={onOpen}
-        title={`Open ${name}`}
+        title={t('openTeam', { name })}
         className="[flex:1] [text-align:left] [background:none] [border:none] [padding:0] [cursor:pointer] [font-size:var(--fs-base)] [font-weight:600] [color:var(--text-1)] [font-family:var(--sans)]"
         variant="unstyled"
       >
@@ -1357,7 +1351,7 @@ function TeamRow({
         {note !== null ? (
           <span data-team-kept="">{note}</span>
         ) : (
-          membersLine(answer?.member_count ?? null)
+          membersLine(t, answer?.member_count ?? null)
         )}
       </span>
       {admin && (
@@ -1368,15 +1362,15 @@ function TeamRow({
           disabled={last || checking}
           aria-busy={checking || undefined}
           style={{ opacity: last ? 0.35 : 1, color: armed ? 'var(--danger)' : undefined }}
-          aria-label={last ? lastLine : armed ? 'Click again to delete this team' : 'Delete team'}
+          aria-label={last ? lastLine : armed ? t('deleteTeamAgain') : t('deleteTeam')}
           title={
             last
               ? lastLine
               : checking
-                ? REMOVAL_CHECKING
+                ? REMOVAL_CHECKING()
                 : armed
-                  ? 'Click again to delete this team'
-                  : 'Delete team'
+                  ? t('deleteTeamAgain')
+                  : t('deleteTeam')
           }
           data-team-delete
           onClick={() => {
@@ -1394,7 +1388,7 @@ function TeamRow({
           }}
         >
           <Icon name="trash" size={16} />
-          {armed && 'Delete?'}
+          {armed && t('confirmDelete')}
         </Button>
       )}
     </div>

@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useText } from '@/i18n/text'
 import { useClosingWords } from '@/lib/closingWords'
 import { convex } from '@/lib/convex'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -32,29 +33,30 @@ type Change = { domain: string; method: WorkMethod; version?: string; keep_own_m
 const provider = { google: 'Google', microsoft: 'Microsoft' }
 
 export function SignInSettings({ orgId }: { orgId: string }) {
+  const t = useText('people')
   const view = useKeptLiveView<Settings>(api.signIn.settings, JSON.stringify({ org_id: orgId }))
   const settings = view.value
   const methodId = useId()
   return (
     <SettingsSection
-      title="Sign-in"
+      title={t('signIn')}
       aria-busy={view.state === 'refreshing' || view.state === 'loading'}
     >
       {view.state === 'failed' && (
         <p role="alert" className="mb-2 flex flex-wrap items-center gap-2 text-sm text-danger">
-          Couldn’t load current sign-in settings.
+          {t('signInLoadFailed')}
           <Button
             id={!settings ? methodId : undefined}
             type="button"
             size="sm"
             onClick={view.retry}
           >
-            Try again
+            {t('tryAgain')}
           </Button>
         </p>
       )}
-      {view.state === 'loading' && <p role="status">Loading sign-in settings…</p>}
-      {view.state === 'refreshing' && <p role="status">Refreshing sign-in settings…</p>}
+      {view.state === 'loading' && <p role="status">{t('signInLoading')}</p>}
+      {view.state === 'refreshing' && <p role="status">{t('signInRefreshing')}</p>}
       {settings?.domains && (
         <DomainRequirements
           orgId={orgId}
@@ -78,12 +80,13 @@ function DomainRequirements({
   current: boolean
   methodId: string
 }) {
+  const t = useText('people')
   const start = useWorkSignIn()
   const [choice, setChoice] = useState<SignInMethod>()
   const [typed, setTyped] = useState<string>()
   const [change, setChange] = useState<Change>()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | { key: 'signInSaveFailed' }>('')
   const opener = useRef<HTMLButtonElement>(null)
   useUpdateBlocker(!!change)
 
@@ -106,9 +109,9 @@ function DomainRequirements({
         )
       : !signedIn || method !== change.method || domain !== change.domain || !!existing)
   const blocked = !current
-    ? 'Wait for current sign-in settings or cancel and try again.'
+    ? t('waitSignIn')
     : changed
-      ? 'Sign-in settings changed. Cancel and check the domain again.'
+      ? t('signInDomainChanged')
       : P.cannotSaveText()
 
   function ask(button: HTMLButtonElement, next: Change) {
@@ -131,31 +134,33 @@ function DomainRequirements({
           version,
           ...(change.keep_own_method ? { keep_own_method: true } : {}),
         })
-        window.showToast?.(`Sign-in requirement removed for ${domain}`)
+        window.showToast?.(t('requirementRemoved', { domain }))
       } else {
         await convex.action(api.signIn.requireMethod, { org_id: orgId, domain, method })
-        window.showToast?.(`${provider[method]} is now required for ${domain}`)
+        window.showToast?.(t('providerRequired', { provider: provider[method], domain }))
       }
       opener.current = null
       setChange(undefined)
     } catch (cause) {
       const message = cause instanceof ConvexError ? cause.data?.message : null
-      setError(typeof message === 'string' ? message : 'Couldn’t save sign-in settings. Try again.')
+      setError(typeof message === 'string' ? message : { key: 'signInSaveFailed' })
     } finally {
       release()
       setBusy(false)
     }
   }
 
-  const shown = useClosingWords(!!change, { change, busy, error: blocked || error })
+  const shown = useClosingWords(!!change, {
+    change,
+    busy,
+    error: blocked || (typeof error === 'string' ? error : t(error.key)),
+  })
   const question = shown.change
   const removing = question?.version !== undefined
   return (
     <>
       <p className="mb-3 text-sm text-text-2">
-        {settings.domains.length
-          ? 'For other domains, people can use any method unless you require one for them individually.'
-          : 'People can use any method unless you require one for them individually.'}
+        {settings.domains.length ? t('otherDomains') : t('anyDomains')}
       </p>
       {settings.domains.length > 0 && (
         <ul className="mb-4 divide-y divide-border">
@@ -164,26 +169,26 @@ function DomainRequirements({
               <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">
                 {rule.domain}
               </span>
-              <span>{provider[rule.method]} required</span>
+              <span>{t('requiredProvider', { provider: provider[rule.method] })}</span>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                aria-label={`Remove requirement for ${rule.domain}`}
+                aria-label={t('removeRequirementFor', { domain: rule.domain })}
                 disabled={!current}
                 onClick={(event) => ask(event.currentTarget, rule)}
               >
-                Remove
+                {t('remove')}
               </Button>
             </li>
           ))}
         </ul>
       )}
-      <SettingsField label="Require a method for an email domain" width={600}>
+      <SettingsField label={t('requireForDomain')} width={600}>
         <div className="flex flex-wrap items-center gap-2">
           <InviteMethod
             id={methodId}
-            label="Sign-in method"
+            label={t('signInMethod')}
             value={method}
             onChange={setChoice}
             className="w-36 max-w-full"
@@ -192,18 +197,19 @@ function DomainRequirements({
             (!signedIn ? (
               <Button
                 type="button"
+                className="h-auto min-h-control max-w-full whitespace-normal"
                 disabled={!current || !start}
                 onClick={() => {
                   if (!P.refusePausedEdit()) start?.(method)
                 }}
               >
-                Sign in with {provider[method]}
+                {t('signInWith', { provider: provider[method] })}
               </Button>
             ) : (
               <>
                 {method === 'microsoft' ? (
                   <Input
-                    aria-label="Email domain"
+                    aria-label={t('emailDomain')}
                     value={microsoft}
                     autoCapitalize="off"
                     autoComplete="off"
@@ -221,7 +227,7 @@ function DomainRequirements({
                   disabled={!current || !domain || !!existing}
                   onClick={(event) => domain && ask(event.currentTarget, { method, domain })}
                 >
-                  Require {provider[method]}
+                  {t('requireProvider', { provider: provider[method] })}
                 </Button>
               </>
             ))}
@@ -230,15 +236,19 @@ function DomainRequirements({
           <FieldHint>
             {!signedIn
               ? start
-                ? `First sign in with your ${method === 'google' ? 'Google Workspace' : 'Microsoft work'} account.`
-                : 'Verify your email address first.'
+                ? method === 'google'
+                  ? t('signInGoogle')
+                  : t('signInMicrosoft')
+                : t('verifyEmail')
               : !domain
-                ? 'Enter a domain such as example.com, without the @ sign.'
+                ? t('enterDomain')
                 : existing
-                  ? `${provider[existing.method]} is already required for this domain.${method === 'microsoft' ? ' Enter another verified domain to add a requirement.' : ''}`
+                  ? t(method === 'microsoft' ? 'alreadyRequiredOther' : 'alreadyRequired', {
+                      provider: provider[existing.method],
+                    })
                   : method === 'microsoft'
-                    ? 'Enter an email domain verified by your Microsoft organization.'
-                    : 'Use the domain of your Google Workspace account.'}
+                    ? t('microsoftDomain')
+                    : t('googleDomain')}
           </FieldHint>
         )}
       </SettingsField>
@@ -264,15 +274,24 @@ function DomainRequirements({
             <AlertDialogHeader>
               <AlertDialogTitle>
                 {removing
-                  ? `Stop requiring ${provider[question.method]} for ${question.domain}?`
-                  : `Require ${provider[question.method]} for ${question.domain}?`}
+                  ? t('stopRequiring', {
+                      provider: provider[question.method],
+                      domain: question.domain,
+                    })
+                  : t('requireDomain', {
+                      provider: provider[question.method],
+                      domain: question.domain,
+                    })}
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {question.keep_own_method
-                  ? `To avoid locking you out, Qivo will replace your previous sign-in requirement with your current ${provider[question.method]} work account. Everyone else’s individual requirements will apply again. You’ll need to replace your personal tokens and personal agent keys and reconnect your assistants. Anyone switching work accounts must do the same.`
+                  ? t('keepOwnMethod', { provider: provider[question.method] })
                   : removing
-                    ? 'Individual sign-in requirements will apply again. People who need a different work account must replace personal tokens and personal agent keys and reconnect their assistants. Everyone else can keep using their current credentials.'
-                    : `Current members and future invitees with an address ending in @${question.domain} must sign in with ${provider[question.method]}. Current members at this domain will need to replace personal tokens and personal agent keys and reconnect their assistants. People still need an invitation to join.`}
+                    ? t('individualRequirements')
+                    : t('domainConsequences', {
+                        domain: question.domain,
+                        provider: provider[question.method],
+                      })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             {!shown.busy && shown.error && (
@@ -280,9 +299,10 @@ function DomainRequirements({
                 {shown.error}
               </p>
             )}
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={shown.busy}>Cancel</AlertDialogCancel>
+            <AlertDialogFooter className="sm:flex-wrap">
+              <AlertDialogCancel disabled={shown.busy}>{t('cancel')}</AlertDialogCancel>
               <AlertDialogAction
+                className="h-auto! min-h-control max-w-full whitespace-normal!"
                 disabled={!!blocked && !shown.busy}
                 aria-disabled={shown.busy || undefined}
                 onClick={(event) => {
@@ -291,12 +311,12 @@ function DomainRequirements({
                 }}
               >
                 {shown.busy
-                  ? 'Saving…'
+                  ? t('saving')
                   : question.keep_own_method
-                    ? `Remove and keep ${provider[question.method]}`
+                    ? t('removeKeep', { provider: provider[question.method] })
                     : removing
-                      ? 'Remove requirement'
-                      : `Require ${provider[question.method]}`}
+                      ? t('removeRequirement')
+                      : t('requireProvider', { provider: provider[question.method] })}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

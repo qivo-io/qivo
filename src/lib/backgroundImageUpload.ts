@@ -6,15 +6,16 @@ import {
   validatePanoramaDimensions,
   validatePanoramaFile,
 } from '../../convex/lib/panoramaImage'
+import { messages } from '../i18n/text'
 import { createBackgroundPreview } from './backgroundPreview'
 import { limitSentence, overLimit } from './fieldLimits'
 import { type ImageMetadata, readImageMetadata } from './imageMetadata'
+import { imageProblem } from './imageProblem'
+
+const t = messages('helpers')
 
 type ImageCredits = { title: string; creator: string; location?: string }
 
-/** The sentence the server refuses an image's credits with when one is over
- * its limit (LIMITS.imageTitle, imageCreator, imageLocation), or '' when
- * they all fit. */
 export function creditsProblem(credits: ImageCredits): string {
   for (const [text, limit] of [
     [credits.title, LIMITS.imageTitle],
@@ -27,10 +28,19 @@ export function creditsProblem(credits: ImageCredits): string {
 
 /** Validate the original before decoding it. Bulk imports require embedded
  * credits; a filename or another image's edited credits cannot supply them. */
-export async function prepareBackgroundImage(
-  file: File,
-  options: { jpegOnly?: boolean; requireCredits?: boolean; preview?: boolean } = {},
-) {
+export async function prepareBackgroundImage(file: File, options: BackgroundOptions = {}) {
+  try {
+    return await prepare(file, options)
+  } catch (error) {
+    const problem = imageProblem(error)
+    if (problem) throw new Error(problem, { cause: error })
+    throw error
+  }
+}
+
+type BackgroundOptions = { jpegOnly?: boolean; requireCredits?: boolean; preview?: boolean }
+
+async function prepare(file: File, options: BackgroundOptions) {
   if (options.jpegOnly) validatePanoramaFile(file.type, file.size)
   else validateManualImageFile(file.type, file.size)
   const bytes = new Uint8Array(await file.arrayBuffer())
@@ -45,7 +55,7 @@ export async function prepareBackgroundImage(
     try {
       await decoded.decode()
     } catch {
-      throw new Error('This file could not be decoded as an image. Choose another file.')
+      throw new Error(t('decode'))
     }
     validatePanoramaDimensions(decoded.naturalWidth, decoded.naturalHeight)
     return {

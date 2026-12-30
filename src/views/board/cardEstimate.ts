@@ -1,3 +1,4 @@
+import { messages } from '@/i18n/text'
 import {
   type BoardCellGroup,
   estimateCardHeight,
@@ -7,6 +8,12 @@ import {
 } from '@/lib/boardGroups'
 import { dateFormatInUse } from '@/lib/dates'
 import { type IssueVM, P, type ProjectPlace } from '@/store/planner'
+
+const t = messages('board')
+
+export function cardHours(it: IssueVM, count: number, translate = t) {
+  return translate(it.children.length ? 'totalHours' : 'hours', { count })
+}
 
 /** The place the card's parent heading shows. Repeated child project
     labels already name this shared project, so the parent keeps its label
@@ -34,11 +41,10 @@ function metaOf(it: IssueVM, place: ProjectPlace | null) {
   const items: MetaItem[] = []
   if (P.PRIORITIES[it.priority]) items.push(ICON)
   const remaining = P.remainingOf(it)
-  if (remaining != null)
-    items.push(text(MONO_CHAR_PX * `${it.children.length ? 'Σ ' : ''}${remaining}h`.length))
+  if (remaining != null) items.push(text(MONO_CHAR_PX * cardHours(it, remaining).length))
   if (place) items.push(text(SANS_CHAR_PX * P.placeLabel(place).length))
   if (it.due) items.push(text(META_ICON_PX + 4 + MONO_CHAR_PX * P.fmtISO(it.due).length))
-  if (!it.owner) items.push(text(SANS_CHAR_PX * 'Unassigned'.length))
+  if (!it.owner) items.push(text(SANS_CHAR_PX * t('unassigned').length))
   return items
 }
 
@@ -57,7 +63,7 @@ function estimateBoardCard(
 }
 
 /** estimateBoardCard, remembered per card of each cell while its tasks
-    (the same objects), its width, the layout `kind` and the store's
+    (the same objects), its width, the layout and language `kind` and the store's
     projects stay the same. A Board renders again on every store change and
     sizes every waiting card, so it works out only the cards that changed. A
     task gets a new object when its title or delay changes, a model the

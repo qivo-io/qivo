@@ -14,11 +14,13 @@
    the address and the page a delete returns to, and for the names the
    Archive or delete window gives. Its portraits come from P.person, which
    the access editor names its people for (components/usePeople.ts). */
+
 import React, { useState as useStateS } from 'react'
 import { InviteMethod, InviteMethodError } from '@/components/InviteMethod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
+import { currentLocale, useText } from '@/i18n/text'
 import { useInviteDomains } from '@/lib/inviteMethods'
 import { asciiEmail } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
@@ -101,6 +103,7 @@ export function ProjectPage({
       text lets go (lib/discardQuestion.ts closeOrAsk). */
   onHolding?: (projectId: string | null) => void
 }) {
+  const t = useText('projectSettings')
   /* The page reads its project, its parent, its lead and every right from
      the server, and shows nothing of the project until that answer comes
      (useProjectSettings). It takes Settings' read when Settings passes
@@ -132,7 +135,7 @@ export function ProjectPage({
       // the hold stays until the page moves (onHolding)
       setRemovingState(null)
       P.archiveProject(shown.id, showing)
-      window.showToast?.(`Archived “${shown.name}”`)
+      window.showToast?.(t('projectArchived', { name: shown.name }))
       onProjectGone?.(shown.id, shown.parent)
       setPage('projects-archived')
     }
@@ -141,7 +144,7 @@ export function ProjectPage({
       const parent = shown.parent
       if (!(await P.removeProject(shown.id, reason, showing))) return false
       setRemovingState(null)
-      window.showToast?.(`Deleted “${shown.name}”`)
+      window.showToast?.(t('projectDeleted', { name: shown.name }))
       onProjectGone?.(shown.id, parent)
       // a sub-project falls back to its project, which the page's own
       // answer named, so its gate let it through; a project back to the
@@ -223,28 +226,25 @@ function ProjectPageTitle({
   answer: SettingsOk | null
   onBackPage: (page: string) => void
 }) {
+  const t = useText('projectSettings')
   const parent = answer?.parent ?? null
   const isMeta = answer?.project.type === 'meta'
   return (
     <>
       <BackLink
-        to={parent ? parent.name : 'Projects'}
+        to={parent ? parent.name : t('projects')}
         onClick={() => onBackPage(parent ? `project:${parent.id}` : 'projects')}
       />
-      <PageTitle
-        sub={
-          answer && !isMeta ? 'Controlled by its own lead; permissions can be shared.' : undefined
-        }
-      >
+      <PageTitle sub={answer && !isMeta ? t('ownLead') : undefined}>
         {answer ? (
           <>
             {answer.project.name}
             <span className="[font-size:var(--fs-sm)] [font-weight:500] [color:var(--text-2)] [margin-left:10px]">
-              {isMeta ? 'Project' : 'Sub-project'}
+              {isMeta ? t('project') : t('subProject')}
             </span>
           </>
         ) : (
-          'Project settings'
+          t('projectSettings')
         )}
       </PageTitle>
     </>
@@ -255,20 +255,21 @@ function ProjectPageTitle({
    for a project the server no longer shows: one line under the title, and
    no field, right or list. */
 function SettingsFrame({ read }: { read: ProjectSettingsRead }) {
+  const t = useText('projectSettings')
   if (read.state === 'failed')
     return (
       <div role="alert" className="flex flex-wrap items-center gap-3 text-base text-text-2">
-        Couldn't load project settings.
+        {t('settingsFailed')}
         <Button type="button" size="sm" onClick={read.retry}>
-          Try again
+          {t('tryAgain')}
         </Button>
       </div>
     )
   return (
     <p role="status" className="text-base text-text-2">
       {read.state === 'loading' || read.state === 'refreshing'
-        ? 'Loading project settings…'
-        : 'This project is no longer available.'}
+        ? t('loadingSettings')
+        : t('projectGone')}
     </p>
   )
 }
@@ -309,6 +310,7 @@ function ProjectSettingsFields({
   removeButton: React.RefObject<HTMLButtonElement | null>
   onRemove: () => void
 }) {
+  const t = useText('projectSettings')
   const { project } = answer
   const shown = { orgId: project.org_id }
   // after a failure, Try again's wait included, or for a project that
@@ -370,9 +372,9 @@ function ProjectSettingsFields({
           data-project-settings-failed=""
           className="mb-6 flex flex-wrap items-center gap-3 text-base text-danger"
         >
-          Couldn't load project settings. Changes are off until they load.
+          {t('changesDisabled')}
           <Button type="button" size="sm" onClick={read.retry}>
-            Try again
+            {t('tryAgain')}
           </Button>
         </div>
       )}
@@ -386,13 +388,13 @@ function ProjectSettingsFields({
         }}
       >
         <Icon name="people" size={16} />
-        {answer.can_manage_users ? 'Manage people' : 'View project access'}
+        {answer.can_manage_users ? t('managePeople') : t('viewAccess')}
         <Icon name="chevronDown" size={16} />
       </Button>
 
-      <SettingsSection title={isMeta ? 'Project' : 'Sub-project'}>
+      <SettingsSection title={isMeta ? t('project') : t('subProject')}>
         <TextField
-          label="Name"
+          label={t('name')}
           record={project.id}
           value={project.name}
           limit={LIMITS.projectName}
@@ -401,13 +403,13 @@ function ProjectSettingsFields({
           onCommit={(v, save) => {
             // the toast waits for the server, so a refusal never reads as done
             void P.updateProject(project.id, { name: v }, save.as('name'), shown).then((saved) => {
-              if (saved) window.showToast?.(`Renamed to “${v}”`)
+              if (saved) window.showToast?.(t('renamed', { name: v }))
             })
           }}
         />
         {isMeta && (
           <TextField
-            label="Description"
+            label={t('description')}
             record={project.id}
             multiline
             limit={LIMITS.projectDescription}
@@ -427,21 +429,19 @@ function ProjectSettingsFields({
         >
           <SettingsSwitch
             id={delayId}
-            label="Delay tracking"
+            label={t('delayTracking')}
             hint={
               <>
-                <span className="block">
-                  {trackDelay ? 'Projected delays highlighted' : 'Tasks stay neutral'}
-                </span>
+                <span className="block">{trackDelay ? t('projectedDelays') : t('neutral')}</span>
                 <span className="block">
                   {trackDelay ? (
                     <>
-                      Behind plan, in yellow, is projected to finish after the planned end.
+                      {t('behindHint')}
                       <br />
-                      Late, in red, is past the due date or projected to miss it.
+                      {t('lateHint')}
                     </>
                   ) : (
-                    'Turn on to highlight tasks that are past their due date, or projected to miss it or their planned end.'
+                    t('delayHint')
                   )}
                 </span>
               </>
@@ -449,7 +449,7 @@ function ProjectSettingsFields({
             checked={trackDelay}
             disabled={!answer.can_edit || blocked}
             saving={delayChosen !== null}
-            title={trackDelay ? 'Delay tracking is on' : 'Delay tracking is off'}
+            title={trackDelay ? t('delayOn') : t('delayOff')}
             onClick={() => {
               const v = !project.track_delay
               setDelayChosen(v)
@@ -460,8 +460,7 @@ function ProjectSettingsFields({
                 shown,
               ).then((saved) => {
                 setDelayChosen(null)
-                if (saved)
-                  window.showToast?.(v ? 'Projected delays are highlighted' : 'Tasks stay neutral')
+                if (saved) window.showToast?.(v ? t('delaysHighlighted') : t('neutral'))
               })
             }}
           />
@@ -470,18 +469,14 @@ function ProjectSettingsFields({
           answer={answer}
           disabled={!answer.can_edit}
           readOnly={blocked}
-          hint={
-            isMeta
-              ? 'Remaining hours a task gets when it moves into In Review. Sub-projects use them unless they set their own.'
-              : "Remaining hours a task gets when it moves into In Review. Empty uses the project's review time."
-          }
+          hint={isMeta ? t('reviewHint') : t('childReviewHint')}
         />
-        <SettingsField label="Lead" hint="Controls this project's settings and access.">
+        <SettingsField label={t('lead')} hint={t('leadHint')}>
           <LeadPicker
             on={{ org_id: project.org_id, project_id: project.id }}
             lead={
               lead && answer.lead?.inherited && !leadChosen
-                ? { ...lead, name: `${lead.name} (from the project)` }
+                ? { ...lead, name: t('inheritedLead', { name: lead.name }) }
                 : lead
             }
             disabled={!answer.can_change_lead || blocked}
@@ -494,7 +489,7 @@ function ProjectSettingsFields({
         </SettingsField>
       </SettingsSection>
       {topLevel && (
-        <SettingsSection title="Sub-projects">
+        <SettingsSection title={t('subProjects')}>
           <div
             data-project-subprojects=""
             className="[display:flex] [flex-direction:column] [gap:6px]"
@@ -509,12 +504,7 @@ function ProjectSettingsFields({
                     onOpen={() => setPage(`project:${sp.id}`)}
                   />
                 ))}
-                <BatchNotes
-                  list={subs}
-                  batch={batch}
-                  last={i === subs.batches.length - 1}
-                  what="sub-projects"
-                />
+                <BatchNotes list={subs} batch={batch} last={i === subs.batches.length - 1} />
               </React.Fragment>
             ))}
             <div ref={subsMore.marker} aria-hidden="true" className="h-px" />
@@ -525,7 +515,7 @@ function ProjectSettingsFields({
               shown={subs.rows.length > 0}
               onMore={subsMore.more}
               hooks={{ end: 'data-project-subprojects-end', more: 'data-project-subprojects-more' }}
-              emptyLine="No sub-projects yet."
+              emptyLine={t('noChildrenYet')}
             />
           </div>
         </SettingsSection>
@@ -533,12 +523,8 @@ function ProjectSettingsFields({
       {/* where the phone's Manage people jump lands: just above the box */}
       <div ref={accessHeading} tabIndex={-1} className="settings-access-heading" />
       <SettingsSection
-        title="Project access"
-        description={
-          isMeta
-            ? undefined
-            : 'Parent project permissions also apply. Changes here affect only this sub-project.'
-        }
+        title={t('projectAccess')}
+        description={isMeta ? undefined : t('childPermissions')}
       >
         <div className="settings-project-members">
           <ProjectAccessEditor
@@ -573,34 +559,32 @@ function ProjectSettingsFields({
           {removal.window}
           {/* External invitees gain a guest seat with access to this project. */}
           {DEMO_MODE ? (
-            <DemoCapabilityNotice>Inviting people is unavailable in the demo.</DemoCapabilityNotice>
+            <DemoCapabilityNotice>{t('demoInvites')}</DemoCapabilityNotice>
           ) : (
             <InviteForm answer={answer} blocked={blocked} />
           )}
-          <FieldHint>Assigning a new Lead changes the previous Lead to User.</FieldHint>
+          <FieldHint>{t('leadChange')}</FieldHint>
         </div>
       </SettingsSection>
 
       {/* Archive is the answer to almost every reason someone opens this, and
           the window offers it first; the counts come with the window, because
           only the lead may read them and the store holds no archived tasks. */}
-      <SettingsSection title="Archive or delete" data-project-removal={project.id}>
+      <SettingsSection title={t('archiveOrDelete')} data-project-removal={project.id}>
         <div className="flex items-center gap-4">
           <p className="min-w-0 flex-1 text-sm leading-normal text-text-2">
-            {archiveSentence(topLevel, answer.can_archive, subCount)}
+            {archiveSentence(topLevel, answer.can_archive, subCount, t)}
           </p>
           <Button
             ref={removeButton}
             type="button"
             data-remove-project={project.id}
             disabled={!answer.can_archive || blocked}
-            title={
-              answer.can_archive ? undefined : "Only the project's lead can archive or delete it"
-            }
+            title={answer.can_archive ? undefined : t('archiveLeadOnly')}
             onClick={onRemove}
           >
             <Icon name="archive" size={16} />
-            Archive or delete…
+            {t('archiveOrDeleteMenu')}
           </Button>
         </div>
       </SettingsSection>
@@ -613,12 +597,16 @@ function ProjectSettingsFields({
     list read to its real end, with nothing stopped or failed, and only for
     someone who may archive it; else it says "its sub-projects". Anything
     else, a sub-project included, goes alone. */
-function archiveSentence(topLevel: boolean, canArchive: boolean, count: number | null): string {
-  const alone = 'Archive hides it. Delete moves it and its tasks to Deleted items.'
+function archiveSentence(
+  topLevel: boolean,
+  canArchive: boolean,
+  count: number | null,
+  t: ReturnType<typeof useText<'projectSettings'>>,
+): string {
+  const alone = t('archiveAlone')
   if (!topLevel || (canArchive && count === 0)) return alone
-  if (canArchive && count !== null)
-    return `Archive hides it and its ${count} sub-project${count === 1 ? '' : 's'}. Delete moves them and their tasks to Deleted items.`
-  return 'Archive hides it and its sub-projects. Delete moves them and their tasks to Deleted items.'
+  if (canArchive && count !== null) return t('archiveCount', { count })
+  return t('archiveChildren')
 }
 
 /* One sub-project in a project page's Sub-projects section: a bordered
@@ -632,12 +620,13 @@ function ProjectSubProject({
   tag?: string
   onOpen: () => void
 }) {
+  const t = useText('projectSettings')
   return (
     <Button
       type="button"
       data-project-subproject={sp.id}
       onClick={onOpen}
-      title={`Open settings for ${sp.name}`}
+      title={t('openSettings', { name: sp.name })}
       className="[display:flex] [align-items:center] [gap:8px] [padding:8px] [border-radius:var(--r-md)] [text-align:left] [border:1px_solid_var(--border)] [background:var(--surface-1)] [color:var(--text-1)] [cursor:pointer] [transition:background-color_var(--dur-fast)_var(--ease-out),_border-color_var(--dur-fast)_var(--ease-out)] [font-family:var(--sans)]"
       onMouseEnter={(e) => {
         e.currentTarget.style.background = 'var(--hover)'
@@ -679,6 +668,7 @@ function ReviewTimeField({
   readOnly: boolean
   hint: string
 }) {
+  const t = useText('projectSettings')
   const { project } = answer
   const draft = useSavedDraft(
     `${project.id}:review_hours`,
@@ -694,7 +684,8 @@ function ReviewTimeField({
     void P.updateProject(project.id, { reviewHours: hours }, draft.save(hours).as('review_hours'), {
       orgId: project.org_id,
     }).then((saved) => {
-      if (saved) window.showToast?.(`Review time set to ${toast} h`)
+      if (saved)
+        window.showToast?.(t('reviewSaved', { hours: toast.toLocaleString(currentLocale()) }))
     })
   }
   const commit = (el: HTMLInputElement) => {
@@ -723,7 +714,7 @@ function ReviewTimeField({
     save(h, h)
   }
   return (
-    <SettingsField label="Review time" hint={hint}>
+    <SettingsField label={t('reviewTime')} hint={hint}>
       <div className="flex items-center gap-2">
         <Input
           type="number"
@@ -731,11 +722,11 @@ function ReviewTimeField({
           max={LIMITS.reviewHours.max}
           step={0.5}
           data-project-review-hours
-          aria-label="Review time"
+          aria-label={t('reviewTime')}
           aria-invalid={(refused && draft.unsaved) || undefined}
           aria-describedby={draft.conflict ? draft.conflictId : undefined}
           value={draft.text}
-          placeholder={String(inherited)}
+          placeholder={inherited.toLocaleString(currentLocale())}
           disabled={disabled}
           readOnly={readOnly || undefined}
           onChange={(e) => {
@@ -748,7 +739,7 @@ function ReviewTimeField({
           onBlur={(e) => commit(e.currentTarget)}
           className="h-control w-15 bg-surface-1 px-2.5 text-base font-sans"
         />
-        <span className="text-base text-text-2">hours</span>
+        <span className="text-base text-text-2">{t('hours')}</span>
       </div>
       <DraftConflictLine draft={draft} text={REVIEW_HOURS.text} />
     </SettingsField>
@@ -758,6 +749,7 @@ function ReviewTimeField({
 /* Returning to a Viewer's address confirms the person named at the first
    press. Clearing the field starts a fresh invitation, even to that address. */
 function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean }) {
+  const t = useText('projectSettings')
   const { project } = answer
   const orgName = P.orgs.find((org) => org.id === project.org_id)?.name
   const [email, setEmail] = useStateS('')
@@ -772,7 +764,7 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
     revision?: string
   } | null>(null)
   const [inviting, setInviting] = useStateS(false)
-  const [note, setNote] = useStateS<string | null>(null)
+  const [viewerName, setViewerName] = useStateS<string | null>(null)
   /* The seats this form's invitations emailed, newest last, for
      InviteOutcome. Each stays until the page closes, so a later invitation
      does not hide an earlier one's failed email. */
@@ -786,23 +778,23 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
   const change = (value: string) => {
     setEmail(value)
     if (!value.trim()) setViewer(null)
-    setNote(null)
+    setViewerName(null)
   }
   const invite = async () => {
     if (!canInvite || !typed || inviting || !domains.ready) return
     // the lookup would wait for the connection a pause lost
     if (P.refusePausedEdit()) return
     setInviting(true)
-    setNote(null)
+    setViewerName(null)
     const found = await P.projectInviteTarget(project.org_id, project.id, typed)
     if (found === null || found.state !== 'ready') {
       setInviting(false)
       window.showToast?.(
         found === null
-          ? "Couldn't check this address. Nothing was sent."
+          ? t('addressFailed')
           : found.state === 'refused'
             ? sentence(found.message)
-            : 'This project is no longer available.',
+            : t('projectGone'),
         'error',
       )
       return
@@ -812,10 +804,7 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
       (found.person?.id !== viewer.id || found.person.invitation_revision !== viewer.revision)
     ) {
       setInviting(false)
-      window.showToast?.(
-        'The invitation recipient changed. Nothing was sent. Clear the address and enter it again.',
-        'error',
-      )
+      window.showToast?.(t('recipientChanged'), 'error')
       return
     }
     if (found.person?.org_role === 'viewer' && sending !== 'viewer') {
@@ -825,9 +814,7 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
         id: found.person.id,
         revision: found.person.invitation_revision,
       })
-      setNote(
-        `${found.person.name} is an organization viewer, so they can only be given Viewer. Invite again to give them Viewer.`,
-      )
+      setViewerName(found.person.name)
       return
     }
     const invited = await P.inviteToProject(
@@ -839,14 +826,14 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
     )
     setInviting(false)
     if (!invited) return
-    window.showToast?.(`${typed} was added to “${project.name}”`)
+    window.showToast?.(t('personAdded', { email: typed, name: project.name }))
     const seat = invited.emailed
     if (seat) setEmailed((all) => [...all.filter((e) => e.seat !== seat), { seat, email: typed }])
     change('')
     setMethod('any')
   }
   return (
-    <SettingsGroup legend="Invite by email" className="settings-project-invite">
+    <SettingsGroup legend={t('inviteEmail')} className="settings-project-invite">
       {orgName && <p className="mb-2 text-lg font-semibold [overflow-wrap:anywhere]">{orgName}</p>}
       <div className="[display:flex] [gap:8px]">
         <Input
@@ -855,8 +842,8 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
           value={email}
           onChange={(e) => change(e.target.value)}
           onPaste={(e) => pasteIntoEmail(e, null, (patch) => change(patch.email))}
-          placeholder="Email address"
-          aria-label="Invite by email"
+          placeholder={t('emailAddress')}
+          aria-label={t('inviteEmail')}
           type="email"
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur()
@@ -865,14 +852,14 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
         />
         <NativeSelect
           data-invite-level
-          aria-label="Invitation role"
+          aria-label={t('inviteRole')}
           disabled={!canInvite || inviting}
           value={sending}
           onChange={(e) => setLevel(e.target.value === 'viewer' ? 'viewer' : 'user')}
           className="h-control w-28 shrink-0 bg-surface-1 text-base font-sans"
         >
-          {!viewerOnly && <option value="user">User</option>}
-          <option value="viewer">Viewer</option>
+          {!viewerOnly && <option value="user">{t('user')}</option>}
+          <option value="viewer">{t('viewer')}</option>
         </NativeSelect>
         <Button
           type="button"
@@ -882,7 +869,7 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
           onClick={() => void invite()}
         >
           <Icon name="plus" size={16} />
-          {inviting ? 'Inviting…' : 'Invite'}
+          {inviting ? t('inviting') : t('invite')}
         </Button>
       </div>
       {answer.can_invite && !viewerOnly && (
@@ -890,22 +877,22 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
           htmlFor={methodId}
           className="mt-2 flex flex-wrap items-center gap-2 text-sm text-text-1"
         >
-          Sign-in method for new guests
+          {t('newGuestMethod')}
           <InviteMethod
             id={methodId}
-            label="Guest sign-in method"
+            label={t('guestMethod')}
             className="w-40 max-w-full"
             value={required ?? method}
             disabled={blocked || inviting || !domains.ready}
-            locked={required && 'Required by the email domain.'}
+            locked={required && t('domainRequired')}
             onChange={setMethod}
           />
         </label>
       )}
       <InviteMethodError retry={domains.retry} />
-      {note && (
+      {viewerName !== null && (
         <p role="status" data-invite-note="" className="mt-2 text-sm text-text-2">
-          {note}
+          {t('viewerOnly', { name: viewerName })}
         </p>
       )}
       {emailed.map((e) => (

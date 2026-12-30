@@ -18,11 +18,13 @@
  * back past the reader's bounds or past a guest's or Viewer's cap of people,
  * or from a backend that sent no projects or paused list, shows "unknown",
  * never a percentage, so missing work never reads as free time. */
+
 import { type CSSProperties, type Ref, useEffect, useMemo, useRef, useState } from 'react'
+import { useText } from '@/i18n/text'
 import { Avatar, Icon, Seg } from '../components/qivo'
 import { Button } from '../components/ui/button'
 import { personLabel } from '../components/usePeople'
-import { fmtHours, hasPlannableWeek, loadTone } from '../lib/workload'
+import { fmtHours, fmtLoadPercent, hasPlannableWeek, loadTone } from '../lib/workload'
 import { P, type PersonView, type ScopeInfo } from '../store/planner'
 import { CAPACITY_UNKNOWN, capacityOf } from './capacity'
 import { WeekLines } from './roadmap/WeekLines'
@@ -90,6 +92,7 @@ function ResourceStrip({
   filterKey,
   onActiveWeek,
 }: Props) {
+  const t = useText('sync')
   const [viewMode, setViewMode] = useState('all')
   type ActiveCell = { userId: string; week: number }
   const hoveredCell = useRef<ActiveCell | null>(null)
@@ -168,20 +171,35 @@ function ResourceStrip({
     if (!f.items.some((it) => it.uuid && livePositions[it.uuid])) return f
     return figuresOf(id, f.items, base.range, base.inScope, livePositions)
   }
-  const measurement = (id: string, f: Figures | undefined, week: number) => {
-    if (!f || f.state === 'waiting') return `${P.weekLabel(week)}, Loading workload`
-    if (f.state === 'unknown') return `${P.weekLabel(week)}, workload unknown`
-    const h = f.hours.get(week) ?? 0
-    const hours = h > 0 && fmtHours(h) === '0' ? 'under 0.1' : fmtHours(h)
-    const cap = capById.get(id) ?? null
-    if (cap === null) return `${P.weekLabel(week)}, ${hours} h, ${CAPACITY_UNKNOWN}`
-    return hasPlannableWeek(cap)
-      ? `${P.weekLabel(week)}, ${hours} / ${fmtHours(cap)} h, ${Math.round((h / cap) * 100)}%`
-      : `${P.weekLabel(week)}, ${hours} h`
-  }
-  const description = (p: TeamPerson, f: Figures | undefined, week: number) =>
-    `${personLabel(p.person, 'Unknown user')}, ${measurement(p.id, f, week)}${f?.state === 'ok' && f.paused.has(week) ? ', includes paused work' : ''}`
   const weeks = Array.from({ length: w1 - w0 + 1 }, (_, i) => w0 + i)
+  const weekLabels = weeks.map((week) => P.weekLabel(week))
+  const measurement = (id: string, f: Figures | undefined, week: number) => {
+    const label = weekLabels[week - w0]
+    if (!f || f.state === 'waiting') return t('workloadLoading', { week: label })
+    if (f.state === 'unknown') return t('workloadUnknown', { week: label })
+    const h = f.hours.get(week) ?? 0
+    const cap = capById.get(id) ?? null
+    const bounded = cap !== null && hasPlannableWeek(cap)
+    const tiny = h > 0 && Math.round(h * 10) === 0
+    const amount = fmtHours(tiny ? 0.1 : h)
+    const value = bounded ? amount : t('hours', { hours: amount })
+    const hours = tiny ? t('underTenth', { amount: value }) : value
+    if (cap === null)
+      return t('workloadCapacityUnknown', { week: label, hours, unknown: CAPACITY_UNKNOWN() })
+    return bounded
+      ? t('workloadCapacity', {
+          week: label,
+          hours,
+          capacity: fmtHours(cap),
+          percent: fmtLoadPercent(Math.round((h / cap) * 100)),
+        })
+      : t('workloadHours', { week: label, hours })
+  }
+  const description = (id: string, name: string, f: Figures | undefined, week: number) =>
+    t(f?.state === 'ok' && f.paused.has(week) ? 'personWorkloadPaused' : 'personWorkload', {
+      name,
+      measurement: measurement(id, f, week),
+    })
 
   return (
     <section
@@ -203,7 +221,7 @@ function ResourceStrip({
       <header className="rs-header">
         <div className="rs-heading">
           <Icon name="people" />
-          <h3>Team utilization</h3>
+          <h3>{t('teamUtilization')}</h3>
         </div>
         <div className="rs-actions">
           {!info.mine && (
@@ -214,8 +232,8 @@ function ResourceStrip({
                   value={viewMode}
                   onChange={setViewMode}
                   options={[
-                    { value: 'all', label: 'All projects' },
-                    { value: 'scope', label: 'This project' },
+                    { value: 'all', label: t('allProjects') },
+                    { value: 'scope', label: t('thisProject') },
                   ]}
                 />
               </div>
@@ -228,8 +246,8 @@ function ResourceStrip({
             size="icon"
             data-strip-expand
             disabled={mode === 'max'}
-            aria-label="Expand utilization"
-            title="Expand utilization"
+            aria-label={t('expandUtilization')}
+            title={t('expandUtilization')}
             onClick={() => onMode?.('max')}
           >
             <Icon name="chevronUp" />
@@ -240,8 +258,8 @@ function ResourceStrip({
             size="icon"
             data-strip-split
             disabled={mode === 'normal'}
-            aria-label="Show roadmap and team"
-            title="Show roadmap and team"
+            aria-label={t('showRoadmapTeam')}
+            title={t('showRoadmapTeam')}
             onClick={() => onMode?.('normal')}
           >
             <Icon name="rows" />
@@ -252,8 +270,8 @@ function ResourceStrip({
             size="icon"
             data-strip-collapse
             disabled={mode === 'min'}
-            aria-label="Collapse utilization"
-            title="Collapse utilization"
+            aria-label={t('collapseUtilization')}
+            title={t('collapseUtilization')}
             onClick={() => onMode?.('min')}
           >
             <Icon name="chevronDown" />
@@ -269,16 +287,12 @@ function ResourceStrip({
           {people.length === 0 ? (
             // only a current answer says nothing matches
             <p className="rs-empty" data-res-empty={status}>
-              {status === 'ok'
-                ? 'No assigned tasks match this view.'
-                : status === 'waiting'
-                  ? '…'
-                  : ''}
+              {status === 'ok' ? t('noAssignedTasks') : status === 'waiting' ? '…' : ''}
             </p>
           ) : (
             <div className="rs-week-grid">
               {people.map((p) => {
-                const u = { id: p.id, name: personLabel(p.person, 'Unknown user') }
+                const u = { id: p.id, name: personLabel(p.person, t('unknownUser')) }
                 const capacity = capById.get(u.id) ?? null
                 // a person whose hours the store does not know shows hours
                 // without a percentage, never one against the default
@@ -301,7 +315,7 @@ function ResourceStrip({
                         data-res-person={u.id}
                         data-resource-user-active={activeCell?.userId === u.id || undefined}
                         aria-pressed={selectedUser === u.id}
-                        title="Highlight on roadmap"
+                        title={t('highlightRoadmap')}
                         onClick={() => {
                           lockedCell.current = null
                           highlightCell(hoveredCell.current ?? focusedCell.current)
@@ -316,12 +330,12 @@ function ResourceStrip({
                               rather than as part of their name */}
                           {bounded && (
                             <span className="rs-person-capacity" data-res-plannable={capacity}>
-                              {fmtHours(capacity)} hours/week
+                              {t('hoursPerWeek', { hours: fmtHours(capacity) })}
                             </span>
                           )}
                           {unknownCap && p.person.state === 'ok' && (
                             <span className="rs-person-capacity" data-res-capacity-unknown="">
-                              {CAPACITY_UNKNOWN}
+                              {CAPACITY_UNKNOWN()}
                             </span>
                           )}
                         </span>
@@ -351,7 +365,7 @@ function ResourceStrip({
                                     ? 'capacity-unknown'
                                     : 'agent'
                             }
-                            aria-label={description(p, f, w)}
+                            aria-label={description(u.id, u.name, f, w)}
                             onMouseEnter={() => {
                               hoveredCell.current = { userId: u.id, week: w }
                               highlightCell(hoveredCell.current)
@@ -392,7 +406,11 @@ function ResourceStrip({
                                 data-load-paused={paused || undefined}
                               >
                                 {loaded && (
-                                  <strong>{bounded ? `${pct}%` : `${fmtHours(raw)} h`}</strong>
+                                  <strong>
+                                    {pct !== null
+                                      ? fmtLoadPercent(pct)
+                                      : t('hours', { hours: fmtHours(raw) })}
+                                  </strong>
                                 )}
                                 {(paused || (bounded && loaded)) && (
                                   <span
@@ -414,7 +432,7 @@ function ResourceStrip({
                                 data-load-unknown={f?.state === 'unknown' || undefined}
                                 data-load-waiting={f?.state !== 'unknown' || undefined}
                               >
-                                <strong>{f?.state === 'unknown' ? 'unknown' : '…'}</strong>
+                                <strong>{f?.state === 'unknown' ? t('unknown') : '…'}</strong>
                               </span>
                             )}
                           </Button>

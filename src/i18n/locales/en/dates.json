@@ -1,0 +1,16 @@
+{
+  "weekNumber": "W{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}}w",
+  "today": "Today",
+  "yesterday": "Yesterday",
+  "todayInSentence": "today",
+  "yesterdayInSentence": "yesterday",
+  "onDate": "on {{date}}",
+  "tomorrowAt": "Tomorrow {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "{{start}} to {{end}}",
+  "noAutoMoves": "No blocked tasks can be moved automatically",
+  "autoMove_one": "Move {{count}} blocked task after their blockers, including dependent tasks",
+  "autoMove_other": "Move {{count}} blocked tasks after their blockers, including dependent tasks"
+}

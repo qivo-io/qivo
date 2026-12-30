@@ -10,15 +10,19 @@ import {
 import { buttonElement } from '@/components/ui/button-element'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { personLabel } from '@/components/usePeople'
+import { messages, useText } from '@/i18n/text'
 import type { BoardCellGroup } from '@/lib/boardGroups'
 import { type StaticControls, StaticControlsContext, useLiveControls } from '@/lib/liveControls'
 import type { SyncVerdict } from '@/lib/teamSync'
 import { type IssueVM, P, type ProjectPlace } from '@/store/planner'
 import type { StoreVersion } from '@/store/updates'
-import { parentPlaceOf } from './board/cardEstimate'
+import { cardHours, parentPlaceOf } from './board/cardEstimate'
 import { BOARD_TASK_TYPE } from './board/dropOver'
 
+const boardText = messages('board')
+
 type CardActions = {
+  t?: typeof boardText
   onOpen: (id: string) => void
   /** `source` is the dragged row, which the Board watches for leaving the page. */
   onDragStart: (id: string, source: HTMLElement) => void
@@ -32,6 +36,7 @@ type CardActions = {
  * Team sync supplies its own verdict. Only an omitted verdict reads the
  * store, since null means the agenda explicitly has no banner to show. */
 function DelayBanner({ it, id, verdict }: { it: IssueVM; id?: string; verdict?: SyncVerdict }) {
+  const t = useText('board')
   const shown: SyncVerdict =
     verdict !== undefined
       ? verdict
@@ -49,7 +54,7 @@ function DelayBanner({ it, id, verdict }: { it: IssueVM; id?: string; verdict?: 
         data-delay="unknown"
         className="delay-banner block w-full bg-[var(--delay-banner)] py-1 pr-10 pl-2.5 text-xs font-semibold tracking-[.05em] text-text-3"
       >
-        Delay unknown
+        {t('delayUnknown')}
       </span>
     )
   if (shown === null) return null
@@ -68,8 +73,9 @@ function DelayBanner({ it, id, verdict }: { it: IssueVM; id?: string; verdict?: 
    task, not a hover detail. The reason lives in the task's comments. Render
    it for a paused task only. */
 function PausedGlyph({ id }: { id?: string }) {
+  const t = useText('board')
   return (
-    <HoverTooltip content="Paused">
+    <HoverTooltip content={t('paused')}>
       {/* named Paused already, so a description of its own, though empty,
           keeps the tooltip from saying the same word again */}
       <PausedMark className="mt-0.5" id={id} aria-describedby={undefined} />
@@ -94,20 +100,26 @@ const ownerPortrait = (statics: StaticControls | null, it: IssueVM, compact = fa
 /** The due date, its state in the hover text. Inside the title's button
     (`inButton`) it takes no tab stop. The calendar glyph is the span's
     ::before (styles/glyphs.css). */
-function dueDate(statics: StaticControls | null, it: IssueVM, inButton = false) {
+function dueDate(
+  t: typeof boardText,
+  statics: StaticControls | null,
+  it: IssueVM,
+  inButton = false,
+) {
   if (!it.due) return null
   const overdue = it.due < P.TODAY_ISO && !P.isDone(it)
   const dueMiss = overdue || (P.tracksDelay(it) && P.delayOf(it)?.status === 'late')
   const warning = dueMiss && !P.delayColor(it)
+  const date = P.fmtISO(it.due)
   return hoverTooltip(
     statics,
-    `Due ${P.fmtISO(it.due)}${overdue ? ', overdue' : dueMiss ? ', projected to be missed' : ''}`,
+    t(overdue ? 'overdue' : dueMiss ? 'dueMiss' : 'due', { date }),
     <span
       tabIndex={inButton ? -1 : 0}
       data-focus-key="due"
       className={`due-date inline-flex items-center gap-1 whitespace-nowrap !font-mono text-xs ${warning ? 'font-semibold text-danger' : 'text-text-3'}`}
     >
-      {P.fmtISO(it.due)}
+      {date}
     </span>,
   )
 }
@@ -140,36 +152,35 @@ function clampedTitle(statics: StaticControls | null, title: string, className: 
  * portrait exclusively for the child whose row can be moved independently.
  * A group's owner is always its assignee. */
 function ParentHeading({
+  t,
   it,
   place,
   statics,
 }: {
+  t: typeof boardText
   it: IssueVM
   place: ProjectPlace | null
   statics: StaticControls | null
 }) {
   const ownerView = P.person(it.owner, it.org)
-  const owner = personLabel(ownerView, 'Unassigned')
+  const owner = personLabel(ownerView, t('unassigned'))
   // the first name once named; the other words as they are
   const firstName = ownerView?.state === 'ok' ? (ownerView.name.split(' ')[0] ?? owner) : owner
   /* A screen reader hears the owner, priority and due date after the title,
      in plain words: the meta row holds the owner button, whose name repeats
      the title. A parent is never paused (P.isPaused). */
   const meta = useId()
-  const summary = [
-    owner,
-    `${P.PRIORITIES[it.priority]?.name ?? ''} priority`,
-    it.due && `due ${P.fmtISO(it.due)}`,
-  ]
-    .filter(Boolean)
-    .join(', ')
+  const priority = P.PRIORITIES[it.priority]?.name ?? ''
+  const summary = it.due
+    ? t('parentSummaryDue', { owner, priority, date: P.fmtISO(it.due) })
+    : t('parentSummary', { owner, priority })
   return (
     <span className="flex w-full min-w-0 flex-col gap-2 p-2">
       {buttonElement({
         type: 'button',
         variant: 'unstyled',
         'data-focus-key': 'parent',
-        'aria-label': `Parent: ${it.title}`,
+        'aria-label': t('parent', { title: it.title }),
         'aria-describedby': meta,
         className:
           'flex min-w-0 items-start gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary',
@@ -197,7 +208,7 @@ function ParentHeading({
           </span>,
         )}
         {priorityIcon(statics, it.priority, 11)}
-        {dueDate(statics, it)}
+        {dueDate(t, statics, it)}
       </span>
       {place &&
         hoverTooltip(
@@ -214,6 +225,7 @@ function ParentHeading({
 /** The title button opens the task; the portrait is a separate control.
  * Repeated parent context opens details without becoming a draggable copy. */
 function TaskRow({
+  t = boardText,
   it,
   place,
   statics,
@@ -274,7 +286,7 @@ function TaskRow({
       >
         {banner && <DelayBanner it={it} id={`${ids}delay`} />}
         {parentHeader ? (
-          <ParentHeading it={it} place={place} statics={statics} />
+          <ParentHeading t={t} it={it} place={place} statics={statics} />
         ) : (
           // a row, not a grid: a grid keeps its track sizes per card, which
           // a Board of thousands of cards holds megabytes of
@@ -307,7 +319,7 @@ function TaskRow({
                     {remaining != null && (
                       // one text node
                       <span className="whitespace-nowrap !font-mono">
-                        {`${it.children.length ? 'Σ ' : ''}${remaining}h`}
+                        {cardHours(it, remaining, t)}
                       </span>
                     )}
                     {place &&
@@ -318,10 +330,10 @@ function TaskRow({
                           {projectName(place)}
                         </span>,
                       )}
-                    {dueDate(statics, it, true)}
+                    {dueDate(t, statics, it, true)}
                     {/* only a task without an owner; one whose owner has
                         not loaded shows the loading portrait */}
-                    {!it.owner && <span>Unassigned</span>}
+                    {!it.owner && <span>{t('unassigned')}</span>}
                   </span>
                 </>
               ),
@@ -422,7 +434,7 @@ const ownDrag = (props: BoardCardProps) =>
 /* A board renders every card again on each store change. A card whose tasks
    are the same objects (a model the Board's answer brings keeps its object
    while its row and its delay from the owner-load cache stay the same,
-   store/viewRows.ts), in the same places, with the same context, drag and stale
+   store/viewRows.ts), in the same places, with the same context, language, drag and stale
    tasks, renders the same, so it skips. Kanban keeps the callbacks'
    identity. */
 const BoardCard = memo(BoardCardView, (before, after) => {
@@ -431,6 +443,7 @@ const BoardCard = memo(BoardCardView, (before, after) => {
   return (
     before.group.key === after.group.key &&
     before.context === after.context &&
+    before.t === after.t &&
     before.stale === after.stale &&
     before.onOpen === after.onOpen &&
     before.onDragStart === after.onDragStart &&

@@ -447,7 +447,7 @@ describe('an action of one round', () => {
     expect(second).toMatchObject({
       done: [],
       failed: [`${B}:t1`],
-      error: store.DELETED_BUSY_TEXT,
+      error: store.DELETED_BUSY_TEXT(),
     })
     expect(calls.map((c) => c.name)).toEqual(['deletedItems:restore'])
   })

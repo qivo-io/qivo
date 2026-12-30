@@ -17,7 +17,9 @@ import { Fragment, NodeRange, type NodeType, type Node as PMNode } from '@tiptap
 import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { findTable, handlePaste as pasteCells } from '@tiptap/pm/tables'
 import { canJoin, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
+import { messages } from '../i18n/text'
 import { MAX_DEPTH } from '../lib/md'
+import { onEditorLanguage } from './descLanguage'
 import { pasteBlocks } from './descListPaste'
 import {
   ClipboardParser,
@@ -29,6 +31,8 @@ import {
   listCopyState,
 } from './descPaste'
 import { toast } from './imgActions'
+
+const t = messages('editor')
 
 const Details = Node.create({
   name: 'details',
@@ -125,7 +129,7 @@ export const insertSection: Command = ({ tr, state: { schema }, dispatch }) => {
       !$from.parent.content.size &&
       $from.depth === range.depth + 1)
   const start = replace ? range.start : range.end
-  const title = detailsSummary.create(null, schema.text('Section title'))
+  const title = detailsSummary.create(null, schema.text(t('sectionTitle')))
   const body = empty ? paragraph.create() : tr.doc.slice(start, range.end).content
   const section = details.createChecked(null, [title, detailsContent.createChecked(null, body)])
   tr.replaceWith(start, range.end, section)
@@ -456,8 +460,7 @@ export const descBlocks = [
               return true
             const { lists, sections } = nesting(tr.doc)
             if (lists <= MAX_DEPTH && sections <= MAX_DEPTH) return true
-            const kind = lists > MAX_DEPTH ? 'Lists' : 'Collapsible sections'
-            toast(`${kind} can have up to ${MAX_DEPTH} levels. Try a shallower level.`)
+            toast(t(lists > MAX_DEPTH ? 'listDepth' : 'sectionDepth', { levels: MAX_DEPTH }))
             return false
           },
         }),
@@ -474,10 +477,32 @@ export const descBlocks = [
   }),
   ListItem.extend(item),
   TaskList,
-  TaskItem.extend(item).configure({
+  TaskItem.extend({
+    ...item,
+    addNodeView() {
+      const render = this.parent?.()
+      if (!render) return null
+      return (props) => {
+        const view = render(props)
+        const stop = onEditorLanguage(props.editor, () => {
+          const pos = props.getPos()
+          const node = pos === undefined ? null : props.editor.state.doc.nodeAt(pos)
+          if (node && !node.firstChild?.textContent)
+            view.update?.(node, props.decorations, props.innerDecorations)
+        })
+        return {
+          ...view,
+          destroy() {
+            stop()
+            view.destroy?.()
+          },
+        }
+      }
+    },
+  }).configure({
     nested: true,
     HTMLAttributes: { 'data-type': 'taskItem' },
-    a11y: { checkboxLabel: (node) => node.firstChild?.textContent || 'Checklist item' },
+    a11y: { checkboxLabel: (node) => node.firstChild?.textContent || t('checklistItem') },
   }),
   HorizontalRule.extend({
     addInputRules() {

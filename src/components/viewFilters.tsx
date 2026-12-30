@@ -10,6 +10,7 @@ import { DropdownChevron } from '@/components/ui/select'
 import { Toggle } from '@/components/ui/toggle'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../convex/lib/limits'
+import { useCurrentLocale, useText } from '../i18n/text'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { PICKER_CAPS } from '../lib/pickerCaps'
 import { useViewVisibility } from '../lib/viewVisibility'
@@ -29,7 +30,7 @@ import { type ChoiceWords, heldLine } from './pickerWords'
 import { Avatar, Icon, MenuItem, Popover, PriorityIcon } from './qivo'
 import { RowAvatar } from './RowAvatar'
 import { useChosenPeople } from './useChosenPeople'
-import { PERSON_FAILED } from './usePeople'
+import { personFailed } from './usePeople'
 
 /* The filter-row setter, React-state shaped: callers hand it either the next
    filters object or an updater over the previous one — both forms appear below. */
@@ -37,28 +38,15 @@ type SetFilters = (f: IssueFilters | ((prev: IssueFilters) => IssueFilters)) => 
 
 type ClearFilter = { kind: string; label: string; onClear: () => void }
 
-/** The first name of the one chosen assignee as useChosenPeople names
-    them, "Loading…" while their details are on their way, PERSON_FAILED
-    after a failed read and "Unknown user" for one the server says is in
-    none of the login's organizations, so a chosen person the workspace
-    does not hold never breaks the filter row. */
-const firstNameOf = (person: PersonView | undefined) => {
-  if (person?.state === 'ok') return person.name.split(' ')[0] ?? person.name
-  if (person?.state === 'failed') return PERSON_FAILED
-  return person?.state === 'gone' ? 'Unknown user' : 'Loading…'
-}
-
-/** The words of the Assignee menu's list of people, the owners of the
-    view's tasks. */
-const ASSIGNEE_WORDS: ChoiceWords = {
-  held: (held) =>
-    held?.state === 'over_budget'
-      ? "Qivo couldn't list who holds this project's tasks."
-      : heldLine(held, true),
-  failed: "Couldn't load people.",
-  stopped: 'Showing the people found so far.',
-  empty: 'No one holds a task here.',
-  none: 'No matching people.',
+function assigneeName(
+  person: PersonView | undefined,
+  t: ReturnType<typeof useText<'board'>>,
+  first = false,
+) {
+  if (person?.state === 'ok')
+    return first ? (person.name.split(' ')[0] ?? person.name) : person.name
+  if (person?.state === 'failed') return personFailed()
+  return person?.state === 'gone' ? t('unknownUser') : t('loading')
 }
 
 function ClearX({ kind, label, onClear }: ClearFilter) {
@@ -166,6 +154,14 @@ function PeopleRows({
   /** the project the view selects, whose tasks' owners the menu lists */
   project: string
 }) {
+  const t = useText('board')
+  const words: ChoiceWords = {
+    held: (held) => (held?.state === 'over_budget' ? t('ownersOverBudget') : heldLine(held, true)),
+    failed: t('peopleFailed'),
+    stopped: t('peopleStopped'),
+    empty: t('peopleEmpty'),
+    none: t('peopleNone'),
+  }
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const { visible } = useViewVisibility()
@@ -201,7 +197,7 @@ function PeopleRows({
         }
       >
         <Avatar id={P.CURRENT_USER} size={28} />
-        Me only
+        {t('meOnly')}
       </MenuItem>
       <MenuItem
         data-filter-anyone
@@ -211,13 +207,13 @@ function PeopleRows({
         <span className="grid size-7 shrink-0 place-items-center">
           <Icon name="people" size={18} />
         </span>
-        Anyone
+        {t('anyone')}
       </MenuItem>
       <div className="px-1 py-1">
         <PickerSearch
           text={text}
           onText={setText}
-          label="Find a person"
+          label={t('findPerson')}
           probe="data-filter-assignee-search"
         />
       </div>
@@ -232,15 +228,7 @@ function PeopleRows({
           onClick={() => toggle(person.id)}
         >
           <Avatar id={person.id} size={28} />
-          <span className="min-w-0 wrap-anywhere whitespace-normal">
-            {person.state === 'ok'
-              ? person.name
-              : person.state === 'failed'
-                ? PERSON_FAILED
-                : person.state === 'gone'
-                  ? 'Unknown user'
-                  : 'Loading…'}
-          </span>
+          <span className="min-w-0 wrap-anywhere whitespace-normal">{assigneeName(person, t)}</span>
         </MenuItem>
       ))}
       {list.rows
@@ -257,7 +245,7 @@ function PeopleRows({
             <span className="min-w-0 wrap-anywhere whitespace-normal">{row.name}</span>
           </MenuItem>
         ))}
-      <ChoiceEnd end={end} tooLong={search.tooLong} list={list} words={ASSIGNEE_WORDS} />
+      <ChoiceEnd end={end} tooLong={search.tooLong} list={list} words={words} />
     </>
   )
 }
@@ -274,6 +262,7 @@ export function PriorityRows({
   showFlag?: boolean
   onPick: (priority: IssueFilters['priority']) => void
 }) {
+  const t = useText('board')
   return (
     <>
       <MenuItem
@@ -283,7 +272,7 @@ export function PriorityRows({
         onClick={() => onPick(null)}
       >
         {showFlag && <Icon name="flag" size={16} />}
-        All priorities
+        <span className="min-w-0 wrap-anywhere whitespace-normal">{t('allPriorities')}</span>
       </MenuItem>
       {Object.values(P.PRIORITIES).map((pr) => (
         <MenuItem
@@ -317,6 +306,7 @@ function FocusButton({
   setFilters: SetFilters
   ground: Ground
 }) {
+  const t = useText('board')
   return (
     <Toggle
       variant={toggleVariant(ground)}
@@ -327,10 +317,13 @@ function FocusButton({
         setFilters({ ...filters, focus: v })
         P.saveUI({ focus: v })
       }}
-      title="Hide Backlog and Done"
+      title={t('focusHint', {
+        backlog: P.statusOf('backlog')!.name,
+        done: P.statusOf('done')!.name,
+      })}
     >
       <Icon name="target" size={16} />
-      <MenuLabel>Focus</MenuLabel>
+      <MenuLabel>{t('focus')}</MenuLabel>
     </Toggle>
   )
 }
@@ -371,6 +364,8 @@ function ViewFilters({
   /** `well` (default): quiet controls inside a toolbar well; `page`: bordered controls on a sheet */
   ground?: Ground
 }) {
+  const t = useText('board')
+  const locale = useCurrentLocale()
   const mine = info.mine
   const off = (k: string) => hide.includes(k)
   // the organization whose people the Assignee menu lists: the scope's
@@ -382,14 +377,12 @@ function ViewFilters({
   )
   return (
     <>
-      {/* the placeholder is a selector: the drive scripts find the field by
-          `input[placeholder="Filter tasks…"]`, so the string is part of the
-          contract and not decoration */}
       {!hideSearch && (
         <FilterSearch
+          data-filter-tasks
           value={filters.search}
           onValue={(search) => setFilters({ ...filters, search })}
-          placeholder="Filter tasks…"
+          placeholder={t('filterTasks')}
           width={searchWidth}
           ground={ground}
         />
@@ -413,7 +406,7 @@ function ViewFilters({
                 }))
               }
             >
-              <MenuLabel>My tasks</MenuLabel>
+              <MenuLabel>{t('myTasks')}</MenuLabel>
             </Toggle>
           )}
 
@@ -428,35 +421,35 @@ function ViewFilters({
             picker
             width={240}
             align="right"
-            button={(t: () => void, open: boolean) => {
+            button={(toggle: () => void, open: boolean) => {
               const who = filters.mine || filters.assignees.length > 0
               return (
                 <FilterMenuButton
                   type="button"
                   lit={who}
                   ground={ground}
-                  onClick={t}
+                  onClick={toggle}
                   data-filter-assignee-menu
                   aria-expanded={open}
                   clear={
                     who
                       ? {
                           kind: 'assignee',
-                          label: 'Clear assignee filter',
+                          label: t('clearAssignee'),
                           onClear: () => setFilters((f) => ({ ...f, mine: false, assignees: [] })),
                         }
                       : undefined
                   }
                 >
                   <Icon name="user" size={16} />
-                  <MenuLabel reserve="1000 people">
+                  <MenuLabel reserve={t('people', { count: 1000 })}>
                     {filters.mine
-                      ? 'Me only'
+                      ? t('meOnly')
                       : filters.assignees.length === 0
-                        ? 'Assignee'
+                        ? t('assignee')
                         : filters.assignees.length === 1
-                          ? firstNameOf(named)
-                          : `${filters.assignees.length} people`}
+                          ? assigneeName(named, t, true)
+                          : t('people', { count: filters.assignees.length })}
                   </MenuLabel>
                 </FilterMenuButton>
               )
@@ -475,27 +468,36 @@ function ViewFilters({
         <Popover
           width={170}
           align="right"
-          button={(t, open) => (
+          button={(toggle, open) => (
             <FilterMenuButton
               type="button"
               lit={!!filters.priority}
               ground={ground}
-              onClick={t}
+              onClick={toggle}
               data-filter-prio-menu
               aria-expanded={open}
               clear={
                 filters.priority
                   ? {
                       kind: 'priority',
-                      label: 'Clear priority filter',
+                      label: t('clearPriority'),
                       onClear: () => setFilters({ ...filters, priority: null }),
                     }
                   : undefined
               }
             >
               <Icon name="flag" size={16} />
-              <MenuLabel reserve={P.PRIORITIES.medium.name}>
-                {filters.priority ? P.PRIORITIES[filters.priority].name : 'Priority'}
+              <MenuLabel
+                reserve={
+                  locale === 'en'
+                    ? P.PRIORITIES.medium.name
+                    : Object.values(P.PRIORITIES).reduce(
+                        (longest, { name }) => (name.length > longest.length ? name : longest),
+                        t('priority'),
+                      )
+                }
+              >
+                {filters.priority ? P.PRIORITIES[filters.priority].name : t('priority')}
               </MenuLabel>
             </FilterMenuButton>
           )}
@@ -519,10 +521,10 @@ function ViewFilters({
           data-filter-stale
           className={menuControl(ground)}
           onPressedChange={(v) => setFilters({ ...filters, stale: v })}
-          title="Only show old stale tasks"
+          title={t('staleHint')}
         >
           <Icon name="clockFading" size={16} />
-          <MenuLabel>Stale</MenuLabel>
+          <MenuLabel>{t('stale')}</MenuLabel>
         </Toggle>
       )}
 

@@ -8,6 +8,7 @@
    store holding them. It lives apart from Modals.tsx, which exports
    components only. */
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useText } from '../i18n/text'
 import { useFocusAfterRender } from '../lib/focusWhenGone'
 import { type AccessRemoval, P, type RemovalAnswer } from '../store/planner'
 import { AccessRemovalModal } from './Modals'
@@ -17,15 +18,11 @@ import { AccessRemovalModal } from './Modals'
    press. */
 const keyOf = ({ label: _label, team: _team, ...change }: AccessRemoval) => JSON.stringify(change)
 
-/** What a press says while another removal of the page is being checked,
-    as it then removes nothing. */
-const REMOVAL_BUSY = 'Another removal is still being checked. Try again once it finishes.'
-
 /**
  * The press that starts a removal on a Settings page, and the removal
  * window it may open. `press(change, focus)` asks the server's preview
  * (P.startRemoval). While another press of the page is being checked it
- * removes nothing and says so (REMOVAL_BUSY), as only the pressed control
+ * removes nothing and says so, as only the pressed control
  * is disabled. When the answer asks, it opens the window with it, and
  * `focus` takes focus as the window closes; otherwise the store has done
  * what the answer called for, and `focus` takes focus once the page renders
@@ -47,6 +44,7 @@ export function useAccessRemoval(): {
   reviewing: AccessRemoval | null
   window: ReactNode
 } {
+  const t = useText('modals')
   const [checking, setChecking] = useState<AccessRemoval | null>(null)
   // the same, at once, so a second press before the render sends nothing
   const busy = useRef(false)
@@ -70,7 +68,7 @@ export function useAccessRemoval(): {
     onRemoved?: () => void,
   ) => {
     if (busy.current) {
-      window.showToast?.(REMOVAL_BUSY, 'info')
+      window.showToast?.(t('removalBusy'), 'info')
       return
     }
     busy.current = true
