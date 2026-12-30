@@ -1,5 +1,6 @@
 /* Users: cross-org account search and recovery actions. */
-import { useEffect, useRef, useState } from 'react'
+import type { FunctionReturnType } from 'convex/server'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { FilterSearch } from '@/components/FilterSearch'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -14,8 +15,11 @@ import {
 } from '@/components/ui/table'
 import { languageNames } from '@/i18n/locales'
 import { useCurrentLocale, useText } from '@/i18n/text'
+import { Account } from '@/i18n/useLanguageAccount'
+import { convex } from '@/lib/convex'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
+import { api } from '../../../convex/_generated/api'
 import { UserActions } from '../actions'
 import { fmtWhen, isBanned, listUsers, type UserRow } from '../api'
 import { useRecoveryLink } from '../recoveryLink'
@@ -30,10 +34,15 @@ import {
   Loading,
 } from '../ui'
 
+type Preference = FunctionReturnType<typeof api.preferences.language>
+
 export function Users() {
   const t = useText('adminOrgs')
   const common = useText('common')
   const locale = useCurrentLocale()
+  const accountId = useContext(Account)?.readyAccount
+  const [preference, setPreference] = useState<Preference | null>(null)
+  const ownLocale = preference && preference.accountId === accountId ? preference.locale : null
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('all')
   const [role, setRole] = useState('all')
@@ -45,6 +54,11 @@ export function Users() {
   const links = useRecoveryLink(searchInput)
   const [tick, setTick] = useState(0)
   const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (!accountId) return
+    return convex.onUpdate(api.preferences.language, {}, setPreference, () => setPreference(null))
+  }, [accountId])
 
   useEffect(() => {
     let active = true
@@ -215,6 +229,7 @@ export function Users() {
                     {filtered.map((user) => {
                       const banned = isBanned(user.banned_until)
                       const seat = 'profile_id' in user ? user : null
+                      const language = user.own_login && ownLocale ? ownLocale : user.locale
                       return (
                         <TableRow
                           key={
@@ -255,8 +270,8 @@ export function Users() {
                               {banned && <Badge kind="danger">{t('bannedBadge')}</Badge>}
                             </div>
                           </TableCell>
-                          <TableCell className="text-sm" lang={user.locale ?? undefined}>
-                            {user.locale ? languageNames[user.locale] : '—'}
+                          <TableCell className="text-sm" lang={language ?? undefined}>
+                            {language ? languageNames[language] : '—'}
                           </TableCell>
                           <TableCell className="text-xs text-text-2">
                             {fmtWhen(user.last_sign_in_at)}

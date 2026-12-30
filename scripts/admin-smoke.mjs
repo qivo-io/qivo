@@ -376,8 +376,8 @@ async function expectImageFileInfo(page, scope, image, label) {
     const t = messages('adminBackgrounds')
     const details = (key, width, height, size) =>
       t(key, {
-        width: width.toLocaleString(locale),
-        height: height.toLocaleString(locale),
+        width: width.toLocaleString(locale, { useGrouping: true }),
+        height: height.toLocaleString(locale, { useGrouping: true }),
         size: fmtBytes(size),
       })
     const original =
@@ -1063,9 +1063,9 @@ try {
     }
     const dimensions = await page.evaluate(() => {
       const lang = document.documentElement.lang
-      return lang === 'en'
-        ? '1920 × 1080 pixels'
-        : `${(1920).toLocaleString(lang)} × ${(1080).toLocaleString(lang)}`
+      if (lang === 'en') return '1920 × 1080 pixels'
+      const pixels = new Intl.NumberFormat(lang, { useGrouping: true })
+      return `${pixels.format(1920)} × ${pixels.format(1080)}`
     })
     for (const format of ['jpeg', 'png', 'webp']) {
       const encoded = await page.evaluate((format) => {

@@ -179,7 +179,7 @@
   "alsoDeleteSubtask": "Teilaufgabe ebenfalls löschen",
   "alsoDeleteSubtasks_one": "{{count}} Teilaufgabe ebenfalls löschen",
   "alsoDeleteSubtasks_other": "{{count}} Teilaufgaben ebenfalls löschen",
-  "deleteTaskHint": "Die Aufgabe wird mit ihren Kommentaren, Anhängen und Links nach „Gelöschte Elemente“ verschoben. Dort kannst du sie wiederherstellen.",
+  "deleteTaskHint": "Die Aufgabe wird mit ihren Kommentaren, Anhängen und Verknüpfungen nach „Gelöschte Elemente“ verschoben. Dort kannst du sie wiederherstellen.",
   "deleteProjectAll": "Das Projekt wird mit seinem gesamten Inhalt nach „Gelöschte Elemente“ verschoben. Dort kannst du es wiederherstellen.",
   "deleteSubProjectAll": "Das Teilprojekt wird mit seinem gesamten Inhalt nach „Gelöschte Elemente“ verschoben. Dort kannst du es wiederherstellen.",
   "deleteProjectTree": "Das Projekt, seine Teilprojekte und deren Aufgaben werden nach „Gelöschte Elemente“ verschoben. Dort kannst du sie wiederherstellen.",

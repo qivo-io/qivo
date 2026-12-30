@@ -156,6 +156,127 @@ async function choose(language: HTMLSelectElement, value: string) {
 }
 
 describe('demo language', () => {
+  it.each(['expired', 'lost'])(
+    'keeps the language chosen after a demo is %s through a refresh after sign-in',
+    async (state) => {
+      localStorage.setItem(
+        DEMO_MARKER_KEY,
+        JSON.stringify({ state, expiresAt: EXPIRES_AT - 86_400_000 }),
+      )
+      network.getSession.mockResolvedValueOnce({ data: null, error: null })
+      network.query
+        .mockResolvedValueOnce({ mode: 'demo', admissionOpen: true })
+        .mockResolvedValueOnce({ status: 'unprovisioned', progress: { step: 1, steps: 4 } })
+      network.mutation.mockReturnValueOnce(new Promise(() => {}))
+      await showDemo()
+      await choose(container.querySelector('select')!, 'de')
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>(`[data-demo-action=${state}]`)!.click(),
+      )
+      expect(container.querySelector('h1')?.textContent).toBe(
+        'Deine private Demo wird vorbereitet…',
+      )
+      expect(container.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe(
+        '25',
+      )
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      const save = await showDemo()
+      expect((await signupLink()).textContent).toBe('Bei Qivo registrieren')
+      expect(save).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+        accountId: 'nora',
+        locale: 'de',
+        onlyIfUnset: true,
+      })
+      expect(network.signIn).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('keeps the last working choice if reloaded before the replacement login starts', async () => {
+    localStorage.setItem(
+      DEMO_MARKER_KEY,
+      JSON.stringify({ state: 'expired', expiresAt: EXPIRES_AT }),
+    )
+    network.getSession.mockReturnValueOnce(new Promise(() => {}))
+    const download = vi.fn(async () => french).mockRejectedValueOnce(new Error('Offline'))
+    await showDemo(null, demoCatalogs({ './locales/fr/workspace.json': download }))
+    const language = container.querySelector('select')!
+    await choose(language, 'es')
+    await choose(language, 'fr')
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=expired]')!.click(),
+    )
+    expect(localStorage.getItem(DEMO_MARKER_KEY)).toBeNull()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    history.replaceState(null, '', '/app?lang=fr')
+    const retry = await startFreshDemo()
+    expect(retry.language.value).toBe('es')
+    expect((await signupLink()).textContent).toBe('Registrarse en Qivo')
+    expect(retry.save).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'es',
+      onlyIfUnset: true,
+    })
+    expect(network.signIn).toHaveBeenCalledOnce()
+  })
+
+  it('uses a welcome choice ahead of a website hint in a new tab until the workspace opens', async () => {
+    localStorage.removeItem(DEMO_MARKER_KEY)
+    await showDemo()
+    await choose(container.querySelector('select')!, 'de')
+    expect(container.querySelector('h1')?.textContent).toBe('Entdecke Qivo in einer privaten Demo')
+    expect(localStorage.getItem('qivo-language')).toBeNull()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    sessionStorage.clear()
+    history.replaceState(null, '', '/app?lang=fr')
+    const { language, save } = await startFreshDemo()
+    expect(language.value).toBe('de')
+    expect((await signupLink()).textContent).toBe('Bei Qivo registrieren')
+    expect(save).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'de',
+      onlyIfUnset: true,
+    })
+    expect(localStorage.getItem('qivo-language')).toBe('de')
+  })
+
+  it('leaves a demo opened in another tab in its own language when starting from an old welcome screen', async () => {
+    localStorage.removeItem(DEMO_MARKER_KEY)
+    const save = await showDemo('es')
+    await choose(container.querySelector('select')!, 'de')
+    localStorage.setItem(
+      DEMO_MARKER_KEY,
+      JSON.stringify({ state: 'started', expiresAt: EXPIRES_AT }),
+    )
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=intro]')!.click(),
+    )
+    expect((await signupLink()).textContent).toBe('Registrarse en Qivo')
+    expect(save).not.toHaveBeenCalled()
+    expect(network.signIn).not.toHaveBeenCalled()
+  })
+
+  it('does not restore a failed welcome choice on refresh', async () => {
+    localStorage.removeItem(DEMO_MARKER_KEY)
+    localStorage.setItem('qivo-language', 'es')
+    const download = vi.fn(async () => french).mockRejectedValueOnce(new Error('Offline'))
+    await showDemo(null, demoCatalogs({ './locales/fr/workspace.json': download }))
+    await choose(container.querySelector('select')!, 'fr')
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('couldn’t load')
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    network.loadStore.mockReturnValueOnce(new Promise(() => {}))
+    const retry = await startFreshDemo()
+    expect(retry.language.value).toBe('es')
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await showDemo()
+    expect((await signupLink()).textContent).toBe('Registrarse en Qivo')
+  })
+
   it('keeps the menu through preparation and opens in the latest choice without restarting', async () => {
     let provision!: () => void
     let open!: () => void

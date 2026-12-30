@@ -1,6 +1,6 @@
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import type { Whole } from './guard/liveDouble.setup'
 
 type Snapshot = Whole
@@ -127,7 +127,7 @@ describe('bulk notification actions through the client store', () => {
   let snap: Snapshot
   let publish: (value: Snapshot) => void
   let requests: Pending[]
-  let showToast: ReturnType<typeof vi.fn>
+  let showToast: Mock<NonNullable<Window['showToast']>>
   let dismissToast: ReturnType<typeof vi.fn>
   // what bulkReach answers, 'fail' for a refused question or 'never' for
   // one that never answers; null answers from the snapshot (reachOf)
@@ -374,6 +374,62 @@ describe('bulk notification actions through the client store', () => {
       'Mark all as read stopped after 2 messages in Testbed Labs. The rest stay unread. The organization is read-only.',
       'error',
       expect.objectContaining({ sticky: true, key: `inbox-bulk:read:${firstOrg}` }),
+    )
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['zh-Hans']))
+    const [text, , options] = showToast.mock.calls[0]
+    expect(options?.getText?.() ?? text).toBe(
+      '“全部标为已读”在处理完 Testbed Labs 的 2 条消息 后中止。其余消息仍为未读。The organization is read-only.',
+    )
+  })
+
+  it('updates both a refusal and a pause still on screen when the language changes', async () => {
+    const removal = P.deleteReadMessages()
+    await asked()
+    requests[0].reject(new ConvexError({ code: 'forbidden', message: 'no write access' }))
+    requests[1].reject(new ConvexError({ code: 'forbidden', message: 'not signed in' }))
+    await removal
+    const notices = () =>
+      showToast.mock.calls.map(([text, , options]) => options?.getText?.() ?? text)
+    expect(notices()).toEqual([
+      "Remove all read notifications stopped in Testbed Labs before it removed any notification. They stay in the Inbox. You don't have permission for that.",
+      'Remove all read notifications stopped in Guest workspace before it removed any notification. They stay in the Inbox. You’re signed out. Reload Qivo to sign in again.',
+    ])
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['zh-Hans']))
+    expect(notices()).toEqual([
+      '“移除所有已读通知”在处理 Testbed Labs 的通知时中止，未移除任何通知。这些通知仍在收件箱中。你无权执行此操作。',
+      '“移除所有已读通知”在处理 Guest workspace 的通知时中止，未移除任何通知。这些通知仍在收件箱中。你已退出登录。请重新加载 Qivo 并再次登录。',
+    ])
+  })
+
+  it('updates the count and reason for a failed action on displayed notifications', async () => {
+    const [row] = snap.messages
+    const action = P.actOnDisplayed('remove', [
+      {
+        org: row.org_id,
+        task: row.issue_id,
+        through: Date.parse(row.created_at),
+        read: true,
+        snoozed: false,
+        revision: row.id,
+      },
+    ])
+    P.finishDisplayed(true)
+    await asked()
+    requests[0].reject(new ConvexError({ code: 'forbidden', message: 'no write access' }))
+    await action
+    const [text, , options] = showToast.mock.calls[0]
+    expect(text).toBe(
+      "Removed 0 notifications. 1 left unchanged. You don't have permission for that.",
+    )
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['zh-Hans']))
+    expect(options?.getText?.() ?? text).toBe(
+      '已移除 0 条通知。另有 1 条通知未更改。你无权执行此操作。',
     )
   })
 

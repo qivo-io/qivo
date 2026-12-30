@@ -161,6 +161,7 @@ import { type LiveResult, watchLive } from '../lib/liveView'
 import { loadFailureText } from '../lib/loadFailure'
 import { watchLocalDay } from '../lib/localDay'
 import { createMintQueue, type MintOutcome } from '../lib/mintQueue'
+import { nameList } from '../lib/nameList'
 import { pauseRefusalText, pauseSentence, RETRY_ACTION } from '../lib/noticeText'
 import {
   createNotificationFeed,
@@ -6491,8 +6492,11 @@ function toastWriteError(e: unknown, reverted = true) {
 }
 
 function refusalSentence(e: unknown): string {
-  const d = errData(e)
   if (refusedAsPaused(e)) return refusalPauseText(e)
+  return refusalDetail(errData(e))
+}
+
+function refusalDetail(d: ErrData): string {
   // the organization's deletion, to someone who keeps another one, says so
   if (orgDeleting(d)) return tr('organizationDeleting')
   const message = refusalMessage(d)
@@ -7648,7 +7652,7 @@ function changeDescription(what: UnconfirmedChange['what']) {
   if (typeof what === 'string') return what
   const known = (key: string): key is TextKey<'planner'> => NOTE_KEYS.has(key)
   const labels = what.map((key) => tr(known(key) ? key : 'change'))
-  return new Intl.ListFormat(currentLocale(), { type: 'unit' }).format(labels)
+  return nameList(labels, currentLocale())
 }
 
 /** What the crash note says about write `name` with `args`: the key of the
@@ -10588,11 +10592,52 @@ function planBulk(reach: NonNullable<Awaited<ReturnType<typeof askReach>>>) {
   return { seats, long, why: long ? (many ? ('many' as const) : ('seats' as const)) : null }
 }
 
-/** Shows sticky stop toast `text` under `key` and remembers it until the
-    person closes it or a later run takes it away (stopToasts). */
-function showStopToast(key: string, text: string) {
+function inboxPauseReason(error: unknown) {
+  const data = errData(error)
+  const { code, reason, message } = data
+  if (notSignedIn(error)) return SIGNED_OUT_TEXT
+  if (seatGoneText(error) !== null)
+    return orgDeleting(data) ? () => tr('organizationDeleting') : NO_ACCESS_TEXT
+  if (code === 'paused' && (reason === 'offline' || reason === 'slow'))
+    return () => pauseRefusalText(reason)
+  if (snapshotTrouble?.kind === 'signed_out') return SIGNED_OUT_TEXT
+  if (snapshotTrouble?.kind === 'no_access')
+    return snapshotTrouble.reason === ORG_DELETING_TEXT
+      ? () => tr('organizationDeleting')
+      : NO_ACCESS_TEXT
+  return message ? () => message : PAUSED_TEXT
+}
+
+function inboxRefusals() {
+  const failures = new Map<string, ErrData>()
+  let pause: (() => string) | undefined
+  const pauseOf = (error: unknown) => {
+    if (!refusedAsPaused(error)) return null
+    pause ??= inboxPauseReason(error)
+    return refusalPauseText(error)
+  }
+  const reasonOf = (error: unknown) => {
+    const data = errData(error)
+    const org = error instanceof ConvexError ? refusedOrgs.get(error) : undefined
+    if (org) failures.set(org, data)
+    return refusalDetail(data)
+  }
+  const getReason = (org: string, paused: boolean) => {
+    if (paused && pause) return pause
+    const failure = failures.get(org) ?? {}
+    return () => refusalDetail(failure)
+  }
+  return { pauseOf, reasonOf, getReason }
+}
+
+function showStopToast(key: string, text: string | (() => string)) {
   stopToasts.add(key)
-  window.showToast?.(text, 'error', { sticky: true, key, onDismiss: () => stopToasts.delete(key) })
+  window.showToast?.(typeof text === 'string' ? text : text(), 'error', {
+    sticky: true,
+    key,
+    onDismiss: () => stopToasts.delete(key),
+    getText: typeof text === 'string' ? undefined : text,
+  })
 }
 
 /** Takes away stop toast `key` when one shows. */
@@ -10724,6 +10769,7 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
     bulk = { ...bulk, state: 'running' }
     setInboxBulk(bulk)
     const stops: BulkStop[] = []
+    const { pauseOf, reasonOf, getReason } = inboxRefusals()
     // the rows each seat's accepted batches confirmed
     const doneIn = new Map<string, number>()
     const ran = await runLanes<BulkSeat, R>({
@@ -10736,8 +10782,8 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
           if (!answer.hasMore) endMarks(seat.org, true)
         }),
       more: (_seat, answer) => answer.hasMore,
-      pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
-      reasonOf: refusalSentence,
+      pauseOf,
+      reasonOf,
       onAnswer: (seat, answer) => {
         const count = a.count(answer)
         doneIn.set(seat.org, (doneIn.get(seat.org) ?? 0) + count)
@@ -10761,27 +10807,25 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
     const finished = ran.finished.map((seat) => seat.org)
     bulk = { ...bulk, state: stops.length ? 'stopped' : 'finished' }
     setInboxBulk(bulk)
-    const orgName = (org: string) => rows.orgs.get(org)?.name ?? tr('organization')
     const keyOf = (org: string) => `inbox-bulk:${action}:${org}`
+    const showStops = (key: string, group: BulkStop[]) => {
+      const parts = group.map(({ org, done }) => ({ name: rows.orgs.get(org)?.name, done }))
+      const [first] = group
+      const reason = getReason(first.org, first.paused)
+      showStopToast(key, () =>
+        bulkStopText(
+          action,
+          parts.map(({ name, done }) => ({ orgName: name ?? tr('organization'), done })),
+          reason(),
+        ),
+      )
+    }
     // a seat that finished now leaves no stop toast of an earlier run
     for (const org of finished) dropStopToast(keyOf(org))
     if (stops.every((stop) => !stop.paused)) dropStopToast(keyOf('pause'))
-    for (const stop of stops)
-      if (!stop.paused)
-        showStopToast(
-          keyOf(stop.org),
-          bulkStopText(action, [{ orgName: orgName(stop.org), done: stop.done }], stop.reason),
-        )
+    for (const stop of stops) if (!stop.paused) showStops(keyOf(stop.org), [stop])
     const pauses = stops.filter((stop) => stop.paused)
-    if (pauses.length)
-      showStopToast(
-        keyOf('pause'),
-        bulkStopText(
-          action,
-          pauses.map((stop) => ({ orgName: orgName(stop.org), done: stop.done })),
-          pauses[0].reason,
-        ),
-      )
+    if (pauses.length) showStops(keyOf('pause'), pauses)
     if (stops.length === 0 && bulk.long) toast(bulkDoneText(bulk), 'success')
   } catch (fault) {
     if (asking === press) asking = null
@@ -15457,6 +15501,7 @@ const PLANNER = {
     setInboxBulk(bulk)
     try {
       type Answer = { index: number; changed: boolean }
+      const { pauseOf, reasonOf, getReason } = inboxRefusals()
       const ran = await runLanes<typeof targets, Answer>({
         lanes,
         pool: long ? LANE_POOL : undefined,
@@ -15483,8 +15528,8 @@ const PLANNER = {
           return { index, changed }
         },
         more: (lane, { index }) => index + 1 < lane.length,
-        pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
-        reasonOf: refusalSentence,
+        pauseOf,
+        reasonOf,
         onAnswer: (lane, { index, changed }) => {
           bulk = {
             ...bulk,
@@ -15502,17 +15547,20 @@ const PLANNER = {
       setInboxBulk({ ...bulk, displayed: total, state: left ? 'stopped' : 'finished' })
       const key = 'inbox-displayed'
       dropStopToast(key)
-      const result = tr(action === 'read' ? 'markedRead' : 'removed', { count: bulk.done })
-      if (left)
-        showStopToast(
-          key,
+      const result = () => tr(action === 'read' ? 'markedRead' : 'removed', { count: bulk.done })
+      if (left) {
+        const [stop] = ran.stops
+        const reason = stop
+          ? getReason(stop.lane[0].org, stop.paused)
+          : () => tr('notificationsChanged')
+        showStopToast(key, () =>
           tr('unchanged', {
-            result,
+            result: result(),
             count: left,
-            reason: ran.stops[0]?.reason ?? tr('notificationsChanged'),
+            reason: reason(),
           }),
         )
-      else if (long && bulk.done) toast(result, 'success')
+      } else if (long && bulk.done) toast(result(), 'success')
     } catch (fault) {
       if (!live()) return
       clearPending()

@@ -17,9 +17,9 @@ import { escapeClearsFirst, TEAM_WORDS } from '../../components/pickerWords'
 import { Popover } from '../../components/qivo'
 import { TEAM_CAPS } from '../../lib/accessCaps'
 import { restoreFocus } from '../../lib/focusVisibility'
+import { nameList } from '../../lib/nameList'
 import { listEnd, usePagedList, useSettledSearch } from '../../lib/pagedList'
 import { P, type ScopeTeamChoice, type ScopeTeamChoices } from '../../store/planner'
-import { nameList } from './nameList'
 
 /** A chosen team, by id with its name when it was checked. */
 export type ChosenTeam = { id: string; name: string }

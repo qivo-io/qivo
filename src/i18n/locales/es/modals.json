@@ -192,7 +192,7 @@
   "alsoDeleteSubtasks_one": "Eliminar también {{count}} subtarea",
   "alsoDeleteSubtasks_many": "Eliminar también las {{count}} subtareas",
   "alsoDeleteSubtasks_other": "Eliminar también las {{count}} subtareas",
-  "deleteTaskHint": "La tarea pasará a «Elementos eliminados» con sus comentarios, archivos adjuntos y enlaces. Podrás restaurarla desde allí.",
+  "deleteTaskHint": "La tarea pasará a «Elementos eliminados» con sus comentarios, archivos adjuntos y vínculos. Podrás restaurarla desde allí.",
   "deleteProjectAll": "El proyecto y todo su contenido pasarán a «Elementos eliminados». Podrás restaurarlo todo desde allí.",
   "deleteSubProjectAll": "El subproyecto y todo su contenido pasarán a «Elementos eliminados». Podrás restaurarlo todo desde allí.",
   "deleteProjectTree": "El proyecto, sus subproyectos y sus tareas pasarán a «Elementos eliminados». Podrás restaurarlos desde allí.",

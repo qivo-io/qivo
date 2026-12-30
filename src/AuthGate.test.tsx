@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { api } from '../convex/_generated/api'
 import type { Seatless } from '../convex/lib/workspaceJoin'
+import type { Catalogs } from './i18n'
 import { AppLanguage } from './i18n/AppLanguage'
 import { english, renderInEnglish } from './i18n/english.setup'
 import { LanguageAccount } from './i18n/LanguageAccount'
@@ -283,11 +284,12 @@ function stubLocation(href = 'http://localhost:3000/app') {
   return reload
 }
 
-async function renderWithLanguages(germanAvailable = true) {
+async function renderWithLanguages(germanAvailable = true, workspace: Catalogs['loaders'] = {}) {
   const { AuthGate } = await import('./AuthGate')
   const catalogs = {
     locales: ['en', 'de'],
     loaders: {
+      ...workspace,
       './locales/en/auth.json': async () => englishAuth,
       './locales/en/common.json': async () => englishCommon,
       './locales/de/common.json': async () => {
@@ -373,13 +375,13 @@ it('distinguishes uncertain reset email delivery from a failed send with the sam
   }
 })
 
-function openLanguageAccount(locale: 'en' | null) {
+function openLanguageAccount(locale: 'en' | null, workspace: true | null = true) {
   const save = vi.fn(() => null)
   backend.answers['preferences:setLanguage'] = save
   backend.answers['preferences:language'] = () => ({ accountId: 'ada', locale })
   planner.initStore.mockImplementationOnce(async (onAuthenticated) => {
     onAuthenticated?.('ada')
-    return true
+    return workspace
   })
   return save
 }
@@ -411,6 +413,41 @@ it.each([true, false])(
     else expect(save).not.toHaveBeenCalled()
   },
 )
+
+it('retries missing English files before organization creation without repeating signup', async () => {
+  history.replaceState(null, '', '/app?lang=de#signup')
+  const roadmap = vi.fn(async () => ({ title: 'Roadmap' }))
+  roadmap.mockRejectedValueOnce(new Error('Offline'))
+  await renderWithLanguages(true, {
+    './locales/en/roadmap.json': roadmap,
+    './locales/de/roadmap.json': async () => ({ title: 'Zeitplan' }),
+  })
+  const email = 'ada@example.com'
+  await type(field('auth-email'), email)
+  await type(field('auth-password'), 'correct horse')
+  const save = openLanguageAccount(null, null)
+  auth.signUp.mockClear().mockImplementationOnce(async () => {
+    signIn()
+    return { data: { token: 'example', user: { id: 'ada', email } }, error: null }
+  })
+  await submit(field('auth-password'))
+  expect(field('organization-name')).toBeNull()
+  expect(container.querySelector('[role=alert]')?.textContent).toBe(
+    'Qivo couldn’t load its language files.',
+  )
+  expect(save).not.toHaveBeenCalled()
+
+  await act(async () => button('Try again').click())
+  expect(field('organization-name')?.value).toBe('')
+  expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe(email)
+  expect(document.documentElement.lang).toBe('de')
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    accountId: 'ada',
+    locale: 'de',
+    onlyIfUnset: true,
+  })
+  expect(auth.signUp).toHaveBeenCalledOnce()
+})
 
 async function finishProviderLogin(url: URL, saved: 'en' | null) {
   url.searchParams.set('ott', 'example')
@@ -848,6 +885,27 @@ describe('private links while startup waits for language files', () => {
 
 describe('required organization sign-in', () => {
   const requirement = { ...invitation, method: 'microsoft' }
+
+  it('waits for language files before work sign-in and lets the user sign out on failure', async () => {
+    const reload = stubLocation()
+    signIn()
+    openLanguageAccount('en', null)
+    backend.answers['identity:requiredSignIns'] = () => [requirement]
+    let fail!: (error: Error) => void
+    await renderWithLanguages(true, {
+      './locales/en/roadmap.json': () =>
+        new Promise((_, reject) => {
+          fail = reject
+        }),
+    })
+    expect(container.querySelector('[data-oauth-azure]')).toBeNull()
+    await act(async () => fail(new Error('Offline')))
+    expect(button('Try again').disabled).toBe(false)
+    auth.signOut.mockClear()
+    await act(async () => button('Sign out').click())
+    expect(auth.signOut).toHaveBeenCalledOnce()
+    expect(reload).toHaveBeenCalledOnce()
+  })
 
   function announceRequirements() {
     return act(async () => {

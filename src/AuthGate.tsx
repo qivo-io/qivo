@@ -448,8 +448,10 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
   const signingOut = useRef(false)
   // a sign-out under way, which disables the screen's other controls
   const [signOutPending, setSignOutPending] = useState(false)
+  const languageAccount = signOutPending || phase === 'signedOut' ? null : appearanceAccount
   const {
     languageStartup,
+    languageStartupFailed,
     signupLanguage,
     signedIn: languageSignedIn,
     awaitingVerification,
@@ -458,7 +460,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
     providerReturned,
     redirecting,
     resumed,
-  } = useLanguageAccount(signOutPending || phase === 'signedOut' ? null : appearanceAccount)
+  } = useLanguageAccount(languageAccount)
   /* Who the session belongs to, read from getSession. A ref, not state:
      load() consults it in the same tick the mount effect writes it, and a
      setState would still read the old value there. */
@@ -2112,6 +2114,36 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
     )
   }
 
+  const signOutButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      className="mt-2 w-full"
+      disabled={!!oauth || signOutPending}
+      onClick={() => {
+        if (phase === 'workSignIn') {
+          leaveProviderSignIn()
+          rememberInvite(null)
+        }
+        void signOutAndReload()
+      }}
+    >
+      {signOutPending ? t('form.signingOut') : t('form.signOut')}
+    </Button>
+  )
+
+  if (languageAccount && languageStartup) {
+    if (!languageStartupFailed) return languageStartup
+    return shell(
+      <>
+        {account.current?.email && <SignedInAddress email={account.current.email} />}
+        {languageStartup}
+        {signOutButton}
+      </>,
+      false,
+    )
+  }
+
   /* Everything the provider buttons look like lives in `.tbtn.provider`
      (tokens.css), because a variant needs :hover and :disabled and an inline
      style object can express neither — and would outrank both. Only the
@@ -2651,19 +2683,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
                 {t('company.createSeparate')}
               </Button>
             ) : null}
-            <Button
-              type="button"
-              variant="ghost"
-              className="mt-2 w-full"
-              disabled={!!oauth || signOutPending}
-              onClick={() => {
-                leaveProviderSignIn()
-                rememberInvite(null)
-                void signOutAndReload()
-              }}
-            >
-              {signOutPending ? t('form.signingOut') : t('form.signOut')}
-            </Button>
+            {signOutButton}
           </>
         )}
         {!signedIn && (accountRecovery === 'offer' || !invitation) && (

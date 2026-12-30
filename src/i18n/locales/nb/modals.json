@@ -179,7 +179,7 @@
   "alsoDeleteSubtask": "Slett også deloppgaven",
   "alsoDeleteSubtasks_one": "Slett også {{count}} deloppgave",
   "alsoDeleteSubtasks_other": "Slett også {{count}} deloppgaver",
-  "deleteTaskHint": "Flytter oppgaven til Slettede elementer sammen med kommentarer, vedlegg og lenker. Du kan gjenopprette den derfra.",
+  "deleteTaskHint": "Flytter oppgaven til Slettede elementer sammen med kommentarer, vedlegg og koblinger. Du kan gjenopprette den derfra.",
   "deleteProjectAll": "Flytter prosjektet og alt innholdet til Slettede elementer. Du kan gjenopprette det derfra.",
   "deleteSubProjectAll": "Flytter delprosjektet og alt innholdet til Slettede elementer. Du kan gjenopprette det derfra.",
   "deleteProjectTree": "Flytter prosjektet, delprosjektene og oppgavene deres til Slettede elementer. Du kan gjenopprette dem derfra.",

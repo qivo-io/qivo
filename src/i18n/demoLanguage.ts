@@ -3,6 +3,7 @@ import { readDemoMarker } from '../lib/demoSession'
 import { isLocale, type Locale } from './locales'
 
 const KEY = 'qivo:opening-demo'
+const WELCOME_KEY = 'qivo:demo-welcome-language'
 
 type Draft = {
   expiresAt: number | null
@@ -30,19 +31,45 @@ function write(draft: Draft | null) {
   } catch {}
 }
 
+function welcomeLanguage() {
+  try {
+    const welcome = localStorage.getItem(WELCOME_KEY)
+    if (isLocale(welcome)) return welcome
+  } catch {}
+}
+
 export function preparingDemo(creating: boolean, orgId: string | null, expiresAt: number | null) {
   if (!creating) return read(expiresAt)?.creating === orgId
-  if (orgId) write({ expiresAt, creating: orgId, locale: read(null)?.locale })
+  if (orgId) write({ expiresAt, creating: orgId, locale: welcomeLanguage() })
   return true
 }
 
 export function pendingDemoLanguage() {
   if (!DEMO_MODE) return null
-  return read(readDemoMarker(localStorage)?.expiresAt ?? null)?.locale ?? null
+  const marker = readDemoMarker(localStorage)
+  if (marker && marker.state !== 'started') return null
+  return marker?.expiresAt ? read(marker.expiresAt)?.locale : welcomeLanguage()
 }
 
-export function keepDemoLanguage(locale: Locale | null) {
-  if (!locale) return write(null)
-  const expiresAt = readDemoMarker(localStorage)?.expiresAt ?? null
-  write({ ...read(expiresAt), expiresAt, locale })
+export function demoLanguageChoice(locale: Locale) {
+  return { locale, onlyIfUnset: readDemoMarker(localStorage)?.state !== 'started' }
+}
+
+export function keepDemoLanguage(locale: Locale) {
+  const marker = readDemoMarker(localStorage)
+  if (marker?.state === 'started' && marker.expiresAt) {
+    const { expiresAt } = marker
+    write({ ...read(expiresAt), expiresAt, locale })
+    return
+  }
+  try {
+    localStorage.setItem(WELCOME_KEY, locale)
+  } catch {}
+}
+
+export function clearDemoLanguage() {
+  write(null)
+  try {
+    localStorage.removeItem(WELCOME_KEY)
+  } catch {}
 }

@@ -16,7 +16,7 @@ import { syncStatus } from '../lib/syncStatus'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { useLatest } from '../lib/useLatest'
 import { LanguageStartup } from './AppLanguage'
-import { keepDemoLanguage, pendingDemoLanguage } from './demoLanguage'
+import { demoLanguageChoice, keepDemoLanguage, pendingDemoLanguage } from './demoLanguage'
 import { useLanguage } from './languageContext'
 import {
   clearLanguageHint,
@@ -265,7 +265,8 @@ export function LanguageAccount({
         fail('loadFailed')
         return
       }
-      if ((selection || saved) && (id || !DEMO_MODE)) rememberLanguage(target)
+      if (!id && DEMO_MODE && selection) keepDemoLanguage(target)
+      else if (selection || saved) rememberLanguage(target)
     } catch {
       if (current()) setRetryStartup(() => () => retry(fallback))
     } finally {
@@ -297,14 +298,14 @@ export function LanguageAccount({
   const openDemo = useLatest(
     (id: string, creating: boolean, read: Omit<DemoPreference, 'loaded'>) => {
       const requested = i18n.options.lng
-      const restored = pendingDemoLanguage()
-      const suggestion =
-        creating && isLocale(requested) ? { locale: requested, onlyIfUnset: true } : null
-      const selection = demoSelection.current
+      const restored = creating ? requested : pendingDemoLanguage()
+      const selection =
+        !creating && demoSelection.current?.choice.onlyIfUnset ? null : demoSelection.current
       confirmed.current = {
         id,
         choice:
-          selection?.choice ?? (restored ? { locale: restored, onlyIfUnset: false } : suggestion),
+          selection?.choice ??
+          (isLocale(restored) ? { locale: restored, onlyIfUnset: creating } : null),
         demo: { ...read, loaded: selection?.loaded ?? Promise.resolve(requested === locale) },
       }
     },
@@ -365,8 +366,10 @@ export function LanguageAccount({
     if (choice && !confirmed.current) confirmed.current = { id, choice }
   })
   const select = (value: Locale) => {
-    if (DEMO_MODE && !readyAccount) keepDemoLanguage(value)
-    void apply(account.current, { locale: value, onlyIfUnset: false })
+    if (DEMO_MODE && account.current && !readyAccount) keepDemoLanguage(value)
+    const choice =
+      DEMO_MODE && !readyAccount ? demoLanguageChoice(value) : { locale: value, onlyIfUnset: false }
+    void apply(account.current, choice)
   }
 
   return (

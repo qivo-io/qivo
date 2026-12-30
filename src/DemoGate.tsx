@@ -7,7 +7,7 @@ import { LegalLink } from './components/LegalLink'
 import { Button } from './components/ui/button'
 import { Progress } from './components/ui/progress'
 import { Wordmark } from './components/Wordmark'
-import { keepDemoLanguage, preparingDemo } from './i18n/demoLanguage'
+import { clearDemoLanguage, preparingDemo } from './i18n/demoLanguage'
 import { LanguageSelect } from './i18n/LanguageSelect'
 import { useText } from './i18n/text'
 import { useLanguageAccount } from './i18n/useLanguageAccount'
@@ -233,7 +233,7 @@ export function DemoGate() {
 
   useEffect(() => {
     if (phase !== 'ready' && phase !== 'expired' && phase !== 'lost') return
-    keepDemoLanguage(null)
+    clearDemoLanguage()
   }, [phase])
 
   useEffect(() => {

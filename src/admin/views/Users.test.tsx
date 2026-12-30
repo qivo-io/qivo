@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
-import { getFunctionName } from 'convex/server'
+import { type FunctionReturnType, getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { AppLanguage } from '@/i18n/AppLanguage'
+import { LanguageAccount } from '@/i18n/LanguageAccount'
+import { LanguageSelect } from '@/i18n/LanguageSelect'
+import { useLanguageAccount } from '@/i18n/useLanguageAccount'
+import { syncStatus } from '@/lib/syncStatus'
+import { api } from '../../../convex/_generated/api'
 import type { OrphanLoginRow, SeatRow } from '../api'
+import { sendMutation } from '../convex'
 
 /* The Users page lists every login: the seats in organizations and the
    logins that hold no seat in any organization. Convex answers one page of
@@ -94,15 +101,31 @@ const LOGINS: OrphanLoginRow[] = [
 ]
 
 type Answer = { resolve: (value: unknown) => void; reject: (error: Error) => void }
+type Preference = FunctionReturnType<typeof api.preferences.language>
 
 /** The actions the page sent, other than its reads, and the answers held
     back for the logins or seats a test names, until it gives them. */
 const server = vi.hoisted(() => ({
   sent: [] as Array<[string, unknown]>,
   held: new Map<string, Answer | null>(),
+  preference: null as ((value: Preference) => void) | null,
 }))
 const sent = server.sent
-vi.mock('../../lib/convex', () => ({ convex: {} }))
+vi.mock('../../lib/convex', () => ({
+  convex: {
+    onUpdate(
+      ref: Parameters<typeof getFunctionName>[0],
+      args: unknown,
+      receive: (value: Preference) => void,
+    ) {
+      expect([getFunctionName(ref), args]).toEqual(['preferences:language', {}])
+      server.preference = receive
+      return () => {
+        server.preference = null
+      }
+    },
+  },
+}))
 vi.mock('../convex', () => ({
   sendMutation: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref)
@@ -208,6 +231,91 @@ describe('the Users page', () => {
     expect(language('Spare')).toMatchObject({ textContent: '繁體中文', lang: 'zh-Hant' })
     expect(language('Loose')).toMatchObject({ textContent: 'English', lang: 'en' })
     expect(language('Bo')).toMatchObject({ textContent: '—', lang: '' })
+  })
+
+  it('updates the operator’s language only after saving, even across a pending search', async () => {
+    const { Users } = await import('./Users')
+    const accountId = 'u-spare'
+    function Operator() {
+      const { languageStartup } = useLanguageAccount(accountId)
+      return (
+        languageStartup ?? (
+          <>
+            <LanguageSelect />
+            <Users />
+          </>
+        )
+      )
+    }
+    hold('preferences:setLanguage')
+    const client = {
+      query: async () => ({ accountId, locale: 'zh-Hant' as const }),
+      connectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
+    }
+    syncStatus.setSocket({ connected: true, everConnected: true })
+    history.replaceState(null, '', '/admin')
+    try {
+      await act(async () =>
+        root.render(
+          <AppLanguage>
+            <TooltipProvider>
+              <LanguageAccount
+                admin
+                client={client}
+                saveLanguage={(choice) => sendMutation(api.preferences.setLanguage, choice)}
+              >
+                <Operator />
+              </LanguageAccount>
+            </TooltipProvider>
+          </AppLanguage>,
+        ),
+      )
+      await act(() => vi.dynamicImportSettled())
+      await act(() => vi.dynamicImportSettled())
+      await loadRows()
+      const select = host.querySelector<HTMLSelectElement>('[data-language-select]')!
+      const [, role] = host.querySelectorAll('select')
+      await act(async () => {
+        role.value = 'none'
+        role.dispatchEvent(new Event('change', { bubbles: true }))
+        select.value = 'es'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      await act(() => vi.dynamicImportSettled())
+      expect(sent).toEqual([['preferences:setLanguage', { accountId, locale: 'es' }]])
+      expect(row('Spare').querySelector('[lang]')).toMatchObject({
+        textContent: '繁體中文',
+        lang: 'zh-Hant',
+      })
+      const input = host.querySelector<HTMLInputElement>('[aria-label="Buscar usuarios"]')!
+      hold('adminPeople:orphanLoginPage')
+      await act(async () => {
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+        set?.call(input, 'leftover')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await loadRows()
+      await answer('preferences:setLanguage', (held) => {
+        held.resolve(null)
+        server.preference?.({ accountId, locale: 'es' })
+      })
+      await answer('adminPeople:orphanLoginPage', (held) =>
+        held.resolve({ rows: LOGINS, next: null }),
+      )
+      expect(row('Spare').querySelector('[lang]')).toMatchObject({
+        textContent: 'Español',
+        lang: 'es',
+      })
+      expect(row('Loose').querySelector('[lang]')).toMatchObject({
+        textContent: 'English',
+        lang: 'en',
+      })
+      expect(input.value).toBe('leftover')
+      expect(role.value).toBe('none')
+    } finally {
+      localStorage.clear()
+      history.replaceState(null, '', '/')
+    }
   })
 
   it('removes earlier matches and their actions when a new search fails', async () => {
