@@ -4,6 +4,7 @@ import { MARKETING_DEMO } from '../internal/marketingDemoData'
 import { byId } from '../lib/db'
 import { demoForAuth, registerDemoUser } from '../lib/demo'
 import { demoMetricsSnapshot } from '../model/demoMetrics'
+import { PUBLIC_DEMO_LAYOUT } from '../model/demoSeed'
 import { expectRefusal, newT, runInAuth, settleScheduled, type T, uuid } from './helpers.setup'
 
 let t: T
@@ -178,12 +179,14 @@ describe('prepared demo workspaces', () => {
     expect(await t.run(demoMetricsSnapshot)).toMatchObject({ totalCreated: 0, active: 0 })
   })
 
-  it.each(['the previous UTC day', 'an older seed layout'])(
+  it.each(['the previous UTC day', 'an older seed layout', 'a previous writer of the same data'])(
     'skips a copy from %s when a visitor arrives before the next refresh',
     async (stale) => {
       await tick()
       const old = await readyCopy()
       if (stale === 'the previous UTC day') vi.setSystemTime(new Date('2026-09-17T00:00:00Z'))
+      else if (stale === 'a previous writer of the same data')
+        await t.run((ctx) => ctx.db.patch(old._id, { layout: PUBLIC_DEMO_LAYOUT }))
       else await t.run((ctx) => ctx.db.patch(old._id, { layout: '27:0' }))
 
       const login = await visitor()

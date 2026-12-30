@@ -84,6 +84,12 @@ export const current = demoLifecycleQuery({
     publicReceipt(ctx, await demoForAuth(ctx, ctx.authUserId)),
 })
 
+// Bump when a change to the rows a seed writes would make an unused
+// copy unsuitable for a new visitor. PUBLIC_DEMO_LAYOUT covers the data
+// and steps, but cannot detect changes to the helpers that write them.
+const PREPARATION_WRITER_VERSION = 1
+const PREPARATION_LAYOUT = `${PUBLIC_DEMO_LAYOUT}:${PREPARATION_WRITER_VERSION}`
+
 const preparationFor = (ctx: QueryCtx, status: 'building' | 'ready') =>
   ctx.db
     .query('demo_preparations')
@@ -93,7 +99,7 @@ const preparationFor = (ctx: QueryCtx, status: 'building' | 'ready') =>
 function currentPreparation(preparation: Doc<'demo_preparations'>): boolean {
   const now = Date.now()
   if (
-    preparation.layout !== PUBLIC_DEMO_LAYOUT ||
+    preparation.layout !== PREPARATION_LAYOUT ||
     utcDate(preparation.created_at) !== utcDate(now) ||
     preparation.anchor !== demoMonday(now) ||
     preparation.org_id === undefined
@@ -139,7 +145,7 @@ export const prepare = internalMutation({
         id: crypto.randomUUID(),
         status: 'building',
         created_at: Date.now(),
-        layout: PUBLIC_DEMO_LAYOUT,
+        layout: PREPARATION_LAYOUT,
       })
       active = await ctx.db.get(id)
       if (!active) throw new Error('Demo preparation could not be created')
