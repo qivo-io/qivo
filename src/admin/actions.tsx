@@ -90,7 +90,7 @@ export function UserActions({
       )}
       {email && hasLogin && (
         <Button
-          data-user-action="recovery"
+          data-user-command="recovery"
           type="button"
           size="sm"
           className="px-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
@@ -117,7 +117,7 @@ export function UserActions({
       )}
       {email && hasLogin && !ownLogin && (
         <Button
-          data-user-action={banned ? 'unban' : 'ban'}
+          data-user-command={banned ? 'unban' : 'ban'}
           type="button"
           size="sm"
           variant="default"

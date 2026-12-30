@@ -730,7 +730,7 @@ try {
     const [noraName, noraEmail] = await noraRow
       .locator('td')
       .evaluateAll((cells) => cells.slice(0, 2).map((cell) => cell.innerText.trim()))
-    const recovery = noraRow.locator('button[data-user-action="recovery"]')
+    const recovery = noraRow.locator('button[data-user-command="recovery"]')
     await expectName(recovery, 'button', 'adminShell:recoveryLink', 'Recovery link')
     await recovery.click()
     await expectReveal(page, 'operator: Nora recovery link', noraName, noraEmail)
@@ -752,8 +752,8 @@ try {
     ok(true, `operator: break-glass member row appears (${BG_EMAIL})`)
     await page.screenshot({ path: `${SHOTS}/admin-06-break-glass.png` })
 
-    const ban = bgRow.locator('button[data-user-action="ban"]')
-    const unban = bgRow.locator('button[data-user-action="unban"]')
+    const ban = bgRow.locator('button[data-user-command="ban"]')
+    const unban = bgRow.locator('button[data-user-command="unban"]')
     const banned = await expectedText(page, 'adminOrgs:bannedBadge', 'banned')
     const badge = bgRow.getByText(banned, { exact: true })
     await expectName(ban, 'button', 'adminShell:ban', 'Ban')

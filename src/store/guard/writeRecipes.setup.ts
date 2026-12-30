@@ -1137,6 +1137,13 @@ export const recipes: Recipe[] = [
   },
   /* --- the person's own settings and credentials ---------------------- */
   {
+    mutation: 'preferences:setLanguage',
+    mutator: 'setLanguage',
+    what: 'an account language choice',
+    pause: 'U-all',
+    act: (P) => P.setLanguage({ accountId: 'test-account', locale: 'de' }).catch(() => {}),
+  },
+  {
     mutation: 'appearance:save',
     mutator: 'setAppearance',
     what: 'an appearance',
