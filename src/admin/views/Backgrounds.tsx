@@ -2386,6 +2386,18 @@ function ImageOverrides({ calendar }: { calendar: BackgroundCalendar }) {
   )
 }
 
+function useOverrideButtons(conflict: boolean) {
+  const confirm = useRef<HTMLButtonElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (!conflict) return
+    const active = document.activeElement
+    if (!active || active === document.body || active === confirm.current)
+      restoreFocus(cancel.current)
+  }, [conflict])
+  return { confirm, cancel }
+}
+
 function RemoveOverride({
   entry,
   conflict,
@@ -2401,9 +2413,7 @@ function RemoveOverride({
   const remove = useLiveMutation(api.panoramaImages.removeOverride)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const confirm = useRef<HTMLButtonElement>(null)
-  const cancel = useRef<HTMLButtonElement>(null)
-  useFocusWhenGone(!conflict, () => cancel.current)
+  const { confirm, cancel } = useOverrideButtons(!!conflict && !busy)
   const focusAfterRender = useFocusAfterRender()
   const submit = async () => {
     if (busy || conflict) return
@@ -2584,9 +2594,8 @@ function DateAssignment({
   const saveOverride = useLiveMutation(api.panoramaImages.saveOverride)
   const returnFocus = useReturnFocus(focusAfter)
   const focusAfterRender = useFocusAfterRender()
-  const saveButton = useRef<HTMLButtonElement>(null)
-  const cancel = useRef<HTMLButtonElement>(null)
-  useFocusWhenGone(!conflict, () => cancel.current)
+  const [busy, setBusy] = useState(false)
+  const { confirm: saveButton, cancel } = useOverrideButtons(!!conflict && !busy)
   const isOverride = override !== undefined
   const [start, setStart] = useState(override?.start_date ?? '')
   const [end, setEnd] = useState(override?.end_date ?? '')
@@ -2595,7 +2604,6 @@ function DateAssignment({
   const [preview, setPreview] = useState(false)
   const savedId = currentId ?? current?.id ?? null
   const [selected, setSelected] = useState<string | null>(savedId)
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const title = isOverride
     ? override

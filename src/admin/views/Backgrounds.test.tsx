@@ -344,9 +344,11 @@ describe('the background calendar', () => {
     const confirm = button(submit, footer())
     await act(async () => publish())
     expect(confirm.disabled).toBe(false)
+    confirm.focus()
     server.overrides = [{ ...spring, image_id: 'lake' }]
     await act(async () => publish())
     expect(confirm.disabled).toBe(true)
+    expect(document.activeElement).toBe(button('Cancel', footer()))
     expect(document.querySelector('[role="alert"]')?.textContent).toMatch(
       /override changed.*review/i,
     )
