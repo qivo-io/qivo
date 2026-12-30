@@ -157,9 +157,9 @@ function readPending(): Pending | null {
   }
 }
 
-export function returningWorkSignIn(url: URL) {
+export function returningWorkSignIn(params: URLSearchParams) {
   const pending = readPending()
-  const carried = url.searchParams.get(SIGN_IN_PARAM)
+  const carried = params.get(SIGN_IN_PARAM)
   if (!pending?.work || carried !== (window.qivoDesktop ? null : pending.value)) {
     forgetDisplay()
     return
@@ -249,23 +249,14 @@ export type ProviderReturn =
   | 'unanswered'
   | 'linkFailed'
 
-/** Redeems the one-time token in this page's address when the return belongs
-    to this browser's sign-in (claimPending), and signs the page in.
-    Takes the token and the value out of the address first, so a failed
-    redemption cannot be repeated from it. `refused` says whether the
-    address carried an error code, which is how the desktop shell loads a
-    failed return of the window's sign-in. */
 export async function redeemProviderReturn(
   authClient: AuthClient,
-  refused: boolean,
+  params: URLSearchParams,
 ): Promise<ProviderReturn> {
-  const url = new URL(window.location.href)
-  const ott = url.searchParams.get('ott')
-  const carried = url.searchParams.get(SIGN_IN_PARAM)
-  if (ott === null && carried === null && !(refused && window.qivoDesktop)) return 'none'
-  url.searchParams.delete('ott')
-  url.searchParams.delete(SIGN_IN_PARAM)
-  window.history.replaceState({}, '', url)
+  const ott = params.get('ott')
+  const carried = params.get(SIGN_IN_PARAM)
+  if (ott === null && carried === null && !(params.has('error') && window.qivoDesktop))
+    return 'none'
   const pending = readPending()
   const status = claimPending(pending, carried)
   if (status === 'foreign') return 'foreign'

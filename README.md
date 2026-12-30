@@ -96,7 +96,11 @@ Desktop build packages have overrides of their own, which
 
 Qivo supports English only. At startup, the planner, demo and Qivo Admin
 load the shared English message catalog separately from the main bundle.
-If the catalog fails to load, startup stops and **Try again** reloads the page.
+Each catalog has 15 seconds to load. If English fails or times out,
+**Try again** normally reloads the page. When Qivo holds a sign-in or
+password reset link in memory, it retries in the same page to preserve
+the link. This retry fetches the English JSON directly because browsers
+can remember a failed module download until the page reloads.
 
 Edit the update notice and the **Hide notice** label in
 [`common.json`](src/i18n/locales/en/common.json). Name keys by meaning so

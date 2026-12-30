@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Seatless } from '../convex/lib/workspaceJoin'
+import { type AuthLanding, captureAuthLanding, watchAuthLanding } from './lib/authLanding'
 import { createAuthSession } from './lib/authSession'
 import {
   checkoutFailure,
@@ -50,7 +51,9 @@ const auth = vi.hoisted(() => ({
     async () => ({ data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null }),
   ),
   // what the provider return in the address came to
-  handleOAuthReturn: vi.fn<(refused: boolean) => Promise<ProviderReturn>>(async () => 'none'),
+  handleOAuthReturn: vi.fn<(params: URLSearchParams) => Promise<ProviderReturn>>(
+    async () => 'none',
+  ),
   armConvexAuth: vi.fn(async () => true),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
   redeem: vi.fn<AuthCall>(),
@@ -214,7 +217,7 @@ async function render() {
   await act(async () =>
     root.render(
       <TooltipProvider>
-        <AuthGate />
+        <AuthGate landing={captureAuthLanding()} />
       </TooltipProvider>,
     ),
   )
@@ -311,6 +314,80 @@ const invitation = {
   sign_in_method: 'any',
 }
 
+async function renderStrict(landing = captureAuthLanding()) {
+  const { AuthGate } = await import('./AuthGate')
+  await act(async () =>
+    root.render(
+      <StrictMode>
+        <TooltipProvider>
+          <AuthGate landing={landing} />
+        </TooltipProvider>
+      </StrictMode>,
+    ),
+  )
+}
+
+describe('private links while startup waits for language files', () => {
+  it('removes both parts of an invitation reset before opening the existing account form', async () => {
+    history.replaceState(
+      null,
+      '',
+      `/app?reset=existing&token=private%2Breset&keep=1#signin?invite=${inviteToken}`,
+    )
+    backend.answers['invites:landing'] = () => ({ ...invitation, sign_in_method: 'microsoft' })
+    const landing = captureAuthLanding()
+    expect(location.href).toBe(`${location.origin}/app?keep=1`)
+    const stored = JSON.stringify([history.state, localStorage, sessionStorage])
+    expect(stored).not.toContain('private')
+    expect(stored).not.toContain(inviteToken)
+    expect(backend.calls).toEqual([])
+    await renderStrict(landing)
+    expect(container.textContent).toContain(invitation.org_name)
+    await type(field('new-password'), 'a fresh password')
+    await submit(field('new-password'))
+    expect(auth.resetPassword).toHaveBeenLastCalledWith(
+      expect.objectContaining({ token: 'private+reset', newPassword: 'a fresh password' }),
+    )
+  })
+
+  it('removes the provider credentials together and redeems once for the signed connection', async () => {
+    const { authClient } = await import('./lib/auth')
+    const callback = startProviderSignIn(CONNECT_URL)
+    history.replaceState(null, '', `${callback}&ott=private-provider`)
+    auth.redeem.mockClear().mockResolvedValueOnce({ data: {} })
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
+    )
+    const landing = captureAuthLanding()
+    expect(location.href).toBe(CONNECT_URL)
+    expect(auth.redeem).not.toHaveBeenCalled()
+    await renderStrict(landing)
+    expect(auth.redeem).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ token: 'private-provider' }),
+    )
+    expect(location.href).toBe(CONNECT_URL)
+  })
+
+  it('uses the newer verification link when the hash changes before sign-in opens', async () => {
+    history.replaceState(null, '', '/app#verify?token=first')
+    let landing!: AuthLanding
+    const stop = watchAuthLanding((current) => {
+      landing = current
+    })
+    try {
+      await followHash('verify?token=second')
+      expect(location.hash).toBe('')
+      expect(auth.verifyEmail).not.toHaveBeenCalled()
+      await renderStrict(landing)
+    } finally {
+      stop()
+    }
+    expect(auth.verifyEmail).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ query: { token: 'second' } }),
+    )
+  })
+})
+
 describe('required organization sign-in', () => {
   const requirement = { ...invitation, method: 'microsoft' }
 
@@ -385,8 +462,8 @@ describe('required organization sign-in', () => {
     url.searchParams.set('error', 'account_not_linked')
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     await reopen()
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -586,8 +663,8 @@ describe('required organization sign-in', () => {
     url.searchParams.set('ott', 'link-token')
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     auth.redeem.mockResolvedValueOnce({ data: { session: { token: 'new-session' } } })
     const order: string[] = []
@@ -617,8 +694,8 @@ describe('required organization sign-in', () => {
     url.searchParams.set('ott', 'google-token')
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     auth.redeem.mockResolvedValueOnce({ data: { session: { token: 'google-session' } } })
     backend.answers['signIn:finishSwitch'] = () => {
@@ -661,8 +738,8 @@ describe('required organization sign-in', () => {
     }
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     await reopen()
   }
@@ -779,8 +856,8 @@ describe('required organization sign-in', () => {
     vi.advanceTimersByTime(11 * 60_000)
     history.replaceState(null, '', '/app?error=state_mismatch')
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     await render()
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -810,8 +887,8 @@ describe('required organization sign-in', () => {
   async function returnWithoutState(query = 'error=state_mismatch') {
     history.replaceState(null, '', `/app?${query}`)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     await reopen()
     expect(auth.signOutIfHeld).not.toHaveBeenCalled()
@@ -1022,8 +1099,8 @@ describe('required organization sign-in', () => {
     url.searchParams.set('ott', 'link-token')
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     auth.redeem.mockResolvedValueOnce({ error: { status: 403, code: 'SESSION_NOT_FRESH' } })
     await reopen()
@@ -1045,8 +1122,8 @@ describe('required organization sign-in', () => {
     url.searchParams.set('error', 'email_does_not_match')
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     await reopen()
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('different email')
@@ -1306,8 +1383,8 @@ describe('an invitation opened from email', () => {
       url.searchParams.set('error_description', 'Private email')
       history.replaceState(null, '', url)
       const { authClient } = await import('./lib/auth')
-      auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-        redeemProviderReturn(authClient, refused),
+      auth.handleOAuthReturn.mockImplementationOnce((params) =>
+        redeemProviderReturn(authClient, params),
       )
       await reopen()
       expect(field('auth-email')).toMatchObject({ value: invitation.email, readOnly: true })
@@ -2039,16 +2116,7 @@ describe('password signup and email verification', () => {
       signIn()
       return { data: { status: true, user: { email: invitation.email } }, error: null }
     })
-    const { AuthGate } = await import('./AuthGate')
-    await act(async () =>
-      root.render(
-        <StrictMode>
-          <TooltipProvider>
-            <AuthGate />
-          </TooltipProvider>
-        </StrictMode>,
-      ),
-    )
+    await renderStrict()
     expect(auth.verifyEmail).toHaveBeenCalledExactlyOnceWith({
       query: { token: 'example+token' },
       fetchOptions: { signal: expect.any(AbortSignal) },

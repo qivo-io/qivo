@@ -1,6 +1,7 @@
 import { oauthProviderClient } from '@better-auth/oauth-provider/client'
 import type { ConvexClient } from 'convex/browser'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { captureAuthLanding } from './authLanding'
 import { createAuthSession, NO_QUERY } from './authSession'
 import { oauthConnectRequest } from './oauthConnection'
 import { redeemProviderReturn, SIGN_IN_PARAM, startProviderSignIn } from './providerSignIn'
@@ -437,6 +438,9 @@ describe('independent app and admin browser sessions', () => {
     return url.href
   }
 
+  const redeem = (app: AuthSession) =>
+    redeemProviderReturn(app.authClient, captureAuthLanding().takeParams())
+
   it.each(['google', 'microsoft'] as const)(
     'returns a %s sign-in to the signed connection, whose request and oauth_query stay without the OTT and the sign-in value',
     async (provider) => {
@@ -473,7 +477,7 @@ describe('independent app and admin browser sessions', () => {
 
       window.location.href = returnTo(callbackURL)
       expect(oauthConnectRequest(new URL(window.location.href))).toEqual(request)
-      expect(await redeemProviderReturn(app.authClient, false)).toBe('signedIn')
+      expect(await redeem(app)).toBe('signedIn')
       expect(service.oauthQueries.at(-1)).toBe(signed.toString())
       // the provider resumed the authorization
       expect(window.location.href).toBe(consentPage(signed.toString()))
@@ -489,7 +493,7 @@ describe('independent app and admin browser sessions', () => {
     expect(new URL(callbackURL).searchParams.get(SIGN_IN_PARAM)).toMatch(/^[0-9a-f]{64}$/)
     vi.advanceTimersByTime(9 * 60_000)
     window.location.href = returnTo(callbackURL)
-    expect(await redeemProviderReturn(app.authClient, false)).toBe('signedIn')
+    expect(await redeem(app)).toBe('signedIn')
     expect(window.location.href).toBe('https://app.example.test/app')
     const current = await app.authClient.getSession(NO_QUERY)
     expect(current.data?.user.email).toBe('nora@example.test')
@@ -515,7 +519,7 @@ describe('independent app and admin browser sessions', () => {
       const token = await login(app, 'ada@example.test')
       window.location.href = returned()
       const asked = service.requests.length
-      expect(await redeemProviderReturn(app.authClient, false)).toBe('foreign')
+      expect(await redeem(app)).toBe('foreign')
       expect(service.requests).toHaveLength(asked)
       expect(window.location.href).toBe('https://app.example.test/app')
       const current = await app.authClient.getSession(NO_QUERY)
@@ -532,29 +536,27 @@ describe('independent app and admin browser sessions', () => {
       () => {
         const callbackURL = startProviderSignIn('https://app.example.test/app')
         vi.advanceTimersByTime(10 * 60_000 + 1_000)
-        return { address: returnTo(callbackURL), refused: false }
+        return returnTo(callbackURL)
       },
     ],
     [
-      // the gate has taken the error code out of the address
       'comes back to its error address',
-      () => ({ address: startProviderSignIn('https://app.example.test/app'), refused: true }),
+      () => startProviderSignIn('https://app.example.test/app?error=access_denied'),
     ],
     [
       'comes back with an error code in the desktop app, whose shell loads the code alone',
       () => {
         Object.assign(window, { qivoDesktop: {} })
         startProviderSignIn('https://app.example.test/app?desktop_auth=shell-state')
-        return { address: 'https://app.example.test/app', refused: true }
+        return 'https://app.example.test/app?error=access_denied'
       },
     ],
   ])(
     "answers failed, and sends nothing, when this browser's own provider sign-in %s",
     async (_, returned) => {
       const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
-      const { address, refused } = returned()
-      window.location.href = address
-      expect(await redeemProviderReturn(app.authClient, refused)).toBe('failed')
+      window.location.href = returned()
+      expect(await redeem(app)).toBe('failed')
       expect(service.requests).toEqual([])
       expect(window.location.href).toBe('https://app.example.test/app')
     },
@@ -576,7 +578,7 @@ describe('independent app and admin browser sessions', () => {
       const callbackURL = new URL(startProviderSignIn('https://app.example.test/app'))
       callbackURL.searchParams.set('ott', token())
       window.location.href = callbackURL.href
-      expect(await redeemProviderReturn(app.authClient, false)).toBe('failed')
+      expect(await redeem(app)).toBe('failed')
       expect(service.requests.map(({ path }) => path)).toEqual([
         '/cross-domain/one-time-token/verify',
       ])
@@ -594,7 +596,7 @@ describe('independent app and admin browser sessions', () => {
       window.location.href = returnTo(startProviderSignIn('https://app.example.test/app'))
       service.fail(path, 'stall')
       let answer = 'pending'
-      void redeemProviderReturn(app.authClient, false).then((value) => {
+      void redeem(app).then((value) => {
         answer = value
       })
       await vi.advanceTimersByTimeAsync(14_900)
@@ -664,9 +666,9 @@ describe('independent app and admin browser sessions', () => {
     const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
     const callbackURL = startProviderSignIn('https://app.example.test/app')
     window.location.href = othersReturn()
-    expect(await redeemProviderReturn(app.authClient, false)).toBe('foreign')
+    expect(await redeem(app)).toBe('foreign')
     window.location.href = returnTo(callbackURL)
-    expect(await redeemProviderReturn(app.authClient, false)).toBe('signedIn')
+    expect(await redeem(app)).toBe('signedIn')
     expect((await app.authClient.getSession(NO_QUERY)).data?.user.email).toBe('nora@example.test')
   })
 
@@ -678,13 +680,13 @@ describe('independent app and admin browser sessions', () => {
     expect(startProviderSignIn(shellCallback)).toBe(shellCallback)
     // the shell loads the token alone into the window
     window.location.href = returnTo('https://app.example.test/app')
-    expect(await redeemProviderReturn(app.authClient, false)).toBe('signedIn')
+    expect(await redeem(app)).toBe('signedIn')
     const current = await app.authClient.getSession(NO_QUERY)
     expect(current.data?.user.email).toBe('nora@example.test')
 
     window.location.href = returnTo('https://app.example.test/app')
     const asked = service.requests.length
-    expect(await redeemProviderReturn(app.authClient, false)).toBe('foreign')
+    expect(await redeem(app)).toBe('foreign')
     expect(service.requests).toHaveLength(asked)
     expect(window.location.href).toBe('https://app.example.test/app')
   })

@@ -1,15 +1,43 @@
 import { createInstance, type i18n, type ResourceLanguage } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
+import { withinRequestBudget } from '../lib/authSession'
 import { matchLocale, releasedLocales } from './locales'
+import englishUrl from './locales/en/common.json?url&no-inline'
 
 type Catalogs = {
   locales: readonly string[]
-  loaders: Record<string, () => Promise<ResourceLanguage>>
+  loaders: Record<string, (signal: AbortSignal) => Promise<ResourceLanguage>>
 }
 
 const catalogs: Catalogs = {
   locales: releasedLocales,
   loaders: import.meta.glob<ResourceLanguage>('./locales/*/*.json', { import: 'default' }),
+}
+
+function isCatalog(value: unknown): value is ResourceLanguage {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const messages = Object.values(value)
+  return (
+    messages.length > 0 &&
+    messages.every((message) =>
+      typeof message === 'string' ? message.trim() !== '' : isCatalog(message),
+    )
+  )
+}
+
+// A browser can remember a failed module import until the page reloads.
+export const retryCatalogs: Catalogs = {
+  locales: releasedLocales,
+  loaders: {
+    ...catalogs.loaders,
+    './locales/en/common.json': async (signal) => {
+      const response = await fetch(englishUrl, { signal, mode: 'same-origin', cache: 'no-store' })
+      if (!response.ok) throw new Error('English download failed')
+      const messages: unknown = await response.json()
+      if (!isCatalog(messages)) throw new Error('Invalid English catalog')
+      return messages
+    },
+  },
 }
 
 export async function createAppI18n(
@@ -24,7 +52,7 @@ export async function createAppI18n(
     }
     const load = loaders[`./locales/${locale}/${namespace}.json`]
     if (!load) throw new Error('Missing catalog')
-    return load()
+    return withinRequestBudget(load)
   })
 
   await instance.use(backend).init({

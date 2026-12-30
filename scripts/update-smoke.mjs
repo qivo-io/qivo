@@ -54,6 +54,7 @@ const WAKE_GAP_MS = 2 * 60_000 + 1_000 // past the monitor's UPDATE_WAKE_MS
 const STAMP = randomUUID().slice(0, 8)
 const MIME = {
   '.js': 'text/javascript',
+  '.json': 'application/json',
   '.css': 'text/css',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
@@ -207,6 +208,37 @@ async function assertPhoneDialogBounds(width) {
   }
 }
 
+async function verifyResetLanguageRetry() {
+  const token = `smoke-reset-${STAMP}`
+  async function assertResetPrivate() {
+    const url = new URL(page.url())
+    assert.ok(
+      !url.searchParams.has('reset') && !url.searchParams.has('token') && !url.href.includes(token),
+      'Password reset details remained in the address bar',
+    )
+    const persisted = await page.evaluate(
+      (value) => JSON.stringify([history.state, localStorage, sessionStorage]).includes(value),
+      token,
+    )
+    assert.equal(persisted, false, 'Reset token persisted in browser history or storage')
+    assertChunkRequested('App', false)
+  }
+
+  for (const path of chunks('common')) blockedAssets.add(path)
+  await page.goto(`${demo.base}/app?reset=1&token=${token}`, { waitUntil: 'domcontentloaded' })
+  const retry = page.locator('[data-language-retry]')
+  await retry.waitFor()
+  assertChunkRequested('common', true)
+  await assertResetPrivate()
+
+  for (const path of chunks('common')) blockedAssets.delete(path)
+  const beforeRetry = documentLoads
+  await retry.click()
+  await page.getByRole('button', { name: 'Set new password', exact: true }).waitFor()
+  assert.equal(documentLoads, beforeRetry, 'Language retry reloaded the password reset page')
+  await assertResetPrivate()
+}
+
 async function verifyLazyLoading() {
   // Luma Sensor's Board, as no view shows a scope over all projects. The
   // page runs the production build, so the dev server's modules
@@ -357,6 +389,7 @@ async function verifyLazyLoading() {
 let savedUI
 let passed = false
 try {
+  await verifyResetLanguageRetry()
   await signInDemo(page, demo)
   savedUI = await savedPreferences(page)
   await verifyLazyLoading()
