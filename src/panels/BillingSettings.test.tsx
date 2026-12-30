@@ -4,6 +4,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { createAppI18n } from '@/i18n'
+import { setAppI18n } from '@/i18n/active'
 import { billingDate } from '@/lib/billingDisplay'
 import type {
   ApiAccounts,
@@ -354,6 +356,24 @@ describe("Billing's live details while the page is hidden", () => {
     expect(details.size).toBe(1)
     expect(named('billing:usageFigures')).toHaveLength(2)
   })
+})
+
+it.each([
+  ['ru', /5 окт\. 2026\sг\. Чтобы/],
+  ['uk', /5 жовт\. 2026\sр\. Щоб/],
+] as const)('uses one period after the cancellation date in %s', async (locale, sentence) => {
+  setAppI18n(await createAppI18n([locale]))
+  try {
+    shown = {
+      ...DETAILS,
+      cancel_at_period_end: true,
+      current_period_end: new Date(2026, 9, 5).toISOString(),
+    }
+    await open()
+    expect(container.textContent).toMatch(sentence)
+  } finally {
+    setAppI18n(undefined)
+  }
 })
 
 it('shows the local deadline to subscribe after Free ends, even when UTC is a day behind', async () => {

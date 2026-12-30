@@ -18,7 +18,7 @@
   "delayUnknown": "Ukjent forsinkelse",
   "paused": "Satt på pause",
   "due": "Frist {{date}}",
-  "overdue": "Fristen {{date}} er passert",
+  "overdue": "Forfalt, {{date}}",
   "dueMiss": "Oppgaven ventes å bli ferdig etter fristen {{date}}",
   "parent": "Overordnet oppgave: {{title}}",
   "parentSummary": "{{owner}}, prioritet: {{priority}}",

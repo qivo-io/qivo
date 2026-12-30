@@ -174,11 +174,17 @@ describe('roadmap visit undo', () => {
       id: a.id,
       patch: { start_week: '2026-01-19', end_week: '2026-01-19' },
     })
-    await expectRefusal(
+    const stale = await expectRefusal(
       user.mutation(api.roadmap.undo, { session_id, all: true }),
       'conflict',
-      /edited elsewhere/,
     )
+    expect(stale.data).toEqual({
+      code: 'conflict',
+      reason: 'roadmap_changed',
+      roadmap_change: { kind: 'stale' },
+      message:
+        'Some roadmap changes were edited elsewhere. Leave and reopen the roadmap to start a new undo history.',
+    })
     expect((await task(t, a.id))?.start_week).toBe('2026-01-19')
     expect((await task(t, b.id))?.start_week).toBe('2026-01-12')
     expect(await rows(t)).toHaveLength(2)

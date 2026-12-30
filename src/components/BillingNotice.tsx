@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { afterFree, billingDate, deletionDeadline, PAYMENT_WAITING } from '@/lib/billingDisplay'
+import {
+  afterFree,
+  dateBeforePeriod,
+  deletionDeadline,
+  PAYMENT_WAITING,
+} from '@/lib/billingDisplay'
 import {
   endCheckoutReturn,
   returnedFromCheckout,
@@ -112,7 +117,7 @@ export function BillingNotice({
     >
       <p className="min-w-0 text-sm text-text-1">
         {freeEnding
-          ? t('accessEnds', { name: orgName, date: billingDate(status.complimentary_until) })
+          ? t('accessEnds', { name: orgName, date: dateBeforePeriod(status.complimentary_until) })
           : status.status === 'past_due'
             ? t('updatePayment', { name: orgName })
             : saysWaiting
@@ -120,7 +125,7 @@ export function BillingNotice({
               : status.status === 'pending' && status.checkout_due_at
                 ? t('editingPausedUntil', {
                     name: orgName,
-                    date: billingDate(status.checkout_due_at),
+                    date: dateBeforePeriod(status.checkout_due_at),
                   })
                 : t('editingPaused', { name: orgName })}
         {!admin && !saysWaiting && <> {t('contactAdmin')}</>}

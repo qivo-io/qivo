@@ -899,13 +899,15 @@ export function dayLabel(day: string, s: WeekSettings): string {
   return fmtFull(parseISODate(day), s.date_format)
 }
 
+export function weekDetails(day: string, s: WeekSettings) {
+  const start = weekStartOf(parseISODate(day), weekStartDay(s))
+  return { first: isoDay(start), number: weekNumberOf(start, s).num }
+}
+
 /** `the week of 11 May 2026 (W20)`, the week that holds `day` in the org's
  * calendar, as a refusal names it: its first day in the org's date format
  * and its week number. */
 export function weekPhrase(day: string, s: WeekSettings): string {
-  const start = weekStartOf(parseISODate(day), weekStartDay(s))
-  // the first week of year 0000 begins in year -1, which YYYY cannot write,
-  // so it reads from 0000-01-01 as weekDays cuts it
-  const first = start.getUTCFullYear() < 0 ? utcDay(0, 0, 1) : start
-  return `the week of ${fmtFull(first, s.date_format)} (W${weekNumberOf(start, s).num})`
+  const { first, number } = weekDetails(day, s)
+  return `the week of ${dayLabel(first, s)} (W${number})`
 }

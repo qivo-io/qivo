@@ -240,27 +240,26 @@ export function fmtDateTime(d: Date, precision: 'minutes' | 'seconds' = 'minutes
     : dateTime
 }
 
-/* Whether the org's date format puts the month before the day. */
-const monthFirst = () => dateFormat === 'MM/DD/YYYY' || dateFormat === 'MMM D, YYYY'
-
-export function fmtDate(d: Date): string {
-  const { days, dateMonths, locale } = calendar()
-  const day = days[d.getDate() - 1]
-  if (locale === 'fi') {
-    const month = d.getMonth() + 1
-    return monthFirst() ? `${month}/${day}` : `${day}.${month}.`
-  }
-  const month = dateMonths[d.getMonth()]
-  return monthFirst() ? `${month} ${day}` : `${day} ${month}`
+export function fmtDate(d: Date, yearFormat?: '2-digit' | 'numeric'): string {
+  const { days, months, dateMonths, locale, number, padded } = calendar()
+  const monthFirst = dateFormat === 'MM/DD/YYYY' || dateFormat === 'MMM D, YYYY'
+  const day = days[d.getDate() - 1] + (locale === 'fi' ? '.' : '')
+  const year =
+    yearFormat === '2-digit'
+      ? padded.format(d.getFullYear() % 100)
+      : yearFormat === 'numeric'
+        ? number.format(d.getFullYear())
+        : ''
+  if (locale === 'fi' && !monthFirst) return `${day}${d.getMonth() + 1}.${year}`
+  const month = (locale === 'fi' ? months : dateMonths)[d.getMonth()]
+  const date = monthFirst ? `${month} ${day}` : `${day} ${month}`
+  if (!year) return date
+  return monthFirst && yearFormat === 'numeric' ? `${date}, ${year}` : `${date} ${year}`
 }
 /** fmtDate, plus the year when `d` falls in another year than `now`:
     "14 Oct", "12 Jan 2027", or "Jan 12, 2027" in a month-first format. */
 export function fmtDateYear(d: Date, now: Date): string {
-  if (d.getFullYear() === now.getFullYear()) return fmtDate(d)
-  const { locale, number } = calendar()
-  const year = number.format(d.getFullYear())
-  if (locale === 'fi') return `${fmtDate(d)}${monthFirst() ? '/' : ''}${year}`
-  return monthFirst() ? `${fmtDate(d)}, ${year}` : `${fmtDate(d)} ${year}`
+  return fmtDate(d, d.getFullYear() === now.getFullYear() ? undefined : 'numeric')
 }
 /* --- calendar week numbers ------------------------------------------------ */
 

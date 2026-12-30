@@ -99,6 +99,8 @@
   "bulkFault": "Toiminto ”{{action}}” keskeytyi Qivon virheen vuoksi. Jo tehdyt muutokset säilyvät.",
   "roadmapReverted": "Tiekartan muutokset peruttiin",
   "roadmapUndone": "Tiekartan muutos kumottiin",
+  "roadmapStale": "Joitakin tiekartan muutoksia on muokattu muualla. Aloita uusi kumoamishistoria poistumalla tiekartalta ja palaamalla siihen.",
+  "roadmapWeekTaken": "Muutoksen jälkeen välitavoite ”{{name}}” on ajoitettu viikolle, joka alkaa {{date}} ({{week}}). Projektilla voi olla vain yksi välitavoite viikossa. Aloita uusi kumoamishistoria poistumalla tiekartalta ja palaamalla siihen.",
   "undoFailed": "Kumoaminen epäonnistui. Yritä uudelleen.",
   "undoReason": "Kumoaminen epäonnistui: {{reason}}. Yhtään muutosta ei peruttu.",
   "personLostAccess": "Käyttäjällä {{person}} ei ole enää tätä käyttöoikeutta.",

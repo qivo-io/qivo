@@ -17,7 +17,7 @@
   "delayUnknown": "Keterlambatan tidak diketahui",
   "paused": "Dijeda",
   "due": "Tenggat {{date}}",
-  "overdue": "Tenggat {{date}}, sudah terlewat",
+  "overdue": "Lewat tenggat, {{date}}",
   "dueMiss": "Tenggat {{date}}, diperkirakan akan terlewat",
   "parent": "Induk: {{title}}",
   "parentSummary": "{{owner}}, prioritas {{priority}}",

@@ -100,6 +100,8 @@
   "bulkFault": "La acción «{{action}}» se detuvo por un error de Qivo. Se conservaron los cambios ya realizados.",
   "roadmapReverted": "Se revirtieron los cambios en la hoja de ruta",
   "roadmapUndone": "Se deshizo el cambio en la hoja de ruta",
+  "roadmapStale": "Algunos cambios de la hoja de ruta se editaron en otro lugar. Sal de la hoja de ruta y vuelve a entrar para iniciar un nuevo historial de cambios que puedas deshacer.",
+  "roadmapWeekTaken": "Después de ese cambio, se programó el hito «{{name}}» para la semana que empieza el {{date}} ({{week}}). Un proyecto solo puede tener un hito por semana. Sal de la hoja de ruta y vuelve a entrar para iniciar un nuevo historial de cambios que puedas deshacer.",
   "undoFailed": "No se pudo deshacer el cambio. Vuelve a intentarlo.",
   "undoReason": "No se pudo deshacer la acción. Motivo: {{reason}}. No se revirtió ningún cambio.",
   "personLostAccess": "{{person}} ya no tiene este acceso.",

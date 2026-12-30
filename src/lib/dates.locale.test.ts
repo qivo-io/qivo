@@ -86,16 +86,27 @@ it('uses Russian date forms on both sides of a month boundary and keeps separate
   expect(MONTHS[5]).toBe('июнь')
 })
 
-it('keeps Finnish short dates compact and inflects a named month after the day', async () => {
+it('joins the year to a Finnish day-first date without another separator', async () => {
   await switchTo('fi')
   const date = new Date(2026, 0, 5)
   expect(fmtDate(date)).toBe('5.1.')
+  expect(fmtDate(date, '2-digit')).toBe('5.1.26')
   expect(fmtDateYear(date, new Date(2025, 11, 31))).toBe('5.1.2026')
   expect(fmtFullWith('D MMM YYYY', date)).toBe('5. tammikuuta 2026')
+})
+
+it('names the month in compact Finnish month-first dates and preserves full date formats', async () => {
+  await switchTo('fi')
+  const date = new Date(2026, 0, 5)
   setDateFormat('MMM D, YYYY')
-  expect(fmtDate(date)).toBe('1/5')
+  expect(fmtDate(date)).toBe('tammi 5.')
+  expect(fmtDate(date, '2-digit')).toBe('tammi 5. 26')
+  expect(fmtDateYear(date, new Date(2025, 11, 31))).toBe('tammi 5., 2026')
   expect(fmtFullWith('MMM D, YYYY', date)).toBe('tammikuun 5., 2026')
   expect(MONTHS[0]).toBe('tammi')
+  setDateFormat('MM/DD/YYYY')
+  expect(fmtDate(new Date(2026, 10, 30))).toBe('marras 30.')
+  expect(fmtFullWith('MM/DD/YYYY', date)).toBe('01/05/2026')
 })
 
 it('uses the Vietnamese date abbreviation in either order without changing headings', async () => {

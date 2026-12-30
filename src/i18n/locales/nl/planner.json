@@ -99,6 +99,8 @@
   "bulkFault": "{{action}} is gestopt door een fout in Qivo. De uitgevoerde wijzigingen blijven behouden.",
   "roadmapReverted": "Wijzigingen in de roadmap teruggedraaid",
   "roadmapUndone": "Wijziging in de roadmap ongedaan gemaakt",
+  "roadmapStale": "Sommige wijzigingen in de roadmap zijn ergens anders bewerkt. Sluit de roadmap en open die opnieuw om een nieuwe geschiedenis te starten en weer wijzigingen ongedaan te kunnen maken.",
+  "roadmapWeekTaken": "Na die wijziging is de mijlpaal ‘{{name}}’ gepland voor de week van {{date}} ({{week}}). Een project kan per week maar één mijlpaal hebben. Sluit de roadmap en open die opnieuw om een nieuwe geschiedenis te starten en weer wijzigingen ongedaan te kunnen maken.",
   "undoFailed": "Ongedaan maken is mislukt. Probeer het opnieuw.",
   "undoReason": "Ongedaan maken is mislukt. {{reason}}. Geen wijzigingen teruggedraaid.",
   "personLostAccess": "{{person}} heeft deze toegang niet meer.",

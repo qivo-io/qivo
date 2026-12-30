@@ -99,6 +99,8 @@
   "bulkFault": "{{action}} stopped after a fault in Qivo. What it already did stays done.",
   "roadmapReverted": "Roadmap changes reverted",
   "roadmapUndone": "Roadmap change undone",
+  "roadmapStale": "Some roadmap changes were edited elsewhere. Leave and reopen the roadmap to start a new undo history.",
+  "roadmapWeekTaken": "the milestone “{{name}}” has taken the week of {{date}} ({{week}}) since that change, and a project can have at most 1 milestone a week. Leave and reopen the roadmap to start a new undo history.",
   "undoFailed": "Couldn't undo. Try again.",
   "undoReason": "Couldn't undo: {{reason}}. No changes reverted.",
   "personLostAccess": "{{person}} no longer has this access.",

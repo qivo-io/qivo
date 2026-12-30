@@ -113,11 +113,18 @@ async function expectTakenSince(
   call: Promise<unknown>,
   org: Doc<'organizations'>,
   holder: { name: string; week: string },
+  calendar: { first: string; number: number },
 ): Promise<void> {
   const e = await expectRefusal(call, 'conflict')
   expect(e.data).toEqual({
     code: 'conflict',
     reason: 'roadmap_changed',
+    roadmap_change: {
+      kind: 'week_taken',
+      milestone: holder.name,
+      date_format: org.date_format,
+      ...calendar,
+    },
     message: `the milestone “${holder.name}” has taken ${weekPhrase(holder.week, org)} since that change, and a project can have at most 1 milestone a week. Leave and reopen the roadmap to start a new undo history.`,
   })
 }
@@ -332,21 +339,29 @@ describe('Roadmap saves and undo', () => {
   it('refuses an undo into a week another milestone took since as an edit made elsewhere', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await t.run((ctx) =>
+      ctx.db.patch(f.org._id, { week_start: 0, week_one_rule: 'jan1', date_format: 'D MMM YYYY' }),
+    )
     const org = await orgOf(t, f)
     const user = as(t, f.user)
     const session_id = uuid()
     const alpha = uuid()
     await user.mutation(api.roadmap.change, {
       session_id,
-      operations: [create(alpha, f.meta.id, 'Alpha', '2026-06-01')],
+      operations: [create(alpha, f.meta.id, 'Alpha', '2026-12-27')],
     })
     await user.mutation(api.roadmap.change, {
       session_id,
       operations: [move(alpha, '2026-06-15')],
     })
-    await add(t, f, f.user, f.meta.id, 'Gamma', '2026-06-03')
+    await add(t, f, f.user, f.meta.id, 'Gamma', '2027-01-01')
     const undo = () => user.mutation(api.roadmap.undo, { session_id, all: false })
-    await expectTakenSince(undo(), org, { name: 'Gamma', week: '2026-06-03' })
+    await expectTakenSince(
+      undo(),
+      org,
+      { name: 'Gamma', week: '2027-01-01' },
+      { first: '2026-12-27', number: 1 },
+    )
     expect((await t.run((ctx) => byId(ctx, 'milestones', alpha)))?.week).toBe('2026-06-15')
   })
 
@@ -368,7 +383,8 @@ describe('Roadmap saves and undo', () => {
     const gamma = await add(t, f, f.user, f.meta.id, 'Gamma', '2026-06-03')
     const undo = () => user.mutation(api.roadmap.undo, { session_id, all: false })
     const holder = { name: 'Gamma', week: '2026-06-03' }
-    await expectTakenSince(undo(), org, holder)
+    const calendar = { first: '2026-06-01', number: 23 }
+    await expectTakenSince(undo(), org, holder, calendar)
     // A Roadmap that kept its history would free the week with one more
     // step, and the next undo takes that step back, so the week is taken
     // again. The refusal ends the history (the app's answer to a conflict)
@@ -379,7 +395,7 @@ describe('Roadmap saves and undo', () => {
     })
     expect(await undo()).toEqual({ count: 2 })
     expect((await t.run((ctx) => byId(ctx, 'milestones', gamma)))?.week).toBe('2026-06-03')
-    await expectTakenSince(undo(), org, holder)
+    await expectTakenSince(undo(), org, holder, calendar)
     expect((await t.run((ctx) => byId(ctx, 'milestones', alpha)))?.week).toBe('2026-06-15')
   })
 
@@ -416,10 +432,12 @@ describe('Roadmap saves and undo', () => {
       operations: [{ kind: 'milestone_remove', id: alpha }],
     })
     await add(t, f, f.user, f.meta.id, 'Delta', '2026-06-05')
-    await expectTakenSince(user.mutation(api.roadmap.undo, { session_id, all: false }), org, {
-      name: 'Delta',
-      week: '2026-06-05',
-    })
+    await expectTakenSince(
+      user.mutation(api.roadmap.undo, { session_id, all: false }),
+      org,
+      { name: 'Delta', week: '2026-06-05' },
+      { first: '2026-06-01', number: 23 },
+    )
     expect(await t.run((ctx) => byId(ctx, 'milestones', alpha))).toBeNull()
     expect(await t.run((ctx) => ctx.db.query('roadmap_history').collect())).toHaveLength(1)
   })

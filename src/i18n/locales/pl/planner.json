@@ -101,6 +101,8 @@
   "bulkFault": "Operację „{{action}}” przerwano z powodu błędu Qivo. Dotychczasowe zmiany pozostają w mocy.",
   "roadmapReverted": "Cofnięto zmiany na mapie drogowej",
   "roadmapUndone": "Cofnięto zmianę na mapie drogowej",
+  "roadmapStale": "Niektóre zmiany na mapie drogowej zostały zmodyfikowane w innym miejscu. Wyjdź z mapy drogowej i wróć, aby rozpocząć nową historię cofania.",
+  "roadmapWeekTaken": "Po tej zmianie kamień milowy „{{name}}” zaplanowano na tydzień rozpoczynający się {{date}} ({{week}}). W projekcie może być tylko jeden kamień milowy na tydzień. Wyjdź z mapy drogowej i wróć, aby rozpocząć nową historię cofania.",
   "undoFailed": "Nie udało się cofnąć zmiany. Spróbuj ponownie.",
   "undoReason": "Nie udało się cofnąć zmiany. Przyczyna: {{reason}}. Nie cofnięto żadnych zmian.",
   "personLostAccess": "{{person}} nie ma już tego dostępu.",

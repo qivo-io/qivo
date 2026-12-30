@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { getAppI18n } from '@/i18n/active'
 import { currentLocale, useText } from '@/i18n/text'
-import { formatMoney } from '@/lib/billingDisplay'
+import { dateBeforePeriod, formatMoney } from '@/lib/billingDisplay'
 import {
   DEFAULT_DEMO_COST_SETTINGS,
   DEMO_CONVEX_PRICING_CHECKED_AT,
@@ -719,7 +719,7 @@ function CostEstimate({ report }: { report: DemoMetricsReport }) {
     formatMoney(value, currency, { minimumFractionDigits: 2, maximumFractionDigits: 4 })
   const [beforePricing, afterPricing] = t('checked', {
     link: '\uFFFC',
-    date: dateLabel(DEMO_CONVEX_PRICING_CHECKED_AT),
+    date: dateBeforePeriod(DEMO_CONVEX_PRICING_CHECKED_AT, 'UTC'),
   }).split('\uFFFC')
   const rates = DEFAULT_DEMO_COST_SETTINGS
   const databaseRate = money(Number(rates.databasePrice), rates.currency)
@@ -821,7 +821,7 @@ function CostEstimate({ report }: { report: DemoMetricsReport }) {
           sampledDays: basis.sampledDays,
           elapsedDays: basis.elapsedDays,
           start: dateLabel(basis.start),
-          end: dateLabel(basis.end),
+          end: dateBeforePeriod(basis.end, 'UTC'),
         })}{' '}
         {basis.samples > 0 &&
           t('averageBasis', {

@@ -99,6 +99,8 @@
   "bulkFault": "{{action}} stoppede på grund af en fejl i Qivo. Allerede gennemførte ændringer bevares.",
   "roadmapReverted": "Ændringer på Roadmap er rullet tilbage",
   "roadmapUndone": "Ændring på Roadmap er fortrudt",
+  "roadmapStale": "Nogle ændringer på Roadmap er siden blevet redigeret et andet sted. Forlad Roadmap, og vend tilbage for at starte en ny fortrydelseshistorik.",
+  "roadmapWeekTaken": "Siden ændringen er milepælen »{{name}}« blevet lagt i ugen med start {{date}} ({{week}}). Et projekt kan højst have én milepæl om ugen. Forlad Roadmap, og vend tilbage for at starte en ny fortrydelseshistorik.",
   "undoFailed": "Kunne ikke fortryde. Prøv igen.",
   "undoReason": "Kunne ikke fortryde: {{reason}}. Ingen ændringer blev rullet tilbage.",
   "personLostAccess": "{{person}} har ikke længere denne adgang.",

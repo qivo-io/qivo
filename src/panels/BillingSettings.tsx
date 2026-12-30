@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { PageTitle, SettingsField, SettingsSection } from '@/components/settingsPage'
 import { Button } from '@/components/ui/button'
 import type { ApiAccessEntry } from '@/lib/apiAccess'
-import { billingDate, billingError, PAYMENT_WAITING } from '@/lib/billingDisplay'
+import { billingError, dateBeforePeriod, PAYMENT_WAITING } from '@/lib/billingDisplay'
 import { checkoutFailure, clearCheckoutFailure, useWaitingForPayment } from '@/lib/checkoutLanding'
 import { convex } from '@/lib/convex'
 import { DEMO_MODE, workspaceSignupUrl } from '@/lib/demoMode'
@@ -171,7 +171,7 @@ function LiveBillingSettings({
       const { ends_at } = await convex.action(api.billingActions.cancelSubscription, {
         org_id: orgId,
       })
-      window.showToast?.(t('cancelledUntil', { date: billingDate(ends_at) }))
+      window.showToast?.(t('cancelledUntil', { date: dateBeforePeriod(ends_at) }))
       return null
     } catch (cause) {
       return { cause }

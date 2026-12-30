@@ -15,7 +15,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { billingDate, deletionDeadline } from '@/lib/billingDisplay'
+import { dateBeforePeriod, deletionDeadline } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
 import { convex } from '@/lib/convex'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -159,7 +159,7 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
             <AlertDialogDescription>
               {t('deletionTerms')}{' '}
               {state.last_export_confirmed_at
-                ? t('lastExport', { date: billingDate(state.last_export_confirmed_at) })
+                ? t('lastExport', { date: dateBeforePeriod(state.last_export_confirmed_at) })
                 : t('noExportConfirmed')}
             </AlertDialogDescription>
           </AlertDialogHeader>

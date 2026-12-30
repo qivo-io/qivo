@@ -98,6 +98,8 @@
   "bulkFault": "{{action}} đã dừng do lỗi trong Qivo. Những bước đã hoàn tất vẫn có hiệu lực.",
   "roadmapReverted": "Đã hoàn tác các thay đổi trên Lộ trình",
   "roadmapUndone": "Đã hoàn tác thay đổi trên Lộ trình",
+  "roadmapStale": "một số thay đổi trên Lộ trình đã được chỉnh sửa ở nơi khác. Rời Lộ trình rồi quay lại để bắt đầu lịch sử hoàn tác mới.",
+  "roadmapWeekTaken": "sau thay đổi đó, cột mốc “{{name}}” đã được lên lịch vào tuần bắt đầu từ {{date}} ({{week}}). Mỗi dự án chỉ có thể có một cột mốc mỗi tuần. Rời Lộ trình rồi quay lại để bắt đầu lịch sử hoàn tác mới.",
   "undoFailed": "Không thể hoàn tác. Hãy thử lại.",
   "undoReason": "Không thể hoàn tác do {{reason}}. Chưa có thay đổi nào được hoàn tác.",
   "personLostAccess": "{{person}} không còn quyền truy cập này.",

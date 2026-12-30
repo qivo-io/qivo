@@ -64,6 +64,9 @@ export type Refusal = {
   reason?: string
   delete_after?: string
   changes?: FieldChange[]
+  roadmap_change?:
+    | { kind: 'stale' }
+    | { kind: 'week_taken'; milestone: string; first: string; number: number; date_format: string }
   retry_after?: number
   task_id?: string
 }

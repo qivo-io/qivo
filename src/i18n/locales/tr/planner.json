@@ -99,6 +99,8 @@
   "bulkFault": "Qivo’daki bir hata nedeniyle {{action}} işlemi durdu. Tamamlanan adımlar korunur.",
   "roadmapReverted": "Yol haritası değişiklikleri geri alındı",
   "roadmapUndone": "Yol haritası değişikliği geri alındı",
+  "roadmapStale": "Yol haritasındaki bazı değişiklikler başka bir yerde düzenlendi. Yeni bir geri alma geçmişi başlatmak için Yol haritasından çıkıp geri dönün.",
+  "roadmapWeekTaken": "Bu değişiklikten sonra “{{name}}” kilometre taşı {{date}} tarihinde başlayan haftaya ({{week}}) planlandı. Bir projede haftada en fazla bir kilometre taşı olabilir. Yeni bir geri alma geçmişi başlatmak için Yol haritasından çıkıp geri dönün.",
   "undoFailed": "Geri alınamadı. Tekrar deneyin.",
   "undoReason": "Geri alınamadı: {{reason}}. Hiçbir değişiklik geri alınmadı.",
   "personLostAccess": "{{person}} artık bu erişime sahip değil.",

@@ -3455,15 +3455,14 @@ function MilestoneModal({
                   wrapperClassName="min-w-[160px] flex-1"
                   className={cn(ctlClass, 'font-medium')}
                 />
-                {/* the week and Add stay together when a phone wraps the row */}
-                <span className="flex shrink-0 items-center gap-3">
+                <span className="flex max-w-full flex-wrap items-center gap-3">
                   <DateSelect
                     value={week}
                     onChange={(w) => {
                       if (w != null) setDate(weekToISO(w))
                     }}
                     title={t('milestoneDate')}
-                    className="h-control w-[150px] rounded-md font-sans text-base"
+                    className="h-control min-w-[150px] rounded-md font-sans text-base"
                   />
                   <Button
                     type="button"
@@ -3817,7 +3816,7 @@ function MilestoneEditor({
             if (w != null) setDate(weekToISO(w))
           }}
           title={t('milestoneDate')}
-          className="h-control w-[150px] rounded-md font-sans text-base"
+          className="h-control min-w-[150px] rounded-md font-sans text-base"
         />
       </div>
       {locked && (
