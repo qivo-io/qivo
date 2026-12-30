@@ -86,24 +86,27 @@ const plant = (t: T, projectId: string, week: string, name = 'Planted') =>
   })
 
 /* The refusal of a week `holder` holds, in `org`'s calendar. */
-const taken = (
-  org: Doc<'organizations'>,
-  holder: { name: string; week: string },
-  next?: string,
-): string => milestoneWeekTaken(weekPhrase(holder.week, org), holder.name, next)
+const taken = (org: Doc<'organizations'>, holder: { name: string; week: string }): string =>
+  milestoneWeekTaken(weekPhrase(holder.week, org), holder.name)
 
 /* Expects the weekly rule's refusal for `holder`. */
 async function expectTaken(
   call: Promise<unknown>,
   org: Doc<'organizations'>,
   holder: { name: string; week: string },
-  next?: string,
+  calendar: { first: string; number: number },
 ): Promise<void> {
   const e = await expectRefusal(call, 'rule')
   expect(e.data).toEqual({
     code: 'rule',
     reason: MILESTONE_WEEK_TAKEN,
-    message: taken(org, holder, next),
+    roadmap_change: {
+      kind: 'week_taken',
+      milestone: holder.name,
+      date_format: org.date_format,
+      ...calendar,
+    },
+    message: taken(org, holder),
   })
 }
 
@@ -113,11 +116,18 @@ async function expectTakenSince(
   call: Promise<unknown>,
   org: Doc<'organizations'>,
   holder: { name: string; week: string },
+  calendar: { first: string; number: number },
 ): Promise<void> {
   const e = await expectRefusal(call, 'conflict')
   expect(e.data).toEqual({
     code: 'conflict',
     reason: 'roadmap_changed',
+    roadmap_change: {
+      kind: 'week_taken',
+      milestone: holder.name,
+      date_format: org.date_format,
+      ...calendar,
+    },
     message: `the milestone “${holder.name}” has taken ${weekPhrase(holder.week, org)} since that change, and a project can have at most 1 milestone a week. Leave and reopen the roadmap to start a new undo history.`,
   })
 }
@@ -133,10 +143,12 @@ describe('one milestone a week in the app', () => {
       const first = firstOn('2026-06-01', start)
       await add(t, f, f.user, f.meta.id, 'Alpha', plus(first, 3))
       for (const day of [first, plus(first, 6)])
-        await expectTaken(add(t, f, f.user, f.meta.id, 'Beta', day), org, {
-          name: 'Alpha',
-          week: plus(first, 3),
-        })
+        await expectTaken(
+          add(t, f, f.user, f.meta.id, 'Beta', day),
+          org,
+          { name: 'Alpha', week: plus(first, 3) },
+          { first, number: 23 },
+        )
       await add(t, f, f.user, f.meta.id, 'Before', plus(first, -1))
       await add(t, f, f.user, f.meta.id, 'After', plus(first, 7))
       expect((await milestonesOf(t, f.meta.id)).map((m) => m.name)).toEqual([
@@ -163,8 +175,14 @@ describe('one milestone a week in the app', () => {
     await add(t, f, f.user, f.sub.id, 'Firmware frozen', '2026-06-02')
     expect((await milestonesOf(t, f.meta.id)).map((m) => m.name)).toEqual(['Firmware frozen'])
     const holder = { name: 'Firmware frozen', week: '2026-06-02' }
-    await expectTaken(add(t, f, f.user, f.sub2.id, 'Board ready', '2026-06-04'), org, holder)
-    await expectTaken(add(t, f, f.user, f.meta.id, 'Platform beta', '2026-06-07'), org, holder)
+    const week = { first: '2026-06-01', number: 23 }
+    await expectTaken(add(t, f, f.user, f.sub2.id, 'Board ready', '2026-06-04'), org, holder, week)
+    await expectTaken(
+      add(t, f, f.user, f.meta.id, 'Platform beta', '2026-06-07'),
+      org,
+      holder,
+      week,
+    )
     expect(await milestonesOf(t, f.sub.id)).toEqual([])
     expect(await milestonesOf(t, f.sub2.id)).toEqual([])
   })
@@ -186,6 +204,7 @@ describe('one milestone a week in the app', () => {
       }),
       org,
       { name: 'Alpha', week: '2026-06-01' },
+      { first: '2026-06-01', number: 23 },
     )
     expect(await events()).toBe(before)
     expect((await milestonesOf(t, f.meta.id)).map((m) => [m.name, m.week])).toEqual([
@@ -232,6 +251,7 @@ describe('one milestone a week in the app', () => {
       }),
       org,
       { name: 'Old one', week: '2026-06-01' },
+      { first: '2026-06-01', number: 23 },
     )
     // once one has left, the week holds one, and the other may move in it
     await as(t, f.user).mutation(api.projects.updateMilestone, {
@@ -257,10 +277,12 @@ describe('one milestone a week in the app', () => {
     await add(t, f, f.user, f.meta.id, 'Late February', '2026-02-26')
     // the week it is shown in is not, as the read reaches back three days
     for (const day of ['2026-03-02', '2026-03-08'])
-      await expectTaken(add(t, f, f.user, f.meta.id, 'Early March', day), org, {
-        name: 'Impossible',
-        week: '2026-02-31',
-      })
+      await expectTaken(
+        add(t, f, f.user, f.meta.id, 'Early March', day),
+        org,
+        { name: 'Impossible', week: '2026-02-31' },
+        { first: '2026-03-02', number: 10 },
+      )
     expect((await milestonesOf(t, f.meta.id)).map((m) => m.name)).toEqual([
       'Late February',
       'Impossible',
@@ -313,6 +335,7 @@ describe('Roadmap saves and undo', () => {
       }),
       org,
       { name: 'Beta', week: '2026-06-05' },
+      { first: '2026-06-01', number: 23 },
     )
     expect(await milestonesOf(t, f.meta.id)).toEqual([])
     expect(await t.run((ctx) => ctx.db.query('roadmap_history').collect())).toEqual([])
@@ -326,27 +349,36 @@ describe('Roadmap saves and undo', () => {
       }),
       org,
       { name: 'Alpha', week: '2026-06-01' },
+      { first: '2026-06-01', number: 23 },
     )
   })
 
   it('refuses an undo into a week another milestone took since as an edit made elsewhere', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await t.run((ctx) =>
+      ctx.db.patch(f.org._id, { week_start: 0, week_one_rule: 'jan1', date_format: 'D MMM YYYY' }),
+    )
     const org = await orgOf(t, f)
     const user = as(t, f.user)
     const session_id = uuid()
     const alpha = uuid()
     await user.mutation(api.roadmap.change, {
       session_id,
-      operations: [create(alpha, f.meta.id, 'Alpha', '2026-06-01')],
+      operations: [create(alpha, f.meta.id, 'Alpha', '2026-12-27')],
     })
     await user.mutation(api.roadmap.change, {
       session_id,
       operations: [move(alpha, '2026-06-15')],
     })
-    await add(t, f, f.user, f.meta.id, 'Gamma', '2026-06-03')
+    await add(t, f, f.user, f.meta.id, 'Gamma', '2027-01-01')
     const undo = () => user.mutation(api.roadmap.undo, { session_id, all: false })
-    await expectTakenSince(undo(), org, { name: 'Gamma', week: '2026-06-03' })
+    await expectTakenSince(
+      undo(),
+      org,
+      { name: 'Gamma', week: '2027-01-01' },
+      { first: '2026-12-27', number: 1 },
+    )
     expect((await t.run((ctx) => byId(ctx, 'milestones', alpha)))?.week).toBe('2026-06-15')
   })
 
@@ -368,7 +400,8 @@ describe('Roadmap saves and undo', () => {
     const gamma = await add(t, f, f.user, f.meta.id, 'Gamma', '2026-06-03')
     const undo = () => user.mutation(api.roadmap.undo, { session_id, all: false })
     const holder = { name: 'Gamma', week: '2026-06-03' }
-    await expectTakenSince(undo(), org, holder)
+    const calendar = { first: '2026-06-01', number: 23 }
+    await expectTakenSince(undo(), org, holder, calendar)
     // A Roadmap that kept its history would free the week with one more
     // step, and the next undo takes that step back, so the week is taken
     // again. The refusal ends the history (the app's answer to a conflict)
@@ -379,7 +412,7 @@ describe('Roadmap saves and undo', () => {
     })
     expect(await undo()).toEqual({ count: 2 })
     expect((await t.run((ctx) => byId(ctx, 'milestones', gamma)))?.week).toBe('2026-06-03')
-    await expectTakenSince(undo(), org, holder)
+    await expectTakenSince(undo(), org, holder, calendar)
     expect((await t.run((ctx) => byId(ctx, 'milestones', alpha)))?.week).toBe('2026-06-15')
   })
 
@@ -416,10 +449,12 @@ describe('Roadmap saves and undo', () => {
       operations: [{ kind: 'milestone_remove', id: alpha }],
     })
     await add(t, f, f.user, f.meta.id, 'Delta', '2026-06-05')
-    await expectTakenSince(user.mutation(api.roadmap.undo, { session_id, all: false }), org, {
-      name: 'Delta',
-      week: '2026-06-05',
-    })
+    await expectTakenSince(
+      user.mutation(api.roadmap.undo, { session_id, all: false }),
+      org,
+      { name: 'Delta', week: '2026-06-05' },
+      { first: '2026-06-01', number: 23 },
+    )
     expect(await t.run((ctx) => byId(ctx, 'milestones', alpha))).toBeNull()
     expect(await t.run((ctx) => ctx.db.query('roadmap_history').collect())).toHaveLength(1)
   })
@@ -507,9 +542,10 @@ describe('one milestone a week over REST and MCP', () => {
       })
     const launch = JSON.parse(await set({ name: 'Launch', date: '2026-11-02' })) as { id: string }
     const sentence = { name: 'Launch', week: '2026-11-02' }
-    await expectTaken(set({ name: 'Second', date: '2026-11-08' }), org, sentence)
+    const calendar = { first: '2026-11-02', number: 45 }
+    await expectTaken(set({ name: 'Second', date: '2026-11-08' }), org, sentence, calendar)
     const later = JSON.parse(await set({ name: 'Later', date: '2026-11-16' })) as { id: string }
-    await expectTaken(set({ milestone: later.id, date: '2026-11-03' }), org, sentence)
+    await expectTaken(set({ milestone: later.id, date: '2026-11-03' }), org, sentence, calendar)
     // a move of the occupying milestone itself within its week is no clash
     await set({ milestone: launch.id, date: '2026-11-05' })
   })

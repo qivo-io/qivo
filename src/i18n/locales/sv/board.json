@@ -18,7 +18,7 @@
   "delayUnknown": "Okänd försening",
   "paused": "Pausad",
   "due": "Förfaller {{date}}",
-  "overdue": "Förfallodatumet {{date}} har passerat",
+  "overdue": "Förfallen, {{date}}",
   "dueMiss": "Uppgiften beräknas bli klar efter förfallodatumet {{date}}",
   "parent": "Överordnad uppgift: {{title}}",
   "parentSummary": "{{owner}}, prioritet: {{priority}}",

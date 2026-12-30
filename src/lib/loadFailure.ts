@@ -1,5 +1,6 @@
 import { ConvexError } from 'convex/values'
 import { messages } from '../i18n/text'
+import { sentence } from './fieldLimits'
 
 const t = messages('helpers')
 
@@ -14,6 +15,5 @@ export const LOAD_FAULT_TEXT = () => t('loadFaultText')
 export function loadFailureText(e: unknown): string {
   const message = e instanceof ConvexError ? e.data?.message : null
   const m = typeof message === 'string' ? message.trim() : ''
-  if (!m) return LOAD_FAULT_TEXT()
-  return m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? '' : '.')
+  return m ? sentence(m) : LOAD_FAULT_TEXT()
 }

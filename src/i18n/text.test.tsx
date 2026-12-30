@@ -93,6 +93,8 @@ it('formats remaining hours with the language’s plural forms and decimal separ
   expect(hours()).toEqual(['0 timmar kvar', '1 timme kvar', '3 timmar kvar', '1,5 timmar kvar'])
   setAppI18n(await createAppI18n(['nb']))
   expect(hours()).toEqual(['0 timer igjen', '1 time igjen', '3 timer igjen', '1,5 timer igjen'])
+  setAppI18n(await createAppI18n(['pt-PT']))
+  expect(hours()).toEqual(['Restam 0 horas', 'Resta 1 hora', 'Restam 3 horas', 'Restam 1,5 horas'])
   setAppI18n(await createAppI18n(['fr']))
   expect(hours()).toEqual([
     '0 heure restante',

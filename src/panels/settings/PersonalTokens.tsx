@@ -473,7 +473,7 @@ function TokenRow({
           size={ended ? 'icon-sm' : 'default'}
           className={cn(
             !ended &&
-              'h-auto min-h-control max-w-full [&:not(:lang(en))]:px-1 whitespace-normal wrap-anywhere',
+              'h-auto! min-h-control max-w-full [&:not(:lang(en))]:px-1 whitespace-normal wrap-anywhere',
             armed && 'text-danger',
           )}
           aria-label={action}

@@ -439,7 +439,7 @@ function MenuItem({
       onClick={onClick}
       title={title}
       className={cn(
-        'h-auto min-h-8 w-full justify-start gap-2 px-2 py-1 text-left text-base font-normal text-text-1 has-[[data-slot=avatar]]:py-2',
+        'h-auto! min-h-control w-full justify-start gap-2 px-2 py-px text-left text-base font-normal wrap-anywhere whitespace-normal text-text-1 has-[[data-slot=avatar]]:py-2',
         (active !== undefined || checkColumn) && 'relative pr-8 has-[>svg]:pr-8',
         active && 'font-semibold',
         danger && 'text-danger hover:bg-danger-soft hover:text-danger',
@@ -1076,6 +1076,7 @@ function CalendarPop({
     return new Date(d.getFullYear(), d.getMonth(), 1)
   })
   const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' })
+  const weekdayLength = locale === 'en' ? 2 : locale === 'pt-PT' ? 3 : undefined
   // oxlint-disable-next-line react/purity -- the picker reads today from the clock at each render, also right after a resume
   const todayIso = P.isoFromDate(new Date())
   // the day the arrow keys move from: the picked one, else today; and the
@@ -1160,7 +1161,7 @@ function CalendarPop({
           color: isSel ? '#fff' : inMonth ? 'var(--text-1)' : 'var(--text-3)',
         }}
         className={cn(
-          'grid size-control place-items-center rounded-sm p-0 text-sm font-mono cursor-pointer',
+          'grid h-control w-full place-items-center rounded-sm p-0 text-sm font-mono cursor-pointer',
           isSel ? 'bg-primary' : 'bg-transparent hover:bg-hover',
         )}
         variant="unstyled"
@@ -1192,7 +1193,10 @@ function CalendarPop({
             <Icon name="chevronLeft" size={16} />
           </Button>
           <div className="[flex:1] [text-align:center] [font-size:var(--fs-base)] [font-weight:600]">
-            {view.toLocaleDateString(locale, { month: 'short', year: 'numeric' })}
+            {view.toLocaleDateString(locale, {
+              month: locale === 'pt-PT' ? 'long' : 'short',
+              year: 'numeric',
+            })}
           </div>
           <Button
             type="button"
@@ -1214,7 +1218,7 @@ function CalendarPop({
               key={day.getDay()}
               className="[text-align:center] [font-size:var(--fs-xs)] [font-weight:600] [color:var(--text-1)]"
             >
-              {locale === 'en' ? weekday.format(day).slice(0, 2) : weekday.format(day)}
+              {weekday.format(day).slice(0, weekdayLength)}
             </span>
           ))}
           {rows.map((row) => {

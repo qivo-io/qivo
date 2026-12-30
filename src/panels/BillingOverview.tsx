@@ -18,6 +18,7 @@ import {
   billingError,
   billingMoney,
   billingUserPrice,
+  dateBeforePeriod,
   deletionDeadline,
   FREE_PLAN_TERMS,
 } from '@/lib/billingDisplay'
@@ -49,12 +50,12 @@ function statusExplanation(
   if (!billing.enabled) return t('billingOff')
   if (billing.status === 'complimentary') return t('complimentary')
   if (billing.cancel_at_period_end && billing.writable)
-    return t('cancelledPeriod', { date: billingDate(billing.current_period_end) })
+    return t('cancelledPeriod', { date: dateBeforePeriod(billing.current_period_end) })
   // Between the period end and Polar's confirmation that the subscription ended
   if (billing.cancel_at_period_end && billing.status !== 'past_due') return t('endedPeriod')
   if (billing.status === 'past_due') return t('pastDue')
   if (!billing.writable && billing.checkout_due_at)
-    return t('readOnlyUntil', { date: billingDate(billing.checkout_due_at) })
+    return t('readOnlyUntil', { date: dateBeforePeriod(billing.checkout_due_at) })
   if (!billing.writable) return t('readOnly')
   return t('renews')
 }
@@ -204,7 +205,7 @@ export function BillingOverview({
           </div>
           <FieldHint>
             {billing.status === 'complimentary'
-              ? t('subscribeFrom', { date: billingDate(billing.complimentary_until) })
+              ? t('subscribeFrom', { date: dateBeforePeriod(billing.complimentary_until) })
               : !billing.configured
                 ? t('paymentUnavailable')
                 : t('paymentDetails')}
@@ -370,7 +371,7 @@ function CancelSubscription({
               : t('activeUntilEnd')}{' '}
             {t('cancellationTerms')}{' '}
             {lastExportAt
-              ? t('lastExport', { date: billingDate(lastExportAt) })
+              ? t('lastExport', { date: dateBeforePeriod(lastExportAt) })
               : t('noExportConfirmed')}
           </AlertDialogDescription>
         </AlertDialogHeader>

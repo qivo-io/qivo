@@ -1,0 +1,16 @@
+{
+  "weekNumber": "H{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} hf",
+  "today": "Bugün",
+  "yesterday": "Dün",
+  "todayInSentence": "bugün",
+  "yesterdayInSentence": "dün",
+  "onDate": "{{date}} tarihinde",
+  "tomorrowAt": "Yarın {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "{{start}} – {{end}}",
+  "noAutoMoves": "Otomatik olarak taşınabilecek engellenmiş görev yok",
+  "autoMove_one": "Bağımlı görevler dahil engellenmiş {{count}} görevi, onları engelleyen görevlerin sonrasına taşı",
+  "autoMove_other": "Bağımlı görevler dahil engellenmiş {{count}} görevi, onları engelleyen görevlerin sonrasına taşı"
+}

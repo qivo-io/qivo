@@ -1,0 +1,15 @@
+{
+  "weekNumber": "T{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} tuần",
+  "today": "Hôm nay",
+  "yesterday": "Hôm qua",
+  "todayInSentence": "hôm nay",
+  "yesterdayInSentence": "hôm qua",
+  "onDate": "vào {{date}}",
+  "tomorrowAt": "Ngày mai lúc {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "Từ {{start}} đến {{end}}",
+  "noAutoMoves": "Không có công việc bị chặn nào có thể tự động di chuyển",
+  "autoMove_other": "Chuyển {{count}} công việc bị chặn ra sau các công việc đang chặn chúng, kể cả các công việc phụ thuộc"
+}

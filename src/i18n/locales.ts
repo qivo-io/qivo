@@ -14,6 +14,19 @@ export const languageNames: Record<Locale, string> = {
   'zh-Hant': '繁體中文',
   ja: '日本語',
   ko: '한국어',
+  'pt-PT': 'Português',
+  it: 'Italiano',
+  pl: 'Polski',
+  nl: 'Nederlands',
+  ru: 'Русский',
+  tr: 'Türkçe',
+  uk: 'Українська',
+  ro: 'Română',
+  da: 'Dansk',
+  fi: 'Suomi',
+  hi: 'हिन्दी',
+  id: 'Bahasa Indonesia',
+  vi: 'Tiếng Việt',
 }
 
 declare const __QIVO_REVIEW_TRANSLATIONS__: boolean
@@ -102,6 +115,7 @@ export function matchLocale(languages: readonly string[], available: readonly st
     }
 
     if (available.includes(locale.baseName)) return locale.baseName
+    if (locale.language === 'pt' && available.includes('pt-PT')) return 'pt-PT'
     const shared =
       locale.language === 'zh' ? `zh-${locale.script ?? locale.maximize().script}` : locale.language
     if (available.includes(shared)) return shared

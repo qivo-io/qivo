@@ -1,0 +1,18 @@
+{
+  "weekNumber": "T{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} tyg.",
+  "today": "Dzisiaj",
+  "yesterday": "Wczoraj",
+  "todayInSentence": "dzisiaj",
+  "yesterdayInSentence": "wczoraj",
+  "onDate": "{{date}}",
+  "tomorrowAt": "Jutro o {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "od {{start}} do {{end}}",
+  "noAutoMoves": "Nie ma zablokowanych zadań, które można przenieść automatycznie",
+  "autoMove_one": "Przenieś {{count}} zablokowane zadanie za zadania blokujące, wraz z zadaniami zależnymi",
+  "autoMove_few": "Przenieś {{count}} zablokowane zadania za zadania blokujące, wraz z zadaniami zależnymi",
+  "autoMove_many": "Przenieś {{count}} zablokowanych zadań za zadania blokujące, wraz z zadaniami zależnymi",
+  "autoMove_other": "Przenieś {{count}} zablokowanego zadania za zadania blokujące, wraz z zadaniami zależnymi"
+}

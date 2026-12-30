@@ -5,7 +5,16 @@ describe('matchLocale', () => {
   const available = ['en', 'ja', 'ko', 'nb', 'zh-Hans', 'zh-Hant']
 
   it('prefers an exact catalog after normalizing case and ignoring formatting extensions', () => {
-    expect(matchLocale(['pt-br-u-nu-latn'], ['pt', 'pt-BR'])).toBe('pt-BR')
+    expect(matchLocale(['pt-br-u-nu-latn'], ['pt-PT', 'pt-BR'])).toBe('pt-BR')
+  })
+
+  it('uses the European Portuguese catalog for Portuguese hints only when available', () => {
+    const withPortuguese = [...available, 'pt-PT']
+    expect(matchLocale(['pt'], withPortuguese)).toBe('pt-PT')
+    expect(matchLocale(['pt-PT'], withPortuguese)).toBe('pt-PT')
+    expect(matchLocale(['pt-BR', 'ja'], withPortuguese)).toBe('pt-PT')
+    expect(matchLocale(['pt-AO'], withPortuguese)).toBe('pt-PT')
+    expect(matchLocale(['pt-BR'], available)).toBe('en')
   })
 
   it('skips malformed and unavailable choices, trying each shared catalog before the next choice', () => {

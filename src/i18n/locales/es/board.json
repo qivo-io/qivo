@@ -19,7 +19,7 @@
   "delayUnknown": "Retraso desconocido",
   "paused": "En pausa",
   "due": "Vence el {{date}}",
-  "overdue": "Fecha límite: {{date}}, plazo vencido",
+  "overdue": "Vencida, {{date}}",
   "dueMiss": "Vence el {{date}}, se prevé que no se cumpla el plazo",
   "parent": "Tarea principal: {{title}}",
   "parentSummary": "{{owner}}, prioridad: {{priority}}",

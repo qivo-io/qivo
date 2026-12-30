@@ -159,6 +159,25 @@ describe('refusal sentences in restore and upload toasts', () => {
     )
   })
 
+  it('keeps the single Hindi full stop on an upload refusal', async () => {
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['hi']))
+    answers['files:uploadUrl'] = () =>
+      Promise.reject(
+        new ConvexError({
+          code: 'forbidden',
+          reason: 'demo_expired',
+          message: 'Your demo has expired.',
+        }),
+      )
+    expect(await P.addAttachment('task-1', file())).toBeNull()
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(
+      '"notes.txt" अपलोड नहीं हो सका। आपका डेमो समाप्त हो गया है।',
+      'error',
+    )
+  })
+
   it('names the file and the reason when the server refuses an upload', async () => {
     answers['files:uploadUrl'] = refuse('forbidden', 'no write access to this project')
     expect(await P.addAttachment('task-1', file())).toBeNull()

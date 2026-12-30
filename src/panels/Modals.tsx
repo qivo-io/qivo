@@ -356,7 +356,7 @@ function ModalShell({
                 disabled={!canSubmit}
                 data-modal-submit
                 onClick={onSubmit}
-                className="h-auto min-h-control max-w-full font-semibold whitespace-normal wrap-anywhere"
+                className="h-auto! min-h-control max-w-full font-semibold whitespace-normal wrap-anywhere"
               >
                 {submitLabel}
               </Button>
@@ -2024,7 +2024,7 @@ function ReassignChoiceList({
             <Avatar id={person.id} size={20} />
             <span className="min-w-0 truncate">{person.name}</span>
             {person.kind === 'agent' && (
-              <span className="ml-auto text-xs text-text-2">{t('agent')}</span>
+              <span className="ml-auto shrink-0 text-xs text-text-2">{t('agent')}</span>
             )}
           </MenuItem>
         ))}
@@ -3455,15 +3455,14 @@ function MilestoneModal({
                   wrapperClassName="min-w-[160px] flex-1"
                   className={cn(ctlClass, 'font-medium')}
                 />
-                {/* the week and Add stay together when a phone wraps the row */}
-                <span className="flex shrink-0 items-center gap-3">
+                <span className="flex max-w-full flex-wrap items-center gap-3">
                   <DateSelect
                     value={week}
                     onChange={(w) => {
                       if (w != null) setDate(weekToISO(w))
                     }}
                     title={t('milestoneDate')}
-                    className="h-control w-[150px] rounded-md font-sans text-base"
+                    className="h-control min-w-[150px] rounded-md font-sans text-base"
                   />
                   <Button
                     type="button"
@@ -3817,7 +3816,7 @@ function MilestoneEditor({
             if (w != null) setDate(weekToISO(w))
           }}
           title={t('milestoneDate')}
-          className="h-control w-[150px] rounded-md font-sans text-base"
+          className="h-control min-w-[150px] rounded-md font-sans text-base"
         />
       </div>
       {locked && (

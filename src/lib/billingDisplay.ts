@@ -106,6 +106,10 @@ export function billingDate(value: string | number | null | undefined, timeZone?
   })
 }
 
+export function dateBeforePeriod(...args: Parameters<typeof billingDate>): string {
+  return billingDate(...args).replace(/([гр])\.$/, '$1')
+}
+
 export function deletionDeadline(deleteAfter: string): string {
   const locale = currentLocale()
   const time = new Date(deleteAfter).toLocaleTimeString(locale === 'en' ? 'en-GB' : locale, {
@@ -294,7 +298,7 @@ export function storageSampleLine(
   const at = usage.sampled_storage_at
   return at === null || Date.parse(at) - Date.parse(usage.period_start) < SAMPLE_AT_START_MS
     ? t('storageStart', { size: billingBytes(bytes) })
-    : t('storageDate', { size: billingBytes(bytes), date: billingDate(at) })
+    : t('storageDate', { size: billingBytes(bytes), date: dateBeforePeriod(at) })
 }
 
 /* The sentence on a daily average's estimated days, those that copied the

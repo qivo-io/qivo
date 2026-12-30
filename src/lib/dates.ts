@@ -16,14 +16,32 @@ import { currentLocale, messages } from '../i18n/text'
 
 const t = messages('dates')
 
+function monthsInDates(locale: string, months: string[]) {
+  if (locale !== 'ru' && locale !== 'vi' && locale !== 'fi') return months
+  const date = new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: locale === 'fi' ? 'long' : 'short',
+    timeZone: 'UTC',
+  })
+  return months.map((name, i) => {
+    const parts = date.formatToParts(Date.UTC(2023, i, 1))
+    return parts.find((part) => part.type === 'month')?.value ?? name
+  })
+}
+
 function calendarFormats(locale: string) {
   const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' })
   const month = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' })
   const day = new Intl.DateTimeFormat(locale, { day: 'numeric', timeZone: 'UTC' })
+  const months = Array.from({ length: 12 }, (_, i) => month.format(Date.UTC(2023, i, 1)))
+  const dateMonths = monthsInDates(locale, months)
   return {
     locale,
     weekdays: Array.from({ length: 7 }, (_, i) => weekday.format(Date.UTC(2023, 0, 1 + i))),
-    months: Array.from({ length: 12 }, (_, i) => month.format(Date.UTC(2023, i, 1))),
+    months,
+    dateMonths,
+    monthsBeforeDay:
+      locale === 'fi' ? dateMonths.map((name) => name.replace(/kuuta$/, 'kuun')) : dateMonths,
     days: Array.from({ length: 31 }, (_, i) => day.format(Date.UTC(2023, 0, 1 + i))),
     number: new Intl.NumberFormat(locale, { useGrouping: false }),
     padded: new Intl.NumberFormat(locale, { useGrouping: false, minimumIntegerDigits: 2 }),
@@ -184,7 +202,7 @@ export function setDateFormat(f?: string | null): void {
   dateFormat = f && DATE_FORMATS.includes(f) ? f : DEFAULT_DATE_FORMAT
 }
 export function fmtFullWith(f: string, d: Date): string {
-  const { number, padded, months } = calendar()
+  const { number, padded, dateMonths, monthsBeforeDay, locale } = calendar()
   const y = number.format(d.getFullYear()),
     mm = padded.format(d.getMonth() + 1),
     dd = padded.format(d.getDate())
@@ -196,9 +214,12 @@ export function fmtFullWith(f: string, d: Date): string {
     case 'DD.MM.YYYY':
       return `${dd}.${mm}.${y}`
     case 'D MMM YYYY':
-      return `${number.format(d.getDate())} ${months[d.getMonth()]} ${y}`
-    case 'MMM D, YYYY':
-      return `${months[d.getMonth()]} ${number.format(d.getDate())}, ${y}`
+    case 'MMM D, YYYY': {
+      const day = number.format(d.getDate()) + (locale === 'fi' ? '.' : '')
+      return f === 'D MMM YYYY'
+        ? `${day} ${dateMonths[d.getMonth()]} ${y}`
+        : `${monthsBeforeDay[d.getMonth()]} ${day}, ${y}`
+    }
     default:
       return `${y}-${mm}-${dd}`
   }
@@ -219,21 +240,26 @@ export function fmtDateTime(d: Date, precision: 'minutes' | 'seconds' = 'minutes
     : dateTime
 }
 
-/* Whether the org's date format puts the month before the day. */
-const monthFirst = () => dateFormat === 'MM/DD/YYYY' || dateFormat === 'MMM D, YYYY'
-
-export function fmtDate(d: Date): string {
-  const { days, months } = calendar()
-  const month = months[d.getMonth()]
-  const day = days[d.getDate() - 1]
-  return monthFirst() ? `${month} ${day}` : `${day} ${month}`
+export function fmtDate(d: Date, yearFormat?: '2-digit' | 'numeric'): string {
+  const { days, months, dateMonths, locale, number, padded } = calendar()
+  const monthFirst = dateFormat === 'MM/DD/YYYY' || dateFormat === 'MMM D, YYYY'
+  const day = days[d.getDate() - 1] + (locale === 'fi' ? '.' : '')
+  const year =
+    yearFormat === '2-digit'
+      ? padded.format(d.getFullYear() % 100)
+      : yearFormat === 'numeric'
+        ? number.format(d.getFullYear())
+        : ''
+  if (locale === 'fi' && !monthFirst) return `${day}${d.getMonth() + 1}.${year}`
+  const month = (locale === 'fi' ? months : dateMonths)[d.getMonth()]
+  const date = monthFirst ? `${month} ${day}` : `${day} ${month}`
+  if (!year) return date
+  return monthFirst && yearFormat === 'numeric' ? `${date}, ${year}` : `${date} ${year}`
 }
 /** fmtDate, plus the year when `d` falls in another year than `now`:
     "14 Oct", "12 Jan 2027", or "Jan 12, 2027" in a month-first format. */
 export function fmtDateYear(d: Date, now: Date): string {
-  if (d.getFullYear() === now.getFullYear()) return fmtDate(d)
-  const year = calendar().number.format(d.getFullYear())
-  return monthFirst() ? `${fmtDate(d)}, ${year}` : `${fmtDate(d)} ${year}`
+  return fmtDate(d, d.getFullYear() === now.getFullYear() ? undefined : 'numeric')
 }
 /* --- calendar week numbers ------------------------------------------------ */
 

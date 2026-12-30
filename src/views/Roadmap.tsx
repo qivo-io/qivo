@@ -2363,6 +2363,7 @@ function Roadmap({
   // rhythm on their own: a solid gridline, and a brighter date in the cell
   // that opens the month. Team utilization's week lines read the same set.
   const monthStarts = monthStartWeeks(w0, w1)
+  const finnish = currentLocale() === 'fi'
   const weekLabelWidth = /^[A-Za-z0-9]{3}$/.test(t('shortWeek', { week: '00' })) ? 30 : 40
   const timelineW = NW * weekW
   const dueX = (iso) =>
@@ -2742,11 +2743,11 @@ function Roadmap({
                     const opensMonth = monthStarts.has(w)
                     const week = roadmapNumber(wk.num)
                     const date = weekW >= 46 ? P.fmtDate(d) : ''
-                    const extraWidth = Math.max(0, date.length - 6) * 7
-                    // ≥54 is the width "26 Jan 27" needs — a year that would be cut
-                    // off mid-digit is worse than one the tooltip still carries
+                    const dateWidth = date.length * 7
+                    // The final dot in "tammi 4." takes little room, but the
+                    // added year in "tammi 4. 27" needs two digits and a space.
                     const opensYear =
-                      weekW >= 54 + extraWidth &&
+                      weekW >= Math.max(54, dateWidth + (finnish ? 18 : 12)) &&
                       d.getMonth() === 0 &&
                       (i === 0 || P.weekToDate(w - 1).getFullYear() !== d.getFullYear())
                     return (
@@ -2797,15 +2798,14 @@ function Roadmap({
                           >
                             {weekW >= weekLabelWidth ? t('shortWeek', { week }) : week}
                           </span>
-                          {weekW >= 46 + extraWidth && (
+                          {weekW >= Math.max(46, dateWidth + (finnish ? 0 : 4)) && (
                             <span
                               style={{
                                 fontWeight: opensMonth ? 600 : 500,
                               }}
                               className="[font-size:var(--fs-xs)] [line-height:1.15] [white-space:nowrap] [color:var(--text-2)]"
                             >
-                              {date +
-                                (opensYear ? ` ${roadmapNumber(d.getFullYear()).slice(2)}` : '')}
+                              {opensYear ? P.fmtDate(d, '2-digit') : date}
                             </span>
                           )}
                         </div>

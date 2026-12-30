@@ -1,0 +1,17 @@
+{
+  "weekNumber": "S{{number}}",
+  "weekDate": "{{week}}, {{date}}",
+  "weekOffset": "{{offset}} săpt.",
+  "today": "Astăzi",
+  "yesterday": "Ieri",
+  "todayInSentence": "astăzi",
+  "yesterdayInSentence": "ieri",
+  "onDate": "pe {{date}}",
+  "tomorrowAt": "Mâine la {{time}}",
+  "fullTimestamp": "{{date}}, {{time}}",
+  "timeSpan": "De la {{start}} până la {{end}}",
+  "noAutoMoves": "Nicio sarcină blocată nu poate fi mutată automat",
+  "autoMove_one": "Mută {{count}} sarcină blocată după sarcinile care o blochează, inclusiv sarcinile dependente",
+  "autoMove_few": "Mută {{count}} sarcini blocate după sarcinile care le blochează, inclusiv sarcinile dependente",
+  "autoMove_other": "Mută {{count}} de sarcini blocate după sarcinile care le blochează, inclusiv sarcinile dependente"
+}

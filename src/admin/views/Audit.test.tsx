@@ -3,6 +3,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { createAppI18n } from '@/i18n'
+import { setAppI18n } from '@/i18n/active'
 import type { AuditRow } from '../api'
 
 /* The operator audit log loads its newest entries, says when older ones
@@ -45,6 +47,45 @@ const button = (text: string) =>
   [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(text))
 
 describe('the audit log', () => {
+  it('finds Turkish action labels and still ignores ASCII case in email and details', async () => {
+    const url = location.href
+    try {
+      history.replaceState(null, '', '/admin')
+      setAppI18n(await createAppI18n(['tr']))
+      api.auditLog.mockResolvedValue({
+        rows: [
+          { ...entry(1), action: 'cancel_invite', detail: { invite_id: 'abc' } },
+          { ...entry(2), action: 'remove_operator', actor_email: 'iris@example.test' },
+        ],
+        next: null,
+      })
+      const { Audit } = await import('./Audit')
+      await act(async () =>
+        root.render(
+          <TooltipProvider>
+            <Audit />
+          </TooltipProvider>,
+        ),
+      )
+      const input = host.querySelector('input')!
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      const actionsFor = async (query: string) => {
+        await act(async () => {
+          set?.call(input, query)
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        return [...host.querySelectorAll('[data-audit-action]')].map((cell) => cell.textContent)
+      }
+      expect(await actionsFor('IRIS@EXAMPLE')).toEqual(['Qivo BT yöneticisi kaldırıldı'])
+      expect(await actionsFor('INVITE_ID')).toEqual(['Davet iptal edildi'])
+      expect(await actionsFor('İptal')).toEqual(['Davet iptal edildi'])
+      expect(await actionsFor('KALDIRILDI')).toEqual(['Qivo BT yöneticisi kaldırıldı'])
+    } finally {
+      setAppI18n(undefined)
+      history.replaceState(null, '', url)
+    }
+  })
+
   it('names the month in English and includes local hours, minutes and seconds', async () => {
     const ts = new Date(2026, 1, 3, 17, 5, 8).toISOString()
     api.auditLog.mockResolvedValue({ rows: [{ ...entry(1), ts }], next: null })

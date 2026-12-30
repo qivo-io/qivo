@@ -270,6 +270,125 @@ describe('roadmap undo through the client store', () => {
     await settled()
   }
 
+  async function useHindi() {
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['hi']))
+  }
+
+  it('ends the Hindi reason for a refused undo with a single full stop', async () => {
+    await savePlan()
+    await useHindi()
+    P.undoRoadmap()
+    latest().reject(
+      new ConvexError({
+        code: 'forbidden',
+        reason: 'billing_required',
+        message: 'This organization is read-only.',
+      }),
+    )
+    await settled()
+    expect(showToast).toHaveBeenCalledWith(
+      'बदलाव वापस नहीं लिया जा सका। वजह: इस संगठन में आप सिर्फ़ पढ़ सकते हैं। संगठन के ऐडमिन, बिलिंग में सदस्यता ले सकते हैं या भुगतान की जानकारी अपडेट कर सकते हैं। कोई बदलाव वापस नहीं लिया गया।',
+      'error',
+    )
+  })
+
+  const takenWeek = {
+    kind: 'week_taken',
+    milestone: 'Gamma & {{date}}',
+    first: '2026-12-27',
+    number: 1,
+    date_format: 'D MMM YYYY',
+  }
+
+  it('explains an occupied week in Hindi when adding a milestone and keeps the undo history', async () => {
+    await savePlan()
+    await useHindi()
+    const project = snap.projects[1].id
+    P.nameProjects('the roadmap', [project])
+    await vi.waitFor(() => expect(P.projectState(project)).toBe('ok'))
+    const saved = P.addMilestone({ project, name: 'Beta', week: P.isoToWeek('2026-12-28') })
+    expect(latest()).toMatchObject({
+      name: 'roadmap:change',
+      args: { operations: [{ kind: 'milestone_create', name: 'Beta' }] },
+    })
+    latest().reject(
+      new ConvexError({
+        code: 'rule',
+        reason: 'milestone_week_taken',
+        roadmap_change: takenWeek,
+        message: milestoneWeekTaken('the week of 27 Dec 2026 (W1)', takenWeek.milestone),
+      }),
+    )
+    expect(await saved).toBe(false)
+    expect(showToast).toHaveBeenCalledWith(
+      'इस प्रोजेक्ट में 27 दिस॰ 2026 से शुरू होने वाले हफ़्ते (ह॰1) में पहले से ही माइलस्टोन “Gamma & {{date}}” है। किसी प्रोजेक्ट में एक हफ़्ते में सिर्फ़ एक माइलस्टोन हो सकता है। कोई दूसरा हफ़्ता चुनें या पहले उस माइलस्टोन को किसी और हफ़्ते में ले जाएँ। बदलाव वापस लिया गया।',
+      'error',
+    )
+    expect(P.roadmapUndo).toEqual({ count: 1, busy: false, disabled: false })
+  })
+
+  it.each([
+    {
+      cause: 'edits elsewhere',
+      data: {
+        reason: 'roadmap_changed',
+        roadmap_change: { kind: 'stale' },
+        message:
+          'Some roadmap changes were edited elsewhere. Leave and reopen the roadmap to start a new undo history.',
+      },
+      reason:
+        'रोडमैप के कुछ बदलावों को कहीं और से संपादित किया गया है। नया इतिहास शुरू करने के लिए रोडमैप से बाहर निकलकर वापस आएँ',
+    },
+    {
+      cause: 'a milestone in the original week',
+      data: {
+        reason: 'roadmap_changed',
+        roadmap_change: takenWeek,
+        message:
+          'the milestone “Gamma & {{date}}” has taken the week of 27 Dec 2026 (W1) since that change, and a project can have at most 1 milestone a week. Leave and reopen the roadmap to start a new undo history.',
+      },
+      reason:
+        'उस बदलाव के बाद माइलस्टोन “Gamma & {{date}}” को 27 दिस॰ 2026 से शुरू होने वाले हफ़्ते (ह॰1) में रखा गया है। किसी प्रोजेक्ट में एक हफ़्ते में सिर्फ़ एक माइलस्टोन हो सकता है। नया इतिहास शुरू करने के लिए रोडमैप से बाहर निकलकर वापस आएँ',
+    },
+    {
+      cause: 'expired history',
+      data: {
+        reason: 'roadmap_expired',
+        message:
+          'This roadmap undo history has expired. Leave and reopen the roadmap to start again.',
+      },
+      reason:
+        'रोडमैप में बदलाव वापस लेने की अवधि खत्म हो गई है। नया इतिहास शुरू करने के लिए रोडमैप से बाहर निकलकर वापस आएँ',
+    },
+    {
+      cause: 'an unidentified change',
+      data: { reason: 'roadmap_changed', message: 'An earlier edit is unavailable.' },
+      reason: 'An earlier edit is unavailable',
+    },
+    {
+      cause: 'an unrecognized date format',
+      data: {
+        reason: 'roadmap_changed',
+        roadmap_change: { ...takenWeek, date_format: 'YYYY/MM/DD' },
+        message: 'The week of 2026/12/27 is occupied.',
+      },
+      reason: 'The week of 2026/12/27 is occupied',
+    },
+  ])('shows the Hindi undo refusal for $cause and ends the history', async ({ data, reason }) => {
+    await savePlan()
+    await useHindi()
+    P.undoRoadmap()
+    latest().reject(new ConvexError({ code: 'conflict', ...data }))
+    await settled()
+    expect(showToast).toHaveBeenCalledWith(
+      `बदलाव वापस नहीं लिया जा सका। वजह: ${reason}। कोई बदलाव वापस नहीं लिया गया।`,
+      'error',
+    )
+    expect(P.roadmapUndo).toEqual({ count: 0, busy: false, disabled: true })
+  })
+
   it('ends the history after an undo refused because a milestone took the week since', async () => {
     await savePlan()
     // the server's refusal of an undo into a week another milestone took

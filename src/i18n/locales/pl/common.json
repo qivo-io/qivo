@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "Ukryj powiadomienie",
+    "tryAgain": "Spróbuj ponownie"
+  },
+  "settings": {
+    "title": "Ustawienia",
+    "open": "Otwórz ustawienia",
+    "navigation": "Nawigacja po ustawieniach",
+    "mine": "Moje ustawienia",
+    "preferences": "Preferencje"
+  },
+  "language": {
+    "label": "Język",
+    "loadFailed": "Nie udało się wczytać tego języka w Qivo.",
+    "readFailed": "Nie udało się sprawdzić zapisanego języka w Qivo.",
+    "saveFailed": "Nie udało się zapisać języka w Qivo.",
+    "unsupported": "Ten język jest niedostępny.",
+    "unchanged": "Zapisany język pozostał bez zmian.",
+    "usingEnglish": "Qivo tymczasowo używa języka angielskiego."
+  },
+  "legal": {
+    "terms": "Regulamin",
+    "privacy": "Informacje o prywatności"
+  },
+  "desktopSignIn": {
+    "continue": "Kontynuuj logowanie w aplikacji komputerowej.",
+    "open": "Otwórz Qivo"
+  },
+  "appUpdates": {
+    "title": "Nowa wersja Qivo jest gotowa",
+    "updateNow": "Zaktualizuj teraz",
+    "messages": {
+      "updating": "Aktualizowanie Qivo…",
+      "offline": "Aktualizacja rozpocznie się po przywróceniu połączenia.",
+      "edits": "Dokończ edycję lub odrzuć zmiany. Qivo zaktualizuje się po zakończeniu edycji.",
+      "updateNow": "Wybierz „Zaktualizuj teraz”, aby zaktualizować Qivo.",
+      "soon": "Za chwilę Qivo zaktualizuje się automatycznie."
+    }
+  }
+}

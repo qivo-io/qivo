@@ -8,13 +8,21 @@
  * elsewhere, refused as a conflict that ends the history. History expires
  * after 24 hours. */
 import { makeFunctionReference, type WithoutSystemFields } from 'convex/server'
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import { internalMutation, type MutationCtx } from './_generated/server'
 import { canSeeProject, hasProjectLevel } from './lib/access'
 import { assertOrgWritable } from './lib/billingAccess'
 import { assertNewRowId, byId, insertUnique, usedMoreThan } from './lib/db'
-import { authedMutation, badRequest, conflict, forbidden, notFound, rule } from './lib/functions'
+import {
+  authedMutation,
+  badRequest,
+  conflict,
+  forbidden,
+  notFound,
+  type Refusal,
+  rule,
+} from './lib/functions'
 import { LIMITS } from './lib/limits'
 import { logActivity } from './model/activity'
 import { patchTaskRow } from './model/descriptions'
@@ -38,6 +46,7 @@ import {
   vMilestoneExpected,
   weekHolder,
   weekTaken,
+  weekTakenDetails,
 } from './model/milestones'
 import { weekLabel, weekPhrase } from './model/orgs'
 
@@ -63,10 +72,12 @@ type Milestone = WithoutSystemFields<Doc<'milestones'>>
 type MilestoneChange = { kind: 'milestone'; id: string; before?: Milestone; after?: Milestone }
 type Change = TaskChange | MilestoneChange
 
+const roadmapChanged = (message: string, roadmap_change: NonNullable<Refusal['roadmap_change']>) =>
+  new ConvexError<Refusal>({ code: 'conflict', reason: 'roadmap_changed', message, roadmap_change })
 const stale = () =>
-  conflict(
+  roadmapChanged(
     'Some roadmap changes were edited elsewhere. Leave and reopen the roadmap to start a new undo history.',
-    'roadmap_changed',
+    { kind: 'stale' },
   )
 const expired = () =>
   conflict(
@@ -190,9 +201,9 @@ async function taskGuard(ctx: MutationCtx, row: Doc<'issues'>): Promise<string> 
  * elsewhere, which stale() refuses too. Freeing the week on the Roadmap would
  * be one more step, which the next undo takes back, so the history ends. */
 const weekTakenSince = (holder: Doc<'milestones'>, org: Doc<'organizations'>) =>
-  conflict(
+  roadmapChanged(
     `the milestone “${holder.name}” has taken ${weekPhrase(holder.week, org)} since that change, and a project can have at most 1 milestone a week. Leave and reopen the roadmap to start a new undo history.`,
-    'roadmap_changed',
+    weekTakenDetails(holder, org),
   )
 
 /* Refuses the mutation when one of the milestones `ids`, as it stands now,

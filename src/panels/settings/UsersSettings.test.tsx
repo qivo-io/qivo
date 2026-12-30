@@ -1130,6 +1130,28 @@ describe('the last-admin lock', () => {
 /* ------------------------------------------------ key lines and the panel */
 
 describe('key lines and the key panel', () => {
+  it('distinguishes revoking a key from cancelling in Hindi', async () => {
+    await load()
+    extra.keys.push(keyOf('atlas', 1))
+    const { createAppI18n } = await import('../../i18n')
+    const { setAppI18n } = await import('../../i18n/active')
+    setAppI18n(await createAppI18n(['hi']))
+    await show()
+    await click(find('[data-user-row="atlas"] [data-agent-keys-toggle]'))
+    const revoke = find('[data-agent-keys="atlas"] [data-credential-action="revoke"]')
+    expect.soft(revoke.textContent).toBe('कुंजी रद्द करें')
+    expect.soft(revoke.getAttribute('aria-label')).toBe('“Key 1” नाम की कुंजी रद्द करें')
+    await click(revoke)
+    const dialog = find('[data-modal-shell]', document)
+    const cancel = find('[data-modal-cancel]', dialog)
+    expect.soft(dialog.textContent).toContain('“Key 1” का ऐक्सेस रद्द करें?')
+    expect.soft(find('[data-modal-submit]', dialog).textContent).toBe('ऐक्सेस रद्द करें')
+    expect(cancel.textContent).toBe('रद्द करें')
+    await click(cancel)
+    expect(document.querySelector('[data-modal-shell]')).toBeNull()
+    expect(sentNames()).not.toContain('tokens:revokeAgentKey')
+  })
+
   it('names the key and warns about subscriptions before revoking only the confirmed key', async () => {
     await load()
     extra.keys.push(keyOf('atlas', 1), keyOf('atlas', 2))

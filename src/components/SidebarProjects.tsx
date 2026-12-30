@@ -734,7 +734,7 @@ function TreeEnd({
           <Button
             variant="ghost"
             data-sidebar-all=""
-            className="h-auto min-h-control-sm max-w-full wrap-anywhere whitespace-normal text-sm"
+            className="h-auto! min-h-control-sm max-w-full wrap-anywhere whitespace-normal text-sm"
             onClick={onAll}
           >
             {t('openAllProjects')}
@@ -1038,7 +1038,7 @@ function ChildrenEnd({
           data-sidebar-children-end={end}
           onClick={onAdd}
           variant="ghost"
-          className="[margin:8px_0_8px_40px] h-auto min-h-control-sm max-w-[calc(100%-40px)] wrap-anywhere whitespace-normal [font-size:var(--fs-sm)] [color:var(--text-3)]"
+          className="[margin:8px_0_8px_40px] h-auto! min-h-control-sm max-w-[calc(100%-40px)] wrap-anywhere whitespace-normal [font-size:var(--fs-sm)] [color:var(--text-3)]"
         >
           <Icon name="plus" size={16} />
           {t('addSubproject')}

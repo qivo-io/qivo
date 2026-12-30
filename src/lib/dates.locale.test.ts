@@ -9,6 +9,9 @@ import {
   DEFAULT_WIN,
   fmtDate,
   fmtDateTime,
+  fmtDateYear,
+  fmtFullWith,
+  fmtRange,
   isoFromDate,
   MONTHS,
   relativeWeek,
@@ -71,6 +74,49 @@ it('keeps compact date order and switches roadmap offsets between Chinese script
   setDateFormat('MM/DD/YYYY')
   expect(fmtDate(date)).toBe('10月 14日')
   expect(winLabel(DEFAULT_WIN)).toBe('−2週 … +6週')
+})
+
+it('uses Russian date forms on both sides of a month boundary and keeps separate headings', async () => {
+  await switchTo('ru')
+  setWeekConfig(1, 'first4day', new Date(2026, 4, 25))
+  expect(fmtRange(TODAY_WEEK, TODAY_WEEK + 1)).toBe('25 мая → 1 июн.')
+  expect(fmtFullWith('D MMM YYYY', new Date(2026, 4, 5))).toBe('5 мая 2026')
+  expect(fmtFullWith('MMM D, YYYY', new Date(2026, 5, 5))).toBe('июн. 5, 2026')
+  expect(MONTHS[4]).toBe('май')
+  expect(MONTHS[5]).toBe('июнь')
+})
+
+it('joins the year to a Finnish day-first date without another separator', async () => {
+  await switchTo('fi')
+  const date = new Date(2026, 0, 5)
+  expect(fmtDate(date)).toBe('5.1.')
+  expect(fmtDate(date, '2-digit')).toBe('5.1.26')
+  expect(fmtDateYear(date, new Date(2025, 11, 31))).toBe('5.1.2026')
+  expect(fmtFullWith('D MMM YYYY', date)).toBe('5. tammikuuta 2026')
+})
+
+it('names the month in compact Finnish month-first dates and preserves full date formats', async () => {
+  await switchTo('fi')
+  const date = new Date(2026, 0, 5)
+  setDateFormat('MMM D, YYYY')
+  expect(fmtDate(date)).toBe('tammi 5.')
+  expect(fmtDate(date, '2-digit')).toBe('tammi 5. 26')
+  expect(fmtDateYear(date, new Date(2025, 11, 31))).toBe('tammi 5., 2026')
+  expect(fmtFullWith('MMM D, YYYY', date)).toBe('tammikuun 5., 2026')
+  expect(MONTHS[0]).toBe('tammi')
+  setDateFormat('MM/DD/YYYY')
+  expect(fmtDate(new Date(2026, 10, 30))).toBe('marras 30.')
+  expect(fmtFullWith('MM/DD/YYYY', date)).toBe('01/05/2026')
+})
+
+it('uses the Vietnamese date abbreviation in either order without changing headings', async () => {
+  await switchTo('vi')
+  const date = new Date(2026, 9, 5)
+  expect(fmtDate(date)).toBe('5 thg 10')
+  setDateFormat('MMM D, YYYY')
+  expect(fmtDate(date)).toBe('thg 10 5')
+  expect(fmtDateTime(date)).toBe('thg 10 5, 2026 00:00')
+  expect(MONTHS[9]).toBe('Tháng 10')
 })
 
 it('uses the selected language across local midnight for snoozed and deleted items', async () => {

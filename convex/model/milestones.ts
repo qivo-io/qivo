@@ -81,6 +81,7 @@ import {
   shownDay,
   WEEKDAY_NAMES,
   weekDays,
+  weekDetails,
   weekLabel,
   weekPhrase,
 } from './orgs'
@@ -213,6 +214,18 @@ export async function weekHolder(
   return null
 }
 
+export function weekTakenDetails(
+  holder: Pick<Doc<'milestones'>, 'name' | 'week'>,
+  org: Doc<'organizations'>,
+) {
+  return {
+    kind: 'week_taken' as const,
+    milestone: holder.name,
+    ...weekDetails(holder.week, org),
+    date_format: org.date_format,
+  }
+}
+
 /** The refusal of a milestone in the week `holder` holds, which names the
  * week in `org`'s calendar and `holder`, and `next`, the step past it,
  * picking another week unless the caller says otherwise. */
@@ -225,6 +238,7 @@ export function weekTaken(
     code: 'rule',
     reason: MILESTONE_WEEK_TAKEN,
     message: milestoneWeekTaken(weekPhrase(holder.week, org), holder.name, next),
+    ...(next === undefined && { roadmap_change: weekTakenDetails(holder, org) }),
   })
 }
 

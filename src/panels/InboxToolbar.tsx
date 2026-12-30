@@ -140,7 +140,7 @@ export function InboxToolbar({
                 <span className="whitespace-normal">
                   {action === 'read' ? t('markRead') : t('remove')}
                 </span>
-                <span className="ml-auto text-sm text-text-2 tabular-nums">
+                <span className="ml-auto shrink-0 text-sm text-text-2 tabular-nums">
                   {counts?.[action] ?? '…'}
                 </span>
               </MenuItem>

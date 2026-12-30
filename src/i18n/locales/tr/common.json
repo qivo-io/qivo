@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "hideNotice": "Bildirimi gizle",
+    "tryAgain": "Tekrar dene"
+  },
+  "settings": {
+    "title": "Ayarlar",
+    "open": "Ayarları aç",
+    "navigation": "Ayarlar menüsü",
+    "mine": "Ayarlarım",
+    "preferences": "Tercihler"
+  },
+  "language": {
+    "label": "Dil",
+    "loadFailed": "Qivo bu dili yükleyemedi.",
+    "readFailed": "Qivo kayıtlı dilinizi kontrol edemedi.",
+    "saveFailed": "Qivo dilinizi kaydedemedi.",
+    "unsupported": "Bu dil kullanılamıyor.",
+    "unchanged": "Kayıtlı diliniz değişmedi.",
+    "usingEnglish": "Qivo şimdilik İngilizce kullanıyor."
+  },
+  "legal": {
+    "terms": "Hizmet koşulları",
+    "privacy": "Gizlilik bildirimi"
+  },
+  "desktopSignIn": {
+    "continue": "Masaüstü uygulamasında oturum açmaya devam edin.",
+    "open": "Qivo’yu aç"
+  },
+  "appUpdates": {
+    "title": "Qivo’nun yeni sürümü hazır",
+    "updateNow": "Şimdi güncelle",
+    "messages": {
+      "updating": "Qivo güncelleniyor…",
+      "offline": "Güncelleme bağlantı yeniden kurulana kadar bekler.",
+      "edits": "Düzenlemelerinizi tamamlayın veya değişiklikleri iptal edin. Hazır olduğunuzda Qivo güncellenecek.",
+      "updateNow": "Qivo’yu güncellemek için Şimdi güncelle düğmesine basın.",
+      "soon": "Qivo birazdan otomatik olarak güncellenecek."
+    }
+  }
+}

@@ -168,7 +168,7 @@ function OrganizationLabels({
         {label.unavailable ? (
           <>
             <Icon name="close" size={14} />
-            <span className="text-sm text-text-2">{t('unavailable')}</span>
+            <span className="shrink-0 text-sm text-text-2">{t('unavailable')}</span>
           </>
         ) : label.stale ? (
           <>

@@ -432,7 +432,7 @@ export function OrgBilling({
                   <Button
                     ref={grantButton}
                     type="button"
-                    className="h-auto min-h-control max-w-full whitespace-normal"
+                    className="h-auto! min-h-control max-w-full whitespace-normal"
                     data-grant-complimentary
                     disabled={busy || !canGrant}
                   >

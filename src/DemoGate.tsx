@@ -371,7 +371,7 @@ export function DemoGate() {
           <div className="mt-6 flex flex-wrap items-center gap-4">
             <Button
               data-demo-action={phase}
-              className="h-auto min-h-control max-w-full wrap-anywhere whitespace-normal"
+              className="h-auto! min-h-control max-w-full wrap-anywhere whitespace-normal"
               onClick={() => {
                 if (phase === 'error' && readDemoMarker(localStorage)) {
                   // Reload cancels pending transport/token work and releases

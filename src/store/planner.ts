@@ -29,7 +29,7 @@ import { ORG_DELETING, type OrgCreate } from '../../convex/lib/billingAccess'
 import type { BoardAnswer } from '../../convex/lib/board'
 import { address, asciiEmail, cleanEmail } from '../../convex/lib/email'
 import { descriptionForm, FIELD_CHANGED, printOf, trimmedForm } from '../../convex/lib/fieldPrints'
-import type { FieldChange } from '../../convex/lib/functions'
+import type { FieldChange, Refusal } from '../../convex/lib/functions'
 import { imageRefs } from '../../convex/lib/imageRefs'
 import {
   CHOSEN_TEAM_GONE,
@@ -340,6 +340,7 @@ export type {
 export { personShownOf } from './viewModels'
 
 const tr = messages('planner')
+const dateWords = messages('dates')
 const projectWords = messages('projectSettings')
 
 /* Personal theme and Canvas background, exactly as appearance:get returns them. */
@@ -6171,6 +6172,7 @@ type ErrData = {
   changed_recipient?: string
   recipient_changed?: boolean
   changes?: FieldChange[]
+  roadmap_change?: Refusal['roadmap_change']
   task_id?: string
 }
 const errData = (e: unknown): ErrData => (e instanceof ConvexError ? (e.data as ErrData) || {} : {})
@@ -6183,7 +6185,30 @@ const WEEK_START_TOAST = 'week-start-refused'
 const demoRefusal = (d: ErrData) => typeof d.reason === 'string' && d.reason.startsWith('demo_')
 
 function refusalMessage(d: ErrData) {
-  if (currentLocale() === 'en' || d.code !== 'forbidden') return d.message
+  if (currentLocale() === 'en') return d.message
+  if (d.code === 'conflict' && d.reason === 'roadmap_expired') return tr('historyExpired')
+  const undoConflict = d.code === 'conflict' && d.reason === 'roadmap_changed'
+  if (undoConflict || (d.code === 'rule' && d.reason === 'milestone_week_taken')) {
+    const change = d.roadmap_change
+    if (undoConflict && change?.kind === 'stale') return tr('roadmapStale')
+    if (
+      change?.kind === 'week_taken' &&
+      typeof change.milestone === 'string' &&
+      typeof change.first === 'string' &&
+      DATE_FORMATS.includes(change.date_format) &&
+      Number.isInteger(change.number)
+    ) {
+      const first = isoToDate(change.first)
+      if (isoFromDate(first) === change.first)
+        return tr(undoConflict ? 'roadmapWeekTaken' : 'milestoneWeekTaken', {
+          name: change.milestone,
+          date: fmtFullWith(change.date_format, first),
+          week: dateWords('weekNumber', { number: change.number.toLocaleString(currentLocale()) }),
+        })
+    }
+    return d.message
+  }
+  if (d.code !== 'forbidden') return d.message
   if (orgDeleting(d)) return tr('organizationDeleting')
   if (readOnly(d)) return readOnlyRefusal(d) ?? d.message
   switch (d.reason) {
@@ -11242,7 +11267,7 @@ const PLANNER = {
             d.message
               ? // a refusal that is whole sentences, such as an occupied
                 // milestone week, ends with its own period
-                tr('undoReason', { reason: String(refusalMessage(d)).replace(/[.。]$/, '') })
+                tr('undoReason', { reason: String(refusalMessage(d)).replace(/[.。।]$/, '') })
               : tr('undoFailed'),
           )
       },

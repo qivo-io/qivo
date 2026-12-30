@@ -201,7 +201,7 @@ function DomainRequirements({
             (!signedIn ? (
               <Button
                 type="button"
-                className="h-auto min-h-control max-w-full whitespace-normal"
+                className="h-auto! min-h-control max-w-full whitespace-normal"
                 disabled={!current || !start}
                 onClick={() => {
                   if (!P.refusePausedEdit()) start?.(method)

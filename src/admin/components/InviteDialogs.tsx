@@ -26,8 +26,8 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { useCurrentLocale, useText } from '@/i18n/text'
 import {
   BILLING_STATUS_LABELS,
-  billingDate,
   billingUserPrice,
+  dateBeforePeriod,
   FREE_PLAN_TERMS,
 } from '@/lib/billingDisplay'
 import { pasteIntoEmail, pasteIntoName } from '@/lib/contactPaste'
@@ -475,7 +475,7 @@ function SendFooter({
       <Button
         type="submit"
         variant="primary"
-        className="h-auto min-h-control max-w-full whitespace-normal"
+        className="h-auto! min-h-control max-w-full whitespace-normal"
         disabled={!canSubmit}
       >
         {label}
@@ -769,7 +769,7 @@ export function NewOrganizationDialog({
                 {grant && (
                   <p id={`${ids}-grant-hint`} className={cn(HINT, 'pl-6')}>
                     {/* oxlint-disable-next-line react/purity -- six months from today, the day the grant would start */}
-                    {t('complimentaryUntil', { date: billingDate(freeUntil(new Date())) })}
+                    {t('complimentaryUntil', { date: dateBeforePeriod(freeUntil(new Date())) })}
                   </p>
                 )}
               </div>

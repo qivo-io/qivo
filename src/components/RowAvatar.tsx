@@ -31,6 +31,7 @@ export function RowAvatar({
   const picture = person?.state === 'ok' ? person.picture : null
   return (
     <span
+      data-slot="avatar"
       {...(named ? { 'data-avatar': row.id } : { 'data-row-avatar': row.id })}
       role="img"
       aria-label={row.name}

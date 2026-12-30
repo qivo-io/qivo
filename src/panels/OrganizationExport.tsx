@@ -2,7 +2,7 @@ import { ConvexError } from 'convex/values'
 import { useEffect, useState } from 'react'
 import { SettingsSection } from '@/components/settingsPage'
 import { Button } from '@/components/ui/button'
-import { billingDate } from '@/lib/billingDisplay'
+import { dateBeforePeriod } from '@/lib/billingDisplay'
 import { convex } from '@/lib/convex'
 import { fmtDateTime } from '@/lib/dates'
 import { useKeptLiveView } from '@/lib/liveView'
@@ -358,7 +358,7 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
       {removal && (
         <p data-org-last-export className="mt-3 text-sm text-text-2">
           {removal.last_export_confirmed_at
-            ? t('confirmed', { date: billingDate(removal.last_export_confirmed_at) })
+            ? t('confirmed', { date: dateBeforePeriod(removal.last_export_confirmed_at) })
             : t('noExportConfirmed')}{' '}
           {t(wayLine[way])} {t('reminders')}
         </p>
