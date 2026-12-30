@@ -63,17 +63,22 @@ Qivo signs you in as Nora without an email address or password. Opening the
 welcome page alone creates nothing. The welcome page links to the
 [Privacy notice](/privacy/), which says what Qivo records about a demo.
 Other visitors receive separate copies, and sharing a task link does not
-give them access to yours. A progress bar shows how much of your copy is
-ready. Preparation can take several seconds. If you leave before it is
-ready, returning in the same browser continues where it stopped.
+give them access to yours.
+
+Qivo keeps a private copy ready so you can usually start right away.
+If someone just took that copy, Qivo prepares yours when you select
+**Create demo workspace**. A progress bar shows how much is ready.
+If you leave during preparation, returning in the same browser continues
+where it stopped.
 
 You can edit the sample work, scheduling and team. Demos start with the Dark
 theme and **Image of the month** as the Canvas background. If no image is
 scheduled for today, Qivo uses the default photo. Change these in **Settings →
 Preferences → Appearance**.
 
-The banner shows the time left in your 24-hour demo. Returning in the same
-browser resumes it without extending the deadline. At expiry, access ends
+Your 24 hours start when you sign in, even if Qivo prepared the copy earlier.
+The banner shows the time left. Returning in the same browser resumes
+your demo without extending the deadline. At expiry, access ends
 and the server removes the workspace and temporary login, even if the
 browser is closed. Cleanup may take additional time. **Try again** creates a
 fresh copy. Clearing browser storage loses the login, which cannot be

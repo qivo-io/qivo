@@ -42,6 +42,7 @@ declare class Blob {
  * organization. New tables require an explicit export ownership decision. */
 const EXCLUDED_TABLES = [
   'webhook_workers', // shared worker reservations are operational state
+  'demo_preparations',
   'demo_sessions',
   'demo_write_counts',
   'demo_uploads',

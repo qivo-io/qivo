@@ -183,6 +183,7 @@ async function deleteDemo(
 // New tables require a deliberate ownership decision. Disabled capabilities
 // are still cleaned defensively if a test/internal operation ever planted them.
 const APP_OWNED: TableNames[] = [
+  'demo_preparations',
   'demo_sessions',
   'demo_write_counts',
   'demo_uploads',

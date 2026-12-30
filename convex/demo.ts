@@ -4,8 +4,9 @@
 import { v } from 'convex/values'
 import { components, internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
-import type { QueryCtx } from './_generated/server'
+import type { MutationCtx, QueryCtx } from './_generated/server'
 import { internalMutation, internalQuery } from './_generated/server'
+import { MARKETING_DEMO_VERSION } from './internal/marketingDemoData'
 import { liveAuthUser } from './lib/authUser'
 import { byId } from './lib/db'
 import {
@@ -18,8 +19,16 @@ import {
 } from './lib/demo'
 import { DEMO_UNAVAILABLE } from './lib/demoRefusals'
 import { demoBootstrapMutation, demoConfigurationQuery, demoLifecycleQuery } from './lib/functions'
-import { recordDemoCreated } from './model/demoMetrics'
-import { PUBLIC_DEMO_LAYOUT, PUBLIC_DEMO_STEPS, provisionPublicDemoStep } from './model/demoSeed'
+import { recordDemoCreated, utcDate } from './model/demoMetrics'
+import {
+  bindPreparedDemo,
+  demoMonday,
+  PUBLIC_DEMO_LAYOUT,
+  PUBLIC_DEMO_STEPS,
+  provisionPublicDemoStep,
+} from './model/demoSeed'
+
+declare const crypto: { randomUUID(): string }
 
 type DemoCurrent = {
   mode: 'demo'
@@ -75,11 +84,114 @@ export const current = demoLifecycleQuery({
     publicReceipt(ctx, await demoForAuth(ctx, ctx.authUserId)),
 })
 
-/** Runs the next bounded call of the visitor's demo build (model/demoSeed.ts
- * provisionPublicDemoStep, a few steps of the seed) and answers the demo's
- * state. The browser calls it again while the answer is 'unprovisioned',
- * each call one step of progress further, until it answers 'ready'. A ready
- * demo is answered as it is. */
+// Bump when a change to the rows a seed writes would make an unused
+// copy unsuitable for a new visitor. PUBLIC_DEMO_LAYOUT covers the data
+// and steps, but cannot detect changes to the helpers that write them.
+const PREPARATION_WRITER_VERSION = 1
+const PREPARATION_LAYOUT = `${PUBLIC_DEMO_LAYOUT}:${PREPARATION_WRITER_VERSION}`
+
+const preparationFor = (ctx: QueryCtx, status: 'building' | 'ready') =>
+  ctx.db
+    .query('demo_preparations')
+    .withIndex('by_status_progress', (q) => q.eq('status', status))
+    .unique()
+
+function currentPreparation(preparation: Doc<'demo_preparations'>): boolean {
+  const now = Date.now()
+  if (
+    preparation.layout !== PREPARATION_LAYOUT ||
+    utcDate(preparation.created_at) !== utcDate(now) ||
+    preparation.anchor !== demoMonday(now) ||
+    preparation.org_id === undefined
+  )
+    return false
+  const progress = preparation.provision
+  if (preparation.status === 'ready') return progress === undefined
+  return (
+    progress?.layout === PUBLIC_DEMO_LAYOUT &&
+    Number.isInteger(progress.step) &&
+    progress.step > 0 &&
+    progress.step < PUBLIC_DEMO_STEPS
+  )
+}
+
+async function retirePreparation(ctx: MutationCtx, preparation: Doc<'demo_preparations'>) {
+  const cleanup_scheduled_id = await ctx.scheduler.runAfter(
+    0,
+    internal.internal.demoCleanup.purgePreparation,
+    { demo_id: preparation.id },
+  )
+  await ctx.db.patch(preparation._id, {
+    status: 'deleting',
+    cleanup_progress_at: Date.now(),
+    cleanup_scheduled_id,
+  })
+  if (demoAdmissionOpen()) await ctx.scheduler.runAfter(0, internal.demo.prepare, {})
+}
+
+export const prepare = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<null> => {
+    if (!isDemoDeployment()) return null
+    requireDemoDeployment()
+    let active = (await preparationFor(ctx, 'ready')) ?? (await preparationFor(ctx, 'building'))
+    if (active && (!demoAdmissionOpen() || !currentPreparation(active))) {
+      await retirePreparation(ctx, active)
+      return null
+    }
+    if (!demoAdmissionOpen() || active?.status === 'ready') return null
+    if (!active) {
+      const id = await ctx.db.insert('demo_preparations', {
+        id: crypto.randomUUID(),
+        status: 'building',
+        created_at: Date.now(),
+        layout: PREPARATION_LAYOUT,
+      })
+      active = await ctx.db.get(id)
+      if (!active) throw new Error('Demo preparation could not be created')
+    }
+    const progress = await provisionPublicDemoStep(ctx, active)
+    if (!progress.done) await ctx.scheduler.runAfter(0, internal.demo.prepare, {})
+    return null
+  },
+})
+
+async function claimPreparedDemo(
+  ctx: MutationCtx,
+  receipt: Doc<'demo_sessions'>,
+  visitor: { _id: string; email: string },
+): Promise<boolean> {
+  if (!demoAdmissionOpen() || receipt.org_id !== undefined || receipt.provision !== undefined)
+    return false
+  const preparation = await preparationFor(ctx, 'ready')
+  if (!preparation) return false
+  if (!currentPreparation(preparation) || !(await bindPreparedDemo(ctx, preparation, visitor))) {
+    await retirePreparation(ctx, preparation)
+    return false
+  }
+  if (receipt.expiry_scheduled_id) {
+    const expiry = await ctx.db.system.get(receipt.expiry_scheduled_id)
+    if (expiry?.state.kind === 'pending') await ctx.scheduler.cancel(expiry._id)
+  }
+  const expiry_scheduled_id = await ctx.scheduler.runAt(receipt.expires_at, internal.demo.expire, {
+    id: preparation.id,
+  })
+  await ctx.db.patch(receipt._id, {
+    id: preparation.id,
+    org_id: preparation.org_id,
+    anchor: preparation.anchor,
+    status: 'ready',
+    seed_version: MARKETING_DEMO_VERSION,
+    expiry_scheduled_id,
+  })
+  await ctx.db.delete(preparation._id)
+  await ctx.scheduler.runAfter(0, internal.demo.prepare, {})
+  return true
+}
+
+/** The browser repeats this call while the demo is unprovisioned. Once
+ * the visitor has begun a build it must finish in the same organization,
+ * even if a prepared copy becomes available between calls. */
 export const ensureMine = demoBootstrapMutation({
   args: {},
   handler: async (ctx): Promise<DemoCurrent> => {
@@ -94,11 +206,10 @@ export const ensureMine = demoBootstrapMutation({
       await recordDemoCreated(ctx, receipt._id)
       return publicReceipt(ctx, receipt)
     }
-    const progress = await provisionPublicDemoStep(ctx, receipt, {
-      _id: user._id,
-      email: user.email,
-    })
-    if (progress.done) await recordDemoCreated(ctx, receipt._id, Date.now())
+    const ready =
+      (await claimPreparedDemo(ctx, receipt, user)) ||
+      (await provisionPublicDemoStep(ctx, receipt, user)).done
+    if (ready) await recordDemoCreated(ctx, receipt._id, Date.now())
     return publicReceipt(ctx, await ctx.db.get(receipt._id))
   },
 })

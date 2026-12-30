@@ -15,7 +15,7 @@ import {
 } from '../internal/marketingDemoData'
 import { projectSightForProfiles } from '../lib/access'
 import { byId, insertUsed } from '../lib/db'
-import { demoRefusal } from '../lib/demo'
+import { demoAdmissionOpen, demoForOrg, demoRefusal } from '../lib/demo'
 import { DEMO_UNAVAILABLE } from '../lib/demoRefusals'
 import { require, rule } from '../lib/functions'
 import { DEFAULT_MESSAGE_RETENTION_DAYS } from '../lib/limits'
@@ -802,14 +802,67 @@ export const PUBLIC_DEMO_LAYOUT = `${PUBLIC_DEMO_STEPS}:${layoutHash(
  * to run, or `done` once the receipt is ready. */
 type PublicDemoProgress = { done: false; step: number; steps: number } | { done: true }
 
-/* Creates the public demo's organization, its people and the visitor's
- * appearance, and notes the organization, the anchor and the write time on
- * the receipt, for the first call of provisionPublicDemoStep. Answers what
- * the call's steps write for. */
+type DemoBuild = Doc<'demo_sessions'> | Doc<'demo_preparations'>
+type DemoVisitor = { _id: string; email: string }
+
+async function bindVisitor(
+  ctx: MutationCtx,
+  demoId: string,
+  nora: Doc<'profiles'>,
+  visitor: DemoVisitor,
+  now: string,
+): Promise<void> {
+  await ctx.db.patch(nora._id, {
+    email: visitor.email,
+    auth_user_id: visitor._id,
+    accepted_at: now,
+  })
+  await ctx.db.insert('account_appearance', {
+    auth_user_id: visitor._id,
+    mode: 'dark',
+    image_source: 'daily',
+    revision: demoId,
+    updated_at: now,
+  })
+}
+
+export async function bindPreparedDemo(
+  ctx: MutationCtx,
+  preparation: Doc<'demo_preparations'>,
+  visitor: DemoVisitor,
+): Promise<boolean> {
+  const namespace = `public-demo:${preparation.id}`
+  const orgId = await marketingId(namespace, 'org')
+  if (preparation.org_id !== orgId) return false
+  const [org, profiles, owner, receipt, noraId] = await Promise.all([
+    byId(ctx, 'organizations', orgId),
+    ctx.db
+      .query('profiles')
+      .withIndex('by_org', (q) => q.eq('org_id', orgId))
+      .take(MARKETING_DEMO.people.length + 1),
+    demoForOrg(ctx, orgId),
+    byId(ctx, 'demo_sessions', preparation.id),
+    marketingId(namespace, 'person:nora'),
+  ])
+  const nora = profiles.find((p) => p.id === noraId)
+  if (
+    !org ||
+    owner ||
+    receipt ||
+    !nora?.active ||
+    nora.kind !== 'person' ||
+    profiles.length !== MARKETING_DEMO.people.length ||
+    profiles.some((p) => p.auth_user_id !== undefined || p.accepted_at !== undefined)
+  )
+    return false
+  await bindVisitor(ctx, preparation.id, nora, visitor, new Date().toISOString())
+  return true
+}
+
 async function createPublicDemoOrg(
   ctx: MutationCtx,
-  receipt: Doc<'demo_sessions'>,
-  authUser: { _id: string; email: string },
+  receipt: DemoBuild,
+  authUser: DemoVisitor | undefined,
   namespace: string,
 ): Promise<NorthstarTarget> {
   require(receipt.org_id === undefined, rule('This demo cannot be provisioned'))
@@ -852,9 +905,7 @@ async function createPublicDemoOrg(
       sample_avatar: person.key,
       ...(person.kind === 'person'
         ? {
-            email:
-              person.key === 'nora' ? authUser.email : `${person.key}.${receipt.id}@demo.invalid`,
-            ...(person.key === 'nora' ? { auth_user_id: authUser._id, accepted_at: now } : {}),
+            email: `${person.key}.${receipt.id}@demo.invalid`,
             plannable_hours: org.default_plannable_hours,
             message_retention_days: DEFAULT_MESSAGE_RETENTION_DAYS,
           }
@@ -864,13 +915,12 @@ async function createPublicDemoOrg(
     .query('profiles')
     .withIndex('by_org', (q) => q.eq('org_id', orgId))
     .collect()
-  await ctx.db.insert('account_appearance', {
-    auth_user_id: authUser._id,
-    mode: 'dark',
-    image_source: 'daily',
-    revision: receipt.id,
-    updated_at: now,
-  })
+  if (authUser) {
+    const noraId = await id('person:nora')
+    const nora = profiles.find((p) => p.id === noraId)
+    require(nora !== undefined, rule('Demo visitor profile is missing'))
+    await bindVisitor(ctx, receipt.id, nora, authUser, now)
+  }
   await ctx.db.patch(receipt._id, {
     org_id: orgId,
     anchor,
@@ -879,27 +929,24 @@ async function createPublicDemoOrg(
   return { org, profiles, namespace, anchor, now }
 }
 
-/** Runs the receipt's next provisioning call (PUBLIC_DEMO_CALLS) and
- * records it on the receipt; the last call marks the receipt ready. Called
- * only by the authenticated demo provisioner, once per call. The first call
- * also creates the organization and its people, notes the organization on
- * the receipt so cleanup can remove a demo that stops halfway, and fixes
- * the anchor and the write time every later call uses. A call that does
- * not commit leaves its steps for the next call, and two calls at once
- * conflict on the receipt, so each step runs once. Nothing else writes the
- * organization meanwhile: every app function refuses a receipt that is not
- * ready. Nora alone receives the visitor login; every other human is a
- * fictional seat. The receipt id namespaces every UUID, including
- * otherwise identical links. */
+/** Each call commits its work and the next step on the same row, so a
+ * retry resumes at the first unfinished step. Its id namespaces every
+ * UUID and must move to the visitor's receipt on claim for cleanup to
+ * recognize the organization. */
 export async function provisionPublicDemoStep(
   ctx: MutationCtx,
-  receipt: Doc<'demo_sessions'>,
-  authUser: { _id: string; email: string },
+  receipt: DemoBuild,
+  authUser?: DemoVisitor,
 ): Promise<PublicDemoProgress> {
   require(process.env.APP_MODE === 'demo', rule('Public demos are unavailable here'))
-  require(receipt.auth_user_id === authUser._id &&
-    receipt.status === 'unprovisioned' &&
-    receipt.expires_at > Date.now(), rule('This demo cannot be provisioned'))
+  if ('auth_user_id' in receipt)
+    require(receipt.auth_user_id === authUser?._id &&
+      receipt.status === 'unprovisioned' &&
+      receipt.expires_at > Date.now(), rule('This demo cannot be provisioned'))
+  else
+    require(!authUser && receipt.status === 'building' && demoAdmissionOpen(), rule(
+      'This demo cannot be prepared',
+    ))
   const namespace = `public-demo:${receipt.id}`
   let step = 0
   let target: NorthstarTarget
@@ -946,7 +993,7 @@ export async function provisionPublicDemoStep(
   }
   await ctx.db.patch(receipt._id, {
     status: 'ready',
-    seed_version: MARKETING_DEMO_VERSION,
+    ...('auth_user_id' in receipt ? { seed_version: MARKETING_DEMO_VERSION } : {}),
     provision: undefined,
   })
   return { done: true }
