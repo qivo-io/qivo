@@ -2,6 +2,7 @@
 import { ConvexError } from 'convex/values'
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -318,14 +319,17 @@ const invitation = {
 
 async function renderStrict(landing = captureAuthLanding()) {
   const { AuthGate } = await import('./AuthGate')
-  const { renderInEnglish } = await import('./i18n/english.setup')
-  await renderInEnglish(
-    root,
-    <StrictMode>
-      <TooltipProvider>
-        <AuthGate landing={landing} />
-      </TooltipProvider>
-    </StrictMode>,
+  const { english } = await import('./i18n/english.setup')
+  await act(async () =>
+    root.render(
+      <StrictMode>
+        <I18nextProvider i18n={english}>
+          <TooltipProvider>
+            <AuthGate landing={landing} />
+          </TooltipProvider>
+        </I18nextProvider>
+      </StrictMode>,
+    ),
   )
 }
 
