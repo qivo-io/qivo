@@ -2557,7 +2557,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
          in social()'s mapping. Kept at the phase-6 rewire — renaming the hook
          buys nothing and breaks every drive that keys on it. */
       {...{ [`data-oauth-${provider}`]: true }}
-      className={`h-auto min-h-control-lg w-full justify-center whitespace-normal py-1 ${extraClass ?? ''}`}
+      className={`h-auto! min-h-control-lg w-full justify-center whitespace-normal py-1 ${extraClass ?? ''}`}
       disabled={oauth !== '' || busy || signOutPending || (!!waiting && !!switchTicket.current)}
       aria-busy={oauth === provider}
       onClick={() => void social(provider, work, orgId)}
