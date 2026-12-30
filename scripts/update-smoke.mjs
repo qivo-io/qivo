@@ -484,7 +484,7 @@ try {
   const editDescription = page.getByRole('button', { name: 'Edit description', exact: true })
   await editDescription.click()
   const reply = page.getByRole('textbox', { name: 'Leave a comment', exact: true })
-  await description.waitFor()
+  await description.and(page.locator(':focus')).waitFor()
   const originalDescription = await description.innerText()
   const descriptionDraft = `Unsaved description ${STAMP}`
   const replyDraft = `Unsaved reply ${STAMP}`
