@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 import {
   type AppUpdateState,
   createAppUpdateMonitor,
@@ -15,15 +16,8 @@ import { isUpdateBlocked, subscribeUpdateSafety } from '../lib/updateSafety'
 import { HideNoticeButton } from './NoticeCard'
 import { Button } from './ui/button'
 
-const LINES: Record<ReturnType<typeof updateNoticeTopic>, string> = {
-  updating: 'Updating Qivo…',
-  offline: 'The update waits until the connection is back.',
-  edits: 'Finish or discard your edits. Qivo will update when you’re ready.',
-  updateNow: 'Select Update now to update Qivo.',
-  soon: 'Qivo will update automatically in a moment.',
-}
-
 export function AppUpdates() {
+  const { t } = useTranslation('common')
   const [state, setState] = useState<AppUpdateState | null>(null)
   const topic = state?.available ? updateNoticeTopic(state) : null
   const [hidden, hide] = useHiddenNotice(state?.available ? updateNoticeHolds(state) : [])
@@ -202,7 +196,7 @@ export function AppUpdates() {
     <div aria-live="polite" aria-atomic="true">
       {state && topic && !hidden && (
         <div
-          data-app-update
+          data-app-update={topic}
           data-floating-surface
           // The notice is outside modal DOM. Its controls must not count as
           // an outside press that closes the very draft holding this update.
@@ -211,15 +205,16 @@ export function AppUpdates() {
           className="pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl"
         >
           <div className="min-w-0 flex-1 basis-60 text-sm">
-            <div className="font-semibold">A new version of Qivo is ready</div>
-            <div className="mt-1 text-muted-foreground">{LINES[topic]}</div>
+            <div className="font-semibold">{t('appUpdates.title')}</div>
+            <div className="mt-1 text-muted-foreground">{t(`appUpdates.messages.${topic}`)}</div>
           </div>
           <Button
+            data-update-now
             variant="outline"
             disabled={state.blocked || state.reloading || state.offline}
             onClick={() => monitorRef.current?.reloadNow()}
           >
-            Update now
+            {t('appUpdates.updateNow')}
           </Button>
           {hideable && <HideNoticeButton className="ml-auto" onHide={hide} />}
         </div>

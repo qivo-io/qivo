@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderInEnglish } from '../i18n/english.setup'
 import { UPDATE_RELOAD_KEY } from '../lib/appUpdates'
 import { beginUpdateBlock } from '../lib/updateSafety'
 import { TooltipProvider } from './ui/tooltip'
@@ -63,12 +64,11 @@ const button = (label: string) =>
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
 async function show() {
   const { AppUpdates } = await import('./AppUpdates')
-  await act(async () =>
-    root.render(
-      <TooltipProvider>
-        <AppUpdates />
-      </TooltipProvider>,
-    ),
+  await renderInEnglish(
+    root,
+    <TooltipProvider>
+      <AppUpdates />
+    </TooltipProvider>,
   )
   // the version check answers
   await settle()

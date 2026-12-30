@@ -5,6 +5,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Seatless } from '../../convex/lib/workspaceJoin'
+import { renderInEnglish } from '../i18n/english.setup'
 import { asOfText } from '../lib/noticeText'
 import { createPageDouble } from '../lib/notificationTabs.setup'
 import { type Toast, withToast } from '../lib/toasts'
@@ -92,12 +93,11 @@ beforeEach(async () => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () =>
-    root.render(
-      <TooltipProvider>
-        <notice.SnapshotNotice />
-      </TooltipProvider>,
-    ),
+  await renderInEnglish(
+    root,
+    <TooltipProvider>
+      <notice.SnapshotNotice />
+    </TooltipProvider>,
   )
 })
 
@@ -724,12 +724,11 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     // the demo gate disposes the store when a start fails (DemoGate.tsx),
     // and the store then passes no change of the pause on
     store.P.loaded = false
-    await act(async () =>
-      root.render(
-        <TooltipProvider>
-          <notice.SnapshotNotice />
-        </TooltipProvider>,
-      ),
+    await renderInEnglish(
+      root,
+      <TooltipProvider>
+        <notice.SnapshotNotice />
+      </TooltipProvider>,
     )
     expect(shown()).toBeNull()
   })

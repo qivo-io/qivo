@@ -7,6 +7,7 @@ import { AppUpdates } from './components/AppUpdates'
 import { DiscardPrompt } from './components/DiscardPrompt'
 import { SnapshotNotice } from './components/SnapshotNotice'
 import { DemoGate } from './DemoGate'
+import { AppLanguage } from './i18n/AppLanguage'
 import { installAnnouncer } from './lib/announce'
 import { installAppScale } from './lib/appScale'
 import { convex } from './lib/convex'
@@ -46,16 +47,18 @@ const removeLeaveGuard = installLeaveGuard(
 import.meta.hot?.dispose(removeLeaveGuard)
 
 createRoot(document.getElementById('root')!).render(
-  <TooltipProvider>
-    {DEMO_MODE ? (
-      <DemoGate />
-    ) : (
-      <>
-        <AuthGate />
-        <AppUpdates />
-      </>
-    )}
-    <SnapshotNotice />
-    <DiscardPrompt />
-  </TooltipProvider>,
+  <AppLanguage>
+    <TooltipProvider>
+      {DEMO_MODE ? (
+        <DemoGate />
+      ) : (
+        <>
+          <AuthGate />
+          <AppUpdates />
+        </>
+      )}
+      <SnapshotNotice />
+      <DiscardPrompt />
+    </TooltipProvider>
+  </AppLanguage>,
 )

@@ -92,6 +92,20 @@ releases of the 1.44 line no longer fix selection.
 Desktop build packages have overrides of their own, which
 [desktop/README.md](desktop/README.md#build-dependency-security) describes.
 
+### Localization
+
+Qivo supports English only. At startup, the planner, demo and Qivo Admin
+load the shared English message catalog separately from the main bundle.
+If the catalog fails to load, startup stops and **Try again** reloads the page.
+
+Edit the update notice and the **Hide notice** label in
+[`common.json`](src/i18n/locales/en/common.json). Name keys by meaning so
+they stay stable when the wording changes. In a React component, use
+`const { t } = useTranslation('common')`, then `t('actions.hideNotice')`
+for the label. TypeScript derives the keys from the English catalog.
+The [catalog tests](src/i18n/catalogs.test.ts) check for nonempty messages,
+matching keys and placeholders, and the plural forms each language requires.
+
 ## Verification
 
 ```sh

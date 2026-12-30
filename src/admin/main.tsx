@@ -3,6 +3,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import '../styles/app.css'
 import { AppUpdates } from '../components/AppUpdates'
 import { SavePauseNotice } from '../components/SavePauseNotice'
+import { AppLanguage } from '../i18n/AppLanguage'
 import { convex } from '../lib/convex'
 import { installFocusVisibility } from '../lib/focusVisibility'
 import { installLeaveGuard } from '../lib/leaveGuard'
@@ -24,9 +25,11 @@ const removeLeaveGuard = installLeaveGuard(() => {
 import.meta.hot?.dispose(removeLeaveGuard)
 
 createRoot(document.getElementById('root')!).render(
-  <TooltipProvider>
-    <AdminGate />
-    <AppUpdates />
-    <SavePauseNotice />
-  </TooltipProvider>,
+  <AppLanguage>
+    <TooltipProvider>
+      <AdminGate />
+      <AppUpdates />
+      <SavePauseNotice />
+    </TooltipProvider>
+  </AppLanguage>,
 )

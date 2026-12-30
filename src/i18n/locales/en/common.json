@@ -1,0 +1,16 @@
+{
+  "actions": {
+    "hideNotice": "Hide notice"
+  },
+  "appUpdates": {
+    "title": "A new version of Qivo is ready",
+    "updateNow": "Update now",
+    "messages": {
+      "updating": "Updating Qivo…",
+      "offline": "The update waits until the connection is back.",
+      "edits": "Finish or discard your edits. Qivo will update when you’re ready.",
+      "updateNow": "Select Update now to update Qivo.",
+      "soon": "Qivo will update automatically in a moment."
+    }
+  }
+}

@@ -105,10 +105,8 @@ await page.clock.install()
 page.setDefaultTimeout(15_000)
 page.on('pageerror', () => pageErrors++)
 const notice = page.locator('[data-app-update]')
-const updateButton = notice.getByRole('button', {
-  name: 'Update now',
-  exact: true,
-})
+const updateButton = notice.locator('[data-update-now]')
+const hideButton = notice.locator('[data-hide-notice]')
 
 // Keep auth and backend traffic on their usual origins. The app bundle and
 // stylesheet are immutable artifacts, while only the simulated manifest moves.
@@ -186,12 +184,7 @@ async function expectOneReload(previousLoads) {
   await page.waitForEvent('domcontentloaded', { timeout: 15_000 })
   await page.locator('[data-all-nav]').waitFor({ timeout: 30_000 })
   assert.equal(documentLoads, previousLoads + 1, 'Expected exactly one document reload')
-  await notice.waitFor({ state: 'visible' })
-  await page.waitForFunction(() =>
-    document
-      .querySelector('[data-app-update]')
-      ?.textContent.includes('Select Update now to update Qivo.'),
-  )
+  await page.locator('[data-app-update="updateNow"]').waitFor({ state: 'visible' })
 }
 
 async function assertPhoneDialogBounds(width) {
@@ -324,23 +317,39 @@ async function verifyLazyLoading() {
   for (const path of chunks('Palette')) blockedAssets.delete(path)
   log('Failed search preserves the Inbox task and reply, guards reload and contains Escape')
 
-  for (const path of chunks('App')) blockedAssets.add(path)
-  requestedAssets.clear()
-  await page.goto(boardURL, { waitUntil: 'domcontentloaded' })
-  await page.getByText("Couldn't load your workspace", { exact: true }).waitFor()
-  assertChunkRequested('App', true)
-  assert.equal(await page.locator('[data-all-nav]').count(), 0)
-  for (const path of chunks('App')) blockedAssets.delete(path)
-  const beforeRetry = documentLoads
-  await Promise.all([
-    page.waitForEvent('domcontentloaded'),
-    page.getByRole('button', { name: 'Try again', exact: true }).click(),
-  ])
-  await page.locator('[data-card]').first().waitFor({ timeout: 30_000 })
-  assert.equal(documentLoads, beforeRetry + 1, 'A failed shell import must retry in a new document')
-  assert.equal(await page.evaluate(() => window.PLANNER.CURRENT_USER), identity.profile)
-  assert.equal(await page.evaluate(() => window.PLANNER.org.slug), demo.orgSlug)
-  log('Failed workspace code reports a load error and retries by reloading the signed-in workspace')
+  for (const name of ['App', 'common']) {
+    for (const path of chunks(name)) blockedAssets.add(path)
+    requestedAssets.clear()
+    await page.goto(boardURL, { waitUntil: 'domcontentloaded' })
+    if (name === 'common') {
+      const retry = page.locator('[data-language-retry]')
+      await retry.waitFor()
+      const error = await page.getByRole('alert').innerText()
+      assert.equal(error, 'Qivo couldn’t load its language files.')
+      assertChunkRequested('App', false)
+      await page.keyboard.press('Tab')
+      assert.equal(await retry.evaluate((button) => document.activeElement === button), true)
+    } else {
+      await page.getByText("Couldn't load your workspace", { exact: true }).waitFor()
+    }
+    assertChunkRequested(name, true)
+    assert.equal(await page.locator('[data-all-nav]').count(), 0)
+    for (const path of chunks(name)) blockedAssets.delete(path)
+    const beforeRetry = documentLoads
+    await Promise.all([
+      page.waitForEvent('domcontentloaded'),
+      name === 'common'
+        ? page.keyboard.press('Enter')
+        : page.getByRole('button', { name: 'Try again', exact: true }).click(),
+    ])
+    await page.locator('[data-card]').first().waitFor({ timeout: 30_000 })
+    assert.equal(documentLoads, beforeRetry + 1, `Retry after ${name} failed must reload once`)
+    assert.equal(await page.evaluate(() => window.PLANNER.CURRENT_USER), identity.profile)
+    assert.equal(await page.evaluate(() => window.PLANNER.org.slug), demo.orgSlug)
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en')
+    assert.equal(await page.locator('html').getAttribute('dir'), 'ltr')
+    log(`Retry after a failed ${name} import reloads the signed-in workspace`)
+  }
 }
 
 // the person's saved view preferences as sign-in found them, which opening
@@ -417,7 +426,7 @@ try {
   )
   log('Blurred new-task draft survives a release and disables Update now')
 
-  await notice.getByRole('button', { name: 'Hide notice', exact: true }).click()
+  await hideButton.click()
   await notice.waitFor({ state: 'detached' })
   await assertHeld(initialLoads, 'New-task draft after hiding the notice', false)
   assert.equal(await title.inputValue(), draftTitle, 'Hiding the notice dismissed the task draft')
@@ -456,7 +465,7 @@ try {
   assert.equal(await reply.innerText(), replyDraft, 'The reply draft was lost')
   log('Description and reply drafts both survive a release after focus leaves the editors')
 
-  await notice.getByRole('button', { name: 'Hide notice', exact: true }).click()
+  await hideButton.click()
   await notice.waitFor({ state: 'detached' })
   await description
     .locator(

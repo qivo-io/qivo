@@ -1,5 +1,6 @@
 import { CircleAlert, X } from 'lucide-react'
 import { type EffectCallback, type ReactNode, useLayoutEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useAfterPress } from '../lib/afterPress'
 import { useHiddenNotice } from '../lib/hiddenNotice'
 import { cn } from '../lib/utils'
@@ -12,10 +13,18 @@ export function HideNoticeButton({
   onHide: () => void
   className?: string
 }) {
+  const { t } = useTranslation('common')
   return (
-    <Button variant="ghost" size="sm" noTooltip className={cn('gap-1', className)} onClick={onHide}>
+    <Button
+      data-hide-notice
+      variant="ghost"
+      size="sm"
+      noTooltip
+      className={cn('gap-1', className)}
+      onClick={onHide}
+    >
       <X size={14} aria-hidden="true" />
-      Hide notice
+      {t('actions.hideNotice')}
     </Button>
   )
 }
