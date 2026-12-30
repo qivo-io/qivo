@@ -7,8 +7,10 @@ import { AppUpdates } from './components/AppUpdates'
 import { DiscardPrompt } from './components/DiscardPrompt'
 import { SnapshotNotice } from './components/SnapshotNotice'
 import { DemoGate } from './DemoGate'
+import { AppLanguage } from './i18n/AppLanguage'
 import { installAnnouncer } from './lib/announce'
 import { installAppScale } from './lib/appScale'
+import { type AuthLanding, watchAuthLanding } from './lib/authLanding'
 import { convex } from './lib/convex'
 import { DEMO_MODE } from './lib/demoMode'
 import { installFocusVisibility } from './lib/focusVisibility'
@@ -21,6 +23,12 @@ import { P } from './store/planner'
 // before anything adds a history entry (lib/pageHistory)
 const removePageHistory = installPageHistory()
 import.meta.hot?.dispose(removePageHistory)
+const root = createRoot(document.getElementById('root')!)
+if (DEMO_MODE) render()
+else {
+  const stopWatching = watchAuthLanding(render)
+  import.meta.hot?.dispose(stopWatching)
+}
 // a development server's reloads go through (its full reload, the reload on
 // its first update after an error and its reload once it is back)
 for (const event of ['vite:beforeFullReload', 'vite:beforeUpdate', 'vite:ws:disconnect'] as const)
@@ -45,17 +53,21 @@ const removeLeaveGuard = installLeaveGuard(
 )
 import.meta.hot?.dispose(removeLeaveGuard)
 
-createRoot(document.getElementById('root')!).render(
-  <TooltipProvider>
-    {DEMO_MODE ? (
-      <DemoGate />
-    ) : (
-      <>
-        <AuthGate />
-        <AppUpdates />
-      </>
-    )}
-    <SnapshotNotice />
-    <DiscardPrompt />
-  </TooltipProvider>,
-)
+function render(landing?: AuthLanding) {
+  root.render(
+    <AppLanguage preserveLanding={landing?.scrubbed}>
+      <TooltipProvider>
+        {DEMO_MODE ? (
+          <DemoGate />
+        ) : (
+          <>
+            <AuthGate landing={landing!} />
+            <AppUpdates />
+          </>
+        )}
+        <SnapshotNotice />
+        <DiscardPrompt />
+      </TooltipProvider>
+    </AppLanguage>,
+  )
+}

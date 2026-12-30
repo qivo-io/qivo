@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderInEnglish } from '../i18n/english.setup'
 import { createSyncStatus, OFFLINE_DELAY_MS, SLOW_SAVE_MS } from '../lib/syncStatus'
 
 /* The operator console's notice (./SavePauseNotice) on a status the test
@@ -47,7 +48,7 @@ async function slowPause() {
   const { SavePauseNotice } = await import('./SavePauseNotice')
   const status = createSyncStatus()
   status.setSocket({ connected: true, everConnected: true })
-  await act(async () => root.render(<SavePauseNotice status={status} />))
+  await renderInEnglish(root, <SavePauseNotice status={status} />)
   const settle = status.track(true)
   await act(async () => vi.advanceTimersByTime(SLOW_SAVE_MS))
   expect(shown()?.dataset.snapshotNotice).toBe('slow')
@@ -59,7 +60,7 @@ describe('the console notice', () => {
     const { SavePauseNotice } = await import('./SavePauseNotice')
     const status = createSyncStatus()
     status.setSocket({ connected: true, everConnected: true })
-    await act(async () => root.render(<SavePauseNotice status={status} />))
+    await renderInEnglish(root, <SavePauseNotice status={status} />)
     expect(shown()).toBeNull()
     expect(document.querySelector('[data-float-slot="snapshot"] [aria-live]')).not.toBeNull()
 
@@ -92,7 +93,7 @@ describe('the console notice', () => {
     const status = createSyncStatus()
     status.setSocket({ connected: true, everConnected: true })
     status.track(true)
-    await act(async () => root.render(<SavePauseNotice status={status} />))
+    await renderInEnglish(root, <SavePauseNotice status={status} />)
     const drop = () =>
       act(async () => {
         status.setSocket({ connected: false, everConnected: true })

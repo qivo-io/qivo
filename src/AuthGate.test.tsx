@@ -2,10 +2,12 @@
 import { ConvexError } from 'convex/values'
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Seatless } from '../convex/lib/workspaceJoin'
+import { type AuthLanding, captureAuthLanding, watchAuthLanding } from './lib/authLanding'
 import { createAuthSession } from './lib/authSession'
 import {
   checkoutFailure,
@@ -21,6 +23,8 @@ import {
   SIGN_IN_PARAM,
   startProviderSignIn,
 } from './lib/providerSignIn'
+import { isUpdateBlocked } from './lib/updateSafety'
+import { loadWorkspace } from './lib/workspacePreload'
 
 /* The gate with the auth client, the store and the workspace code replaced.
    Each test starts signed out, so every auth call answers without a session
@@ -50,7 +54,9 @@ const auth = vi.hoisted(() => ({
     async () => ({ data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null }),
   ),
   // what the provider return in the address came to
-  handleOAuthReturn: vi.fn<(refused: boolean) => Promise<ProviderReturn>>(async () => 'none'),
+  handleOAuthReturn: vi.fn<(params: URLSearchParams) => Promise<ProviderReturn>>(
+    async () => 'none',
+  ),
   armConvexAuth: vi.fn(async () => true),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
   redeem: vi.fn<AuthCall>(),
@@ -214,7 +220,7 @@ async function render() {
   await act(async () =>
     root.render(
       <TooltipProvider>
-        <AuthGate />
+        <AuthGate landing={captureAuthLanding()} />
       </TooltipProvider>,
     ),
   )
@@ -311,6 +317,163 @@ const invitation = {
   sign_in_method: 'any',
 }
 
+async function renderStrict(landing = captureAuthLanding()) {
+  const { AuthGate } = await import('./AuthGate')
+  const { english } = await import('./i18n/english.setup')
+  await act(async () =>
+    root.render(
+      <StrictMode>
+        <I18nextProvider i18n={english}>
+          <TooltipProvider>
+            <AuthGate landing={landing} />
+          </TooltipProvider>
+        </I18nextProvider>
+      </StrictMode>,
+    ),
+  )
+}
+
+describe('private links while startup waits for language files', () => {
+  it('removes both parts of an invitation reset before opening the existing account form', async () => {
+    history.replaceState(
+      null,
+      '',
+      `/app?reset=existing&token=private%2Breset&keep=1#signin?invite=${inviteToken}`,
+    )
+    backend.answers['invites:landing'] = () => ({ ...invitation, sign_in_method: 'microsoft' })
+    const landing = captureAuthLanding()
+    expect(location.href).toBe(`${location.origin}/app?keep=1`)
+    const stored = JSON.stringify([history.state, localStorage, sessionStorage])
+    expect(stored).not.toContain('private')
+    expect(stored).not.toContain(inviteToken)
+    expect(backend.calls).toEqual([])
+    await renderStrict(landing)
+    expect(container.textContent).toContain(invitation.org_name)
+    await type(field('new-password'), 'a fresh password')
+    await submit(field('new-password'))
+    expect(auth.resetPassword).toHaveBeenLastCalledWith(
+      expect.objectContaining({ token: 'private+reset', newPassword: 'a fresh password' }),
+    )
+  })
+
+  it('removes the provider credentials together and redeems once for the signed connection', async () => {
+    const { authClient } = await import('./lib/auth')
+    const callback = startProviderSignIn(CONNECT_URL)
+    history.replaceState(null, '', `${callback}&ott=private-provider`)
+    auth.redeem.mockClear().mockResolvedValueOnce({ data: {} })
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
+    )
+    const landing = captureAuthLanding()
+    expect(location.href).toBe(CONNECT_URL)
+    expect(auth.redeem).not.toHaveBeenCalled()
+    await renderStrict(landing)
+    expect(auth.redeem).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ token: 'private-provider' }),
+    )
+    expect(location.href).toBe(CONNECT_URL)
+  })
+
+  it.each(['ott=private-provider', 'error=access_denied'])(
+    'lets the visitor reopen the desktop app for %s until another link takes over',
+    async (result) => {
+      const state = 'abcdef01'.repeat(4)
+      history.replaceState(null, '', `/app?desktop_auth=${state}&${result}`)
+      const landing = captureAuthLanding()
+      expect(location.href).toBe(`${location.origin}/app`)
+      const original = location
+      const replace = vi.fn()
+      vi.stubGlobal('location', { ...original, replace })
+      auth.handleOAuthReturn.mockClear()
+      await renderStrict(landing)
+      const callback = `qivo://auth?state=${state}&${result}`
+      expect(replace).toHaveBeenCalledExactlyOnceWith(callback)
+      expect(isUpdateBlocked()).toBe(true)
+      await act(async () => button('Open Qivo').click())
+      expect(replace.mock.calls).toEqual([[callback], [callback]])
+      expect(auth.handleOAuthReturn).not.toHaveBeenCalled()
+      const exposed = JSON.stringify([
+        container.innerHTML,
+        history.state,
+        localStorage,
+        sessionStorage,
+      ])
+      expect(exposed).not.toContain(state)
+      expect(exposed).not.toContain(result.split('=')[1])
+
+      vi.stubGlobal('location', original)
+      await followHash('verify?token=second')
+      expect(auth.verifyEmail).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ query: { token: 'second' } }),
+      )
+      expect(container.textContent).not.toContain('Open Qivo')
+    },
+  )
+
+  it.each(['/board/mine', 'signup', 'Back'])(
+    'checks the browser session when leaving the desktop prompt via %s',
+    async (destination) => {
+      const state = 'abcdef01'.repeat(4)
+      history.pushState(null, '', `/app?desktop_auth=${state}&ott=private-provider`)
+      const landing = captureAuthLanding()
+      const original = location
+      const replace = vi.fn()
+      vi.stubGlobal('location', {
+        ...original,
+        replace,
+        get hash() {
+          return original.hash
+        },
+      })
+      auth.handleOAuthReturn.mockClear()
+      if (destination !== 'signup') {
+        signIn()
+        planner.initStore.mockImplementation(async (onAuthenticated) => {
+          onAuthenticated?.('ada')
+          return true
+        })
+      }
+      await renderStrict(landing)
+      expect(auth.getSession).not.toHaveBeenCalled()
+      if (destination === 'Back') {
+        await act(async () => {
+          const popped = new Promise((resolve) =>
+            window.addEventListener('popstate', resolve, { once: true }),
+          )
+          history.back()
+          await popped
+        })
+      } else await followHash(destination)
+      expect(auth.getSession).toHaveBeenCalledOnce()
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        `qivo://auth?state=${state}&ott=private-provider`,
+      )
+      expect(auth.handleOAuthReturn).not.toHaveBeenCalled()
+      if (destination === 'signup') expect(button('Create account').disabled).toBe(true)
+      else expect(container.querySelector('main')?.textContent).toBe('Project board')
+    },
+  )
+
+  it('uses the newer verification link when the hash changes before sign-in opens', async () => {
+    history.replaceState(null, '', '/app#verify?token=first')
+    let landing!: AuthLanding
+    const stop = watchAuthLanding((current) => {
+      landing = current
+    })
+    try {
+      await followHash('verify?token=second')
+      expect(location.hash).toBe('')
+      expect(auth.verifyEmail).not.toHaveBeenCalled()
+      await renderStrict(landing)
+    } finally {
+      stop()
+    }
+    expect(auth.verifyEmail).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ query: { token: 'second' } }),
+    )
+  })
+})
+
 describe('required organization sign-in', () => {
   const requirement = { ...invitation, method: 'microsoft' }
 
@@ -385,8 +548,8 @@ describe('required organization sign-in', () => {
     url.searchParams.set('error', 'account_not_linked')
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     await reopen()
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -586,8 +749,8 @@ describe('required organization sign-in', () => {
     url.searchParams.set('ott', 'link-token')
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     auth.redeem.mockResolvedValueOnce({ data: { session: { token: 'new-session' } } })
     const order: string[] = []
@@ -617,8 +780,8 @@ describe('required organization sign-in', () => {
     url.searchParams.set('ott', 'google-token')
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     auth.redeem.mockResolvedValueOnce({ data: { session: { token: 'google-session' } } })
     backend.answers['signIn:finishSwitch'] = () => {
@@ -661,8 +824,8 @@ describe('required organization sign-in', () => {
     }
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     await reopen()
   }
@@ -779,8 +942,8 @@ describe('required organization sign-in', () => {
     vi.advanceTimersByTime(11 * 60_000)
     history.replaceState(null, '', '/app?error=state_mismatch')
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     await render()
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -810,8 +973,8 @@ describe('required organization sign-in', () => {
   async function returnWithoutState(query = 'error=state_mismatch') {
     history.replaceState(null, '', `/app?${query}`)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     await reopen()
     expect(auth.signOutIfHeld).not.toHaveBeenCalled()
@@ -1022,8 +1185,8 @@ describe('required organization sign-in', () => {
     url.searchParams.set('ott', 'link-token')
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     auth.redeem.mockResolvedValueOnce({ error: { status: 403, code: 'SESSION_NOT_FRESH' } })
     await reopen()
@@ -1045,8 +1208,8 @@ describe('required organization sign-in', () => {
     url.searchParams.set('error', 'email_does_not_match')
     history.replaceState(null, '', url)
     const { authClient } = await import('./lib/auth')
-    auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-      redeemProviderReturn(authClient, refused),
+    auth.handleOAuthReturn.mockImplementationOnce((params) =>
+      redeemProviderReturn(authClient, params),
     )
     await reopen()
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('different email')
@@ -1306,8 +1469,8 @@ describe('an invitation opened from email', () => {
       url.searchParams.set('error_description', 'Private email')
       history.replaceState(null, '', url)
       const { authClient } = await import('./lib/auth')
-      auth.handleOAuthReturn.mockImplementationOnce((refused) =>
-        redeemProviderReturn(authClient, refused),
+      auth.handleOAuthReturn.mockImplementationOnce((params) =>
+        redeemProviderReturn(authClient, params),
       )
       await reopen()
       expect(field('auth-email')).toMatchObject({ value: invitation.email, readOnly: true })
@@ -1578,6 +1741,86 @@ describe('password signup and email verification', () => {
   const passwordRequired = (email: string) => ({
     data: { status: false, passwordRequired: true, user: { email } },
     error: null,
+  })
+
+  it('retries the session for a new verification link after the workspace code failed', async () => {
+    signIn()
+    vi.mocked(loadWorkspace).mockRejectedValueOnce(new TypeError('Failed to fetch module'))
+    await render()
+    expect(container.textContent).toContain("Couldn't load your workspace")
+
+    auth.verifyEmail.mockResolvedValueOnce(passwordRequired('sam@example.com'))
+    auth.getSession.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await followHash('verify?token=private-proof')
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(container.textContent).not.toContain('ada@example.com')
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => button('Try again').click())
+    expect(container.textContent).toContain('This link is for sam@example.com')
+    expect(container.textContent).toContain('You’re signed in as ada@example.com')
+    expect(auth.verifyEmail).toHaveBeenCalledOnce()
+    expect(isUpdateBlocked()).toBe(true)
+  })
+
+  it('blocks updates through session retries until password verification succeeds', async () => {
+    history.replaceState(null, '', '/app#verify?token=private-proof')
+    auth.verifyEmail.mockResolvedValueOnce(passwordRequired(invitation.email))
+    auth.getSession
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ data: null, error: { status: 503, message: 'Unavailable' } })
+    await render()
+    expect(location.hash).toBe('')
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => button('Try again').click())
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => button('Try again').click())
+    expect(field('auth-email')).toMatchObject({ value: invitation.email, readOnly: true })
+    expect(isUpdateBlocked()).toBe(true)
+
+    auth.signIn.mockImplementationOnce(async () => {
+      signIn()
+      return { data: { token: 'signed-in', user: auth.session.data?.user }, error: null }
+    })
+    auth.getSession.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await type(field('auth-password'), 'correct password')
+    await submit(field('auth-password'))
+    expect(auth.signIn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ email: invitation.email, verificationToken: 'private-proof' }),
+    )
+    expect(auth.verifyEmail).toHaveBeenCalledOnce()
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(isUpdateBlocked()).toBe(false)
+
+    vi.mocked(loadWorkspace).mockRejectedValueOnce(new TypeError('Failed to fetch module'))
+    await act(async () => button('Try again').click())
+    expect(container.textContent).toContain("Couldn't load your workspace")
+    const reload = stubLocation()
+    await act(async () => button('Try again').click())
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('protects connection proof through session recovery and an empty email field', async () => {
+    history.replaceState(null, '', `${CONNECT_URL}#verify?token=connection-proof`)
+    auth.verifyEmail.mockResolvedValueOnce({
+      data: { status: true, user: { email: invitation.email } },
+      error: null,
+    })
+    auth.getSession.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await render()
+    expect(location.href).toBe(CONNECT_URL)
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => button('Try again').click())
+    await type(field('auth-email'), '')
+    expect(isUpdateBlocked()).toBe(true)
+    await type(field('auth-email'), invitation.email)
+    await type(field('auth-password'), 'correct password')
+    await submit(field('auth-password'))
+    expect(auth.signIn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ email: invitation.email, verificationToken: 'connection-proof' }),
+    )
   })
 
   it('asks only for the password of the link address and keeps the link for a retry', async () => {
@@ -2039,16 +2282,7 @@ describe('password signup and email verification', () => {
       signIn()
       return { data: { status: true, user: { email: invitation.email } }, error: null }
     })
-    const { AuthGate } = await import('./AuthGate')
-    await act(async () =>
-      root.render(
-        <StrictMode>
-          <TooltipProvider>
-            <AuthGate />
-          </TooltipProvider>
-        </StrictMode>,
-      ),
-    )
+    await renderStrict()
     expect(auth.verifyEmail).toHaveBeenCalledExactlyOnceWith({
       query: { token: 'example+token' },
       fetchOptions: { signal: expect.any(AbortSignal) },

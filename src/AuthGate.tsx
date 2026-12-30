@@ -2,6 +2,7 @@ import type { FunctionReturnType } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -24,6 +25,7 @@ import {
   handleOAuthReturn,
   signOutIfHeld,
 } from './lib/auth'
+import { type AuthLanding, emailLink, INVITE_TOKEN } from './lib/authLanding'
 import { NO_QUERY, refusesSession, withinRequestBudget } from './lib/authSession'
 import { billingError, billingUserPrice } from './lib/billingDisplay'
 import { noteCheckoutFailure, noteCheckoutReturn } from './lib/checkoutLanding'
@@ -68,24 +70,29 @@ function signInPath(path: string, hash: string): string {
   return myViewBookmark(path, hash) ?? '/app'
 }
 
-function handoffDesktopOAuth(url: URL): boolean {
+function desktopOAuthHandoff(params: URLSearchParams) {
   // The hosted callback runs in the user's system browser. It must not
   // exchange the one-time token there: hand it back to the waiting desktop
   // shell through its registered protocol instead.
-  if (window.qivoDesktop || !url.searchParams.has('desktop_auth')) return false
-  const state = url.searchParams.get('desktop_auth') || ''
-  const ott = url.searchParams.get('ott') || ''
-  const error = url.searchParams.get('error') || ''
-  if (!/^[a-zA-Z0-9_-]{32,128}$/.test(state)) return false
-  if (!ott && !error) return false
-  if (ott && !/^[a-zA-Z0-9._~-]{8,2048}$/.test(ott)) return false
-  if (error && !/^[A-Z0-9_:-]{1,128}$/i.test(error)) return false
+  if (window.qivoDesktop || !params.has('desktop_auth')) return null
+  const state = params.get('desktop_auth') || ''
+  const ott = params.get('ott') || ''
+  const error = params.get('error') || ''
+  if (!/^[a-zA-Z0-9_-]{32,128}$/.test(state)) return null
+  if (!ott && !error) return null
+  if (ott && !/^[a-zA-Z0-9._~-]{8,2048}$/.test(ott)) return null
+  if (error && !/^[A-Z0-9_:-]{1,128}$/i.test(error)) return null
   const callback = new URL('qivo://auth')
   callback.searchParams.set('state', state)
   if (ott) callback.searchParams.set('ott', ott)
   if (error) callback.searchParams.set('error', error)
-  window.location.replace(callback.href)
-  return true
+  return () => {
+    try {
+      window.location.replace(callback.href)
+    } catch {
+      // A refused launch must leave the retry available without logging the callback.
+    }
+  }
 }
 
 const COMPANY_GUIDANCE = {
@@ -106,6 +113,7 @@ const COMPANY_GUIDANCE = {
 
 type Phase =
   | 'loading'
+  | { openDesktop: () => void }
   | 'signedOut'
   | 'inbox'
   | 'accountChoice'
@@ -118,7 +126,9 @@ type Phase =
   | 'switchFailed'
   | { company: keyof typeof COMPANY_GUIDANCE }
   | 'noProfile'
-  | 'loadFailed'
+  | 'sessionFailed'
+  | 'workspaceFailed'
+  | 'workspaceCodeFailed'
   | 'ready'
 
 type CompanyChoice = 'checkInvitation' | 'startSeparate' | 'createSeparate' | 'refresh'
@@ -213,7 +223,6 @@ type Verification = {
 type PasswordVerification = { email: string; verificationToken: string }
 const EXPIRED_VERIFICATION =
   'That verification link is invalid or expired. Sign in to get a new link.'
-const INVITE_TOKEN = /^[a-f0-9]{1,2048}$/
 
 function rememberInvite(token: string | null, signup = false) {
   if (token && INVITE_TOKEN.test(token)) {
@@ -225,33 +234,6 @@ function rememberInvite(token: string | null, signup = false) {
 
 function sessionCookie() {
   return /(?:^|; )[^=;]*\.session_token=([^;]+)/.exec(authClient.getCookie())?.[1]
-}
-
-function emailLink({ hash, pathname, search }: Location) {
-  if (pathname === '/app' && !hash && !search) {
-    const saved = history.state?.qivoInvite
-    if (typeof saved?.token === 'string' && INVITE_TOKEN.test(saved.token)) {
-      return { signup: saved.signup === true, invite: saved.token, takeVerificationToken: null }
-    }
-  }
-  const match = /^#(signup|signin|verify)\?(.*)$/.exec(hash)
-  if (!match) return null
-  const params = new URLSearchParams(match[2])
-  const verify = match[1] === 'verify'
-  const invite = pathname === '/app' ? params.get('invite') : null
-  if (!verify && invite === null) return null
-  if (pathname !== '/app' && pathname !== '/app/~/connect') return null
-  return {
-    signup: match[1] === 'signup',
-    invite,
-    takeVerificationToken: verify
-      ? () => {
-          const token = params.get('token') ?? ''
-          params.delete('token')
-          return token
-        }
-      : null,
-  }
 }
 
 /** The price a new organization subscribes at, or null when creating one
@@ -311,6 +293,26 @@ function SignedInAddress({ email }: { email: string }) {
         {email}
       </span>
     </div>
+  )
+}
+
+function DesktopSignIn({ openDesktop }: { openDesktop: () => void }) {
+  const { t } = useTranslation('common')
+  return (
+    <AuthShell legal={false}>
+      <p className="mb-4 text-pretty text-base leading-normal text-text-1">
+        {t('desktopSignIn.continue')}
+      </p>
+      <Button
+        type="button"
+        data-auth-open-desktop
+        variant="primary"
+        className="w-full"
+        onClick={openDesktop}
+      >
+        {t('desktopSignIn.open')}
+      </Button>
+    </AuthShell>
   )
 }
 
@@ -399,13 +401,15 @@ function authErrorText(
   return serverSentence(error) || error?.message || fallback
 }
 
-export function AuthGate() {
+export function AuthGate({ landing }: { landing: AuthLanding }) {
   const [connection] = useState(() => oauthConnectRequest(new URL(location.href)))
   const authReturnURL = connection?.returnURL ?? `${location.origin}/app`
   const [phase, setPhase] = useState<Phase>('loading')
+  const handingOff = typeof phase === 'object' && 'openDesktop' in phase
+  const loadFailed =
+    phase === 'sessionFailed' || phase === 'workspaceFailed' || phase === 'workspaceCodeFailed'
   const [appearanceAccount, setAppearanceAccount] = useState<string | null>(null)
   const loadAttempt = useRef(0)
-  const reloadAfterCodeFailure = useRef(false)
   // the organization the form created and where it opens, until a load of
   // the workspace succeeds
   const opening = useRef<{
@@ -416,12 +420,6 @@ export function AuthGate() {
   const signingOut = useRef(false)
   // a sign-out under way, which disables the screen's other controls
   const [signOutPending, setSignOutPending] = useState(false)
-  /* Which failure reached the loadFailed screen. The two are not the same
-     story: a snapshot that failed to load leaves the account untouched and is
-     worth saying so, while a session read that brought no answer about the
-     session cannot claim anything about the account, and nothing was fetched
-     at all. */
-  const [bootFailed, setBootFailed] = useState(false)
   /* Who the session belongs to, read from getSession. A ref, not state:
      load() consults it in the same tick the mount effect writes it, and a
      setState would still read the old value there. */
@@ -439,7 +437,7 @@ export function AuthGate() {
     checkLinkExpiry?: boolean
   } | null>(null)
   const autoSent = useRef(false)
-  const [link, setLink] = useState(() => emailLink(location))
+  const [link, setLink] = useState(landing.link)
   const pendingInvite = useRef<string | null>(null)
   const pendingVerification = useRef<Verification | null>(null)
   const connectionProof = useRef<Verification | null>(null)
@@ -454,7 +452,7 @@ export function AuthGate() {
     return method === 'microsoft' || method === 'google' || method === 'required' ? method : null
   })
   const [accountRecovery, setAccountRecovery] = useState<'offer' | 'signIn' | null>(() =>
-    new URL(location.href).searchParams.get('reset') === 'existing' ? 'signIn' : null,
+    landing.existing ? 'signIn' : null,
   )
   const [retryWork, setRetryWork] = useState<{
     method: WorkMethod
@@ -487,8 +485,6 @@ export function AuthGate() {
   const challenge = typeof mode === 'object' ? mode : null
   const email = challenge?.email ?? invitation?.email ?? enteredEmail
   const [password, setPassword] = useState('')
-  /* the reset-password token, lifted off ?reset=…&token=… at mount. Only the
-     mount effect sets it; a successful reset clears it. */
   const [resetToken, setResetToken] = useState('')
   const [showPw, setShowPw] = useState(false) // never persisted — every visit starts hidden
   const [error, setError] = useState('')
@@ -516,10 +512,11 @@ export function AuthGate() {
   const [waiting, setWaiting] = useState<'' | 'azure' | 'google'>('')
   // that wait's end, set exactly while it lasts
   const desktopWait = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Reset tokens are scrubbed from the URL and exist only in this page's
-  // memory. Keep the landing intact even before a new password is typed.
+  // Reset and verification tokens exist only in memory once removed from the URL.
+  const pending = pendingVerification.current
   useUpdateBlocker(
     phase === 'loading' ||
+      handingOff ||
       busy ||
       !!oauth ||
       !!waiting ||
@@ -527,7 +524,8 @@ export function AuthGate() {
       phase === 'accountChoice' ||
       phase === 'sessionChanged' ||
       phase === 'invitationFailed' ||
-      (phase === 'signedOut' && !!(email || password || resetToken)) ||
+      (loadFailed && !!(pending?.verificationToken || pending?.verifiedLinkToken)) ||
+      (phase === 'signedOut' && !!(email || password || resetToken || connectionProof.current)) ||
       (phase === 'noProfile' && !!orgName),
   )
   // the first organization's name, typed and not created yet
@@ -593,8 +591,7 @@ export function AuthGate() {
      limit, so that the connection is not blamed for it. */
   function showUnreachable(answered: boolean) {
     showError(answered ? LOAD_FAULT_TEXT : UNANSWERED_TEXT, 'form')
-    setBootFailed(true)
-    setPhase('loadFailed')
+    setPhase('sessionFailed')
   }
 
   function sessionUnread(e: unknown) {
@@ -763,7 +760,6 @@ export function AuthGate() {
     if (action) pendingChoice.current = action
     clearMessages()
     setAppearanceAccount(null)
-    setBootFailed(false)
     setPhase('loading')
     const attempt = loadAttempt.current
     const active = () => mounted.current && attempt === loadAttempt.current
@@ -792,7 +788,7 @@ export function AuthGate() {
     phase === 'ready' ||
     phase === 'workSignIn' ||
     phase === 'noProfile' ||
-    typeof phase === 'object'
+    (typeof phase === 'object' && 'company' in phase)
   useEffect(() => {
     if (!watchAccess || !account.current?.verified || signingOut.current) return
     return watchLive<Requirements>(api.identity.requiredSignIns, {}, (result) => {
@@ -846,7 +842,6 @@ export function AuthGate() {
   }) {
     if (!mounted.current || signingOut.current) return
     const attempt = ++loadAttempt.current
-    reloadAfterCodeFailure.current = false
     setAppearanceAccount(null)
     setAcceptGuest(false)
     setPhase('loading')
@@ -854,6 +849,7 @@ export function AuthGate() {
     // load that Try again starts.
     if (createdOrgId) opening.current = { orgId: createdOrgId, landing }
     const open = opening.current
+    let failure: 'workspaceFailed' | 'workspaceCodeFailed' = 'workspaceFailed'
     try {
       // Download the shell and addressed page while authentication and data
       // loading run. Consent-only visits do not need the planner UI.
@@ -874,7 +870,7 @@ export function AuthGate() {
       ])
       if (attempt !== loadAttempt.current) return
       if (workspaceResult.status === 'rejected') {
-        reloadAfterCodeFailure.current = true
+        failure = 'workspaceCodeFailed'
         throw workspaceResult.reason
       }
       if (storeResult.status === 'rejected') throw storeResult.reason
@@ -1001,8 +997,8 @@ export function AuthGate() {
       // the page's own next load cut off is no failure to report.
       if (!pageLeaving()) console.error('[qivo] workspace load failed:', e)
       setAppearanceAccount(null)
-      showError(reloadAfterCodeFailure.current ? UNANSWERED_TEXT : loadFailureText(e), 'form')
-      setPhase('loadFailed')
+      showError(failure === 'workspaceCodeFailed' ? UNANSWERED_TEXT : loadFailureText(e), 'form')
+      setPhase(failure)
     }
   }
 
@@ -1010,17 +1006,11 @@ export function AuthGate() {
     mounted.current = true
     let active = true
     void (async () => {
-      // read the address before anything rewrites it, then scrub: a failed
-      // round trip must not be replayable off the address bar, a reset token
-      // is a secret that must not sit in it, and a shared link must not carry
-      // an error it did not earn
+      // Let Strict Mode retire the first effect before claiming a one-time return.
+      await Promise.resolve()
+      if (!active) return
+      const params = landing.takeParams()
       const url = new URL(window.location.href)
-      const checkLinkExpiry =
-        !window.qivoDesktop &&
-        url.pathname === '/app' &&
-        !url.hash &&
-        url.searchParams.size === 1 &&
-        url.searchParams.get('error') === 'state_mismatch'
       if (url.searchParams.has('work_sign_in')) {
         url.searchParams.delete('work_sign_in')
         history.replaceState(history.state, '', url)
@@ -1028,17 +1018,14 @@ export function AuthGate() {
       pendingInvite.current = link?.invite ?? null
       pendingVerification.current = null
       pendingChoice.current = undefined
-      if (link) {
-        url.hash = ''
-        history.replaceState(history.state, '', url)
+      const openDesktop = desktopOAuthHandoff(params)
+      if (openDesktop) {
+        setPhase({ openDesktop })
+        openDesktop()
+        return
       }
-      if (handoffDesktopOAuth(url)) return
-      const errorReturned = url.searchParams.has('error')
-      const authError = safeCode(url.searchParams.get('error') || '')
-      /* Verification and password reset both return INVALID_TOKEN. Only a
-         password reset carries our reset marker. */
-      const resetLanding = url.searchParams.has('reset')
-      const resetTok = url.searchParams.get('token') || ''
+      const errorReturned = params.has('error')
+      const authError = safeCode(params.get('error') || '')
       /* Polar's return from a finished checkout, which the workspace's
          banner and Billing read from here. The workspace rewrites the
          address, and a reload must not confirm the payment again. */
@@ -1047,20 +1034,12 @@ export function AuthGate() {
         const segment = /^\/app\/([^/]+)/.exec(url.pathname)?.[1]
         if (segment) noteCheckoutReturn(segment)
       }
-      if (
-        errorReturned ||
-        checkoutReturned ||
-        url.searchParams.has('reset') ||
-        url.searchParams.has('token')
-      ) {
-        url.searchParams.delete('error')
-        url.searchParams.delete('error_description')
-        url.searchParams.delete('reset')
-        url.searchParams.delete('token')
+      if (checkoutReturned) {
         url.searchParams.delete('checkout')
-        history.replaceState(null, '', url.pathname + (url.search || '') + url.hash)
+        history.replaceState(null, '', url)
       }
-      if (resetLanding) {
+      if (params.has('reset')) {
+        const resetTok = params.get('token')
         rememberInvite(pendingInvite.current)
         if (resetTok) {
           setResetToken(resetTok)
@@ -1083,8 +1062,13 @@ export function AuthGate() {
         return
       }
       if (authError) console.warn('[auth] sign-in round-trip failed', { code: authError })
-      const { work, switchTicket: ticket, requiredOrgId, display } = returningWorkSignIn(url) ?? {}
-      const redemption = handleOAuthReturn(errorReturned)
+      const {
+        work,
+        switchTicket: ticket,
+        requiredOrgId,
+        display,
+      } = returningWorkSignIn(params) ?? {}
+      const redemption = handleOAuthReturn(params)
       if (link) rememberInvite(link.invite, link.signup)
       const returned = await redemption
       if (!active) return
@@ -1210,7 +1194,7 @@ export function AuthGate() {
         pendingNotice.current = {
           message: providerFailed,
           at: 'oauth',
-          checkLinkExpiry: returned === 'none' && checkLinkExpiry,
+          checkLinkExpiry: returned === 'none' && errorReturned && landing.checkLinkExpiry,
         }
       await openSession(() => active)
     })().catch((e) => {
@@ -1230,7 +1214,7 @@ export function AuthGate() {
       mounted.current = false
       loadAttempt.current++
     }
-  }, [link])
+  }, [landing, link])
 
   /* A hash-only navigation does not remount the gate. Follow signup links
      even when the visitor already has the sign-in screen open. */
@@ -1257,9 +1241,10 @@ export function AuthGate() {
         pendingNotice.current = null
         setPhase('loading')
         setLink(next)
-      } else if (location.hash === '#signup') {
-        moveToForm('up')
-        if (phase === 'inbox') setPhase('signedOut')
+      } else if (location.hash === '#signup' || handingOff) {
+        moveToForm(location.hash === '#signup' ? 'up' : 'in')
+        if (handingOff) recheckSession()
+        else if (phase === 'inbox') setPhase('signedOut')
       }
     }
     const onPop = () => {
@@ -1271,7 +1256,7 @@ export function AuthGate() {
       window.removeEventListener('hashchange', onHash)
       window.removeEventListener('popstate', onPop)
     }
-  }, [phase, link, appearanceAccount])
+  }, [phase, link, appearanceAccount, handingOff])
 
   /* `oauth` disables BOTH provider buttons, and nothing else can clear it —
      the redirect is supposed to be the last thing that happens on this page.
@@ -1844,6 +1829,7 @@ export function AuthGate() {
   )
 
   if (phase === 'loading' || phase === 'ready') return <LoadingScreen />
+  if (handingOff) return <DesktopSignIn openDesktop={phase.openDesktop} />
 
   const invitationHeading = invitation && <OrganizationHeading name={invitation.org_name} invited />
 
@@ -1991,15 +1977,13 @@ export function AuthGate() {
     )
   }
 
-  // the snapshot failed to load — say THAT, and offer a retry. Never the
-  // create-an-organization form: this login may well already have one.
-  if (phase === 'switchFailed' || phase === 'loadFailed') {
+  if (phase === 'switchFailed' || loadFailed) {
     return shell(
       <div>
         <div className="[font-size:var(--fs-md)] [font-weight:600] [margin-bottom:8px]">
           {phase === 'switchFailed'
             ? 'Couldn’t change your sign-in method'
-            : bootFailed
+            : phase === 'sessionFailed'
               ? "Couldn't reach Qivo"
               : "Couldn't load your workspace"}
         </div>
@@ -2024,7 +2008,7 @@ export function AuthGate() {
           onClick={() => {
             // Browsers can retain a failed module import for this document.
             // A fresh document can request the repaired workspace code again.
-            if (reloadAfterCodeFailure.current) {
+            if (phase === 'workspaceCodeFailed') {
               if (!isUpdateBlocked()) reloadPage()
               return
             }
