@@ -18,6 +18,7 @@ import { roundsOf } from './batchRunner'
 import { dayInSentence, stretch, timeSpan } from './deletedTime'
 
 const t = messages('projectSettings')
+const planner = messages('planner')
 const number = (n: number) => n.toLocaleString(currentLocale())
 
 /** One page of Deleted items (deletedItems.page). */
@@ -644,26 +645,36 @@ export const deletedBusy = (action: DeletedAction | null): boolean => action?.st
 
 /** What a group of items is called: tasks, projects, or items when the
     kinds mix or are not known. */
-export function itemsNoun(rows: readonly DeletedTarget[], n = rows.length): string {
-  if (rows.length > 0 && rows.every((row) => row.kind === 'task')) return plural(n, 'task')
-  if (rows.length > 0 && rows.every((row) => row.kind === 'project')) return plural(n, 'project')
-  return plural(n, 'item')
+export function itemsNounFor(rows: readonly DeletedTarget[], total = rows.length) {
+  const kind = rows[0]?.kind
+  const noun = kind && rows.every((row) => row.kind === kind) ? kind : 'item'
+  return (count = total) => plural(count, noun)
 }
 
-/** One item's name in a sentence: a task's key, a project's name in
-    quotes, or "an item" when the page did not know it. */
-export function targetName(row: DeletedTarget | undefined): string {
+export function itemsNoun(rows: readonly DeletedTarget[], n = rows.length): string {
+  return itemsNounFor(rows)(n)
+}
+
+function knownName(row: DeletedTarget | undefined) {
   if (row?.kind === 'task' && row.key) return row.key
   if (row?.title) return `“${row.title}”`
-  return row?.key || t('unknownItem')
+  return row?.key || undefined
+}
+
+export function targetName(row: DeletedTarget | undefined): string {
+  return knownName(row) ?? t('unknownItem')
 }
 
 /** The names of `rows` in a sentence: "QN-12", "QN-12 and QN-13",
     "QN-12, QN-13 and 4 more". */
-function namesOf(rows: readonly (DeletedTarget | undefined)[], most = 3): string {
-  const names = rows.map(targetName)
-  if (names.length <= most) return andList(names)
-  return andList([...names.slice(0, most - 1), t('andMore', { count: names.length - most + 1 })])
+function namesOf(rows: readonly (DeletedTarget | undefined)[], most = 3) {
+  const more = rows.length > most ? rows.length - most + 1 : 0
+  const labels = rows.slice(0, rows.length - more).map(knownName)
+  return () => {
+    const names = labels.map((name) => name ?? t('unknownItem'))
+    if (more) names.push(t('andMore', { count: more }))
+    return andList(names)
+  }
 }
 
 /** The progress line while `action` runs: "Restoring 180 tasks, 75 done",
@@ -686,10 +697,13 @@ const follows = (count: number, name?: string) =>
 
 const background = (count: number) => t('background', { count })
 
-const notSent = (rows: readonly (DeletedTarget | undefined)[]) =>
-  t(rows.length === 1 ? 'unsentOne' : 'unsentSeveral', { name: namesOf(rows) })
+function notSent(rows: readonly (DeletedTarget | undefined)[]) {
+  const key = rows.length === 1 ? 'unsentOne' : 'unsentSeveral'
+  const names = namesOf(rows)
+  return () => t(key, { name: names() })
+}
 
-/** What a whole action did, for its end toast (endText). */
+/** What a whole action did, for its end toast (endNotice). */
 type DeletedTally = {
   kind: 'restore' | 'purge'
   /** what the person asked for */
@@ -698,7 +712,7 @@ type DeletedTally = {
   stepping: number
   refused: number
   /** deferred items the store watches */
-  following: readonly (DeletedTarget | undefined)[]
+  following: number
   /** items never sent, the deferred past DEFERRED_MOST among them */
   unsent: readonly (DeletedTarget | undefined)[]
 }
@@ -711,23 +725,25 @@ type DeletedTally = {
  * refused and unsent ones counted apart, which makes it an error that
  * stays.
  */
-export function endText(tally: DeletedTally): { text: string; tone: 'success' | 'error' } {
+export function endNotice(tally: DeletedTally) {
   const { kind, asked, done, stepping, following, refused, unsent } = tally
-  const items = itemsNoun(asked)
-  const what =
-    done === asked.length
+  const all = done === asked.length
+  const noun = itemsNounFor(asked)
+  const left = unsent.length > 0 ? notSent(unsent) : null
+  const getText = () => {
+    const items = noun()
+    const what = all
       ? t(kind === 'restore' ? 'restored' : 'purged', { name: items })
       : t(kind === 'restore' ? 'restoredSome' : 'purgedSome', { done: number(done), items })
-  const parts = [what]
-  if (stepping > 0) parts.push(background(stepping))
-  if (following.length > 0) parts.push(follows(following.length))
-  if (refused > 0)
-    parts.push(t(kind === 'restore' ? 'restoreFailures' : 'purgeFailures', { count: refused }))
-  if (unsent.length > 0) parts.push(notSent(unsent))
-  return {
-    text: parts.join(' '),
-    tone: refused > 0 || unsent.length > 0 ? 'error' : 'success',
+    const parts = [what]
+    if (stepping > 0) parts.push(background(stepping))
+    if (following > 0) parts.push(follows(following))
+    if (refused > 0)
+      parts.push(t(kind === 'restore' ? 'restoreFailures' : 'purgeFailures', { count: refused }))
+    if (left) parts.push(left())
+    return parts.join(' ')
   }
+  return { getText, tone: refused > 0 || left ? 'error' : 'success' } as const
 }
 
 /** "25 couldn't be restored and 55 were not sent." for a stop. */
@@ -770,8 +786,8 @@ export function stopText(
     confirmed: the items done, those of them that go on in the background
     (`stepping`) and the deferred ones the store watches (`following`),
     those refused, one by one or with their call, and those never sent. */
-type LaneTally = Readonly<{
-  org_name: string
+export type DeletedLaneTally = Readonly<{
+  org_name: string | undefined
   done: number
   stepping: number
   following: number
@@ -793,7 +809,7 @@ type LaneTally = Readonly<{
  */
 export function pauseText(
   kind: 'restore' | 'purge',
-  lanes: readonly LaneTally[],
+  lanes: readonly DeletedLaneTally[],
   noun: (n: number) => string,
   reason: string,
 ): string {
@@ -806,12 +822,13 @@ export function pauseText(
             worked.map((lane, i) =>
               t('doneInOrg', {
                 done: i === 0 ? noun(lane.done) : number(lane.done),
-                org: lane.org_name,
+                org: lane.org_name ?? planner('organization'),
               }),
             ),
           ),
         })
-  const sum = (count: (lane: LaneTally) => number) => lanes.reduce((n, lane) => n + count(lane), 0)
+  const sum = (count: (lane: DeletedLaneTally) => number) =>
+    lanes.reduce((n, lane) => n + count(lane), 0)
   const parts = [what]
   const stepping = sum((lane) => lane.stepping)
   if (stepping > 0) parts.push(background(stepping))
@@ -848,8 +865,8 @@ export function restoreToast(
   const following = outcome.deferred.map((id) => known.get(id) ?? { id, org_id: '' })
   const unsent = outcome.unsent.map((id) => known.get(id) ?? { id, org_id: '' })
   const tail = [
-    following.length > 0 ? follows(following.length, namesOf(following)) : '',
-    unsent.length > 0 ? notSent(unsent) : '',
+    following.length > 0 ? follows(following.length, namesOf(following)()) : '',
+    unsent.length > 0 ? notSent(unsent)() : '',
   ]
     .filter(Boolean)
     .join(' ')

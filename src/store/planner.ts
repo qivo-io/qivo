@@ -129,13 +129,14 @@ import {
   type DeletedAction,
   type DeletedItemsOutcome,
   type DeletedLane,
+  type DeletedLaneTally,
   type DeletedRow,
   type DeletedStop,
   type DeletedTarget,
   deletedBusy,
-  endText,
+  endNotice,
   faultText,
-  itemsNoun,
+  itemsNounFor,
   type PurgeRefusal,
   pauseText,
   planOf,
@@ -6354,7 +6355,7 @@ function pausedNotice(name?: string): { message: string; reason?: string } {
       : trouble?.kind === 'signed_out'
         ? SIGNED_OUT_TEXT()
         : PAUSED_TEXT()
-  return { message }
+  return trouble?.kind === 'failed' ? { message, reason: 'snapshot' } : { message }
 }
 
 /* One action can reach several mutators. The pause toast shows once for it. */
@@ -6874,13 +6875,44 @@ function deletedItemsErrorText(e: unknown, kind: 'restore' | 'purge'): string {
     deletion and the permission line stand `alone`; a rule's sentence and
     "Try again." follow what failed. */
 function deletedReasonText(e: unknown): { text: string; alone: boolean } {
-  const d = errData(e)
   if (refusedAsPaused(e)) return { text: refusalPauseText(e), alone: true }
+  return deletedRefusal(errData(e))
+}
+
+function deletedRefusal(d: ErrData): { text: string; alone: boolean } {
   if (readOnly(d) && d.message) return { text: String(refusalMessage(d)), alone: true }
   if (orgDeleting(d)) return { text: tr('organizationDeleting'), alone: true }
   if (d.code === 'forbidden') return { text: tr('forbidden'), alone: true }
   if (d.code === 'rule' && d.message) return { text: asSentence(String(d.message)), alone: false }
   return { text: tr('retry'), alone: false }
+}
+
+function deletedStopNotice(
+  kind: DeletedAction['kind'],
+  stop: DeletedStop,
+  name: string | undefined,
+  { code, message, reason }: ErrData,
+  noun: (count: number) => string,
+) {
+  return () =>
+    stopText(
+      kind,
+      {
+        ...stop,
+        org_name: name ?? tr('organization'),
+        reason: deletedRefusal({ code, message, reason }).text,
+      },
+      noun,
+    )
+}
+
+function deletedPauseNotice(
+  kind: DeletedAction['kind'],
+  tallies: readonly DeletedLaneTally[],
+  noun: (count: number) => string,
+  reason: () => string,
+) {
+  return () => pauseText(kind, tallies, noun, reason())
 }
 
 /** What one restore or Delete now call answered, in the words both share. */
@@ -7057,13 +7089,12 @@ async function runDeletedItems<Reason>(
     }
   const { kind } = calls
   const plan = planOf(items, calls.limit.max)
+  const noun = itemsNounFor(items, plan.total)
   const epoch = storeEpoch
   const live = () => epoch === storeEpoch
   const known = new Map(items.map((item) => [item.id, item]))
   const orgName = (org: string) =>
-    items.find((item) => item.org_id === org && item.org_name)?.org_name ??
-    rows.orgs.get(org)?.name ??
-    tr('organization')
+    items.find((item) => item.org_id === org && item.org_name)?.org_name ?? rows.orgs.get(org)?.name
   type LaneState = {
     next: number
     flying: readonly string[] | null
@@ -7082,6 +7113,8 @@ async function runDeletedItems<Reason>(
   const laneOf = (lane: DeletedLane) => lanes.get(lane.org_id) as LaneState
   const pending = new Set(ids)
   const stops: DeletedStop[] = []
+  const notices = new Map<string, () => string>()
+  let pauseReason: (() => string) | undefined
   let lanesDone = 0
   let action: DeletedAction | null = o.resend
     ? null
@@ -7089,7 +7122,7 @@ async function runDeletedItems<Reason>(
         kind,
         state: 'running',
         long: plan.long,
-        noun: () => itemsNoun(items, plan.total),
+        noun,
         total: plan.total,
         done: 0,
         refused: 0,
@@ -7126,7 +7159,11 @@ async function runDeletedItems<Reason>(
         }
       },
       more: (lane) => laneOf(lane).next < lane.calls.length,
-      pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
+      pauseOf: (error) => {
+        if (!refusedAsPaused(error)) return null
+        pauseReason ??= batchPauseReason(error)
+        return refusalPauseText(error)
+      },
       reasonOf: (error) => deletedReasonText(error).text,
       onAnswer: (lane, answer) => {
         const at = laneOf(lane)
@@ -7158,16 +7195,22 @@ async function runDeletedItems<Reason>(
         for (const id of left) pending.delete(id)
         outcome.error ??=
           at.error === undefined || o.resend ? reason : deletedItemsErrorText(at.error, kind)
-        stops.push({
+        const name = orgName(lane.org_id)
+        const stop = {
           org_id: lane.org_id,
-          org_name: orgName(lane.org_id),
+          org_name: name ?? tr('organization'),
           total: lane.calls.flat().length,
           done: at.done,
           refused: at.refused,
           unsent: left.length,
           reason,
           paused,
-        })
+        }
+        stops.push(stop)
+        if (plan.long && !o.resend && !paused) {
+          const laneNoun = itemsNounFor(items.filter((item) => item.org_id === lane.org_id))
+          notices.set(lane.org_id, deletedStopNotice(kind, stop, name, errData(at.error), laneNoun))
+        }
         show({ refused: refusedCount(), stops: [...stops] })
       },
     })
@@ -7199,15 +7242,9 @@ async function runDeletedItems<Reason>(
   // an organization that finished now leaves no stop toast of an earlier run
   for (const lane of ran.finished) dropStopToast(keyOf(lane.org_id))
   if (stops.every((stop) => !stop.paused)) dropStopToast(keyOf('pause'))
-  const nounOf = (org: string) => (n: number) =>
-    itemsNoun(
-      items.filter((item) => item.org_id === org),
-      n,
-    )
-  for (const stop of stops)
-    if (!stop.paused) showStopToast(keyOf(stop.org_id), stopText(kind, stop, nounOf(stop.org_id)))
+  for (const [org, getText] of notices) showStopToast(keyOf(org), getText)
   const pauses = stops.filter((stop) => stop.paused)
-  if (pauses.length > 0) {
+  if (pauseReason) {
     // the pause's toast is the action's end, so it counts what every
     // organization did, the finished and the refused ones too; a refused
     // one's refusals and unsent calls stay in its own toast
@@ -7228,23 +7265,20 @@ async function runDeletedItems<Reason>(
         unsent: unsent + at.deferred.length - following,
       }
     })
-    showStopToast(
-      keyOf('pause'),
-      pauseText(kind, tallies, (n) => itemsNoun(items, n), pauses[0].reason),
-    )
+    showStopToast(keyOf('pause'), deletedPauseNotice(kind, tallies, noun, pauseReason))
   }
   if (stops.length > 0) return outcome
-  const { text, tone } = endText({
+  const { getText, tone } = endNotice({
     kind,
     asked: items,
     done: outcome.done.length,
     stepping: outcome.stepping.length,
     refused: refusedCount(),
-    following: outcome.deferred.map((id) => known.get(id)),
+    following: outcome.deferred.length,
     unsent: outcome.unsent.map((id) => known.get(id)),
   })
-  if (tone === 'success') toast(text, 'success')
-  else window.showToast?.(text, 'error', { sticky: true })
+  if (tone === 'success') toast(getText(), 'success')
+  else window.showToast?.(getText(), 'error', { sticky: true, getText })
   return outcome
 }
 
@@ -10592,7 +10626,7 @@ function planBulk(reach: NonNullable<Awaited<ReturnType<typeof askReach>>>) {
   return { seats, long, why: long ? (many ? ('many' as const) : ('seats' as const)) : null }
 }
 
-function inboxPauseReason(error: unknown) {
+function batchPauseReason(error: unknown) {
   const data = errData(error)
   const { code, reason, message } = data
   if (notSignedIn(error)) return SIGNED_OUT_TEXT
@@ -10600,6 +10634,7 @@ function inboxPauseReason(error: unknown) {
     return orgDeleting(data) ? () => tr('organizationDeleting') : NO_ACCESS_TEXT
   if (code === 'paused' && (reason === 'offline' || reason === 'slow'))
     return () => pauseRefusalText(reason)
+  if (code === 'paused' && reason === 'snapshot') return PAUSED_TEXT
   if (snapshotTrouble?.kind === 'signed_out') return SIGNED_OUT_TEXT
   if (snapshotTrouble?.kind === 'no_access')
     return snapshotTrouble.reason === ORG_DELETING_TEXT
@@ -10613,7 +10648,7 @@ function inboxRefusals() {
   let pause: (() => string) | undefined
   const pauseOf = (error: unknown) => {
     if (!refusedAsPaused(error)) return null
-    pause ??= inboxPauseReason(error)
+    pause ??= batchPauseReason(error)
     return refusalPauseText(error)
   }
   const reasonOf = (error: unknown) => {
