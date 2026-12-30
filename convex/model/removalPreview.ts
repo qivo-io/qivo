@@ -51,7 +51,7 @@ import {
   projectLevelsForProfiles,
   type RemovedAccess,
 } from '../lib/access'
-import { orgWriteBlock } from '../lib/billingAccess'
+import { orgWriteBlock, type WriteBlock } from '../lib/billingAccess'
 import { byId } from '../lib/db'
 import type { AccessLevel } from '../lib/enums'
 import type { Refusal } from '../lib/functions'
@@ -134,6 +134,8 @@ const ARRAY_MAX = 8192
 /** A project as the preview names it. */
 type ProjectRef = { id: string; name: string; key: string; parent_id: string | null }
 
+type ReadOnlyDetails = { reason?: WriteBlock['reason']; delete_after?: string }
+
 /** What the removal would do. `people` lose sight of at least one open task
  * they hold, and `tasks` counts those tasks once each. A holding is one
  * person's role on one such task, so a task can have two. `items` lists the
@@ -178,7 +180,7 @@ type ProjectRef = { id: string; name: string; key: string; parent_id: string | n
  * the caller neither sees nor manages as an organization admin, whose name
  * the caller does not know; the caller then cannot keep anyone as Viewer
  * there, so Keep as Viewer is refused. */
-type RemovalEffect = {
+type RemovalEffect = ReadOnlyDetails & {
   pending: boolean
   leave_only: boolean
   people: {
@@ -229,7 +231,7 @@ type RemovalEffect = {
  * allows (REMOVAL_FULL). */
 type Unanswered =
   | { state: 'unavailable' }
-  | { state: 'refused'; message: string }
+  | ({ state: 'refused'; message: string } & ReadOnlyDetails)
   | { state: 'too_large'; message: string }
 
 /** The preview's answer: one of Unanswered, or `ok` with the effect, whose
@@ -381,6 +383,7 @@ const bySortOrder = (a: Doc<'projects'>, b: Doc<'projects'>) =>
  * it takes away. */
 type Taken = {
   state: 'taken'
+  block: WriteBlock | null
   effect: RemovalEffect
   lost: readonly Lost[]
   without: RemovedAccess
@@ -400,15 +403,20 @@ async function removalOf(
 ): Promise<Unanswered | Taken> {
   const block = await orgWriteBlock(ctx, me.org_id)
   if (block !== null && (change.kind === 'delete_team' || me.org_role !== 'admin'))
-    return { state: 'refused', message: block.message }
+    return { state: 'refused', ...block }
   const readOnly = block?.message ?? null
   const plan = await planOf(ctx, me, change)
   if (plan === 'unavailable') return { state: 'unavailable' }
-  if (plan === null) return { state: 'taken', effect: nothing(readOnly), lost: [], without: {} }
+  if (plan === null)
+    return { state: 'taken', block, effect: nothing(readOnly), lost: [], without: {} }
   const read = await withinRoom(() => effectOf(ctx, me, plan, readOnly))
+  if (block && read.effect.tasks > 0) {
+    read.effect.reason = block.reason
+    if (block.reason === 'deletion_scheduled') read.effect.delete_after = block.delete_after
+  }
   // an answer too large to send says so, as one too large to work out does
   if (!fits(read.effect)) return { state: 'too_large', message: REMOVAL_FULL }
-  return { state: 'taken', ...read, without: plan.without }
+  return { state: 'taken', block, ...read, without: plan.without }
 }
 
 /**
@@ -792,6 +800,7 @@ export async function reassignChoicesOf(
   const gate = await answering(async () => {
     const taken = await removalOf(ctx, me, a.change)
     if (taken.state !== 'taken') return taken
+    if (taken.block) return { state: 'refused' as const, ...taken.block }
     const refusal = taken.effect.reassign.refusal
     if (refusal !== null) return { state: 'refused' as const, message: refusal }
     if (!(await nameKeysReady(ctx, me.org_id))) return { state: 'not_ready' as const }

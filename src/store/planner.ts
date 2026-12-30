@@ -79,7 +79,7 @@ import { avatarCacheScope, createAvatarImageCache } from '../lib/avatarImageCach
 import { createAvatarSources } from '../lib/avatarSources'
 import { browserBackendUrl, configuredConvexDeploymentUrl } from '../lib/backendUrl'
 import { LANE_POOL, type LaneStop, roundsOf, runLanes } from '../lib/batchRunner'
-import { deletionRefusal } from '../lib/billingDisplay'
+import { readOnlyRefusal } from '../lib/billingDisplay'
 import { convex, live } from '../lib/convex'
 import {
   clampBarDrag,
@@ -6185,11 +6185,8 @@ const demoRefusal = (d: ErrData) => typeof d.reason === 'string' && d.reason.sta
 function refusalMessage(d: ErrData) {
   if (currentLocale() === 'en' || d.code !== 'forbidden') return d.message
   if (orgDeleting(d)) return tr('organizationDeleting')
+  if (readOnly(d)) return readOnlyRefusal(d) ?? d.message
   switch (d.reason) {
-    case 'billing_required':
-      return tr('billingRequired')
-    case 'deletion_scheduled':
-      return deletionRefusal(d) ?? d.message
     case 'demo_expired':
       return tr('demoExpired')
     case 'demo_preparing':
@@ -12056,7 +12053,7 @@ const PLANNER = {
         so (REMOVAL_UNCHECKED) and removes nothing;
       - nothing left to remove (`unavailable`, or `pending` false): says the
         access is already gone and changes nothing;
-      - `refused` or `too_large`: the server's sentence, and removes nothing;
+      - `refused` or `too_large`: explains why and removes nothing;
       - no task taken out of sight: the plain removal;
       - a caller the window cannot offer a choice, or an organization admin
         while the organization is read-only (`leave_only`): the removal at
@@ -12086,7 +12083,7 @@ const PLANNER = {
       return null
     }
     if (answer.state !== 'ok') {
-      toast(asSentence(answer.message))
+      toast(readOnlyRefusal(answer) ?? asSentence(answer.message))
       return null
     }
     if (answer.tasks === 0) {

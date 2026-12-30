@@ -74,7 +74,7 @@ export async function orgRemovalFor(ctx: QueryCtx, orgId: string) {
     .unique()
 }
 
-type WriteBlock =
+export type WriteBlock =
   | { reason: 'billing_required'; message: string }
   | { reason: 'deletion_scheduled'; message: string; delete_after: string }
 

@@ -32,7 +32,7 @@ import {
 } from './lib/auth'
 import { type AuthLanding, emailLink, INVITE_TOKEN } from './lib/authLanding'
 import { NO_QUERY, refusesSession, withinRequestBudget } from './lib/authSession'
-import { billingError, billingMoney, deletionRefusal } from './lib/billingDisplay'
+import { billingError, billingMoney, readOnlyRefusal } from './lib/billingDisplay'
 import { noteCheckoutFailure, noteCheckoutReturn } from './lib/checkoutLanding'
 import { convex } from './lib/convex'
 import { overLimit } from './lib/fieldLimits'
@@ -420,7 +420,7 @@ export function AuthGate({ landing }: { landing: AuthLanding }) {
     if (!message) return null
     if (typeof message === 'string') return t(message)
     if ('action' in message) return <AuthFailure {...message} />
-    if ('text' in message) return deletionRefusal(message.refusal) ?? message.text
+    if ('text' in message) return readOnlyRefusal(message.refusal) ?? message.text
     if ('code' in message) return t('errors.signInCode', { code: message.code })
     const provider =
       message.ended === 'azure'

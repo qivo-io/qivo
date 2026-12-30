@@ -53,9 +53,10 @@ export function DemoGate() {
   )
   const [error, setError] = useState<ReturnType<typeof startupFailure> | null>(null)
   const [accountId, setAccountId] = useState<string | null>(null)
+  const demoEnded = startupPhase === 'expired' || startupPhase === 'lost'
   const { prepareDemo, languageStartup, languageStartupFailed } = useLanguageAccount(
     accountId,
-    startupPhase === 'expired' || startupPhase === 'lost',
+    demoEnded,
   )
   const phase = startupPhase === 'ready' && languageStartup ? 'preparing' : startupPhase
   // the demo backend's own sentence for a lost demo (lib/demoSession.ts demoEnding)
@@ -79,7 +80,7 @@ export function DemoGate() {
     stopLifecycle.current?.()
     stopLifecycle.current = null
     const marker = readDemoMarker(localStorage)
-    if (marker?.state === 'started') clearDemoLanguage()
+    clearDemoLanguage({ keepWelcome: marker?.state !== 'started' || marker.expiresAt === null })
     saveDemoMarker(localStorage, {
       state: next,
       expiresAt: lifecycle.current?.expiresAt ?? marker?.expiresAt ?? null,
@@ -322,7 +323,7 @@ export function DemoGate() {
           <Wordmark />
         </a>
         <div className="mt-6">
-          <LanguageSelect />
+          <LanguageSelect onlyIfUnset={phase === 'intro' || demoEnded} />
         </div>
         <div role="status" aria-live="polite" className="mt-6">
           <h1 data-demo-phase={phase} className="text-lg font-semibold">
@@ -379,7 +380,7 @@ export function DemoGate() {
                   return
                 }
                 if (creationRequested.current) return
-                if (phase === 'expired' || phase === 'lost') {
+                if (demoEnded) {
                   if (!activeDemo()) {
                     clearLocalSession()
                     localStorage.removeItem(DEMO_MARKER_KEY)

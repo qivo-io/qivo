@@ -34,6 +34,7 @@ import { useOrgPeople, usePeople } from '../components/usePeople'
 import { useProjects } from '../components/useProjects'
 import { messages, type TextKey, useCurrentLocale, useText } from '../i18n/text'
 import { ACCESS_CAPS } from '../lib/accessCaps'
+import { readOnlyRefusal } from '../lib/billingDisplay'
 import { copyText } from '../lib/clipboard'
 import { relativeWeek, weekToISO } from '../lib/dates'
 import { closeOrAsk } from '../lib/discardQuestion'
@@ -1462,6 +1463,7 @@ function AccessRemovalModal({
   const list = new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale)
   const message = review && removalNotice(t, list, review)
   const shown = review?.answer ?? answer
+  const readOnly = readOnlyRefusal(shown)
   const names = shown.people.map((p) => p.name || t('someone'))
   const listPeople = names.length > 3
   const notice = useRefM<HTMLDivElement>(null)
@@ -1644,7 +1646,7 @@ function AccessRemovalModal({
         return
       }
       if (now.state === 'refused') {
-        window.showToast?.(sentence(now.message), 'error')
+        window.showToast?.(readOnlyRefusal(now) ?? sentence(now.message), 'error')
         onClose()
         return
       }
@@ -1825,7 +1827,7 @@ function AccessRemovalModal({
                     ? P.keepText(change, shown)
                     : shown.keep.refusal == null
                       ? t('cannotKeep')
-                      : sentence(shown.keep.refusal)}
+                      : (readOnly ?? sentence(shown.keep.refusal))}
                 </span>
               </span>
             </Label>
@@ -1863,7 +1865,7 @@ function AccessRemovalModal({
                   ? t('reviewersMove')
                   : shown.reassign.refusal == null
                     ? t('cannotReassign')
-                    : sentence(shown.reassign.refusal)}
+                    : (readOnly ?? sentence(shown.reassign.refusal))}
               </span>
             </span>
           </Label>
@@ -1990,7 +1992,7 @@ function ReassignChoiceList({
       : held.state === 'not_ready'
         ? t('peopleHeld')
         : held.state === 'refused' || held.state === 'too_large'
-          ? sentence(held.message)
+          ? (readOnlyRefusal(held) ?? sentence(held.message))
           : held.state === 'unavailable'
             ? t('removalGone')
             : null

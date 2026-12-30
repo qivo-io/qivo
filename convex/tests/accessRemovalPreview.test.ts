@@ -952,6 +952,7 @@ describe('what the removal preview refuses', () => {
     const grant = { kind: 'user_grant', project_id: b.f.meta.id, user_id: pia.id } as const
     const deletion = { kind: 'delete_team', team_id: b.f.team.id } as const
     const member = { kind: 'team_member', team_id: b.f.team.id, user_id: b.f.admin.id } as const
+    const block = { reason: 'deletion_scheduled', delete_after: '2026-02-01T00:00:00.000Z' }
     // a lead who is not an admin, and any team deletion
     for (const [caller, change] of [
       [b.f.user, grant],
@@ -959,13 +960,18 @@ describe('what the removal preview refuses', () => {
       [b.f.admin, deletion],
     ] as const) {
       const sentence = await writeRefusal(b.t, caller, change, 'leave')
-      expect(await preview(b.t, caller, change)).toEqual({ state: 'refused', message: sentence })
+      expect(await preview(b.t, caller, change)).toEqual({
+        state: 'refused',
+        message: sentence,
+        ...block,
+      })
     }
     // an admin may only leave the tasks
     const p = await previewOk(b.t, b.f.admin, grant)
     const sentence = await writeRefusal(b.t, b.f.admin, grant, 'keep_as_viewer')
     expect(await writeRefusal(b.t, b.f.admin, grant, { reassign_to: b.taker.id })).toBe(sentence)
     expect(p).toMatchObject({
+      ...block,
       leave_only: true,
       pending: true,
       people: [{ name: 'Pia' }],

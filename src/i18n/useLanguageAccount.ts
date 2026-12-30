@@ -39,7 +39,7 @@ export const Account = createContext<{
 export const LanguageChoice = createContext<{
   locale: Locale
   busy: boolean
-  select: (locale: Locale) => void
+  select: (choice: LanguageSelection) => void
 } | null>(null)
 
 export function useLanguageAccount(accountId: string | null, reset = false) {

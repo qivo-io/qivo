@@ -16,10 +16,11 @@ import { syncStatus } from '../lib/syncStatus'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { useLatest } from '../lib/useLatest'
 import { LanguageStartup } from './AppLanguage'
-import { activeDemo, keepDemoLanguage, pendingDemoLanguage } from './demoLanguage'
+import { keepDemoLanguage, pendingDemoLanguage } from './demoLanguage'
 import { useLanguage } from './languageContext'
 import {
   clearLanguageHint,
+  initialLanguage,
   isLocale,
   type Locale,
   readLastLanguage,
@@ -158,7 +159,6 @@ export function LanguageAccount({
   const [retryStartup, setRetryStartup] = useState<() => void>()
   const account = useRef<string | null>(null)
   const draft = useRef<LanguageSelection | null>(null)
-  const openingDemo = useRef(false)
   const demoSelection = useRef<{ choice: LanguageSelection; loaded: Promise<boolean> } | null>(null)
   const confirmed = useRef<{
     id: string
@@ -277,9 +277,7 @@ export function LanguageAccount({
   })
 
   const connect = useLatest((id: string | null, reset: boolean) => {
-    const resetOpening = reset && (openingDemo.current || !!demoSelection.current)
-    if (DEMO_MODE) openingDemo.current = !!activeDemo()
-    if (account.current === id && !resetOpening) return
+    if (account.current === id && !reset) return
     account.current = id
     setReadyAccount(null)
     setRetryStartup(undefined)
@@ -291,7 +289,9 @@ export function LanguageAccount({
       sequence.current++
       setPending(false)
       setFailure(null)
-      void choose(readLastLanguage() ?? 'en')
+      const target = reset ? (pendingDemoLanguage() ?? initialLanguage()) : readLastLanguage()
+      if (!reset || busy || i18n.options.lng !== target)
+        void choose(isLocale(target) ? target : 'en')
       return
     }
     if (!DEMO_MODE) clearLanguageHint()
@@ -315,7 +315,6 @@ export function LanguageAccount({
     },
   )
   const prepareDemo = useLatest((id: string) => {
-    openingDemo.current = true
     const read = {
       connection: client.connectionState().connectionCount,
       preference: readPreference(client).catch(() => null),
@@ -370,11 +369,7 @@ export function LanguageAccount({
     const choice = await takeBoundChoice(CONNECTION_KEY, token)
     if (choice && !confirmed.current) confirmed.current = { id, choice }
   })
-  const select = (value: Locale) => {
-    const choice = {
-      locale: value,
-      onlyIfUnset: DEMO_MODE && !readyAccount && !openingDemo.current,
-    }
+  const select = (choice: LanguageSelection) => {
     if (DEMO_MODE && account.current && !readyAccount) keepDemoLanguage(choice)
     void apply(account.current, choice)
   }

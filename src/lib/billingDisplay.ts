@@ -10,6 +10,7 @@ import { currentLocale, messages } from '../i18n/text'
 import { displayBytes } from './displayBytes'
 
 const t = messages('helpers')
+const planner = messages('planner')
 
 export const BILLING_STATUS_LABELS: Record<BillingDetails['status'], string> = {
   get unconfigured() {
@@ -114,14 +115,23 @@ export function deletionDeadline(deleteAfter: string): string {
   return t('deadline', { date: billingDate(deleteAfter), time })
 }
 
-export function deletionRefusal(data?: { code?: string; reason?: string; delete_after?: string }) {
+export function readOnlyRefusal(data?: {
+  code?: string
+  state?: string
+  leave_only?: boolean
+  reason?: string
+  delete_after?: string
+}) {
   if (
-    data?.code !== 'forbidden' ||
-    data.reason !== 'deletion_scheduled' ||
-    typeof data.delete_after !== 'string' ||
-    currentLocale() === 'en'
+    !data ||
+    currentLocale() === 'en' ||
+    (data.code !== 'forbidden' &&
+      data.state !== 'refused' &&
+      !(data.state === 'ok' && data.leave_only))
   )
     return null
+  if (data.reason === 'billing_required') return planner('billingRequired')
+  if (data.reason !== 'deletion_scheduled' || typeof data.delete_after !== 'string') return null
   const at = Date.parse(data.delete_after)
   if (!Number.isFinite(at)) return null
   const deadline = t('deadline', {

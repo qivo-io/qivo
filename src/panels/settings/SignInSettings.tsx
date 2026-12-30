@@ -16,7 +16,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useText } from '@/i18n/text'
-import { deletionRefusal } from '@/lib/billingDisplay'
+import { readOnlyRefusal } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
 import { convex } from '@/lib/convex'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -157,7 +157,7 @@ function DomainRequirements({
     busy,
     error:
       blocked ||
-      (error && ('key' in error ? t(error.key) : (deletionRefusal(error) ?? error.message))),
+      (error && ('key' in error ? t(error.key) : (readOnlyRefusal(error) ?? error.message))),
   })
   const question = shown.change
   const removing = question?.version !== undefined

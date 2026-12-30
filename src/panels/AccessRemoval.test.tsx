@@ -466,6 +466,52 @@ describe('the removal window from the server preview', () => {
 })
 
 describe('saving the removal window', () => {
+  it('shows the deletion deadline in the current language on removal, in Reassign and on recheck', async () => {
+    await load({ viaTeam: true })
+    const change: AccessRemoval = {
+      kind: 'deleteTeam',
+      teamId: 'crew',
+      label: 'Crew',
+      orgId: snap.orgs[0].id,
+    }
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['zh-Hans']))
+    const refused = async () => ({
+      state: 'refused',
+      message: 'This organization is read-only.',
+      reason: 'deletion_scheduled',
+      delete_after: '2026-10-31T23:59:37.000Z',
+    })
+    preview = refused
+    choices = refused
+    const warning = '此组织处于只读状态，计划于 2026年10月31日 23:59:37 UTC 删除。'
+    expect(await P.startRemoval(change, () => true)).toBeNull()
+    expect(window.showToast).toHaveBeenLastCalledWith(expect.stringContaining(warning), 'error')
+    const onClose = await open(answer(), change)
+    await click(pickerButton())
+    expect(pickerText()).toContain(warning)
+    await click(find('[data-reassign-choice=""]'))
+    await click(shellButton('重新分配并删除'))
+    expect(window.showToast).toHaveBeenCalledTimes(2)
+    expect(window.showToast).toHaveBeenLastCalledWith(expect.stringContaining(warning), 'error')
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(writes()).toEqual([])
+  })
+
+  it('explains the billing block for both disabled choices when a removal needs another review', async () => {
+    const { createAppI18n } = await import('../i18n')
+    const { setAppI18n } = await import('../i18n/active')
+    setAppI18n(await createAppI18n(['zh-Hans']))
+    const blocked = { allowed: false, refusal: 'This organization is read-only.' }
+    await open(
+      answer({ leave_only: true, reason: 'billing_required', keep: blocked, reassign: blocked }),
+    )
+    const warning = '此组织处于只读状态。组织管理员可以在“账单”中订阅或更新付款信息。'
+    expect(find('[data-access-removal-keep]').textContent).toContain(warning)
+    expect(find('[data-access-removal-reassign]').textContent).toContain(warning)
+  })
+
   it('checks again before it saves, and saves the choice for the answer it showed', async () => {
     const onClose = await open()
     await click(shellButton('Change to Viewer'))

@@ -5,7 +5,7 @@ import { isLocale, type Locale, languageNames, releasedLocales } from './locales
 import { useCurrentLocale, useText } from './text'
 import { LanguageChoice } from './useLanguageAccount'
 
-export function LanguageSelect() {
+export function LanguageSelect({ onlyIfUnset = false }: { onlyIfUnset?: boolean }) {
   const t = useText('common')
   const locale = useCurrentLocale()
   const id = useId()
@@ -26,7 +26,7 @@ export function LanguageSelect() {
         onChange={(event) => {
           const value = event.currentTarget.value
           if (!isLocale(value) || choice?.busy) return
-          if (choice) choice.select(value)
+          if (choice) choice.select({ locale: value, onlyIfUnset })
           else setStandalone(value)
         }}
       >

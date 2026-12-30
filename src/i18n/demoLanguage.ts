@@ -69,8 +69,9 @@ export function keepDemoLanguage({ locale, onlyIfUnset }: LanguageSelection) {
   } catch {}
 }
 
-export function clearDemoLanguage() {
+export function clearDemoLanguage({ keepWelcome = false } = {}) {
   write(null)
+  if (keepWelcome) return
   try {
     localStorage.removeItem(WELCOME_KEY)
   } catch {}

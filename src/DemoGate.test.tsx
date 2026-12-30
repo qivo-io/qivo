@@ -159,6 +159,16 @@ async function choose(language: HTMLSelectElement, value: string) {
 }
 
 describe('demo language', () => {
+  it('keeps the website language when returning to the lost screen without a saved choice', async () => {
+    history.replaceState(null, '', '/app?lang=de')
+    localStorage.setItem(DEMO_MARKER_KEY, JSON.stringify({ state: 'lost', expiresAt: null }))
+    await showDemo()
+    expect(container.querySelector('h1')?.textContent).toBe(
+      'Deine Demo-Sitzung ist nicht mehr verfügbar.',
+    )
+    expect(localStorage.getItem('qivo-language')).toBeNull()
+  })
+
   it.each(['expired', 'lost'])(
     'keeps the language chosen on the %s screen through refreshes before Try again',
     async (state) => {
@@ -291,6 +301,80 @@ describe('demo language', () => {
     expect((await signupLink()).textContent).toBe('Registrarse en Qivo')
     expect(save).not.toHaveBeenCalled()
     expect(network.signIn).not.toHaveBeenCalled()
+  })
+
+  it('uses a choice made on Preparing while checking for a demo started in another tab', async () => {
+    localStorage.removeItem(DEMO_MARKER_KEY)
+    const save = await showDemo('es')
+    localStorage.setItem(
+      DEMO_MARKER_KEY,
+      JSON.stringify({ state: 'started', expiresAt: EXPIRES_AT }),
+    )
+    let resume!: () => void
+    network.getSession.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resume = () => resolve({ data: { session: {} }, error: null })
+      }),
+    )
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=intro]')!.click(),
+    )
+    expect(network.getSession).toHaveBeenCalledOnce()
+    await choose(container.querySelector('select')!, 'de')
+    expect(container.querySelector('h1')?.textContent).toBe('Deine private Demo wird vorbereitet…')
+    await act(async () => resume())
+    expect((await signupLink()).textContent).toBe('Bei Qivo registrieren')
+    expect(save).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'de',
+    })
+    expect(network.signIn).not.toHaveBeenCalled()
+  })
+
+  it('keeps the welcome choice through Retry, reload and Try again after sign-in fails', async () => {
+    localStorage.removeItem(DEMO_MARKER_KEY)
+    localStorage.setItem('qivo-language', 'es')
+    network.getSession.mockResolvedValue({ data: null, error: null })
+    network.signIn.mockRejectedValueOnce(new Error('Offline'))
+    let save = await showDemo()
+    await choose(container.querySelector('select')!, 'de')
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=intro]')!.click(),
+    )
+    expect(container.querySelector('h1')?.textContent).toBe(
+      'Deine Demo konnte nicht geöffnet werden',
+    )
+    expect(save).not.toHaveBeenCalled()
+    const original = location
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=error]')!.click(),
+    )
+    expect(reload).toHaveBeenCalledOnce()
+    vi.stubGlobal('location', original)
+    for (let refresh = 0; refresh < 2; refresh++) {
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      save = await showDemo()
+      expect(container.querySelector('h1')?.textContent).toBe(
+        'Deine Demo-Sitzung ist nicht mehr verfügbar.',
+      )
+      expect(save).not.toHaveBeenCalled()
+      expect(localStorage.getItem('qivo-language')).toBe('es')
+      expect(network.signIn).toHaveBeenCalledOnce()
+    }
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-demo-action=lost]')!.click(),
+    )
+    expect((await signupLink()).textContent).toBe('Bei Qivo registrieren')
+    expect(save).toHaveBeenCalledExactlyOnceWith('preferences:setLanguage', {
+      accountId: 'nora',
+      locale: 'de',
+      onlyIfUnset: true,
+    })
+    expect(localStorage.getItem('qivo-language')).toBe('de')
+    expect(network.signIn).toHaveBeenCalledTimes(2)
   })
 
   it('does not restore a failed welcome choice on refresh', async () => {

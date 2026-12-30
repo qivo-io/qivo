@@ -13,8 +13,10 @@ import type { Catalogs } from './i18n'
 import { AppLanguage } from './i18n/AppLanguage'
 import { english, renderInEnglish } from './i18n/english.setup'
 import { LanguageAccount } from './i18n/LanguageAccount'
+import germanPlanner from './i18n/locales/de/planner.json'
 import englishAuth from './i18n/locales/en/auth.json'
 import englishCommon from './i18n/locales/en/common.json'
+import englishPlanner from './i18n/locales/en/planner.json'
 import { type AuthLanding, captureAuthLanding, watchAuthLanding } from './lib/authLanding'
 import { createAuthSession } from './lib/authSession'
 import {
@@ -1202,6 +1204,30 @@ describe('required organization sign-in', () => {
     })
     expect(JSON.stringify([localStorage, sessionStorage])).not.toContain('switch-proof')
     expect(container.querySelector('main')?.textContent).toBe('Project board')
+  })
+
+  it('explains a billing refusal in the sign-in language before opening the workspace', async () => {
+    signIn()
+    const url = new URL(startProviderSignIn(location.href, 'google', 'google', 'switch-proof'))
+    url.searchParams.set('ott', 'google-token')
+    url.searchParams.set('lang', 'de')
+    history.replaceState(null, '', url)
+    auth.handleOAuthReturn.mockResolvedValueOnce('signedIn')
+    backend.answers['signIn:finishSwitch'] = () => {
+      throw new ConvexError({
+        code: 'forbidden',
+        reason: 'billing_required',
+        message: 'This organization is read-only.',
+      })
+    }
+    await renderWithLanguages(true, {
+      './locales/en/planner.json': async () => englishPlanner,
+      './locales/de/planner.json': async () => germanPlanner,
+    })
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Diese Organisation ist schreibgeschützt.',
+    )
+    expect(planner.initStore).not.toHaveBeenCalled()
   })
 
   it('explains a refused self change and never repeats it on workspace retry', async () => {
