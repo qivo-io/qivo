@@ -32,20 +32,11 @@
  *               model/activity.ts); a save that changes nothing it
  *               narrates writes none (narratedChange)
  *
- * The archive cascade's descendant/ancestor echoes are the ONE suppressed
- * notification (0114:308-313, pg_trigger_depth's successor): only the
- * Archived/Restored line is dropped — an ancestor whose remaining_hours the
- * restore cleared still narrates that. Archived-down descendants change
- * nothing else, so their notify is skipped outright; restored-up ancestors
- * pass notifyIssueUpdate's suppressNotify. Both archive writers (the core
- * and the machine toggle) schedule the background steps that mark every
- * message about the archived subtree read and mark the subtree's relation
- * rows (model/messages.ts scheduleArchivedReads). Both restore writers
- * schedule the steps that clear those marks again for every task they
- * restore, the row itself and each archived ancestor (model/archiveMarks.ts
- * scheduleMarkClears). Readers that skip marked rows read such a task
- * through its own indexes until they finish, so a restore writes no
- * relation row.
+ * A restore can race the archive's background cleanup. Advance the Inbox
+ * generation in the write that restores each task, before notifying anyone,
+ * so a new notice cannot bring back the old item. Readers that skip marked
+ * relation rows read a restored task through its own indexes until the
+ * marks clear (model/archiveMarks.ts), so a restore writes no relation row.
  *
  * Every core that changes a task (create, update, move on both ends,
  * archive, restore, delete) first runs the write gate, assertCanEdit, which
@@ -143,6 +134,7 @@ import {
   notifyIssueInsert,
   notifyIssueUpdate,
   scheduleArchivedReads,
+  scheduleInboxCleanup,
 } from './messages'
 import { numberNewTask, tallyRow, tallyRows } from './orgs'
 import { reviewHoursFor } from './projects'
@@ -1339,11 +1331,8 @@ export async function browserVerbDetail(
  *           provenance); a pure toggle diffs nothing (archived_at is not a
  *           diff field), so its detail is the provenance alone
  *   update's `archive` folds the toggle into the SAME row write as the field
- *           patch: ONE write, ONE notifyIssueUpdate fan-out (whose diff
- *           carries the Archived/Restored line), ONE activity row, plus the
- *           cascade with its usual suppression semantics (descendants: no
- *           notify; restored ancestors: suppressNotify). A value matching the
- *           current state is a no-op slot, not a toggle.
+ *           patch. A value matching the current state is a no-op slot,
+ *           not a toggle.
  *   update's `appGrammar` keeps the browser verb and detail and appends the
  *           provenance instead. A parent change uses it, because the
  *           machine diff cannot name tasks; the row stores the numbers of
@@ -1805,7 +1794,8 @@ export async function updateIssueCore(
   // clears it). Set only on a change, because ctx.db.patch unsets a key
   // whose value is undefined.
   if (nextStatus !== issue.status) w.status_at = now
-  if (toggle !== undefined) w.archived_at = nextArchivedAt // undefined clears via patch
+  if (toggle === 'archived') w.archived_at = now
+  if (toggle === 'restored') Object.assign(w, restoredFields(issue))
   w.updated_at = now
   // -- a leaf's plan lands as given once the resulting pair holds
   if (datesInPatch) {
@@ -1829,15 +1819,8 @@ export async function updateIssueCore(
   const is = text === undefined ? after : { ...after, description: w.description }
   // -- cascade, then clear-on-attach
   if (toggle === 'restored') {
-    // the restore cascade: the ancestor chain surfaces (suppressed echoes),
-    // and the marks on the restored tasks' relation rows are cleared in the
-    // background, as unarchiveIssueCore does
-    const restored = await restoreAncestors(ctx, { row: after, actor: me, now })
-    await scheduleMarkClears(ctx, [after, ...restored])
+    await finishRestore(ctx, after, me, now)
   } else if (toggle === 'archived') {
-    // archive branch: descendants stamped, never notified (their only change
-    // is the suppressed Archived line, archiveIssueCore's walk), and every
-    // message about the subtree marked read in the background
     const descendants = await archiveSubtree(ctx, issue.id, now, me)
     await scheduleArchivedReads(ctx, { issues: [issue.id, ...descendants] })
   }
@@ -1846,10 +1829,8 @@ export async function updateIssueCore(
   if (attachedTo !== undefined && countsAsSubtask(attachedTo, after)) {
     await clearParentRemaining(ctx, { parentId: attachedTo.id, actor: me, now })
   }
-  // -- ONE fan-out for the row itself (diffs only the trigger's column list;
-  //    the Archived/Restored line rides the same message as the field changes).
-  //    `group` is known whenever the status, dates or reviewer changed; an assignee
-  //    change alone subscribes the same people either way.
+  // `group` is known whenever the status, dates or reviewer changed. An
+  // assignee change alone subscribes the same people either way.
   await notifyIssueUpdate(ctx, {
     before: was,
     after: is,
@@ -1941,8 +1922,7 @@ export async function updateIssueCore(
  * a machine update's later parent (MachineMove.laterParent), which may also
  * be a task in the destination. The carried subtasks are touched and send a
  * task.updated event each. They get no message or activity row of their
- * own, because the task's one message and row tell the move, as the archive
- * cascade does. */
+ * own, because the task's own notice and activity cover the move. */
 
 export const MOVE_SUBTASK_RULE =
   "a subtask stays in its parent task's sub-project; to move it to another sub-project, detach it from its parent in the same change"
@@ -2077,12 +2057,11 @@ async function nameOf(ctx: QueryCtx, profileId: string): Promise<string> {
  * (lib/delay.ts, lib/workload.ts), so restarting it would move the task's
  * forecast and load with no change in the work. The accepted cost is that
  * the task JSON keeps showing when the hours were last set in the source
- * project, which can be the time it entered review there. created_at and
- * archived_at stay too: the archive time is the archive state, whose change
- * the history and inbox narrate. */
-function movedStamps(task: Doc<'issues'>, now: string) {
+ * project, which can be the time it entered review there. */
+function movedStamps(task: Doc<'issues'>, now: string, inboxAdjustment: number) {
   return {
     status_at: undefined,
+    inbox_offset: (task.inbox_offset ?? 0) + inboxAdjustment || undefined,
     ...(task.review_at !== undefined ? { review_at: now } : {}),
     ...(task.done_at !== undefined ? { done_at: now } : {}),
   }
@@ -2114,6 +2093,12 @@ export async function moveIssueCore(
   if (target.org_id !== issue.org_id) throw rule('tasks cannot move between organizations')
   assertProjectArrival(target)
   const source = await byId(ctx, 'projects', issue.project_id)
+  // A move must preserve the generation even when the destination has
+  // been restored more often. Leaving an archived project is a restore.
+  const leavesArchive = source?.archived_at !== undefined
+  const sourceGeneration = source?.inbox_generation ?? 0
+  const inboxAdjustment =
+    sourceGeneration + (leavesArchive ? 1 : 0) - (target.inbox_generation ?? 0)
   // A subtask must leave its parent in the same change, as the parent is in
   // the sub-project the task leaves. A later parent in the destination is
   // checked in full by the write that sets it.
@@ -2139,7 +2124,7 @@ export async function moveIssueCore(
   const w: TaskFields = {
     project_id,
     updated_at: now,
-    ...movedStamps(issue, now),
+    ...movedStamps(issue, now, inboxAdjustment),
   }
   if (detach) w.parent_id = undefined // ctx.db.patch unsets it
   const holdsOwn = issue.remaining_hours !== undefined || issue.review_at !== undefined
@@ -2207,7 +2192,7 @@ export async function moveIssueCore(
     // a carried subtask's stamps change as the task's above; the row as it
     // lands is built from the patch rather than read again, which would
     // read every carried subtask a second time
-    const moved = { project_id, updated_at: now, ...movedStamps(row, now) }
+    const moved = { project_id, updated_at: now, ...movedStamps(row, now, inboxAdjustment) }
     await patchTask(ctx.db, row, moved, rows, { stored: true })
     const landed: Doc<'issues'> = { ...row, ...moved }
     if (landed.status_at === undefined) delete landed.status_at
@@ -2218,7 +2203,10 @@ export async function moveIssueCore(
   // the inbox items of the task and its carried subtasks follow them
   // (model/inboxItems.ts), after the notices above, whose arrivals give
   // their own items the new project already
-  await rekeyItems(ctx, [issue.id, ...carried.map((row) => row.id)], project_id)
+  const movedIds = [issue.id, ...carried.map((row) => row.id)]
+  await rekeyItems(ctx, movedIds, project_id)
+  // A cleanup walking the source project can no longer reach these tasks.
+  if (leavesArchive || sourceGeneration > 0) await scheduleInboxCleanup(ctx, { issues: movedIds })
   // lib/activityVisibility.ts isUnrecordedProjectMove recognizes older rows by
   // this wording
   const moved = `to the ${target.name} sub-project${source ? ` (from ${source.name})` : ''}${
@@ -2251,9 +2239,7 @@ export async function moveIssueCore(
 /* ---------------------------------------------------------- archive core
  * issue_archive_cascade (0071:51-79), archive branch: subtree-atomic, only
  * ACTIVE children follow (an already-archived subtree keeps its older stamp).
- * One archive click = one message — the descendants' only change is the
- * suppressed Archived line, so their notify is skipped outright; each is
- * still touched, and the whole subtree shares the mutation's one `now`.
+ * The whole subtree shares the mutation's one `now`.
  * The reason-comment (early archive) is the mutation layer's job (comments
  * model, phase 5) — it must share this same `now`.
  *
@@ -2296,11 +2282,7 @@ async function archiveSubtree(
   return kids.map((c) => c.id)
 }
 
-/* The 'archived' row names no subtask count. The Archived notice is
- * stored read, and the messages already stored about the root and the
- * subtree are marked read in the background (model/messages.ts
- * scheduleArchivedReads).
- * keepSubtasks (the app's archive window only; REST and MCP archive the
+/* keepSubtasks (the app's archive window only; REST and MCP archive the
  * subtree): every active direct child is detached first, as a delete
  * detaches it (detachChild), so the cascade finds only archived children,
  * which stay attached, and the task is archived alone. A Done parent of the
@@ -2330,7 +2312,7 @@ export async function archiveIssueCore(
   await tallyRow(ctx, 'issues', issue, { ...issue, archived_at: now })
   const descendants = await archiveSubtree(ctx, issue.id, now, me)
   const after = (await ctx.db.get(issue._id)) as Doc<'issues'>
-  await notifyIssueUpdate(ctx, { before, after, actor: me, now }) // the root's own write narrates
+  await notifyIssueUpdate(ctx, { before, after, actor: me, now })
   await scheduleArchivedReads(ctx, { issues: [issue.id, ...descendants] })
   const event = {
     org_id: issue.org_id,
@@ -2355,10 +2337,25 @@ export async function archiveIssueCore(
  * restored still-done row's done_at restarts (0071 fix 1). No ancestor's
  * dates change, because a restored group's span is calculated from its
  * leaves.
- * Cascade echoes mask ONLY the Archived/Restored line out of the diff: a
+ * Cascade echoes mask only the Restored line out of the diff: a
  * cleared remaining still narrates to that ancestor's subscribers. The walk
  * stops at an active ancestor — one that merely held hours loses them but
  * the chain above it never was archived. */
+function restoredFields(task: Doc<'issues'>) {
+  return { archived_at: undefined, inbox_offset: (task.inbox_offset ?? 0) + 1 }
+}
+
+async function finishRestore(
+  ctx: MutationCtx,
+  row: Doc<'issues'>,
+  actor: Doc<'profiles'>,
+  now: string,
+) {
+  const restored = [row, ...(await restoreAncestors(ctx, { row, actor, now }))]
+  await scheduleMarkClears(ctx, restored)
+  await scheduleInboxCleanup(ctx, { issues: restored.map((task) => task.id) })
+}
+
 /* The parent restore, shared with updateIssueCore's folded machine toggle:
  * restores/clears the direct parent above `row` (echo notified with the
  * Restored line suppressed) and returns it if it was restored from the
@@ -2382,7 +2379,7 @@ async function restoreAncestors(
     ? { remaining_hours: undefined, remaining_set_at: undefined, review_at: undefined }
     : {}
   await patchTask(ctx.db, parent, {
-    archived_at: undefined,
+    ...(wasArchived ? restoredFields(parent) : {}),
     ...ownHours,
     done_at: doneStampUpdate(parent, { status: parent.status, archived_at: undefined }, a.now),
     updated_at: a.now,
@@ -2493,17 +2490,14 @@ export async function unarchiveIssueCore(
   const left = await restoreLeavesParent(ctx, issue)
   const leaves = left !== undefined
   await patchTask(ctx.db, issue, {
-    archived_at: undefined,
+    ...restoredFields(issue),
     ...(leaves ? { parent_id: undefined } : {}),
     done_at: doneStampUpdate(issue, { status: issue.status, archived_at: undefined }, now),
     updated_at: now,
   })
   const rootAfter = (await ctx.db.get(issue._id)) as Doc<'issues'>
   await tallyRow(ctx, 'issues', issue, rootAfter)
-  const restored = await restoreAncestors(ctx, { row: rootAfter, actor: me, now })
-  // the relation rows' marks are cleared in the background; the label
-  // search reads these tasks through their own indexes until then
-  await scheduleMarkClears(ctx, [rootAfter, ...restored])
+  await finishRestore(ctx, rootAfter, me, now)
   await notifyIssueUpdate(ctx, { before, after: rootAfter, actor: me, now }) // 'Restored'
   const event = {
     org_id: issue.org_id,

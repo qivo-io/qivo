@@ -18,11 +18,6 @@
  * handed over in Review, the assignee when it leaves Review. A reviewer set
  * in any other status is not subscribed.
  *
- * An archived task's messages are read for every recipient. postMessage
- * stores news about one already read, the archive paths schedule
- * readArchivedTaskMessages and readArchivedProjectMessages for the rest, and
- * mark unread and snooze refuse such a task (refuseArchivedItems).
- *
  * Every message write here goes through an ItemEdits (model/inboxItems.ts),
  * which keeps the item's inbox_items row equal to what its messages make.
  * The only message writes elsewhere are the teardowns, which delete the
@@ -43,6 +38,7 @@ import { byId, usedMoreThan } from '../lib/db'
 import { uncountedWriter } from '../lib/demo'
 import type { MessageKind } from '../lib/enums'
 import { badRequest, forbidden, rule } from '../lib/functions'
+import { inboxGeneration } from '../lib/inbox'
 import { LIMITS } from '../lib/limits'
 import { mentionIds } from '../lib/mentions'
 import { ASSIGNED_TO_YOU, MENTION_DETAILS, REVIEW_READY } from '../lib/messageDetails'
@@ -109,8 +105,9 @@ const pairRows = (
  * superseded or already-lifted snooze finds nothing and does nothing (no
  * cancellation bookkeeping). Without `until` (the nightly fallback) any
  * snooze on the pair ends. Returns how many messages it wrote, 0 when
- * nothing woke. It writes each row of the item at most once, so a wake
- * writes at most ITEM_UNREAD_CAP + 1 messages, which the nightly sweep
+ * nothing changed. A wake can run before archive cleanup, even after a
+ * restore, so it must discard obsolete reminders. It writes each row at
+ * most once, up to ITEM_UNREAD_CAP + 1 messages, which the nightly sweep
  * budgets on, and the item's inbox_items row once more
  * (model/inboxItems.ts), after reading it and its recipient's build state,
  * two index ranges. */
@@ -128,43 +125,20 @@ export async function wakeSnoozedItem(
   const issue = await byId(ctx, 'issues', a.issue_id)
   const project = issue === null ? null : await byId(ctx, 'projects', issue.project_id)
   if (
-    issue !== null &&
-    project !== null &&
-    issue.archived_at === undefined &&
-    project.archived_at === undefined
+    issue === null ||
+    project === null ||
+    isArchived(issue, project) ||
+    (rows[0].inbox_generation ?? 0) !== inboxGeneration(issue, project)
   ) {
-    for (const r of rows) {
-      await edits.patch(r, { snoozed_until: undefined, read_at: undefined, woke_at: now })
-    }
+    await clearTaskMessages(ctx, edits, item)
     await edits.flush()
-    return rows.length
+    return item.length
   }
-  // Messages about an archived task stay read (see "archived tasks" below),
-  // so such an item only loses its snooze and does not return. Its rows are
-  // read now, so it keeps only its newest row, as pruneReadMessages leaves
-  // an item after a mark read. A row the prune would drop is deleted
-  // without a patch first, since Convex counts every write. A task in
-  // Deleted items, or one whose project is there, is treated the same way:
-  // its messages are deleted with it (model/deletedItems.ts), so they never
-  // come back unread meanwhile.
-  const waking = new Set(rows.map((r) => r._id))
-  const newest = item.reduce((best, r) => (oldestFirst(best, r) < 0 ? r : best))
-  let written = 0
-  for (const r of item) {
-    if (r._id === newest._id) {
-      if (!waking.has(r._id)) continue
-      const readAt = r.read_at ?? now
-      await edits.patch(r, { snoozed_until: undefined, read_at: readAt })
-      await noteSweepable(ctx, a.recipient_id, readAt)
-    } else if (waking.has(r._id) || r.read_at !== undefined) {
-      await edits.delete(r)
-    } else {
-      continue
-    }
-    written += 1
+  for (const r of rows) {
+    await edits.patch(r, { snoozed_until: undefined, read_at: undefined, woke_at: now })
   }
   await edits.flush()
-  return written
+  return rows.length
 }
 
 /* ------------------------------------------------------- sweep schedule
@@ -173,13 +147,11 @@ export async function wakeSnoozedItem(
  * skipping a row: a profile with a retention period that holds a read,
  * unsnoozed message has a sweep row due no later than that message's
  * read_at plus the period. Every write here that leaves a row read and not
- * snoozed calls noteSweepable with the row's read_at (mark read, mark all
- * read, the archive's read steps, a notice stored read, and a snooze that
- * ends on a read row), and a change of the period calls lowerSweepDue
- * (profiles.ts setMessageRetention). The sweep moves the row to the next
- * due time it finds, or deletes it. Deletion is always decided from the
- * messages themselves, so a row due too early costs one visit and nothing
- * else. A message the rule misses, for example one restored from an older
+ * snoozed calls noteSweepable with the row's read_at, and a change of the
+ * period calls lowerSweepDue (profiles.ts setMessageRetention).
+ * The sweep moves the row to the next due time it finds, or deletes it.
+ * Deletion depends on the messages themselves, so a row due too early
+ * costs one visit. A message the rule misses, for example one restored from an older
  * backup or read by a write without noteSweepable, waits for the sweep's
  * full pass, every 28th night (jobs.ts SWEEP_FULL_AFTER_MS). The row goes
  * with its profile (deleteSweepRow). */
@@ -206,8 +178,7 @@ export async function lowerSweepDue(
 }
 
 /** Deletes `profileId`'s message_sweeps row, if any, with the profile
- * (model/cascade.ts removeProfile and deleteOrgDeep). noteSweepable adds
- * none for a profile that is gone. */
+ * (model/cascade.ts removeProfile and deleteOrgDeep). */
 export async function deleteSweepRow(ctx: MutationCtx, profileId: string): Promise<void> {
   for (const row of await ctx.db
     .query('message_sweeps')
@@ -218,24 +189,16 @@ export async function deleteSweepRow(ctx: MutationCtx, profileId: string): Promi
 
 /** Records that a message of `recipient`, read at `readAt`, is now read and
  * not snoozed, so the sweep deletes it once the recipient's retention
- * period has passed. A recipient who keeps read messages, or who is gone,
- * needs nothing. */
+ * period has passed. */
 async function noteSweepable(
   ctx: MutationCtx,
-  recipient: Doc<'profiles'> | string,
+  recipient: Doc<'profiles'>,
   readAt: string,
 ): Promise<void> {
-  const p = typeof recipient === 'string' ? await byId(ctx, 'profiles', recipient) : recipient
-  const days = p === null ? null : messageRetentionDays(p)
-  if (p === null || days === null) return
-  await lowerSweepDue(ctx, p.id, new Date(Date.parse(readAt) + days * 86_400_000).toISOString())
-}
-
-/* Adds `readAt` to `earliest`, the oldest read_at that became sweepable per
- * recipient in one step, for noteSweepable once the step is done. */
-function noteEarliest(earliest: Map<string, string>, recipientId: string, readAt: string): void {
-  const known = earliest.get(recipientId)
-  if (known === undefined || readAt < known) earliest.set(recipientId, readAt)
+  const days = messageRetentionDays(recipient)
+  if (days === null) return
+  const due = new Date(Date.parse(readAt) + days * 86_400_000).toISOString()
+  await lowerSweepDue(ctx, recipient.id, due)
 }
 
 /* Oldest first by (created_at, id), the total order the prune uses too. */
@@ -329,8 +292,8 @@ const itemStart = (ctx: MutationCtx, a: { recipient_id: string; issue_id: string
  * itemUnreadStart puts the New divider), nor the newest unread row of each
  * kind, so the Inbox kind filter still finds the item. A kind whose newest
  * row lies past the first TRIM_READ keeps one more row than it needs to.
- * It never deletes `arrival` either, the row the caller just posted, which
- * woke the item from any snooze.
+ * The newest arrival stays even if a deferred notice was written earlier
+ * than the other rows, because the arrival woke the item from any snooze.
  *
  * The item counts what the cap deleted in `dropped` (schema.ts), kept on
  * `holder`, its newest unread row by insertion.
@@ -346,7 +309,6 @@ async function trimRows(
   unread: readonly Written[],
   pair: { recipient_id: string; issue_id: string },
   holder: Written,
-  arrival?: Id<'messages'>,
 ): Promise<number> {
   const excess = Math.min(unread.length - ITEM_UNREAD_CAP, ITEM_TRIM_STEP)
   if (excess <= 0) return 0
@@ -366,7 +328,6 @@ async function trimRows(
   const newestOfKind = new Map<MessageKind, Written>()
   for (const r of unread) newestOfKind.set(r.kind, r)
   const kept = new Set([first._id, holder._id, ...[...newestOfKind.values()].map((r) => r._id)])
-  if (arrival !== undefined) kept.add(arrival)
   let total = unread.some((r) => r._id === holder._id) ? 0 : (holder.dropped ?? 0)
   for (const r of unread) total += r.dropped ?? 0
   total += outside?.dropped ?? 0
@@ -622,7 +583,6 @@ type MessageAddress = {
   actor_id: string | undefined
   actor?: Doc<'profiles'>
   now: string
-  archived?: boolean
   issue?: Doc<'issues'>
   project?: Doc<'projects'>
   recipient?: Doc<'profiles'>
@@ -719,16 +679,11 @@ function isArchived(issue: Doc<'issues'>, project: Doc<'projects'> | null) {
  * After the insert it wakes a snoozed item, prunes its read rows and trims
  * its unread rows toward ITEM_UNREAD_CAP (trimUnreadMessages), or leaves the
  * trim to the fan-out's background step (`trims`, ItemTrims). It reads the
- * item's rows in full only to wake a snoozed item, so a follower's cost does
- * not grow with the item. Returns whether a row was inserted.
+ * item's rows in full only to wake a snoozed item or clear messages from
+ * before a restore. Returns whether a row was inserted.
  *
- * A message about an archived task, or a task in an archived project, is
- * stored already read, stamped `now`, because no inbox shows that task and
- * the archive marks its earlier messages read in the background (see
- * "archived tasks" below). That covers the Archived notice itself, which the archive
- * writes after its stamp, the archive reason's comment, and any later
- * comment, edit or detach notice. The Restored notice is written after the
- * restore, so it arrives unread.
+ * Archiving a task or its project suppresses delivery, including the
+ * archive reason's comment. A Restored notice arrives after the restore.
  *
  * `actor` / `issue` / `project` / `recipient` are optional preloads; when absent they
  * are read by uuid. `visibility` is the fan-out's RecipientSight; without
@@ -748,22 +703,22 @@ export async function postMessage(
   const issue = m.issue ?? (await byId(ctx, 'issues', m.issue_id))
   if (issue === null) return false
   const project = m.project ?? (await byId(ctx, 'projects', issue.project_id))
-  if (project === null) return false
+  if (project === null || isArchived(issue, project)) return false
   if (!(await recipientCanSee(ctx, recipient, project, m.visibility))) return false
-  const archived = m.archived === true || isArchived(issue, project)
+  const generation = inboxGeneration(issue, project)
   if ('kind' in m) {
     if (m.kind === 'mention') {
       if (!canAddress(actor, recipient)) return false
     } else if (actor?.personal_owner_id === recipient.id && !m.handoff) return false
-    await insertMessage(ctx, m, m, issue, archived, recipient)
+    await insertMessage(ctx, m, m, issue, generation, recipient)
     return true
   }
   const { message, reasons, occurred_at } = await selectNotices(ctx, recipient, actor, m)
   const message_id =
     message === undefined
       ? undefined
-      : await insertMessage(ctx, m, message, issue, archived, recipient)
-  if (!archived && reasons.length > 0)
+      : await insertMessage(ctx, m, message, issue, generation, recipient)
+  if (reasons.length > 0)
     await enqueueNotificationEmail(ctx, {
       recipient,
       issue,
@@ -781,23 +736,25 @@ async function insertMessage(
   m: MessageAddress,
   message: MessageText,
   issue: Doc<'issues'>,
-  archived: boolean,
+  generation: number,
   recipient: Doc<'profiles'>,
 ): Promise<Id<'messages'>> {
   const pair = { recipient_id: m.recipient_id, issue_id: m.issue_id }
-  // One read of the item. A trim in this transaction reads its start: the
-  // unread rows it decides on, then the read rows, which 0109's invariant
-  // keeps to one. Otherwise its end holds the read rows and a row besides.
-  // Every row of an item carries the same snooze or none (schema.ts), so
-  // any one of them tells whether the item sleeps.
   const inline = m.trims === undefined || m.trims.inline < INLINE_TRIMS
-  const rows = inline
-    ? await itemStart(ctx, pair).take(TRIM_READ + 2)
-    : await itemStart(ctx, pair).order('desc').take(3)
+  const limit = inline ? TRIM_READ + 2 : 3
+  const start = itemStart(ctx, pair)
+  let rows = await (inline ? start : start.order('desc')).take(limit)
+  const edits = m.items ?? itemEdits(ctx)
+  // Each pair holds one generation. Remove its old receipt before the
+  // arrival can link a new email to the same pair.
+  if (rows.length > 0 && (rows[0].inbox_generation ?? 0) !== generation) {
+    await clearTaskMessages(ctx, edits, rows.length < limit ? rows : await pairRows(ctx, pair))
+    rows = []
+  }
   // An item past the cap from before it (ITEM_UNREAD_CAP) can fill the
   // start with unread rows, so its read rows are read on their own.
   const read =
-    inline && rows.length === TRIM_READ + 2 && rows.at(-1)?.read_at === undefined
+    inline && rows.length === limit && rows.at(-1)?.read_at === undefined
       ? await ctx.db
           .query('messages')
           .withIndex('by_recipient_issue_read_order', (q) =>
@@ -818,22 +775,15 @@ async function insertMessage(
     kind: message.kind,
     detail: message.body,
     created_at: m.now,
-    read_at: archived ? m.now : undefined,
+    inbox_generation: generation === 0 ? undefined : generation,
   }
-  // the item's row (model/inboxItems.ts), and the recipient's build state
-  // read before the insert, which adds a built one to an empty inbox. A
-  // bulk writer's shared ItemEdits (NotifyPreload.items) is flushed by it.
-  const edits = m.items ?? itemEdits(ctx)
   await edits.state(m.recipient_id, 'ensure')
   const inserted = await edits.insert(row, issue.project_id, rows.length === 0)
   const arrived = { ...row, _id: inserted }
   // News wakes a snoozed item: the arrival is the news, so the older rows
   // only drop the snooze (no woke_at — the new row's created_at floats and
   // announces the item), and the scheduled wake later finds nothing to do.
-  // An arrival stored read drops it too, so every row of the item keeps the
-  // same stamp; the archive's background step would drop it anyway. A read
-  // row that loses its snooze, like an arrival stored read, can be swept.
-  let sweepable = row.read_at
+  let sweepable: string | undefined
   if (rows[0]?.snoozed_until !== undefined) {
     for (const r of await pairRows(ctx, pair)) {
       if (r.snoozed_until === undefined) continue
@@ -844,17 +794,10 @@ async function insertMessage(
     }
   }
   if (sweepable !== undefined) await noteSweepable(ctx, recipient, sweepable)
-  // The prune (pruneReadMessages): the item keeps its newest row, read or
-  // not, and no other read row. A read row newer than the arrival survives
-  // it: one of this same instant, or any row newer than a background step's
-  // notice, which keeps its write's time. Such a notice stored read about an
-  // archived task can outlive newer unread rows of its item until the
-  // archive's background step marks them read and prunes the item
-  // (readArchivedTaskMessages).
+  // A deferred notice can arrive after a newer message has been read.
   let newest: Written = arrived
   for (const r of read) if (oldestFirst(newest, r) < 0) newest = r
   for (const r of read) if (r !== newest) await edits.delete(r)
-  if (newest !== arrived && row.read_at !== undefined) await edits.delete(arrived)
   if (!inline) {
     m.trims?.later.push(m.recipient_id)
     if (m.items === undefined) await edits.flush()
@@ -862,24 +805,7 @@ async function insertMessage(
   }
   if (m.trims !== undefined) m.trims.inline += 1
   const unread = rows.filter((r) => r.read_at === undefined)
-  // the arrival in its place in the item, which a background step's notice,
-  // stamped with its write's time, may not be at the end of
-  // the newest unread row by insertion holds the item's dropped count: the
-  // arrival, or the latest unread row before it when it is stored read
-  const latest = unread.reduce<(typeof unread)[number] | undefined>(
-    (best, r) => (best === undefined || r._creationTime > best._creationTime ? r : best),
-    undefined,
-  )
-  const holder = row.read_at === undefined ? arrived : latest
-  if (holder !== undefined)
-    await trimRows(
-      ctx,
-      edits,
-      row.read_at === undefined ? [...unread, arrived].sort(oldestFirst) : unread,
-      pair,
-      holder,
-      inserted,
-    )
+  await trimRows(ctx, edits, [...unread, arrived].sort(oldestFirst), pair, arrived)
   if (m.items === undefined) await edits.flush()
   return inserted
 }
@@ -938,10 +864,9 @@ function taskSubscription(ctx: QueryCtx, issueId: string, profileId: string) {
 }
 
 /* --------------------------------------------------------------- subscribe
- * subscribe_to_issue (0114:134-149): same fence as postMessage (org, an
- * inbox and visibility — a subscription row decides who gets messages, so it
- * must not be creatable for someone who could not have received them),
- * idempotent, then the follower cap as `cap` says (FollowCap). Someone who
+ * A subscription survives an archive, even though deliveries stop. Only
+ * someone in the organization with an inbox and visibility can follow.
+ * The follower cap applies as `cap` says (FollowCap). Someone who
  * already follows is never refused.
  * `visibility` is the fan-out's RecipientSight, as for postMessage. Returns
  * whether a row was inserted. */
@@ -1033,7 +958,8 @@ export async function unfollowTask(
  * Every row of `me`'s inbox item about one task, or with `through` the rows
  * whose _creationTime is at most `through`, the item's newest _creationTime
  * as inbox.item answered it, so an item action leaves out what was stored
- * after the caller's view.
+ * after the caller's view. A restored task may still have rows waiting for
+ * cleanup. They no longer belong to its item.
  *
  * The cutoff leaves out every message stored after the view by more than
  * one mutation's run time, also the follower and mention notices that
@@ -1056,6 +982,17 @@ export async function itemMessages(
   through?: number,
 ): Promise<Doc<'messages'>[]> {
   const rows = await pairRows(ctx, { recipient_id: me.id, issue_id: issueId })
+  if (rows.length === 0) return []
+  const issue = await byId(ctx, 'issues', issueId)
+  if (issue && issue.archived_at === undefined) {
+    const project = await byId(ctx, 'projects', issue.project_id)
+    if (
+      project &&
+      project.archived_at === undefined &&
+      (rows[0].inbox_generation ?? 0) !== inboxGeneration(issue, project)
+    )
+      return []
+  }
   return through === undefined ? rows : rows.filter((row) => row._creationTime <= through)
 }
 
@@ -1101,10 +1038,8 @@ export async function markMessagesRead(
 }
 
 /**
- * Refuses to make the items of archived tasks unread or snoozed. Messages
- * about an archived task, or a task in an archived project, stay read (see
- * "archived tasks" below), because no inbox lists that task and an unread
- * row there would sit hidden in the bounded unread walk until a restore.
+ * Refuses to make the items of archived tasks unread or snoozed while
+ * background cleanup is still removing them.
  * The first such task among `issueIds` that `me` can see refuses the whole
  * change with a rule naming it, so nothing changes. Mark unread and snooze
  * call it on the tasks of their rows, and the machine inbox also on the
@@ -1299,17 +1234,14 @@ async function pruneStampedItem(
   edits: ItemEdits,
   a: { recipient_id: string; issue_id: string },
   stamped: number,
-  allRead = false,
 ): Promise<void> {
-  const newestUnread = allRead
-    ? null
-    : await ctx.db
-        .query('messages')
-        .withIndex('by_recipient_issue_read_order', (q) =>
-          q.eq('recipient_id', a.recipient_id).eq('issue_id', a.issue_id).eq('read_at', undefined),
-        )
-        .order('desc')
-        .first()
+  const newestUnread = await ctx.db
+    .query('messages')
+    .withIndex('by_recipient_issue_read_order', (q) =>
+      q.eq('recipient_id', a.recipient_id).eq('issue_id', a.issue_id).eq('read_at', undefined),
+    )
+    .order('desc')
+    .first()
   const read = await ctx.db
     .query('messages')
     .withIndex('by_recipient_issue_read_order', (q) =>
@@ -1452,59 +1384,20 @@ export async function snoozeMessages(
   return changed
 }
 
-/* ---------------------------------------------------------- archived tasks
- * Archiving a task makes every inbox message about it read, for every
- * recipient. No inbox shows an archived task or a task in an archived
- * project (lib/workingSet.ts inWorkingSet), retention never retires an
- * unread row, and unread rows nobody can see would fill the bounded unread
- * walk (lib/inbox.ts) until visible messages drop out of it.
- *
- * postMessage stores news about such a task already read. For what was
- * stored before, every archive path schedules background steps
- * (scheduleArchivedReads). Those paths are archiveIssueCore and the machine
- * toggle in updateIssueCore with the subtree they stamp, the nightly sweep
- * (jobs.ts archiveProject) and archiveProjectCore. The marking happens
- * in steps because one task can have many followers with up to
- * ITEM_UNREAD_CAP + 1 rows each, so a big subtree, a project or a nightly
- * leg could pass the archiving transaction's write limit. Each step marks
- * at most ARCHIVED_READ_BATCH rows, visits at most ARCHIVED_READ_TASKS tasks
- * and schedules the rest. The same call schedules the steps that mark the
- * archived tasks' relation rows (model/archiveMarks.ts), so no task archive
- * path can leave one out.
- *
- * A step checks each task when it runs and leaves one that is no longer
- * archived alone, so a restore before the step runs keeps that task's
- * messages as they were. A snoozed item becomes read and loses its snooze,
- * so its scheduled wake finds nothing. Every touched item then keeps its
- * newest message, read (the prune's invariant). A step that runs twice finds
- * nothing left to mark. A restore changes nothing here. The Restored notice
- * arrives unread and, being the newest, the prune drops the older read
- * rows, as it does whenever news reaches a read item.
- *
- * While the archive stands, mark unread and snooze refuse the task
- * (refuseArchivedItems), so no inbox write reopens what the steps marked.
- * Mark read and remove still work on it. */
+/* A task can have many followers with up to ITEM_UNREAD_CAP + 1 messages
+ * each. Delete them in batches. A restore can race any batch, so every
+ * step checks the current generation, including when it resumes a page.
+ * A fresh delivery clears the recipient's stale messages before inserting
+ * its own. That keeps the pair's item and email receipt unambiguous. */
 
-/** A recipient costs six ranges for the prune, email receipt, profile,
- * sweep, build state and item. Only a task with unread rows left needs a
- * second prune range. In the worst case the last task needs that extra
- * range for every recipient. Even then 500 tasks at three ranges apiece
- * and 330 recipients at seven cost 3,810 of Convex's 4,096 ranges. */
 const ARCHIVED_READ_BATCH = 330
-
-/** The most tasks one archived-read step visits. scheduleTaskReads gives
- * each step at most this many task ids, and a project walk stops after this
- * many tasks, because each task costs index ranges whether or not it holds
- * a row to mark. */
 const ARCHIVED_READ_TASKS = 500
 
 /* The rest of a chain as a step's arguments carry it, none when it ends. */
 const chain = (rest: string[]) => (rest.length > 0 ? { rest } : {})
 
-/** The most archived projects one chain of project steps walks, one after
- * another (scheduleArchivedReads), so an archive of a project with
- * thousands of sub-projects schedules a few chains, not one step a project,
- * within Convex's 1,000 functions one mutation may schedule. */
+/* Chain projects so scheduling the walks fits Convex's limit of 1,000
+ * scheduled functions per mutation, even for an entire project tree. */
 export const ARCHIVED_READ_PROJECTS = 100
 
 /* The steps in convex/messages.ts, referenced by name like wakeRef. `batch`
@@ -1521,21 +1414,21 @@ const readArchivedProjectRef = makeFunctionReference<
   null
 >('messages:readArchivedProject')
 
-/**
- * Schedules the background steps that follow an archive. They mark every
- * message about the archived `issues`, and about the active tasks of the
- * archived `projects`, read. For the `issues` alone they also mark the
- * relation rows the Board's search then skips
- * (model/archiveMarks.ts). A project archive stamps no task, so its tasks
- * keep theirs. The archive paths call it in the transaction that archives.
- */
-export async function scheduleArchivedReads(
-  ctx: MutationCtx,
-  a: { issues?: readonly string[]; projects?: readonly string[] },
-): Promise<void> {
+type InboxCleanup = { issues?: readonly string[]; projects?: readonly string[] }
+
+export async function scheduleArchivedReads(ctx: MutationCtx, a: InboxCleanup): Promise<void> {
+  await scheduleInboxCleanup(ctx, a)
+  // Project archives leave the tasks themselves and their relation marks alone.
+  await scheduleArchiveMarks(ctx, a.issues ?? [])
+}
+
+export async function scheduleInboxCleanup(ctx: MutationCtx, a: InboxCleanup): Promise<void> {
   const issues = a.issues ?? []
-  await scheduleTaskReads(ctx, issues)
-  await scheduleArchiveMarks(ctx, issues)
+  for (let i = 0; i < issues.length; i += ARCHIVED_READ_TASKS) {
+    await ctx.scheduler.runAfter(0, readArchivedTasksRef, {
+      issues: issues.slice(i, i + ARCHIVED_READ_TASKS),
+    })
+  }
   const projects = a.projects ?? []
   for (let i = 0; i < projects.length; i += ARCHIVED_READ_PROJECTS) {
     const [project_id, ...rest] = projects.slice(i, i + ARCHIVED_READ_PROJECTS)
@@ -1543,107 +1436,50 @@ export async function scheduleArchivedReads(
   }
 }
 
-/** Schedules readArchivedTaskMessages over the tasks `issues`,
- * ARCHIVED_READ_TASKS of them a step, without the archive marks that
- * scheduleArchivedReads adds. */
-async function scheduleTaskReads(ctx: MutationCtx, issues: readonly string[]): Promise<void> {
-  for (let i = 0; i < issues.length; i += ARCHIVED_READ_TASKS) {
-    await ctx.scheduler.runAfter(0, readArchivedTasksRef, {
-      issues: issues.slice(i, i + ARCHIVED_READ_TASKS),
-    })
-  }
-}
-
 /* A step's limit as a caller lowered it, or `fallback`, and at least one so
  * a step always makes progress. */
 const stepLimit = (limit: number | undefined, fallback: number): number =>
-  Math.max(1, Math.floor(limit ?? fallback))
+  Math.max(1, Math.min(fallback, Math.floor(limit ?? fallback)))
 
-/* Marks up to `budget` of the task's unread or snoozed rows read, for every
- * recipient, and keeps the prune's invariant on each item it touched. A row
- * already read keeps its stamp and only loses its snooze. Both index ranges
- * hold only rows that need a change (by_issue_read with no read_at, then
- * by_issue_snoozed), so the rows already read, one per recipient after the
- * prune, are never scanned and the step reads at most about `budget` rows
- * however many people follow the task. The snoozed range is checked even
- * when the unread rows used the whole budget, so a read row that kept its
- * snooze is never left to wake unread later. Each row it leaves read adds
- * its read_at to `earliest` (noteEarliest). `more` says rows remain for
- * the next step. */
-async function readTaskMessages(
+async function clearTaskMessages(
   ctx: MutationCtx,
   edits: ItemEdits,
-  issueId: string,
-  now: string,
+  rows: readonly Doc<'messages'>[],
+): Promise<void> {
+  const recipients = new Map(rows.map((row) => [row.recipient_id, row]))
+  for (const row of recipients.values()) await acknowledgeNotificationEmails(ctx, row)
+  for (const row of rows) await edits.delete(row)
+}
+
+async function clearArchivedMessages(
+  ctx: MutationCtx,
+  edits: ItemEdits,
+  issue: Doc<'issues'>,
+  project: Doc<'projects'> | null,
   budget: number,
-  earliest: Map<string, string>,
-): Promise<{ marked: number; more: boolean }> {
-  const unread = await ctx.db
+) {
+  const archived = isArchived(issue, project)
+  const generation = inboxGeneration(issue, project)
+  if (!archived && generation <= 0) return { removed: 0, more: false }
+  const rows = await ctx.db
     .query('messages')
-    .withIndex('by_issue_read', (q) => q.eq('issue_id', issueId).eq('read_at', undefined))
+    .withIndex('by_issue_generation', (q) => {
+      const task = q.eq('issue_id', issue.id)
+      return archived ? task : task.lt('inbox_generation', generation)
+    })
     .take(budget + 1)
-  const touched = unread.slice(0, budget)
-  for (const row of touched) {
-    await edits.patch(row, { read_at: now, snoozed_until: undefined })
-  }
-  const allRead = unread.length <= budget
-  let more = !allRead
-  if (!more) {
-    // the unread rows marked above left this range, so what remains is a
-    // read row that kept a snooze
-    const room = budget - touched.length
-    const snoozed = await ctx.db
-      .query('messages')
-      .withIndex('by_issue_snoozed', (q) =>
-        q.eq('issue_id', issueId).gt('snoozed_until', undefined),
-      )
-      .take(room + 1)
-    more = snoozed.length > room
-    for (const row of snoozed.slice(0, room)) {
-      await edits.patch(row, { snoozed_until: undefined })
-      touched.push(row)
-    }
-  }
-  for (const row of touched) noteEarliest(earliest, row.recipient_id, row.read_at ?? now)
-  for (const recipient_id of new Set(touched.map((row) => row.recipient_id))) {
-    const pair = { recipient_id, issue_id: issueId }
-    await acknowledgeNotificationEmails(ctx, pair)
-    await pruneStampedItem(ctx, edits, pair, budget, allRead)
-  }
-  return { marked: touched.length, more }
+  const batch = rows.slice(0, budget)
+  await clearTaskMessages(ctx, edits, batch)
+  return { removed: batch.length, more: rows.length > budget }
 }
 
-/* Calls noteSweepable once per recipient a read step left rows read for. */
-async function noteSweepables(ctx: MutationCtx, earliest: Map<string, string>): Promise<void> {
-  for (const [recipientId, readAt] of earliest) await noteSweepable(ctx, recipientId, readAt)
-}
-
-/**
- * One background step over archived tasks, then the next one scheduled with
- * the ids left. Each task in `issues`, in order, whose own archive or
- * project archive still stands has its unread and snoozed messages marked
- * read for every recipient. A task that was restored or deleted meanwhile is
- * skipped. The step stops after `batch` rows (ARCHIVED_READ_BATCH by
- * default), and the next one starts at the task it did not finish. It
- * visits at most the ids it carries, which scheduleArchivedReads keeps to
- * ARCHIVED_READ_TASKS.
- */
 export async function readArchivedTaskMessages(
   ctx: MutationCtx,
-  a: { issues: readonly string[]; batch?: number; now: string },
+  a: { issues: readonly string[]; batch?: number },
 ): Promise<void> {
   let budget = stepLimit(a.batch, ARCHIVED_READ_BATCH)
-  const projects = new Map<string, Promise<Doc<'projects'> | null>>()
-  const projectOf = (id: string) => {
-    let project = projects.get(id)
-    if (project === undefined) {
-      project = byId(ctx, 'projects', id)
-      projects.set(id, project)
-    }
-    return project
-  }
+  const preload = newNotifyPreload()
   let rest: readonly string[] = []
-  const earliest = new Map<string, string>()
   const edits = itemEdits(ctx)
   for (const [i, issueId] of a.issues.entries()) {
     if (budget === 0) {
@@ -1652,21 +1488,19 @@ export async function readArchivedTaskMessages(
     }
     const issue = await byId(ctx, 'issues', issueId)
     if (issue === null) continue
-    if (
-      issue.archived_at === undefined &&
-      (await projectOf(issue.project_id))?.archived_at === undefined
-    ) {
-      continue
-    }
-    const step = await readTaskMessages(ctx, edits, issue.id, a.now, budget, earliest)
-    budget -= step.marked
+    const project =
+      issue.archived_at === undefined
+        ? await preloadedProject(ctx, preload, issue.project_id)
+        : null
+    if (issue.archived_at === undefined && project === null) continue
+    const step = await clearArchivedMessages(ctx, edits, issue, project, budget)
+    budget -= step.removed
     if (step.more) {
       rest = a.issues.slice(i)
       break
     }
   }
   await edits.flush()
-  await noteSweepables(ctx, earliest)
   if (rest.length > 0) {
     await ctx.scheduler.runAfter(0, readArchivedTasksRef, { issues: [...rest], batch: a.batch })
   }
@@ -1677,24 +1511,10 @@ export async function readArchivedTaskMessages(
  * can be far larger, so the page also ends early on bytes. */
 const ARCHIVED_READ_TASK_BYTES = 8 * 1024 * 1024
 
-/**
- * One background step over an archived project's active tasks, one page of
- * them from `cursor` (a Convex pagination cursor, absent for the start),
- * then the next one scheduled. A project that was restored or deleted
- * meanwhile ends the walk. Tasks the project held archived already were
- * handled by their own archive. A meta-project holds no tasks, so its walk
- * ends at once; its sub-projects archived with it are walked by their own
- * steps. A page holds at most `tasks` tasks (ARCHIVED_READ_TASKS by
- * default) and ARCHIVED_READ_TASK_BYTES of them, so a project with
- * thousands of tasks spreads over several steps. When the row budget
- * (`batch`, as in readArchivedTaskMessages) runs out inside the page, the
- * next step reads the same page again: the tasks already finished hold no
- * row to change and cost two index reads each, and every such step marks
- * at least one row, so the walk always ends. The cursor survives tasks
- * that share a creation time or are deleted between steps. Once a
- * project's walk ends, the step schedules the walk of the first project of
- * `rest`, with the others after it, so one chain walks a list of projects.
- */
+/* Already archived tasks can still have retained read messages. If the
+ * budget runs out mid-page, the same cursor is safe to retry. Completed
+ * tasks have no matching messages left, and the index skips post-restore
+ * deliveries. */
 export async function readArchivedProjectMessages(
   ctx: MutationCtx,
   a: {
@@ -1703,7 +1523,6 @@ export async function readArchivedProjectMessages(
     cursor?: string
     batch?: number
     tasks?: number
-    now: string
   },
 ): Promise<void> {
   const rest = a.rest ?? []
@@ -1718,35 +1537,35 @@ export async function readArchivedProjectMessages(
       })
   }
   const project = await byId(ctx, 'projects', a.project_id)
-  if (project === null || project.archived_at === undefined) return await next()
+  if (
+    project === null ||
+    (project.archived_at === undefined && (project.inbox_generation ?? 0) <= 0)
+  )
+    return await next()
   let budget = stepLimit(a.batch, ARCHIVED_READ_BATCH)
   const page = await ctx.db
     .query('issues')
-    .withIndex('by_project_archived', (q) =>
-      q.eq('project_id', project.id).eq('archived_at', undefined),
-    )
+    .withIndex('by_project_archived', (q) => q.eq('project_id', project.id))
     .paginate({
       cursor: a.cursor ?? null,
       numItems: stepLimit(a.tasks, ARCHIVED_READ_TASKS),
       maximumBytesRead: ARCHIVED_READ_TASK_BYTES,
     })
   let unfinished = false
-  const earliest = new Map<string, string>()
   const edits = itemEdits(ctx)
   for (const task of page.page) {
     if (budget === 0) {
       unfinished = true
       break
     }
-    const step = await readTaskMessages(ctx, edits, task.id, a.now, budget, earliest)
-    budget -= step.marked
+    const step = await clearArchivedMessages(ctx, edits, task, project, budget)
+    budget -= step.removed
     if (step.more) {
       unfinished = true
       break
     }
   }
   await edits.flush()
-  await noteSweepables(ctx, earliest)
   if (!unfinished && page.isDone) return await next()
   await ctx.scheduler.runAfter(0, readArchivedProjectRef, {
     project_id: project.id,
@@ -1785,18 +1604,16 @@ async function mentionedIn(
  * (NotifyPreload.deferFollowers). A step tells the followers it finds then:
  * someone who stops following meanwhile hears nothing, and someone who
  * starts following before their turn hears too, except that an agent's
- * owner must already follow when the agent posts a comment. A task deleted
- * meanwhile tells nobody more. A task archived at the write or at delivery
- * stores the notice already read (postMessage). */
+ * owner must already follow when the agent posts a comment. A deletion or
+ * archive cancels the undelivered notices, even across a quick restore. */
 
 /** How many followers one comment or change tells in its own transaction
  * (`inline`), and how many each background step tells after that (`step`).
- * A follower whose item holds snoozed rows also costs one write for each
- * row the notice wakes (postMessage), up to ITEM_UNREAD_CAP + 1, so a step
- * stops once it has made `stepRoom` database calls and leaves the rest to
- * the next. The writing transaction stops at `inlineRoom`, less, because
- * the write itself came first, and hands the rest to a step the same way;
- * the people it mentions count toward the same room (tellMentioned). */
+ * Each snoozed or stale message also costs one write to wake or delete,
+ * up to ITEM_UNREAD_CAP + 1 per follower. A step therefore stops once it
+ * has made `stepRoom` database calls and leaves the rest to the next.
+ * The writing transaction has less room because the write itself came
+ * first. Its mentions share that budget (tellMentioned). */
 export const FOLLOWER_FANOUT = { inline: 128, step: 256, stepRoom: 2000, inlineRoom: 1250 }
 
 const vPersonalLine = v.object({ owner_id: v.string(), line: v.string() })
@@ -1814,6 +1631,7 @@ const vFollowerNote = v.union(
       v.union(v.string(), v.object({ line: v.string(), change: notificationChangeValidator })),
     ),
     status: v.optional(v.string()),
+    done: v.optional(v.literal(true)),
     description_at: v.optional(v.number()),
     assigned: v.optional(v.string()),
     reviewer: v.optional(v.string()),
@@ -1846,6 +1664,7 @@ export const vFollowerStep = {
   actor_id: v.optional(v.string()),
   now: v.string(),
   archived: v.optional(v.boolean()),
+  inbox_generation: v.optional(v.number()),
   note: vFollowerNote,
   mentioned: v.array(v.string()),
   event_id: v.optional(v.string()),
@@ -1918,9 +1737,10 @@ function followerParts(
     })
   }
   if (note.status !== undefined) {
+    const category = note.done ? 'done' : 'status'
     mine.push({
-      category: returned ? 'assignment' : 'status',
-      also: returned ? 'status' : undefined,
+      category: returned ? 'assignment' : category,
+      also: returned ? category : undefined,
       line: note.status,
     })
   }
@@ -2025,7 +1845,6 @@ async function tellFollowers(
       actor_id: notice.actor_id,
       actor: cx.actor,
       now: notice.now,
-      archived: notice.archived,
       issue: cx.issue,
       project: cx.project ?? undefined,
       recipient,
@@ -2048,6 +1867,7 @@ async function fanOut(
   inline: number,
   cx: Parameters<typeof tellFollowers>[3],
 ): Promise<void> {
+  if (cx.project === null || isArchived(cx.issue, cx.project)) return
   const now = subs.slice(0, inline)
   const handled = await tellFollowers(ctx, notice, now, cx)
   if (handled === now.length && subs.length <= inline) return
@@ -2060,7 +1880,7 @@ async function fanOut(
     ...notice,
     new_followers,
     after,
-    archived: notice.archived ?? isArchived(cx.issue, cx.project),
+    inbox_generation: notice.inbox_generation ?? inboxGeneration(cx.issue, cx.project),
   })
 }
 
@@ -2076,23 +1896,19 @@ async function fanOut(
 export async function notifyFollowersStep(step: MutationCtx, a: FollowerStep): Promise<void> {
   const used = { calls: 0 }
   const ctx = counting(step, used)
+  const target = await noticeTarget(ctx, a)
+  if (target === null) return
+  const { issue, project, prior } = target
   const { after, ...written } = a
   const actor = await actorThen(ctx, written)
   const notice = { ...written, actor_id: actor?.id }
-  const issue = await ctx.db.get(notice.task)
-  if (issue === null || issue.id !== notice.issue_id || issue.org_id !== notice.org_id) return
-  const project = await byId(ctx, 'projects', issue.project_id)
-  if (project === null) return
-  const then =
-    notice.project_id === project.id ? project : await byId(ctx, 'projects', notice.project_id)
-  if (then === null) return
   const trims = newItemTrims()
   const subs = await followersFrom(ctx, issue.id, after, FOLLOWER_FANOUT.step + 1)
   await fanOut(ctx, notice, subs, FOLLOWER_FANOUT.step, {
     actor,
     issue,
     project,
-    also: then === project ? [] : [then],
+    also: prior === project ? [] : [prior],
     profiles: new Map(),
     visibility: new Map(),
     trims,
@@ -2152,6 +1968,7 @@ export const vMentionStep = {
   actor_id: v.optional(v.string()),
   now: v.string(),
   archived: v.optional(v.boolean()),
+  inbox_generation: v.optional(v.number()),
   body: v.string(),
   recipients: v.array(v.string()),
   event_id: v.optional(v.string()),
@@ -2160,6 +1977,22 @@ export const vMentionStep = {
 }
 const mentionStep = v.object(vMentionStep)
 type MentionStep = Infer<typeof mentionStep>
+
+async function noticeTarget(ctx: QueryCtx, a: FollowerStep | MentionStep) {
+  // Steps queued before generations carried the archive state at the write.
+  if (a.archived) return null
+  const issue = await ctx.db.get(a.task)
+  if (issue === null || issue.id !== a.issue_id || issue.org_id !== a.org_id) return null
+  const project = await byId(ctx, 'projects', issue.project_id)
+  if (
+    project === null ||
+    isArchived(issue, project) ||
+    inboxGeneration(issue, project) !== (a.inbox_generation ?? 0)
+  )
+    return null
+  const prior = a.project_id === project.id ? project : await byId(ctx, 'projects', a.project_id)
+  return prior === null ? null : { issue, project, prior }
+}
 
 const notifyMentionsRef = makeFunctionReference<'mutation', MentionStep, null>(
   'messages:notifyMentions',
@@ -2214,6 +2047,7 @@ async function tellMentioned(
       cap: 'skip',
       visibility: a.visibility,
     })
+    if (project === null || isArchived(issue, project)) continue
     if (!a.room()) {
       later.push(m.id)
       if (subscription === 'existing') followers.push(m.id)
@@ -2229,7 +2063,7 @@ async function tellMentioned(
       actor: a.actor,
       now: a.now,
       issue,
-      project: project ?? undefined,
+      project,
       recipient: m,
       visibility: a.visibility,
       trims: a.trims,
@@ -2246,7 +2080,7 @@ async function tellMentioned(
       actor_id: a.actor?.id,
       now: a.now,
       body: a.body,
-      archived: isArchived(issue, project),
+      inbox_generation: inboxGeneration(issue, project),
       recipients: later,
       event_id: a.event_id,
       note: a.note,
@@ -2263,13 +2097,10 @@ async function tellMentioned(
 export async function notifyMentionsStep(step: MutationCtx, a: MentionStep): Promise<void> {
   const used = { calls: 0 }
   const ctx = counting(step, used)
+  const target = await noticeTarget(ctx, a)
+  if (target === null) return
+  const { issue, project, prior } = target
   const actor = await actorThen(ctx, a)
-  const issue = await ctx.db.get(a.task)
-  if (issue === null || issue.id !== a.issue_id || issue.org_id !== a.org_id) return
-  const project = await byId(ctx, 'projects', issue.project_id)
-  if (project === null) return
-  const then = a.project_id === project.id ? project : await byId(ctx, 'projects', a.project_id)
-  if (then === null) return
   const profiles: ProfileCache = new Map()
   const visibility: RecipientSight = new Map()
   const trims = newItemTrims()
@@ -2279,7 +2110,7 @@ export async function notifyMentionsStep(step: MutationCtx, a: MentionStep): Pro
     handled += 1
     const recipient = await orgProfile(ctx, profiles, a.org_id, id)
     if (recipient === undefined) continue
-    if (then !== project && !(await recipientCanSee(ctx, recipient, then, visibility))) continue
+    if (prior !== project && !(await recipientCanSee(ctx, recipient, prior, visibility))) continue
     const following =
       a.followers?.includes(id) === true && (await taskSubscription(ctx, issue.id, id)) !== null
     const delivery: MessageText | RecipientNotice =
@@ -2297,7 +2128,6 @@ export async function notifyMentionsStep(step: MutationCtx, a: MentionStep): Pro
       actor_id: actor?.id,
       actor,
       now: a.now,
-      archived: a.archived,
       issue,
       project,
       recipient,
@@ -2447,7 +2277,7 @@ export async function notifyIssueInsert(
  * sends the group's followers nothing.
  *
  * `suppressNotify` replaces pg_trigger_depth() <= 1 and drops ONLY the
- * Archived/Restored narration line. Only the restore cascade passes it, for
+ * Restored narration line. Only the restore cascade passes it, for
  * the ancestors restoreAncestors brings back, so a cleared remaining still
  * narrates to their followers. The archive cascade never notifies its
  * descendants (model/issues.ts archiveSubtree). The flag sits upstream of the
@@ -2616,10 +2446,8 @@ export async function notifyIssueUpdate(
       }
     }
   }
-  if (after.archived_at !== before.archived_at && a.suppressNotify !== true) {
-    if (after.archived_at !== undefined) add('archived', 'Archived')
-    else add('restored', 'Restored')
-  }
+  if (before.archived_at !== undefined && after.archived_at === undefined && !a.suppressNotify)
+    add('restored', 'Restored')
 
   const roleLines = async (role: TaskRole) => {
     const field = `${role}_id` as const
@@ -2654,6 +2482,7 @@ export async function notifyIssueUpdate(
     kind: 'change',
     parts,
     status,
+    done: status !== undefined && after.status === 'done' ? true : undefined,
     handed: handedToReviewer,
     ...(assignment?.common === undefined ? {} : { assigned: assignment.common }),
     ...(review?.common === undefined ? {} : { reviewer: review.common }),

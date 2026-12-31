@@ -353,14 +353,22 @@ You can also choose whose new comments you receive on tasks you follow.
   personal agents. It is off by default for both **Inbox** and **Email**.
   You can turn it on even if you turn off comments from others.
 
-You can also turn on two more kinds of updates in your Inbox.
+Three more settings for tasks you follow are off by default for both
+**Inbox** and **Email**.
 
-- **Status changes on tasks you follow** covers moves between statuses,
-  such as from **In Progress** to **Done**.
+- **Tasks you follow marked Done** tells you when someone moves a task
+  to **Done**. To get these updates, turn it on even if you already
+  receive other status changes.
+- **Other status changes on tasks you follow** covers moves to any other
+  status, including reopening a **Done** task.
 - **Other changes on tasks you follow** covers changes to the assignee,
   reviewer, priority, title, description, dates, remaining hours, pauses, project or
-  parent, as well as restoring a task. Manual archiving sends an update
-  only to the Inbox.
+  parent, as well as restoring a task.
+
+Creating a task in any status, even **Done**, sends no status update.
+A task with subtasks takes its dates, status and remaining hours from
+them. A change to a subtask that only affects those calculated values
+sends no message to the parent's followers.
 
 If someone mentions you in a new comment on a task you already follow,
 either your mention setting or the comment setting for that author can
@@ -386,6 +394,8 @@ minutes after the latest eligible update. The email says who made the
 latest update of each kind. For example, if you choose **Other changes
 on tasks you follow** and people edit the priority and due date in
 separate saves, the email names the last person to change each field.
+If you turn on **Email** for both status settings, Qivo includes only
+the latest eligible status change in each email.
 It names a personal agent and its owner when the agent acts. It
 links to the task and your notification preferences. Comment and
 description text stays in Qivo.
@@ -400,21 +410,16 @@ date change in the email, even when someone saved both together.
 Email-only updates create no Inbox message or desktop alert. Task emails
 are unavailable in the private demo.
 
-Manual archive updates arrive in the Inbox already read. The nightly
-automatic archive sends no update, but it marks the task's messages read
-like any archive. A task with
-subtasks takes its dates, status and remaining hours from them, so a
-subtask change that only shifts those values sends no message to the
-parent's followers.
 Your own actions do not notify you. Updates made through the REST API and MCP
 also generate messages. Agents, and assistants acting for you, read the inbox
 through the REST API and MCP
 ([Automation and AI](./automation-ai-the-rest-api-and-the-mcp-server.md)).
 Clearing it and following tasks need a credential that can make changes, so a
 Viewer agent can only read the messages it already holds.
-Only you can see your inbox. If you lose access to a task, its updates leave
-your inbox and you stop receiving new ones. They and your following return
-if you regain access.
+Only you can see your Inbox. If you lose access to a task, its updates
+disappear from your Inbox and you stop receiving new ones. Losing access
+doesn't remove you from the list of followers. If you regain access,
+any messages that remain reappear.
 
 Each personal agent has its own Inbox, available only through MCP and REST.
 All clients [connected as that agent](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
@@ -422,30 +427,33 @@ read the same Inbox, whether they use OAuth or an agent key.
 Reading your messages leaves the agent's Inbox unchanged.
 When you delegate a role, the agent follows the task when it takes the work.
 You can follow the task yourself to hear from teammates and, if you
-choose, get comments from your agents. The settings for status changes
-and other changes exclude edits by your own agents.
+choose, get comments from your agents. Both status settings and **Other
+changes on tasks you follow** exclude edits by your own agents.
 Your settings for mentions and **Ready for your review** still apply
 when your agents mention you or ask for your review. If you're the assignee
 and the task has a reviewer, leaving **In Review** counts as handing it
-back to you, including when your reviewer marks it **Done**.
+back to you, including when your reviewer marks it **Done**. **Tasks
+assigned by others or handed back to you** can still notify you even
+with **Tasks you follow marked Done** off.
+If both updates reach your Inbox, they appear in one message.
 Only you and your personal agents can mention those agents. Other people
 can mention you.
 
-Archiving a task removes its row from everyone's inbox and, moments later,
-marks its messages read, including those of the subtasks archived with it.
-Archiving a project does the same for its tasks. Updates that arrive while a
-task or its project is archived are marked read too. Qivo removes them
-after your chosen retention period. On a phone, **Remove all read
-notifications** removes them at once. Restoring brings back the rows that
-remain, with their messages read. A task restored right after its
-archive keeps its messages as they were. Restoring a task also sends a
-**Restored** update to other followers who receive **Other changes on
-tasks you follow**. Parents restored with it send no
-**Restored** update. Deleting a task or a project removes its messages, and
-restoring it from [Deleted items](./how-work-is-organized.md#deleted-items)
-does not bring them back. A task restored from there on its own sends
-the same **Restored** update. Restoring several at once, or a project,
-sends none.
+**Archiving and deleting.** Archiving or deleting a task permanently
+removes all its Inbox messages for everyone, including unread and
+snoozed messages. The same applies to automatic archives, to subtasks
+archived or deleted with a task and to every task in an archived or
+deleted project or sub-project.
+The messages disappear at once. Qivo deletes them in the background,
+even if you restore the task or project right away. Archiving sends no
+Inbox message. You receive no task notifications while the task or its
+project is archived.
+
+Restoring a task from the archive or [Deleted items](./how-work-is-organized.md#deleted-items)
+can send a new **Restored** update to other followers who receive
+**Other changes on tasks you follow**. The task must be active again.
+Parents restored with a subtask send no **Restored** update. Restoring
+a project or several items at once from Deleted items sends none.
 
 **Following tasks.** Click the eye button in a task window to open
 **Followers**, then use the eye beside **Me** to follow the task or stop
@@ -485,8 +493,8 @@ as Qivo removes its follows in the background. On such a task, a comment or a
 change reaches the first Inboxes at once and the rest a few seconds
 later. The same holds when many of the people it mentions or notifies have
 snoozed a long thread about the task, because each message wakes theirs. Changes saved for many tasks at once, from the Roadmap, by
-reassigning tasks when someone loses access or by detaching the subtasks of
-a deleted task, reach Inboxes a few seconds after the save.
+reassigning tasks when someone loses access or by detaching the active
+subtasks of a deleted task, reach Inboxes a few seconds after the save.
 
 A hand-off happens when a task enters **In Review** with you as reviewer, you
 become the reviewer during review, or work returns to you as assignee when it
@@ -656,11 +664,18 @@ open drafts intact.
 - **Remove all read notifications** preserves unread updates, including
   those on a task with older read messages.
 
-These actions include hidden messages about archived tasks and tasks you
-lost access to. An action stays available if it can change any messages or
-if Qivo has no count yet. So **Mark all as read** can be available even
-when every row looks read, and **Remove all read
-notifications** can still clear messages after an archive.
+These actions include hidden messages about tasks you lost access to
+and any messages Qivo is still removing after an archive. An action
+stays available if it can change any messages or if Qivo has no count
+yet. So **Mark all as read** can be available even when every row looks
+read.
+
+Older versions of Qivo kept read messages about archived tasks. These
+messages stay hidden even after a restore, but they can keep **Remove
+all read notifications** available. Choose it to clear them along with
+your other read messages, even if **Remove read messages** is set to **Never**.
+Archiving a task now permanently removes its messages. Archiving a
+project does the same for all its tasks, including those already archived.
 
 The phone actions work in steps of up to 160 messages. Qivo checks how many
 messages each organization has for the action. If it cannot check, it

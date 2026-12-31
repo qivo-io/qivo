@@ -1055,7 +1055,7 @@ describe('deleting a task with many subtasks', () => {
     vi.useRealTimers()
   })
 
-  it(`detaches ${LIMITS.subtasks.max} active subtasks inside one transaction and 200 archived ones after, and tells their followers from steps`, async () => {
+  it(`detaches ${LIMITS.subtasks.max} active subtasks in one transaction and 200 archived ones later, notifying only followers of active subtasks`, async () => {
     const fx = await crowded(0)
     const parent = await plantIssue(fx.t, {
       org_id: fx.org.id,
@@ -1105,7 +1105,6 @@ describe('deleting a task with many subtasks', () => {
     // the delete's own transaction detaches the active ones
     const detached = (await subtaskRows()).filter((r) => r.parent_id === undefined)
     expect(detached.map((r) => r.id).sort()).toEqual(kids.slice(0, LIMITS.subtasks.max).sort())
-    // and leaves every follower to background steps
     expect(await fx.t.run((ctx) => ctx.db.query('messages').collect())).toEqual([])
     await fx.t.finishAllScheduledFunctions(vi.runAllTimers)
     expect((await subtaskRows()).filter((r) => r.parent_id === undefined)).toHaveLength(
@@ -1117,7 +1116,8 @@ describe('deleting a task with many subtasks', () => {
       expect(m.detail).toBe('Detached from its parent')
       told.set(m.issue_id, [...(told.get(m.issue_id) ?? []), m.recipient_id].sort())
     }
-    kids.forEach((id, i) => {
+    expect(told.size).toBe(LIMITS.subtasks.max)
+    kids.slice(0, LIMITS.subtasks.max).forEach((id, i) => {
       expect(told.get(id)).toEqual(
         followers(i)
           .map((p) => p.id)

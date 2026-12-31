@@ -58,7 +58,6 @@ function fixture(): Snapshot {
     myProfileIds: profiles.map((profile) => profile.id),
     orgs,
     profiles,
-    // Archived/unavailable tasks still have inbox rows, so no task fixture is needed.
     projects: [],
     issues: [],
     teams: [],

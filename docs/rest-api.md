@@ -2384,8 +2384,8 @@ the newest one makes the one before it the newest.
 and returns `{ "deleted": true, "id": "…", "key": "QN-3" }`. Its comments,
 attachments, links, labels and follows go with it, its inbox messages are
 deleted, and its active subtasks become top-level tasks at once and its
-archived ones a moment later. Their followers' inbox messages arrive
-moments after the delete. From then on the task
+archived ones a moment later. Followers of the active subtasks can receive
+Inbox messages about the change moments after the delete. From then on the task
 answers `404` like an unknown one, while its number, uuid and files stay
 reserved. A person can restore it in the app under **Settings → Projects →
 Deleted items**, and the API has no restore. A nightly job deletes it for
@@ -2664,7 +2664,7 @@ task with more than 128 followers, past the first 128, arrive moments later
 instead, and so do mention and follower messages when many of the people a
 write mentions or notifies have snoozed a long thread about the task,
 because each message wakes theirs. Every follower message of a roadmap save,
-an access removal or the subtasks a task delete detaches also arrives
+an access removal or the active subtasks a task delete detaches also arrives
 moments later (see [Inbox](#inbox)). Unknown or out-of-org uuids in mention
 position are silently ignored, as are users without visibility into the
 project and agents that receive no inbox messages (see [Inbox](#inbox)). A
@@ -2732,9 +2732,19 @@ still follows the task.
 other people, their personal agents and organization agents. It is on
 by default for Inbox. **Comments from your agents on tasks you follow**
 is a separate choice for new comments from the recipient's own personal
-agents. It is off by default for both Inbox and Email. Status and other
-changes on followed tasks are opt-in and exclude edits by the recipient's
-own personal agents.
+agents. It is off by default for both Inbox and Email.
+
+**Tasks you follow marked Done** covers a change to `done`. It is off by
+default for both Inbox and Email, even for people who already receive
+status updates. **Other status changes on tasks you follow** covers moves
+to any other status, including reopening a task. Creating a task in any
+status and recalculating a parent's progress from its subtasks trigger
+neither setting.
+Both status settings and **Other changes on tasks you follow** are
+independent, opt-in choices that exclude edits by the recipient's own
+personal agents. Moving a task with a reviewer from `review` to `done`
+still hands it back to the assignee. If both updates reach the
+assignee's Inbox, they appear in one message.
 
 Email is independent and off by default. Email-only updates create no
 Inbox message. Changing these choices leaves existing messages unchanged.
@@ -2762,7 +2772,7 @@ Qivo checks the first 128 for updates at once and the rest moments later.
 Delivery can also take longer when many of
 the people a write mentions or notifies have snoozed a long thread about
 the task, because each message wakes theirs. Inbox messages about a
-roadmap save, an access removal or the subtasks a task delete detaches
+roadmap save, an access removal or the active subtasks a task delete detaches
 arrive moments after the change.
 
 ```
@@ -2804,10 +2814,10 @@ item:
 
 `task` is the task as it is now, its current title included. As in the app,
 items are listed only for active tasks the caller can read in active
-projects. Messages about a task it has lost access to, an archived task or a
-task in an archived project stay stored and come back when the access or the
-task does, unless they were removed meanwhile. `messages` holds every message
-of the item, oldest first; `kind` is `mention`, `comment` or `change`,
+projects. If the caller loses access to a task, its messages disappear
+from the list. Any that remain reappear when access returns.
+`messages` holds every message of the item, oldest first.
+`kind` is `mention`, `comment` or `change`,
 `detail` is the line the app shows, and `actor_name` is the name of the
 person or agent of the caller's organization who caused it, or `null`.
 When a personal agent sends the message, `actor_personal_owner_id` and
@@ -2852,23 +2862,20 @@ parameter:
   person far past the sizes Qivo is built for, such as one in hundreds of
   teams, meets it.
 
-Archiving a task marks every message about it and the subtasks archived
-with it read, for every recipient, shortly after the archive. Archiving a
-project does the same for the tasks of the project and its sub-projects. A
-snoozed item loses its snooze, and a snooze that ends before the marking
-does not bring the item back unread. Messages that arrive while the task or
-its project is archived, including the `Archived` message (the nightly
-automatic archive sends none), mentions and comments, are stored read. As
-with any read message, the nightly cleanup removes them after the
-recipient's retention period, and `POST /v1/inbox/remove` with
-`"all": true` removes them too. A restore brings back the items still
-stored, with their messages read. A restore that comes before the marking
-leaves the messages as they were. Other followers who receive these
-changes get an unread `Restored` message, which replaces the item's read
-messages as any new message does. Parents restored along with a subtask
-send no `Restored` message. Deleting a task or a project deletes the
-messages about its tasks, and restoring it from Deleted items does not
-bring them back.
+Archiving or deleting a task permanently removes all its Inbox messages
+for every recipient, including unread and snoozed messages. This applies
+to automatic archives, subtasks archived or deleted with a task and all
+tasks in an archived or deleted project or sub-project. The items
+disappear immediately. Qivo deletes the messages in batches in the
+background. Restoring the task or project before cleanup ends never
+brings them back. Archiving sends no Inbox message, and Qivo delivers
+no task notifications while the task or its project is archived.
+
+Restoring a single task to active work from the archive or Deleted items
+can send a new `Restored` message to other followers who receive
+**Other changes on tasks you follow**. Parents restored with a subtask
+send no `Restored` message. Restoring a project or restoring several
+items at once from Deleted items sends none.
 
 Marking items read keeps only each item's latest message, so `POST
 /v1/inbox/read` with `{"all": true}`, repeated while `has_more` is `true`,
@@ -2912,20 +2919,20 @@ unread or ending the snooze leaves that email canceled. Updates the
 person chose for email alone stay eligible and do not end a snooze.
 
 `unread` and `snooze`, with a date or `null`, refuse a task that is archived
-or in an archived project. No inbox lists such a task, and its messages stay
-read until it is restored. The answer is a `400` that names the task:
+or in an archived project. The answer is a `400` that names the task:
 `QN-3 is archived and must be restored first`,
 `QN-3 is in an archived project, which must be restored first` or
 `QN-3 and its project are archived and must be restored first`. One such
 task refuses the whole call, even when the caller holds no messages about
 it, and nothing changes. A task the caller cannot read is refused first, as
-above. `read` and `remove` still work on archived tasks.
+above. `read` and `remove` still work on messages awaiting deletion.
 
 With `all`, repeat the call while `has_more` is `true`. Like the app's bulk
 actions, `all` also reaches messages about tasks that are not listed,
-archived ones and those the caller can no longer read, but `tasks` names
-only readable ones, asking for each project of the changed tasks whether
-the caller can see it. Where a fixed limit of one request stops that check,
+including messages awaiting deletion after an archive and messages about
+tasks the caller can no longer read. Qivo checks the caller's access to
+each affected project and lists only readable tasks in the result's
+`tasks` field. Where a fixed limit of one request stops that check,
 the call is a `400` with `Qivo could not finish checking which projects you
 can see in one request. Contact support@qivo.io so we can help.`, and
 nothing changes. Other bodies are `400`: neither or both of `tasks` and

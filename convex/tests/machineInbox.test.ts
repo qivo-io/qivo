@@ -542,7 +542,7 @@ describe('parity with the old read', () => {
 /* -------------------------------------------------------- who sees what */
 
 describe('who sees what', () => {
-  it('leaves out items about tasks the caller is not shown, and brings them back with the access or the task', async () => {
+  it('brings back items on regained access but keeps archived and deleted messages out after restore', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const task = (project_id = f.sub.id) => plantIssue(t, { org_id: f.org.id, project_id })
@@ -552,9 +552,8 @@ describe('who sees what', () => {
     const revoke = await grant(t, f.guest, lost.id)
     const inLost = await task(lost.id)
     await deliver(t, f.guest, inLost, { minute: 2 })
-    const shelved = await plantProject(t, { org_id: f.org.id })
-    await grant(t, f.guest, shelved.id)
-    const inShelved = await task(shelved.id)
+    const shelved = { org_id: f.org.id, id: f.sub2.id }
+    const inShelved = await task(f.sub2.id)
     await deliver(t, f.guest, inShelved, { minute: 3 })
     const archived = await task()
     await deliver(t, f.guest, archived, { minute: 4 })
@@ -568,7 +567,7 @@ describe('who sees what', () => {
       [shown, inLost, inShelved, archived, trashed].map((x) => x.id).reverse(),
     )
     await revoke()
-    await t.run((ctx) => ctx.db.patch(shelved._id, { archived_at: NOW }))
+    await as(t, f.user).mutation(api.projects.archive, shelved)
     await as(t, f.user).mutation(api.issues.archive, { org_id: f.org.id, id: archived.id })
     TRASH_BUDGET.rows = 1
     await deleteTask(t, f, trashed.id)
@@ -578,18 +577,17 @@ describe('who sees what', () => {
       (await rest(t, f.guest, { include_snoozed: 'true' })).items.map((i) => i.task.id),
     ).toEqual([shown.id])
     await runSteps(t)
-    // access, the project and the task back: their items show again
     await grant(t, f.guest, lost.id)
-    await t.run((ctx) => ctx.db.patch(shelved._id, { archived_at: undefined }))
+    await as(t, f.user).mutation(api.projects.unarchive, shelved)
     await as(t, f.user).mutation(api.issues.unarchive, { org_id: f.org.id, id: archived.id })
-    // a restore brings the task back without its messages, which the delete removed
     const item = await itemFor(t, trashed.id)
     await as(t, f.user).mutation(api.deletedItems.restore, { ids: [item.id], org_id: f.org.id })
     await runSteps(t)
-    const back = await listed()
-    expect(back).toEqual(expect.arrayContaining([shown.id, inLost.id, inShelved.id, archived.id]))
-    expect(back).not.toContain(trashed.id)
-    expect(back).not.toContain(secret.id)
+    expect(await listed()).toEqual([inLost.id, shown.id])
+    expect(taskIds([await rest(t, f.guest, { include_snoozed: 'true' })])).toEqual([
+      inLost.id,
+      shown.id,
+    ])
     expect(await drift(t)).toEqual([])
   })
 

@@ -223,13 +223,8 @@ const repairOrgRef = makeFunctionReference<'mutation', RepairLeg, null>('jobs:re
  * (archive_rechecks with from_run, which this run's hand phase leaves). No
  * activity rows, because the SQL wrote none.
  *
- * No inbox message either. The sweep never calls notifyIssueUpdate, so
- * followers are not told. Keep it that way, because an Archived notice for
- * every follower of every Done task would only add rows that arrive read.
- * Each leg schedules the background steps that mark the messages already
- * stored about its tasks read, and the tasks' relation rows for the app
- * snapshot (model/messages.ts scheduleArchivedReads), as every archive path
- * does.
+ * Each leg schedules Inbox cleanup and relation marks in the same
+ * transaction as the archive, just as a manual archive does.
  *
  * The repair chains schedule the steps that clear archive marks again for
  * every active task still flagged relations_marked (model/archiveMarks.ts).
@@ -854,9 +849,8 @@ export const SWEEP_LIMITS = {
    * at least WAKE_ROWS, or a leg could never wake an item. */
   rows: 500,
   /** Items one leg of the snooze fallback wakes at most. An item can cost
-   * seven index ranges: its rows, its task and project, its recipient's
-   * profile and sweep row, its inbox item and its build state
-   * (model/inboxItems.ts), so a leg stays near 2,100 of Convex's 4,096. */
+   * six index ranges for its messages, task, project, email receipt, inbox
+   * item and build state, leaving room under Convex's 4,096 ranges. */
   wakeItems: 300,
 }
 

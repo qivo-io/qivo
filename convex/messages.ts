@@ -21,9 +21,7 @@
  * markAllRead visits bounded batches beyond the snapshot cap, keeping the
  * first batch's server-selected cutoff, which the app asks bulkReach for
  * when the person presses the action. There is no boot
- * sweep_my_read_messages; the nightly sweep is phase 9's cron. The internal
- * readArchivedTasks and readArchivedProject steps mark an archived task's
- * messages read for every recipient. */
+ * sweep_my_read_messages. The nightly sweep is phase 9's cron. */
 
 import { v } from 'convex/values'
 import { internalMutation } from './_generated/server'
@@ -277,32 +275,25 @@ export const notifyMentions = internalMutation({
   },
 })
 
-/* One background step that marks archived tasks' messages read for every
- * recipient, scheduled by name from the archive paths and from itself
- * (model/messages.ts scheduleArchivedReads). `batch` lowers the rows per
- * step in tests. */
+/* Keep the scheduled names and argument shapes for jobs already queued. */
 export const readArchivedTasks = internalMutation({
   args: { issues: v.array(v.string()), batch: v.optional(v.number()) },
   handler: async (ctx, a) => {
-    await readArchivedTaskMessages(ctx, { ...a, now: new Date().toISOString() })
+    await readArchivedTaskMessages(ctx, a)
     return null
   },
 })
 
-/* The same for the active tasks of an archived project, one page per step
- * from `cursor`, a pagination cursor. `tasks` lowers the page size in tests. */
 export const readArchivedProject = internalMutation({
   args: {
     project_id: v.string(),
-    // the archived projects the chain walks after this one
-    // (model/messages.ts ARCHIVED_READ_PROJECTS)
     rest: v.optional(v.array(v.string())),
     cursor: v.optional(v.string()),
     batch: v.optional(v.number()),
     tasks: v.optional(v.number()),
   },
   handler: async (ctx, a) => {
-    await readArchivedProjectMessages(ctx, { ...a, now: new Date().toISOString() })
+    await readArchivedProjectMessages(ctx, a)
     return null
   },
 })

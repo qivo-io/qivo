@@ -13,7 +13,7 @@
 /// <reference types="vite/client" />
 
 import type { FunctionArgs } from 'convex/server'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import { projectSightForProfiles, SIGHT_READ } from '../lib/access'
@@ -268,8 +268,11 @@ describe('side-effect writes notify and touch', () => {
   })
 })
 
-describe('archive cascade + the shared instant', () => {
-  it('one archive click is one message; the reason comment and every message share the mutation now (spine >= holds as equality)', async () => {
+describe('archiving and restoring tasks', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('records the reason once at the archive time without sending an Inbox message', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await enableAllInbox(t, f.guest, f.user)
@@ -282,55 +285,34 @@ describe('archive cascade + the shared instant', () => {
       reason: '  obsolete  ',
     })
 
-    const comments = await t.run(async (ctx) =>
-      ctx.db
-        .query('comments')
-        .withIndex('by_issue', (q) => q.eq('issue_id', issue.id))
-        .collect(),
-    )
-    expect(comments).toHaveLength(1)
-    expect(comments[0].body).toBe('obsolete')
-    expect(comments[0].author).toBe(f.user.id)
+    const comments = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query('comments')
+          .withIndex('by_issue', (q) => q.eq('issue_id', issue.id))
+          .collect(),
+      )
+    const original = await comments()
+    expect(original).toMatchObject([
+      { body: 'obsolete', author: f.user.id, created_at: after.archived_at },
+    ])
+    expect(await allMessages(t)).toEqual([])
 
-    // The Archived notice and the reason's 'New comment' both arrive read,
-    // because the task is already archived, and at the mutation's one now.
-    // The prune keeps one read row per item, the newest, and at one instant
-    // the higher id decides which of the two that is.
-    const msgs = await messagesFor(t, f.guest.id, issue.id)
-    expect(msgs).toHaveLength(1)
-    expect([
-      ['change', 'Archived'],
-      ['comment', 'New comment'], // the Inbox row's line (lib/inbox.ts messageLine)
-    ]).toContainEqual([msgs[0].kind, msgs[0].detail])
-    expect(msgs[0].read_at).toBe(comments[0].created_at)
-    expect(msgs[0].created_at).toBe(comments[0].created_at) // ONE now (0111)
-    expect(msgs[0].created_at >= comments[0].created_at).toBe(true) // spine.ts's >=
-    expect(after.archived_at).toBe(comments[0].created_at)
-    // the author was subscribed by their comment but never self-messaged
-    expect(await messagesFor(t, f.user.id, issue.id)).toHaveLength(0)
-
-    // archiving an archived row is a no-op: no second comment, no new messages
-    await tick()
+    vi.setSystemTime(Date.now() + 1000)
     await as(t, f.user).mutation(api.issues.archive, {
       org_id: f.org.id,
       id: issue.id,
       reason: 'again',
     })
-    expect(
-      await t.run(async (ctx) =>
-        ctx.db
-          .query('comments')
-          .withIndex('by_issue', (q) => q.eq('issue_id', issue.id))
-          .collect(),
-      ),
-    ).toHaveLength(1)
-    expect(await messagesFor(t, f.guest.id, issue.id)).toEqual(msgs)
+    expect(await comments()).toEqual(original)
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers())
+    expect(await allMessages(t)).toEqual([])
   })
 
-  it('descendant/ancestor cascade echoes are suppressed; the root row itself narrates', async () => {
+  it('archiving a parent is silent and restoring a subtask notifies only its followers', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
-    await enableAllInbox(t, f.admin)
+    await enableAllInbox(t, f.admin, f.guest)
     const parent = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const child = await plantIssue(t, {
       org_id: f.org.id,
@@ -339,21 +321,20 @@ describe('archive cascade + the shared instant', () => {
     })
     await subscribe(t, f.admin, parent.id)
     await subscribe(t, f.admin, child.id)
+    await subscribe(t, f.guest, parent.id)
 
     await as(t, f.user).mutation(api.issues.archive, { org_id: f.org.id, id: parent.id })
-    // the notice is written after the archive, so it arrives read
-    expect(
-      (await messagesFor(t, f.admin.id, parent.id)).map((m) => [m.detail, m.read_at !== undefined]),
-    ).toEqual([['Archived', true]])
-    expect(await messagesFor(t, f.admin.id, child.id)).toHaveLength(0) // descendant echo suppressed
+    expect(await allMessages(t)).toEqual([])
 
-    await drainMessages(t)
-    await tick()
     await as(t, f.user).mutation(api.issues.unarchive, { org_id: f.org.id, id: child.id })
-    expect((await messagesFor(t, f.admin.id, child.id)).map((m) => m.detail)).toEqual(['Restored'])
-    expect(await messagesFor(t, f.admin.id, parent.id)).toHaveLength(0) // ancestor echo suppressed
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers())
+    const messages = await allMessages(t)
+    expect(messages).toMatchObject([
+      { recipient_id: f.admin.id, issue_id: child.id, detail: 'Restored' },
+    ])
+    expect(messages[0].read_at).toBeUndefined()
     const parentAfter = await t.run(async (ctx) => (await ctx.db.get(parent._id)) as Doc<'issues'>)
-    expect(parentAfter.archived_at).toBeUndefined() // but the restore itself happened
+    expect(parentAfter.archived_at).toBeUndefined()
   })
 })
 

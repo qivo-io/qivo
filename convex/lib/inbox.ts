@@ -9,6 +9,13 @@ import type { Doc } from '../_generated/dataModel'
 import type { MessageKind } from './enums'
 import { MENTION_DETAILS } from './messageDetails'
 
+export function inboxGeneration(
+  task: Pick<Doc<'issues'>, 'inbox_offset'>,
+  project: Pick<Doc<'projects'>, 'inbox_generation'> | null,
+): number {
+  return (task.inbox_offset ?? 0) + (project?.inbox_generation ?? 0)
+}
+
 /** The message fields the inbox orders by. */
 type Ordered = Pick<Doc<'messages'>, 'id' | 'created_at'>
 

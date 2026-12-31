@@ -63,6 +63,7 @@ export function NotificationPreferencesField({ linked }: { linked: boolean }) {
     ['review', t('review')],
     ['comment', t('comments')],
     ['own_agent_comment', t('agentComments')],
+    ['done', t('markedDone', { done: P.statusOf('done')!.name })],
     ['status', t('status')],
     ['other', t('otherChanges')],
   ] as const

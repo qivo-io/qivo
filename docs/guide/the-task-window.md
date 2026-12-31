@@ -583,12 +583,13 @@ names up to five people with up to three subtasks each and counts the rest.
 
 Archiving hides tasks from the Board, Roadmap, Overview, filters and workload
 calculations without deleting them or changing their workflow status.
+Both manual and automatic archiving permanently remove all
+[Inbox messages](./working-together.md#your-inbox) about the task and any
+subtasks archived with it, even if you restore them right away.
 
 **Automatic archiving** runs nightly. A task archives once it has been Done
 for 30 days. Moving a Done task to another sub-project
 starts this count again, for the task and each subtask that moves with it.
-It sends no inbox update. The task's messages are marked read as with any
-archive.
 
 The sweep archives subtasks before their parents. A Done subtask moved to
 another sub-project starts its count again. Once a group's active subtasks
@@ -720,12 +721,14 @@ share the task's sub-project. Archived subtasks are not deleted. Clear the
 box to delete only the task. A subtask whose parent is deleted, and
 that is not deleted itself, stays in its project and becomes a top-level
 task; archived subtasks follow a moment after the delete. Restoring the
-parent does not bring it back under it. Followers who enabled **Other
-changes on tasks you follow** get an update about the removed parent.
+parent does not bring it back under it. For each subtask that stays active,
+followers who enabled **Other changes on tasks you follow** get an update
+about the removed parent.
 
 If the subtasks change while the window is open, it shows the new list and
 asks again. The window stays open until Qivo has saved the archive or delete,
-and a refusal leaves it open. Deleting a task removes its
-inbox messages ([Your inbox](./working-together.md#your-inbox)). REST and MCP
+and a refusal leaves it open. Deleting a task permanently removes its
+[Inbox messages](./working-together.md#your-inbox) and those of any
+subtasks deleted with it. REST and MCP
 deletes also go to Deleted items and keep the subtasks
 ([Automation and AI](./automation-ai-the-rest-api-and-the-mcp-server.md)).

@@ -257,7 +257,7 @@ export async function missedActivity(
           spent = true
           break walk
         }
-        if ((await scope.shownTask(item.issue_id)) === null) continue
+        if ((await scope.shownTask(item)) === null) continue
         if (!(await step())) {
           spent = true
           break walk
@@ -413,7 +413,7 @@ const newestUnreadMessage = (ctx: QueryCtx, item: Doc<'inbox_items'>) =>
  * floor that the cap dropped. So a burst inside the minute before a floor
  * the client moved past it does not answer `more` again.
  *
- * The floor is the safeguard for restored tasks and tasks newly in view: a
+ * The floor is the safeguard for tasks newly in view: a
  * stored unread message about such a task is answered only when it is
  * newer than the floor less the minute, and the client keeps its floor no
  * further back than ALERT_WINDOW_MS before its latest beat, and a minute
@@ -495,7 +495,7 @@ export async function readInboxFeed(
         items += 1
         if (item.project_id !== undefined && !(await scope.holdsItems(item.project_id))) continue
         if (!(await step())) throw new FeedStop()
-        const task = await scope.shownTask(item.issue_id)
+        const task = await scope.shownTask(item)
         if (task === null) continue
         const messages = await unreadMessagesAfter(ctx, item, from, step)
         if (messages === null) throw new FeedStop()

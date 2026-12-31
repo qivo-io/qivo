@@ -201,7 +201,7 @@ describe('messages.snooze — the item, stamped alike, unread, woken by the serv
 })
 
 describe('a wake about a task in Deleted items', () => {
-  it('keeps its messages read, for the task or for its project', async () => {
+  it('deletes snoozed messages left by a task or project deletion and wakes only live tasks', async () => {
     const t = newT()
     const f = await withOrg(t)
     const kept = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
@@ -235,10 +235,7 @@ describe('a wake about a task in Deleted items', () => {
       [undefined, 'now'],
     ])
     for (const issue of [deleted, inProject, stranded]) {
-      const rows = await messagesFor(t, f.guest.id, issue.id)
-      expect(rows).toHaveLength(1) // the newest, as after a mark read
-      expect(rows[0].read_at).toBeDefined()
-      expect(rows[0].snoozed_until).toBeUndefined()
+      expect(await messagesFor(t, f.guest.id, issue.id)).toEqual([])
     }
   })
 })

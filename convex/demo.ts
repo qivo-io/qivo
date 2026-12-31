@@ -87,7 +87,7 @@ export const current = demoLifecycleQuery({
 // Bump when a change to the rows a seed writes would make an unused
 // copy unsuitable for a new visitor. PUBLIC_DEMO_LAYOUT covers the data
 // and steps, but cannot detect changes to the helpers that write them.
-const PREPARATION_WRITER_VERSION = 1
+const PREPARATION_WRITER_VERSION = 2
 const PREPARATION_LAYOUT = `${PUBLIC_DEMO_LAYOUT}:${PREPARATION_WRITER_VERSION}`
 
 const preparationFor = (ctx: QueryCtx, status: 'building' | 'ready') =>

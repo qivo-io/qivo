@@ -955,12 +955,6 @@ describe('public demo archive rechecks', () => {
         .map((row) => row.project_id),
     )
 
-  /* Runs `change` and answers how many records the demo counted for it,
-   * and how many rows it added in every table but archive_rechecks, the
-   * read-message sweep rows that an archive's notices, stored read, give
-   * their recipients, which the record limit does not count either
-   * (model/messages.ts lowerSweepDue), and the counters' own row (lib/demo.ts
-   * demoCounts). */
   async function spent(receipt: Doc<'demo_sessions'>, change: () => Promise<unknown>) {
     const before = { counts: await countsOf(receipt), rows: await rowsByTable() }
     await change()
@@ -971,7 +965,6 @@ describe('public demo archive rechecks', () => {
       rows:
         Object.keys(after.rows).reduce((sum, table) => sum + added(table), 0) -
         added('archive_rechecks') -
-        added('message_sweeps') -
         added('overview_counts') -
         added('overview_tasks') -
         added('demo_write_counts'),

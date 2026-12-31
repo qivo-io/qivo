@@ -3,7 +3,7 @@
  * single insert path, the check that every stored inbox_items row equals
  * what its messages make (drift), planting tasks with an item each
  * (plantItems), messages from before the items (plantLegacy), grants,
- * archives without the archive's read steps, and what one read costs
+ * archives without Inbox cleanup, and what one read costs
  * (measure). The Inbox pages' planters follow: messages through the item
  * writer without postMessage's checks (deliver), many groups through it
  * (plantGroups) or raw with their item rows (plantRaw), a reader with
@@ -250,8 +250,7 @@ export async function plantLegacy(
     })
 }
 
-/** Archives the tasks without the archive's read steps, as a task archived
- * before its step ran is, so their messages stay unread. */
+/** Leaves the stored messages untouched, as they are before archive cleanup runs. */
 export const archiveRaw = (t: T, tasks: readonly Doc<'issues'>[]) =>
   t.run(async (ctx) => {
     for (const task of tasks) await ctx.db.patch(task._id, { archived_at: NOW })

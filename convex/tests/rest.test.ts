@@ -7,9 +7,7 @@
  * (unknown and unreadable refs answer identically), the viewer-agent
  * write refusals (a Viewer agent is read-only; a Standard user agent with
  * only View on a project meets the project rule), and the machine activity grammar
- * (verb + `, via the REST API (<keyName>)` suffix) including the folded
- * fields+archived single PATCH: one row write, one fan-out, one activity row,
- * plus the cascade with its suppression semantics. */
+ * (verb + `, via the REST API (<keyName>)` suffix). */
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { internal } from '../_generated/api'
@@ -1749,7 +1747,7 @@ describe('PATCH /v1/tasks/{ref}', () => {
     expect(await issueRow(t, parent.id)).toEqual(parent)
   })
 
-  it('FOLDED fields+archived PATCH: one row write, one fan-out, one activity row, cascade unnotified', async () => {
+  it('a PATCH changes fields and archives in one write with one activity row and no Inbox notice', async () => {
     const t = newT()
     const f = await machineOrg(t)
     const parent = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, title: 'Parent' })
@@ -1777,10 +1775,7 @@ describe('PATCH /v1/tasks/{ref}', () => {
     expect(acts).toHaveLength(1)
     expect(acts[0].verb).toBe('archived')
     expect(acts[0].detail).toBe('(priority Medium → High), via the REST API (drive)')
-    // ONE message — the Archived line rides with the field lines
-    const parentMsgs = await messagesFor(t, f.user.id, parent.id)
-    expect(parentMsgs).toHaveLength(1)
-    expect(parentMsgs[0].detail).toBe('Priority: Medium → High. Archived')
+    expect(await messagesFor(t, f.user.id, parent.id)).toEqual([])
     // the descendant is stamped with the same instant, but never notified
     const childRow = await issueRow(t, child.id)
     expect(childRow?.archived_at).toBe(out.archived_at)

@@ -23,7 +23,7 @@ import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { accessOf, isAccessUnchecked } from '../lib/access'
 import { byId, usedMoreThan } from '../lib/db'
-import { tellsChange } from '../lib/inbox'
+import { inboxGeneration, tellsChange } from '../lib/inbox'
 import type { ReadGuard } from '../lib/namedPages'
 import { itemRow, seatReady } from './inboxItems'
 import { bulkRows } from './messages'
@@ -62,9 +62,10 @@ export function inboxScope(ctx: QueryCtx, me: Doc<'profiles'>) {
     }
     return known
   }
-  /* whether `t` is in the seat's working set */
-  const shows = async (t: Doc<'issues'>): Promise<boolean> =>
-    t.org_id === me.org_id && (await access.holds(t))
+  const shows = async (t: Doc<'issues'>, item: Doc<'inbox_items'>): Promise<boolean> =>
+    t.org_id === me.org_id &&
+    (await access.holds(t)) &&
+    (item.inbox_generation ?? 0) === inboxGeneration(t, await access.project(t.project_id))
   return {
     /** Whether the project with this id can hold a task the seat is shown,
      * which needs it to be one of the seat's organization's, not archived
@@ -80,21 +81,15 @@ export function inboxScope(ctx: QueryCtx, me: Doc<'profiles'>) {
       }
       return known
     },
-    /** The task with this id when it is in the seat's working set, else
-     * null. */
-    async shownTask(issueId: string): Promise<Doc<'issues'> | null> {
-      const t = await task(issueId)
-      return t !== null && (await shows(t)) ? t : null
+    async shownTask(item: Doc<'inbox_items'>): Promise<Doc<'issues'> | null> {
+      const t = await task(item.issue_id)
+      return t !== null && (await shows(t, item)) ? t : null
     },
     /** The task with this id, of any organization and whether shown or
      * not, or null. `read` reads it the first time, such as through a
      * walk's read guard (lib/namedPages.ts ReadGuard lookup), so the walk
      * counts it. */
     task,
-    /** Whether task `t`, read by `task`, is in the seat's working set: of
-     * the seat's organization, not archived, in a project of it that is
-     * not archived and that the seat can see (lib/access.ts accessOf
-     * holds). */
     shows,
     /** The project with this id, of any organization, or null, read once
      * for every answer here (lib/access.ts accessOf project), so a reader
@@ -207,7 +202,7 @@ async function walkSeat(
         }
       }
       if (!(await step())) return { counted: walk.counted, stopped: true }
-      if ((await scope.shownTask(item.issue_id)) !== null) {
+      if ((await scope.shownTask(item)) !== null) {
         walk.counted += 1
         if (walk.counted === most) return { counted: walk.counted, stopped: false }
       }
@@ -241,9 +236,8 @@ async function walkSeat(
  *
  * It reads each seat's line, then at most SUMMARY.most tasks with their
  * item rows, one range and a project check for each project skipped, and
- * the tasks of items it does not count in projects it does not skip (a task
- * archived before the archive's read step, a task in Deleted items before
- * its drain).
+ * the tasks of items it does not count in projects it does not skip,
+ * including items awaiting cleanup after an archive or deletion.
  */
 export async function readInboxSummary(ctx: QueryCtx, seats: readonly Doc<'profiles'>[]) {
   const ordered = [...seats].sort((a, b) => (a.org_id < b.org_id ? -1 : 1))
@@ -281,7 +275,7 @@ export async function visibleInboxItem(ctx: QueryCtx, me: Doc<'profiles'>, issue
   const row = await itemRow(ctx, { recipient_id: me.id, issue_id: issueId })
   if (row === null) return null
   try {
-    return (await inboxScope(ctx, me).shownTask(issueId)) === null ? null : row
+    return (await inboxScope(ctx, me).shownTask(row)) === null ? null : row
   } catch (e) {
     if (!isAccessUnchecked(e)) throw e
     return null

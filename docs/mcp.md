@@ -1974,7 +1974,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `add_comment` | Comment on a task **as yourself** (the credential's user is the pinned author); markdown body of at most 20,000 characters, in which a mention is written as `@[Name](user:<user id>)`, while a plain @name, or a mention inside a code span or a fenced block, is only text; returns the comment `id`, task reference as `task`, and `created_at`; leaves no activity row, because the comment is its own feed entry. A task holds at most 1,000 comments, and you post at most 60 on one task in any 60 seconds (see [Comments, inbox and following](#comments-inbox-and-following)) |
 | `create_task` | New task in a sub-project you can write to; `project` names it directly, or names a meta with `sub_project` naming one of ITS subs. Another project's sub-project is a hard error; move a task later with `update_task`. `parent` (a task ref) makes it a subtask; you need User or Lead access to the parent's project, because the parent becomes a group and loses its own `remaining_hours`, and the parent must be in the same sub-project. `start_week` and `end_week` plan it (week starts, both or neither), and `paused` holds it. Optional `reporter_id` is a user returned by `list_project_users`. It defaults to the credential's user or, for a personal agent, its human owner. `null` is refused, and the reporter cannot be changed after creation. Optional `reviewer_id` follows the `assignee_id` rule, including [delegation](#personal-agent-delegation). Created straight into `review`, the task gets its project's review time as `remaining_hours` unless the call sends hours. `title` holds at most 255 characters and `description` 20,000 (see [Limits](#limits)). Returns `id` and `key` |
 | `update_task` | Patch title/description/status/priority/assignee/reviewer/due date/plan weeks/remaining hours/paused (`paused: true` holds work; only a To Do, In Progress or In Review task without subtasks can be paused, and a move to Done or Backlog resumes it), plus `archived: true/false` to archive/restore (archiving carries the subtasks along; restoring surfaces the parent chain, and a subtask whose parent already has 100 active subtasks comes back without it) and `archive_reason`, posted as your comment when the call archives the task, which the comment limits can refuse, archiving nothing. It also moves the task (`project`, `sub_project`; its subtasks move along, and a subtask must leave its parent in the same call or get one in the destination), sets or clears its parent (`parent`, `null` detaches) and adds or removes labels (`add_labels`, `remove_labels`, label ids or names). See [Moving, parents and labels](#moving-parents-and-labels). The reporter is immutable: any `reporter_id` argument, including `null` or the current reporter, is refused before any other field is changed. `title` holds at most 255 characters, `description` 20,000 and `archive_reason` 500 (see [Limits](#limits)). The result's `updated` lists the fields you sent (`parent_id` for `parent`, `project_id` for a move, `labels` for label changes, and `archived_at` for a toggle), never a value the server set on its own, such as the review time. `expected` holds what you last read of the fields the call changes, keyed as `get_task` reads them, with `parent_id` for `parent` and `project_id` for a move. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
-| `delete_task` | Move a task to Deleted items with its comments, attachments, links, labels and follows. Its subtasks become top-level tasks, the active ones at once and the archived ones a moment later. Inbox messages about the detachments arrive moments later. The deleted task's inbox messages are deleted. A person can restore it in the app for 30 days, and no tool restores. A restore does not bring the subtasks back under it. Answers `{deleted: true, key}` |
+| `delete_task` | Move a task to Deleted items with its comments, attachments, links, labels and follows. Its subtasks become top-level tasks, the active ones at once and the archived ones a moment later. Followers of the active subtasks can receive Inbox messages about the change moments later. The deleted task's Inbox messages are permanently removed. A person can restore it in the app for 30 days, and no tool restores. A restore does not bring the subtasks back under it. Answers `{deleted: true, key}` |
 | `set_task_link` | Add (`linked: true`) or remove (`linked: false`) the link between `ref` and `other`, with `kind` `blocks`, `blocked_by` or `relates` as seen from `ref`. Two tasks share at most one link. It needs read access to both tasks and User or Lead access to the project of either, the app's rule. Adding the link that exists, or removing one that does not, changes nothing; `changed` in the result says whether the call did. A different link between the same tasks is refused with `these tasks are already linked`. A task is an end of at most 100 links, and a new link to a full task is refused naming it, such as `QN-9 already has 100 links, the most a task can have. Remove one of its links first.`. `get_task` lists the first links, and `list_task_related` the rest |
 | `list_labels` | One page of the organization's labels as `{next_cursor, labels}`, each `id`, `name` and `color`, by name in any case, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)) |
 | `set_label` | Without `label`, create a label from `name` (at most 40 characters) and `color` (`#` and six hex digits); this needs an organization admin, or a user (person or agent) with the Standard user role and User or Lead access to a top-level project. When the caller's own project access, teams and led projects are too many to read in one request, the create is refused with `you belong to too many projects and teams for Qivo to check in one request whether you may create labels; an organization admin can create this label` and creates nothing. With `label` (an id or name), rename or recolor that label; only organization admins may, as on the app's Labels settings page, and `expected` holds the `name` and `color` you last read of the fields it changes. Returns the label with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
@@ -3656,9 +3656,19 @@ still follows the task.
 other people, their personal agents and organization agents. It is on
 by default for Inbox. **Comments from your agents on tasks you follow**
 is a separate choice for new comments from the recipient's own personal
-agents. It is off by default for both Inbox and Email. Status and other
-changes on followed tasks are opt-in and exclude edits by the recipient's
-own personal agents.
+agents. It is off by default for both Inbox and Email.
+
+**Tasks you follow marked Done** covers a change to `done`. It is off by
+default for both Inbox and Email, even for people who already receive
+status updates. **Other status changes on tasks you follow** covers moves
+to any other status, including reopening a task. Creating a task in any
+status and recalculating a parent's progress from its subtasks trigger
+neither setting.
+Both status settings and **Other changes on tasks you follow** are
+independent, opt-in choices that exclude edits by the recipient's own
+personal agents. Moving a task with a reviewer from `review` to `done`
+still hands it back to the assignee. If both updates reach the
+assignee's Inbox, they appear in one message.
 
 Email is independent and off by default. Email-only updates create no
 Inbox message. Changing these choices leaves existing messages unchanged.
@@ -3700,25 +3710,25 @@ with one item:
 
 `task` is the task as it is now, its current title included. As in the app,
 items are listed only for active tasks you can read in active projects.
-Messages about a task you lost access to, an archived task or a task in an
-archived project stay stored and come back when the access or the task does,
-unless they were removed meanwhile. Archiving a task marks every message
-about it and the subtasks archived with it read, for every recipient,
-shortly after the archive, and archiving a project does the same for its
-tasks. A snoozed item loses its snooze, and a snooze that ends before the
-marking does not bring the item back unread. Messages that arrive while the
-task or its project is archived, including the `Archived` message (the
-nightly automatic archive sends none), mentions and comments, are stored
-read. As with any read message, the nightly cleanup removes them after the
-recipient's retention period, and `update_inbox` with `action: "remove"`
-and `all: true` removes them too. A restore brings back the items still
-stored, with their messages read. A restore that comes before the marking
-leaves the messages as they were. Other followers who receive these
-changes get an unread `Restored` message, which replaces the item's read
-messages as any new message does. Parents restored along with a subtask
-send no `Restored` message. Deleting a task or a project deletes the
-messages about its tasks, and restoring it from Deleted items does not
-bring them back. `messages` holds every message of the item, oldest first,
+If you lose access to a task, its messages disappear from the list.
+Any that remain reappear when access returns.
+
+Archiving or deleting a task permanently removes all its Inbox messages
+for every recipient, including unread and snoozed messages. This applies
+to automatic archives, subtasks archived or deleted with a task and all
+tasks in an archived or deleted project or sub-project. The items
+disappear immediately. Qivo deletes the messages in batches in the
+background. Restoring the task or project before cleanup ends never
+brings them back. Archiving sends no Inbox message, and Qivo delivers
+no task notifications while the task or its project is archived.
+
+Restoring a single task to active work from the archive or Deleted items
+can send a new `Restored` message to other followers who receive
+**Other changes on tasks you follow**. Parents restored with a subtask
+send no `Restored` message. Restoring a project or restoring several
+items at once from Deleted items sends none.
+
+`messages` holds every message of the item, oldest first.
 `kind` is `mention`, `comment` or `change`, `detail` is the line the app
 shows, and `actor_name` is the name of the person or agent of your
 organization who caused it, or `null`. When a personal agent sends the
@@ -3743,7 +3753,7 @@ announced. On a task with more than 128 followers, Qivo checks the first
 take longer when many of the people a write mentions or notifies
 have snoozed a long thread about the task, because each message wakes
 theirs. Inbox messages about a roadmap save, an access removal or the
-subtasks a task delete detaches arrive moments after the change.
+active subtasks a task delete detaches arrive moments after the change.
 
 A page holds at most `limit` items, 50 by default and 1 to 200. Pass
 `next_cursor` back unchanged as `cursor` for the next page, with the same
@@ -3819,9 +3829,10 @@ The result is `{ "action": "read", "tasks": ["QN-3"], "has_more": false }`,
 where `tasks` lists the items the call changed. With `all`, each call
 changes up to 160 messages; repeat it while `has_more` is `true`. Like the
 app's bulk actions, `all` also reaches messages about tasks that are not
-listed, archived ones and those you can no longer read, but the result names
-only tasks you can read, asking for each project of the changed tasks
-whether you can see it. Where a fixed limit of one request stops that
+listed, including messages awaiting deletion after an archive and messages
+about tasks you can no longer read. The result names only tasks you can
+read. Qivo checks your access to each affected project.
+Where a fixed limit of one request stops that
 check, the call is refused with `Qivo could not finish checking which
 projects you can see in one request. Contact support@qivo.io so we can
 help.`, and nothing changes. A task ref you cannot read refuses the whole call
@@ -3830,14 +3841,13 @@ both of `tasks` and `all`, `all` with `unread` or `snooze`, `until` on
 another action and `snooze` without `until` are refused.
 
 `unread` and `snooze`, with a date or `null`, refuse a task that is archived
-or in an archived project. No inbox lists such a task, and its messages stay
-read until it is restored. The refusal names the task:
+or in an archived project. The refusal names the task:
 `QN-3 is archived and must be restored first`,
 `QN-3 is in an archived project, which must be restored first` or
 `QN-3 and its project are archived and must be restored first`. One such
 task refuses the whole call, even when you hold no messages about it, and
 nothing changes. A task ref you cannot read is refused first, as above.
-`read` and `remove` still work on archived tasks.
+`read` and `remove` still work on messages awaiting deletion.
 
 The nightly cleanup removes read messages after your retention period, which
 a person sets in the app. An agent has no settings page, so its read

@@ -115,6 +115,7 @@ const projectsTable = defineTable({
   // (999), 0.1 h grain
   review_hours: v.optional(v.number()),
   archived_at: v.optional(v.string()),
+  inbox_generation: v.optional(v.number()),
   created_at: v.string(),
   // The name as name-ordered lists sort and search it (lib/nameKey.ts),
   // server-owned and written with the name. Never sent to clients, REST,
@@ -271,6 +272,7 @@ const issuesTable = defineTable({
   // JSON or a webhook's changed_fields.
   status_at: v.optional(v.string()),
   archived_at: v.optional(v.string()),
+  inbox_offset: v.optional(v.number()),
   // server-owned: some relation rows of this task may carry task_archived
   // (above). Never sent to clients, REST, MCP, webhooks or the export.
   relations_marked: v.optional(v.literal(true)),
@@ -773,6 +775,7 @@ export default defineSchema({
   notification_email_receipts: defineTable({
     recipient_id: v.string(),
     issue_id: v.string(),
+    inbox_generation: v.optional(v.number()),
     latest: v.number(),
     through: v.optional(v.number()),
     batches: v.number(),
@@ -2856,6 +2859,7 @@ export default defineSchema({
     recipient_id: v.string(),
     actor_id: v.optional(v.string()), // absent = machine caller or removed profile
     issue_id: v.string(),
+    inbox_generation: v.optional(v.number()),
     issue_title: v.string(), // snapshot; clients prefer the live title
     kind: vMessageKind,
     detail: v.string(),
@@ -2896,11 +2900,8 @@ export default defineSchema({
       'created_at',
       'id',
     ])
-    // a task's messages; also the unread ones alone (read_at absent), which
-    // the archive steps mark read without scanning rows already read
     .index('by_issue_read', ['issue_id', 'read_at'])
-    // the snoozed ones, which an archive step also releases
-    .index('by_issue_snoozed', ['issue_id', 'snoozed_until'])
+    .index('by_issue_generation', ['issue_id', 'inbox_generation'])
     .index('by_actor', ['actor_id']) // messages_actor_idx — removeProfile's SET NULL
     // the nightly sweep's fallback wake finds the overdue snoozes of every
     // recipient in one range
@@ -3015,6 +3016,7 @@ export default defineSchema({
   inbox_items: defineTable({
     recipient_id: v.string(),
     issue_id: v.string(),
+    inbox_generation: v.optional(v.number()),
     revision: v.optional(v.string()),
     // The task's project at the item's last arrival, build or re-key, absent
     // when a build found the task not live. Other writes keep it. A move

@@ -302,8 +302,8 @@ type InboxWalk<Out> = NamedBatch<Out> & {
  * 1. the kind filter, on the item's counts, without a read;
  * 2. the hint, whether the item's project_id can hold a task the seat is
  *    shown (inboxScope holdsItems), else the item is left out unread;
- * 3. the task, read and checked by its own project (inboxScope shows),
- *    else left out; a group that passes sets `checked_to`;
+ * 3. the task, checked by its own project and the item's generation
+ *    (inboxScope shows). A group that passes sets `checked_to`;
  * 4. a check either step could not finish (accessUnchecked) leaves the
  *    group out and sets `unchecked`, and the walk goes on;
  * 5. the names: the task's project and the project above it, read by the
@@ -437,7 +437,7 @@ async function judge(
   const task = await scope.task(item.issue_id, (id) => guard.lookup(() => byId(ctx, 'issues', id)))
   if (task === null) return null
   asking(sight, task.project_id, fresh)
-  if (!(await scope.shows(task))) return null
+  if (!(await scope.shows(task, item))) return null
   const project = await scope.project(task.project_id)
   return project === null ? null : { task, project }
 }

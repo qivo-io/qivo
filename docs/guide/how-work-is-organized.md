@@ -162,6 +162,9 @@ delete** section at the end, then **Archive**, to remove a finished project
 and its sub-projects from active views and capacity planning. Tasks,
 comments, attachments, estimates and history remain stored. The planner stops
 loading the archived work. Restore the project before adding tasks.
+Archiving permanently removes [Inbox messages](./working-together.md#your-inbox)
+about the tasks in the project and its sub-projects, even if you restore
+the project right away.
 
 **Settings → Projects → Archived projects** lists archived projects 25 a
 page, newest first, with **Previous** and **Next** and a search that also
@@ -214,9 +217,9 @@ The window first counts the work, for example **Field trial Q3 has 2
 sub-projects and 48 tasks, including 9 archived tasks.** Its button names the
 count, such as **Delete project and 48 tasks**. An optional reason is shown
 in Deleted items. **Delete** on the Archived projects page opens the same
-window without the Archive choice. Deleting a project removes the inbox
-messages about its tasks. A project with more than 200 sub-projects, archived
-ones included, cannot be deleted at once. Delete some of its sub-projects
+window without the Archive choice. Deleting a project permanently removes
+the Inbox messages about its tasks. A project with more than 200 sub-projects,
+archived ones included, cannot be deleted at once. Delete some of its sub-projects
 first, then the project. If the project leaves while the window on its
 settings page is open, because someone else archived or deleted it or you can
 no longer open it, the window says so and sends nothing more. It shows the
@@ -316,11 +319,10 @@ reviewer when that person can no longer edit its sub-project. Work that was
 archived when it was deleted returns archived. A restored Done task restarts its auto-archive
 clock. A restored project shows to its leads and the people and teams it is
 shared with at the same moment, and to organization admins in Settings ›
-Projects. Restoring a single task sends a **Restored** update to followers
-who receive **Other changes on tasks you follow**.
-Restoring several items at once, or a project, sends none, and inbox
-messages removed by the delete do not come back
-([Your inbox](./working-together.md#your-inbox)).
+Projects. Restoring a single task to active work sends a **Restored**
+update to other followers who receive **Other changes on tasks you follow**.
+Restoring several items at once, or a project, sends none.
+Restoring an item never brings back its [Inbox messages](./working-together.md#your-inbox).
 
 You can restore what you see when you can still edit where it goes back:
 

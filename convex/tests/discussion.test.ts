@@ -698,7 +698,11 @@ describe('reading the inbox', () => {
     await refused(listMcp(fx, { offset: 1 }), 'bad_request', offsetRefusal('inbox items'))
   })
 
-  it('lists what the app lists: an archived task or one in an archived project leaves until restored', async () => {
+  it('lists the same items as the app after task and project restores, with only fresh messages', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     const fx = await setup()
     await enableAllInbox(fx.t, fx.admin)
     const archived = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
@@ -717,23 +721,23 @@ describe('reading the inbox', () => {
         patch: { priority: 'high' },
       })
     }
+    const listed = async () =>
+      (await listMcp(fx, { include_snoozed: true }, fx.admin.id)).map((i) => i.task.id).sort()
+    const inApp = async () => (await listedTasks(fx.t, fx.admin)).sort()
+    const all = [fx.task.id, archived.id, shelved.id].sort()
+    expect(await listed()).toEqual(all)
+    expect(await inApp()).toEqual(all)
     await as(fx.t, fx.user).mutation(api.issues.archive, { org_id: fx.org.id, id: archived.id })
     await as(fx.t, fx.admin).mutation(api.projects.archive, { org_id: fx.org.id, id: fx.sub2.id })
-    // the background steps that mark the hidden tasks' messages read
-    await fx.t.finishAllScheduledFunctions(() => {})
-    // the admin keeps messages about all three, read for the hidden two. The
-    // Archived notice arrived read and replaced the read priority change.
+    await fx.t.finishAllScheduledFunctions(vi.runAllTimers)
     const held = async (task: Doc<'issues'>) =>
       (await messagesFor(fx.t, fx.admin.id, task.id)).map((m) => [
         m.detail,
         m.read_at !== undefined,
       ])
     expect(await held(fx.task)).toEqual([['Priority: Medium → High', false]])
-    expect(await held(archived)).toEqual([['Archived', true]])
-    expect(await held(shelved)).toEqual([['Priority: Medium → High', true]])
-    const listed = async () =>
-      (await listMcp(fx, { include_snoozed: true }, fx.admin.id)).map((i) => i.task.id).sort()
-    const inApp = async () => (await listedTasks(fx.t, fx.admin)).sort()
+    expect(await held(archived)).toEqual([])
+    expect(await held(shelved)).toEqual([])
     expect(await listed()).toEqual([fx.task.id])
     expect(await inApp()).toEqual([fx.task.id])
     const rest = await fx.t.query(internal.machine.discussion.restListInbox, {
@@ -741,28 +745,32 @@ describe('reading the inbox', () => {
       ...R,
     })
     expect(rest.items.map((i) => i.task.id)).toEqual([fx.task.id])
-    // unread refuses an archived task the caller can read, and read still
-    // reaches it (archiveReads.test.ts covers every action)
     await refused(
       updateMcp(fx, { action: 'unread', tasks: [key(archived)] }, fx.admin.id),
       'rule',
       `${key(archived)} is archived and must be restored first`,
     )
-    expect(await held(archived)).toEqual([['Archived', true]])
+    expect(await held(archived)).toEqual([])
     const read = await updateMcp(fx, { action: 'read', tasks: [key(archived)] }, fx.admin.id)
     expect(read).toEqual({ action: 'read', tasks: [], has_more: false })
-    // a restore brings the item back on both, with its stored messages
     await as(fx.t, fx.user).mutation(api.issues.unarchive, { org_id: fx.org.id, id: archived.id })
     await as(fx.t, fx.admin).mutation(api.projects.unarchive, {
       org_id: fx.org.id,
       id: fx.sub2.id,
     })
-    const ids = [fx.task.id, archived.id, shelved.id].sort()
+    const ids = [fx.task.id, archived.id].sort()
     expect(await listed()).toEqual(ids)
     expect(await inApp()).toEqual(ids)
-    // the read Archived notice made way for the unread Restored one, as in the app
     const back = (await listMcp(fx, {}, fx.admin.id)).find((i) => i.task.id === archived.id)
     expect(back?.messages).toMatchObject([{ detail: 'Restored', read_at: null }])
+    await as(fx.t, fx.user).mutation(api.issues.update, {
+      org_id: fx.org.id,
+      id: shelved.id,
+      patch: { priority: 'low' },
+    })
+    expect(await listed()).toEqual(all)
+    expect(await inApp()).toEqual(all)
+    expect(await held(shelved)).toEqual([['Priority: High → Low', false]])
   })
 
   it("lists only the caller's own rows", async () => {
