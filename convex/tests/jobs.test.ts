@@ -2387,6 +2387,7 @@ describe('sweepReadMessages — retention follows the person', () => {
   })
 
   it('runs in bounded legs: a backlog larger than one leg finishes in one run with one audit row', async () => {
+    SWEEP_LIMITS.rows = 2 * (ITEM_UNREAD_CAP + 1)
     // One leg's writes fit this budget; the whole backlog in one transaction would not.
     const t = limitedT({ documentsWritten: SWEEP_LIMITS.rows + 10 })
     const f = await withReadingAdmin(t)
@@ -2417,11 +2418,15 @@ describe('sweepReadMessages — retention follows the person', () => {
     await plantRead(SWEEP_LIMITS.rows, { read_at: undefined })
     // overdue snoozes on another profile, past the same budget
     await t.run((ctx) => ctx.db.patch(f.admin._id, { message_retention_days: 7 }))
-    await plantRead(SWEEP_LIMITS.rows + 5, {
-      recipient_id: f.admin.id,
-      read_at: undefined,
-      snoozed_until: ago(1),
-    })
+    for (let n = 0; n < SWEEP_LIMITS.rows + 5; n++) {
+      const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+      await plantMessage(t, {
+        org_id: f.org.id,
+        recipient_id: f.admin.id,
+        issue_id: task.id,
+        snoozed_until: ago(1),
+      })
+    }
 
     expect(await runSweep(t)).toEqual({
       deleted: 2 * SWEEP_LIMITS.rows + 10,
@@ -2542,7 +2547,7 @@ describe('sweepReadMessages — retention follows the person', () => {
     ])
   })
 
-  it('a wake answers how many rows it wrote, each written once, for a live or an archived task', async () => {
+  it('a wake writes each row once, reviving a live item and deleting an archived one', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const live = await plantIssue(t, {
@@ -2587,19 +2592,14 @@ describe('sweepReadMessages — retention follows the person', () => {
         used: ITEM_UNREAD_CAP + 1,
       })
     }
-    // the live item comes back whole and unread, the archived one keeps only
-    // its newest row, read
     const back = await messagesFor(t, f.admin.id, live.id)
     expect(back).toHaveLength(ITEM_UNREAD_CAP + 1)
     for (const m of back) {
       expect([m.snoozed_until, m.read_at, m.woke_at]).toEqual([undefined, undefined, 'now'])
     }
-    const kept = await messagesFor(t, f.admin.id, shelved.id)
-    expect(kept.map((m) => [m.detail, m.read_at !== undefined, m.snoozed_until])).toEqual([
-      [`change ${ITEM_UNREAD_CAP}`, true, undefined],
-    ])
-    // nothing left to wake writes nothing
+    expect(await messagesFor(t, f.admin.id, shelved.id)).toEqual([])
     expect(await wake(live.id)).toEqual({ written: 0, used: 0 })
+    expect(await wake(shelved.id)).toEqual({ written: 0, used: 0 })
   })
 
   it('wakes overdue items in legs within the budget, each once, and still sweeps later profiles', async () => {
@@ -2756,7 +2756,7 @@ describe('sweepReadMessages reads only what is due', () => {
     expect([woken?.snoozed_until, woken?.woke_at]).toEqual([undefined, at(10)])
   })
 
-  it('a message read in the app or by an archive, or a shorter period, makes its profile due', async () => {
+  it('reading a message in the app or shortening the retention period makes its profile due', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     // the viewer keeps read messages for seven days; the user keeps them
@@ -2765,34 +2765,21 @@ describe('sweepReadMessages reads only what is due', () => {
     const base = { org_id: f.org.id, issue_id: uuid() }
     const inApp = await plantMessage(t, { ...base, recipient_id: f.viewer.id })
     const longRead = await plantMessage(t, { ...base, recipient_id: f.user.id, read_at: ago(2) })
-    const shelved = await plantIssue(t, {
-      org_id: f.org.id,
-      project_id: f.sub.id,
-      archived_at: NOW,
-    })
-    const byArchive = await plantMessage(t, {
-      org_id: f.org.id,
-      issue_id: shelved.id,
-      recipient_id: f.agent.id,
-    })
     // the seed run finds nothing to delete and keeps no sweep row
     expect(await runSweep(t)).toEqual({ deleted: 0, woken: 0 })
     expect(await t.run((ctx) => ctx.db.query('message_sweeps').collect())).toEqual([])
 
     await markRead(t, f.viewer, [inApp.id])
-    await t.mutation(internal.messages.readArchivedTasks, { issues: [shelved.id] })
     await as(t, f.user).mutation(api.profiles.setMessageRetention, { days: 1 })
     const skip = (await scheduled(t, 'jobs:')).length
     const counts = await sweepAt(t, new Date(Date.now() + 8 * DAY).toISOString())
 
     const calls = (await scheduled(t, 'jobs:')).slice(skip)
     expect(calls.map((job) => job.name)).toEqual(['jobs:sweepDueProfiles'])
-    expect([...calls[0].args[0].profiles].sort()).toEqual(
-      [f.agent.id, f.user.id, f.viewer.id].sort(),
-    )
-    expect(counts.reduce((sum, c) => sum + c.deleted, 0)).toBe(3)
+    expect([...calls[0].args[0].profiles].sort()).toEqual([f.user.id, f.viewer.id].sort())
+    expect(counts.reduce((sum, c) => sum + c.deleted, 0)).toBe(2)
     const ids = await messageIds(t)
-    for (const m of [inApp, longRead, byArchive]) expect(ids).not.toContain(m.id)
+    for (const m of [inApp, longRead]) expect(ids).not.toContain(m.id)
   })
 
   it('a leg reads only the read, unsnoozed messages, and keeps the snoozed ones read before them', async () => {
@@ -2968,8 +2955,6 @@ describe('sweepReadMessages keeps a sweep row for every read message', () => {
   type Fixture = Awaited<ReturnType<typeof withOrg>>
   const now = (offset = 0) => new Date(Date.now() + offset).toISOString()
   const plantLive = (t: T, f: Fixture) => plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-  const plantShelved = (t: T, f: Fixture) =>
-    plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, archived_at: NOW })
   const notify = (t: T, f: Fixture, issue_id: string, at: string) =>
     t.run((ctx) =>
       postMessage(ctx, {
@@ -2983,12 +2968,8 @@ describe('sweepReadMessages keeps a sweep row for every read message', () => {
       }),
     )
 
-  /* The writes that leave a message read and not snoozed, other than the
-   * ones the test above this describe covers (markRead, readArchivedTasks
-   * and a shorter period). Each runs after the first run's full pass and
-   * leaves the admin one read message, so only the sweep row the write
-   * itself keeps brings the admin into the run eight days later, which is
-   * no full pass. Each returns the admin's messages that stay unread. */
+  /* The first run's full pass has finished, so only the sweep row each
+   * write keeps can bring the admin into the run eight days later. */
   const writes: [string, (t: T, f: Fixture) => Promise<string[]>][] = [
     [
       'mark all read',
@@ -2996,13 +2977,6 @@ describe('sweepReadMessages keeps a sweep row for every read message', () => {
         const live = await plantLive(t, f)
         await plantMessage(t, { org_id: f.org.id, recipient_id: f.admin.id, issue_id: live.id })
         await as(t, f.admin).mutation(api.messages.markAllRead, { org_id: f.org.id })
-        return []
-      },
-    ],
-    [
-      'a notice stored read on arrival',
-      async (t, f) => {
-        expect(await notify(t, f, (await plantShelved(t, f)).id, now())).toBe(true)
         return []
       },
     ],
@@ -3024,40 +2998,6 @@ describe('sweepReadMessages keeps a sweep row for every read message', () => {
         return (await messagesFor(t, f.admin.id))
           .filter((m) => m.read_at === undefined)
           .map((m) => m.id)
-      },
-    ],
-    [
-      'the wake of an archived item',
-      async (t, f) => {
-        const shelved = await plantShelved(t, f)
-        const until = now(-60_000)
-        await plantMessage(t, {
-          org_id: f.org.id,
-          recipient_id: f.admin.id,
-          issue_id: shelved.id,
-          snoozed_until: until,
-        })
-        await t.mutation(internal.messages.wake, {
-          recipient_id: f.admin.id,
-          issue_id: shelved.id,
-          until,
-        })
-        return []
-      },
-    ],
-    [
-      "an archived project's read step",
-      async (t, f) => {
-        const project = await plantProject(t, {
-          org_id: f.org.id,
-          type: 'project',
-          parent_id: f.meta.id,
-          archived_at: NOW,
-        })
-        const task = await plantIssue(t, { org_id: f.org.id, project_id: project.id })
-        await plantMessage(t, { org_id: f.org.id, recipient_id: f.admin.id, issue_id: task.id })
-        await t.mutation(internal.messages.readArchivedProject, { project_id: project.id })
-        return []
       },
     ],
   ]

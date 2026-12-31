@@ -474,10 +474,10 @@ describe('who sees what', () => {
     await grant(t, f.guest, shelved.id)
     const inShelved = await task(shelved.id)
     await deliver(t, f.guest, inShelved, { minute: 3 })
-    // archived itself, by the archive, whose read steps the fake timers hold
+    // The fake timers hold the archive's cleanup steps.
     const archived = await task()
     await deliver(t, f.guest, archived, { minute: 4 })
-    // archived raw, as a task archived before its read step ran
+    // Archived directly, without scheduling cleanup.
     const raw = await task()
     await deliver(t, f.guest, raw, { minute: 5 })
     // moved to Deleted items, before its drain

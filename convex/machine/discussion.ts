@@ -23,11 +23,9 @@
  * instance (lib/core.ts machineShown). The inbox is read a page at a time
  * through the app's Inbox walk (model/inboxPage.ts inboxWalk), from the
  * caller's stored items, with the walk's rule of who sees what
- * (model/inboxReads.ts inboxScope): the items about tasks in the caller's
- * working set, so an archived task's item leaves it until a restore, and
- * `unread` and `snooze` refuse such a task, so its messages stay read. It
- * shows the live task title and key, never the title stored on the
- * message. */
+ * (model/inboxReads.ts inboxScope). A restore can bring the task back
+ * into the caller's working set before cleanup finishes. Only messages
+ * from the current Inbox generation belong to the item. */
 
 import { type ConvexError, type ObjectType, v } from 'convex/values'
 import { internal } from '../_generated/api'

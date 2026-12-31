@@ -1,12 +1,3 @@
-/* Archiving makes a task's inbox messages read (model/messages.ts, "archived
- * tasks"). News about an archived task, or one in an archived project, is
- * stored read, and every archive path schedules background steps that mark
- * what was stored before read for every recipient and prune each item to its
- * newest message. The steps run when the test fires the fake timers, so each
- * case can look before and after them. While the archive stands, mark
- * unread and snooze refuse the task in the app, over REST and over MCP, and
- * mark read and remove still work. Deleting a task or a project deletes its
- * messages. */
 /// <reference types="vite/client" />
 
 import type { FunctionArgs } from 'convex/server'
@@ -26,12 +17,20 @@ import {
   type OrgFixture,
   plantIssue,
   plantMessage,
+  plantProject,
   plantSubscription,
   type T,
   uuid,
   withReadingAdmin,
 } from './helpers.setup'
-import { markRead, markUnread, removeIds, snoozeIds } from './inboxItems.setup'
+import {
+  buildInboxItems,
+  listedTasks,
+  markRead,
+  markUnread,
+  removeIds,
+  snoozeIds,
+} from './inboxItems.setup'
 
 type Patch = FunctionArgs<typeof api.issues.update>['patch']
 
@@ -87,7 +86,7 @@ const grantAgent = (t: T, f: OrgFixture) =>
   )
 
 describe('archiving a task', () => {
-  it('stores the Archived notice read, then marks every recipient read and keeps each item to its newest message', async () => {
+  it('removes read and unread messages for every recipient without posting an Archived notice', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await enableAllInbox(t, f.admin, f.guest)
@@ -99,23 +98,24 @@ describe('archiving a task', () => {
     await update(t, f.user, other.id, { priority: 'high' })
     later()
 
+    await as(t, f.guest).mutation(api.messages.readItem, { org_id: f.org.id, issue_id: task.id })
+    expect(await item(t, f.guest, task.id)).toEqual([
+      { detail: 'Title: “Planted task” → “Renamed”', read: true },
+    ])
+    const unread = [
+      { detail: 'Priority: Medium → High', read: false },
+      { detail: 'Status: To Do → In Progress', read: false },
+      { detail: 'Title: “Planted task” → “Renamed”', read: false },
+    ]
+    expect(await item(t, f.admin, task.id)).toEqual(unread)
     await archive(t, f.user, task.id)
-
-    // the steps have not run, so the earlier messages wait unread; the notice
-    // arrived read
-    for (const who of [f.admin, f.guest]) {
-      expect(await item(t, who, task.id)).toEqual([
-        { detail: 'Priority: Medium → High', read: false },
-        { detail: 'Status: To Do → In Progress', read: false },
-        { detail: 'Title: “Planted task” → “Renamed”', read: false },
-        { detail: 'Archived', read: true },
-      ])
-    }
-
+    expect(await item(t, f.admin, task.id)).toEqual(unread)
+    expect(await listedTasks(t, f.admin)).toEqual([other.id])
+    expect(await listedTasks(t, f.guest)).toEqual([])
     await runSteps(t)
 
     for (const who of [f.admin, f.guest]) {
-      expect(await item(t, who, task.id)).toEqual([{ detail: 'Archived', read: true }])
+      expect(await item(t, who, task.id)).toEqual([])
     }
     // another task's item is untouched
     expect(await item(t, f.admin, other.id)).toEqual([
@@ -123,7 +123,7 @@ describe('archiving a task', () => {
     ])
   })
 
-  it('stores the archive reason read and reaches every subtask', async () => {
+  it('keeps the archive reason out of the Inbox and clears every subtask', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await enableAllInbox(t, f.guest)
@@ -141,25 +141,14 @@ describe('archiving a task', () => {
     for (const id of [parent.id, child.id, sibling.id]) await subscribe(t, f.guest, id)
     await threeChanges(t, f, sibling.id)
     await update(t, f.user, child.id, { priority: 'high' })
+    expect((await listedTasks(t, f.guest)).sort()).toEqual([child.id, sibling.id].sort())
     later()
 
     await archive(t, f.user, parent.id, 'Superseded')
-    expect((await item(t, f.guest, parent.id)).every((m) => m.read)).toBe(true)
-    expect((await item(t, f.guest, sibling.id)).some((m) => !m.read)).toBe(true)
-
+    expect(await item(t, f.guest, parent.id)).toEqual([])
+    expect(await listedTasks(t, f.guest)).toEqual([])
     await runSteps(t)
-
-    // one read row per item. The subtree's echoes stay silent, so each keeps
-    // its own newest message.
-    expect(await item(t, f.guest, child.id)).toEqual([
-      { detail: 'Priority: Medium → High', read: true },
-    ])
-    expect(await item(t, f.guest, sibling.id)).toEqual([
-      { detail: 'Title: “Planted task” → “Renamed”', read: true },
-    ])
-    const root = await item(t, f.guest, parent.id)
-    expect(root).toHaveLength(1)
-    expect(root[0].read).toBe(true)
+    expect(await messagesFor(t, f.guest.id)).toEqual([])
   })
 
   it('the machine toggle (update_task archived) reaches the subtree too', async () => {
@@ -175,6 +164,7 @@ describe('archiving a task', () => {
     })
     await subscribe(t, f.guest, child.id)
     await threeChanges(t, f, child.id)
+    expect(await listedTasks(t, f.guest)).toEqual([child.id])
 
     await t.mutation(internal.machine.mcp.updateIssue, {
       callerId: f.agent.id,
@@ -184,30 +174,45 @@ describe('archiving a task', () => {
     })
     await runSteps(t)
 
-    expect(await item(t, f.guest, child.id)).toEqual([
-      { detail: 'Title: “Planted task” → “Renamed”', read: true },
-    ])
+    expect(await item(t, f.guest, child.id)).toEqual([])
   })
 
-  it('a restore before the step runs keeps the messages unread; the Restored notice arrives unread', async () => {
+  it('shows only the new Restored notice when a task returns before cleanup', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await enableAllInbox(t, f.guest)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+    const guest = as(t, f.guest)
     await subscribe(t, f.guest, task.id)
     await update(t, f.user, task.id, { priority: 'high' })
+    expect(await listedTasks(t, f.guest)).toEqual([task.id])
     later()
     await archive(t, f.user, task.id)
-    later()
     await as(t, f.user).mutation(api.issues.unarchive, { org_id: f.org.id, id: task.id })
-
-    await runSteps(t)
-
-    // the read Archived notice made way for the newer Restored one (the prune)
-    expect(await item(t, f.guest, task.id)).toEqual([
-      { detail: 'Priority: Medium → High', read: false },
-      { detail: 'Restored', read: false },
+    const page = await guest.query(api.inbox.page, {
+      order: 'newest',
+      unread_only: false,
+      include_snoozed: true,
+      kinds: [],
+    })
+    expect(page.rows).toMatchObject([
+      { issue_id: task.id, count: 1, unread_count: 1, latest: { detail: 'Restored' } },
     ])
+    expect(
+      await guest.query(api.inbox.item, { org_id: f.org.id, issue_id: task.id }),
+    ).toMatchObject({
+      state: 'ok',
+      item: {
+        unread_count: 1,
+        latest_id: page.rows[0].latest.id,
+        first_unread_at: page.rows[0].latest_at,
+      },
+    })
+    expect((await guest.query(api.inbox.feed, { after: 0 })).events).toMatchObject([
+      { key: page.rows[0].latest.id, detail: 'Restored' },
+    ])
+    await runSteps(t)
+    expect(await item(t, f.guest, task.id)).toEqual([{ detail: 'Restored', read: false }])
   })
 
   it('after the step, a restore brings only the Restored notice unread', async () => {
@@ -220,6 +225,7 @@ describe('archiving a task', () => {
     later()
     await archive(t, f.user, task.id)
     await runSteps(t)
+    expect(await item(t, f.guest, task.id)).toEqual([])
     later()
 
     await as(t, f.user).mutation(api.issues.unarchive, { org_id: f.org.id, id: task.id })
@@ -227,7 +233,7 @@ describe('archiving a task', () => {
     expect(await item(t, f.guest, task.id)).toEqual([{ detail: 'Restored', read: false }])
   })
 
-  it('a snoozed item becomes read and loses its snooze, and its scheduled wake finds nothing', async () => {
+  it('never brings back a snoozed item on a quick restore or its scheduled wake', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await enableAllInbox(t, f.admin)
@@ -237,30 +243,23 @@ describe('archiving a task', () => {
     const ids = (await messagesFor(t, f.admin.id, task.id)).map((m) => m.id)
     const until = new Date(Date.now() + 3_600_000).toISOString()
     await snoozeIds(t, f.admin, ids, until)
-    // the follower archives it, so no Archived notice reaches their item
+    expect(await listedTasks(t, f.admin)).toEqual([task.id])
     await archive(t, f.admin, task.id)
-    expect(
-      (await messagesFor(t, f.admin.id, task.id)).every((m) => m.snoozed_until === until),
-    ).toBe(true)
-
-    // the step is due now; the wake an hour later runs after it
+    await as(t, f.admin).mutation(api.issues.unarchive, { org_id: f.org.id, id: task.id })
+    expect(await listedTasks(t, f.admin)).toEqual([])
     vi.advanceTimersByTime(0)
     await t.finishInProgressScheduledFunctions()
+    expect(await messagesFor(t, f.admin.id, task.id)).toEqual([])
     await runSteps(t)
-
-    const rows = await messagesFor(t, f.admin.id, task.id)
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ detail: 'Title: “Planted task” → “Renamed”' })
-    expect(rows[0].read_at).toBeDefined()
-    expect(rows[0].snoozed_until).toBeUndefined()
-    expect(rows[0].woke_at).toBeUndefined()
+    expect(await listedTasks(t, f.admin)).toEqual([])
+    expect(await messagesFor(t, f.admin.id, task.id)).toEqual([])
   })
-  it('a snooze set on the item of an archived task wakes it read, not unread', async () => {
+
+  it('a wake after restore but before cleanup removes old read and unread messages', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
-    const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, archived_at: 'x' })
+    const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, archived_at: NOW })
     const until = '2026-01-05T00:00:00.000Z'
-    // snoozed before the archive step reached it: unread rows and one read
     const base = { org_id: f.org.id, recipient_id: f.admin.id, issue_id: task.id }
     await plantMessage(t, {
       ...base,
@@ -278,23 +277,24 @@ describe('archiving a task', () => {
       })
     }
 
+    expect(await item(t, f.admin, task.id)).toEqual([
+      { detail: 'older', read: true },
+      { detail: 'unread 2', read: false },
+      { detail: 'unread 3', read: false },
+    ])
+    await as(t, f.user).mutation(api.issues.unarchive, { org_id: f.org.id, id: task.id })
     await t.mutation(internal.messages.wake, {
       recipient_id: f.admin.id,
       issue_id: task.id,
       until,
     })
 
-    // read and pruned to the newest, like a mark read; no snooze, no wake
-    const rows = await messagesFor(t, f.admin.id, task.id)
-    expect(rows.map((row) => row.detail)).toEqual(['unread 3'])
-    expect(rows[0].read_at).toBeDefined()
-    expect(rows[0].snoozed_until).toBeUndefined()
-    expect(rows[0].woke_at).toBeUndefined()
+    expect(await messagesFor(t, f.admin.id, task.id)).toEqual([])
   })
 })
 
 describe('arrivals about archived tasks', () => {
-  it('a comment, a mention and an edit about an archived task or one in an archived project arrive read', async () => {
+  it('keeps comments, mentions and edits out of the Inbox while a task or project is archived', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await enableAllInbox(t, f.guest)
@@ -314,13 +314,9 @@ describe('arrivals about archived tasks', () => {
     })
     await update(t, f.user, shelved.id, { priority: 'high' })
 
-    expect(await item(t, f.guest, archived.id)).toEqual([{ detail: 'New comment', read: true }])
-    expect(await item(t, f.admin, archived.id)).toEqual([
-      { detail: 'Mentioned you in a comment', read: true },
-    ])
-    expect(await item(t, f.guest, shelved.id)).toEqual([
-      { detail: 'Priority: Medium → High', read: true },
-    ])
+    expect(await item(t, f.guest, archived.id)).toEqual([])
+    expect(await item(t, f.admin, archived.id)).toEqual([])
+    expect(await item(t, f.guest, shelved.id)).toEqual([])
     // the same edit on an active task still arrives unread
     const active = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.guest, active.id)
@@ -332,7 +328,7 @@ describe('arrivals about archived tasks', () => {
 })
 
 describe('the nightly archive and archiving a project', () => {
-  it('the nightly sweep posts nothing and marks the messages about the tasks it archives read', async () => {
+  it('the nightly sweep deletes old messages without posting a notice', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await enableAllInbox(t, f.guest)
@@ -353,38 +349,66 @@ describe('the nightly archive and archiving a project', () => {
 
     const row = await t.run((ctx) => ctx.db.get(done._id))
     expect(row?.archived_at).toBeDefined()
-    expect(await item(t, f.guest, done.id)).toEqual([{ detail: 'newest', read: true }])
-    expect(await allMessages(t)).toHaveLength(1)
+    expect(await allMessages(t)).toEqual([])
   })
 
-  it('archiving a project reaches the active tasks of every sub-project it carries; a restore before the step keeps them unread', async () => {
+  it('clears every carried sub-project even if the project returns before cleanup', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
+    const admin = as(t, f.admin)
     const inSub = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const inSub2 = await plantIssue(t, { org_id: f.org.id, project_id: f.sub2.id })
-    const outside = await plantIssue(t, { org_id: f.org.id, project_id: f.hidden.id })
+    const other = await plantProject(t, {
+      org_id: f.org.id,
+      type: 'project',
+      parent_id: f.hidden.id,
+    })
+    const outside = await plantIssue(t, { org_id: f.org.id, project_id: other.id })
     for (const issue of [inSub, inSub2, outside]) {
-      await plantMessage(t, { org_id: f.org.id, recipient_id: f.admin.id, issue_id: issue.id })
+      await subscribe(t, f.admin, issue.id)
+      await update(t, f.user, issue.id, { priority: 'high' })
     }
     const meta = { org_id: f.org.id, id: f.meta.id }
+    expect((await listedTasks(t, f.admin)).sort()).toEqual([inSub.id, inSub2.id, outside.id].sort())
 
-    // after a quick restore the steps find the projects active and leave them
     await as(t, f.user).mutation(api.projects.archive, meta)
     await as(t, f.user).mutation(api.projects.unarchive, meta)
-    await runSteps(t)
+    expect(await listedTasks(t, f.admin)).toEqual([outside.id])
+    expect(await admin.query(api.inbox.summary, {})).toMatchObject({
+      unread_count: 1,
+      unread_more: false,
+      complete: true,
+    })
+    const [kept] = await messagesFor(t, f.admin.id, outside.id)
+    expect((await admin.query(api.inbox.feed, { after: 0 })).events).toMatchObject([
+      { key: kept.id, detail: 'Priority: Medium → High' },
+    ])
     for (const issue of [inSub, inSub2]) {
-      expect(await item(t, f.admin, issue.id)).toEqual([{ detail: 'planted', read: false }])
+      expect(await admin.query(api.inbox.item, { org_id: f.org.id, issue_id: issue.id })).toEqual({
+        state: 'ok',
+        item: null,
+      })
     }
+    await update(t, f.user, inSub.id, { priority: 'low' })
+    expect((await listedTasks(t, f.admin)).sort()).toEqual([inSub.id, outside.id].sort())
+    await runSteps(t)
+    expect(await item(t, f.admin, inSub.id)).toEqual([
+      { detail: 'Priority: High → Low', read: false },
+    ])
+    expect(await item(t, f.admin, inSub2.id)).toEqual([])
 
+    await update(t, f.user, inSub2.id, { priority: 'low' })
     await as(t, f.user).mutation(api.projects.archive, meta)
     await runSteps(t)
 
     for (const issue of [inSub, inSub2]) {
-      expect(await item(t, f.admin, issue.id)).toEqual([{ detail: 'planted', read: true }])
-      // the tasks themselves are untouched
+      expect(await item(t, f.admin, issue.id)).toEqual([])
       expect((await t.run((ctx) => ctx.db.get(issue._id)))?.archived_at).toBeUndefined()
     }
-    expect(await item(t, f.admin, outside.id)).toEqual([{ detail: 'planted', read: false }])
+    expect(await item(t, f.admin, outside.id)).toEqual([
+      { detail: 'Priority: Medium → High', read: false },
+    ])
   })
 })
 
@@ -418,8 +442,6 @@ describe('the background steps', () => {
     const issues = [a.id, active.id, b.id]
     await t.mutation(internal.messages.readArchivedTasks, { issues, batch: 2 })
 
-    // two of a's five rows were marked; a's newest is still unread, so the
-    // prune dropped both, and the next step continues at a
     expect(await item(t, f.admin, a.id)).toEqual([
       { detail: 'a3', read: false },
       { detail: 'a4', read: false },
@@ -434,11 +456,8 @@ describe('the background steps', () => {
 
     const steps = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
     expect(steps).toHaveLength(3) // rows a3+a4, a5+b1, b2
-    expect(await item(t, f.admin, a.id)).toEqual([{ detail: 'a5', read: true }])
-    const bRows = await messagesFor(t, f.guest.id, b.id)
-    expect(bRows.map((m) => [m.detail, m.read_at !== undefined, m.snoozed_until])).toEqual([
-      ['b2', true, undefined],
-    ])
+    expect(await item(t, f.admin, a.id)).toEqual([])
+    expect(await item(t, f.guest, b.id)).toEqual([])
     expect(await item(t, f.guest, active.id)).toEqual([{ detail: 'active', read: false }])
 
     const before = await allMessages(t)
@@ -447,10 +466,7 @@ describe('the background steps', () => {
     expect(await allMessages(t)).toEqual(before)
   })
 
-  it('mark only the rows that need a change when hundreds of followers already read the task', async () => {
-    // One read row per follower stays after the prune. The step selects the
-    // unread rows by index instead of scanning these (convex-test counts only
-    // returned rows, so the scan itself cannot be measured here).
+  it('remove hundreds of read messages and the remaining unread ones in bounded batches', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, archived_at: 'x' })
@@ -473,15 +489,13 @@ describe('the background steps', () => {
     await plantMessage(t, { ...base, detail: 'u1', created_at: '2026-01-03T00:00:00.000Z' })
     await plantMessage(t, { ...base, detail: 'u2', created_at: '2026-01-04T00:00:00.000Z' })
 
-    await t.mutation(internal.messages.readArchivedTasks, { issues: [task.id] })
-
-    expect(await item(t, f.admin, task.id)).toEqual([{ detail: 'u2', read: true }])
-    const others = (await allMessages(t)).filter((m) => m.recipient_id !== f.admin.id)
-    expect(others).toHaveLength(300)
-    expect(others.every((m) => m.read_at === '2026-01-02T00:00:00.000Z')).toBe(true)
+    await t.mutation(internal.messages.readArchivedTasks, { issues: [task.id], batch: 100 })
+    expect(await allMessages(t)).toHaveLength(202)
+    await runSteps(t)
+    expect(await allMessages(t)).toEqual([])
   })
 
-  it('release a read snoozed row even when the unread rows fill the batch exactly', async () => {
+  it('remove a read snoozed row even when the unread rows fill the batch exactly', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, archived_at: 'x' })
@@ -505,12 +519,15 @@ describe('the background steps', () => {
     })
 
     await t.mutation(internal.messages.readArchivedTasks, { issues: [task.id], batch: 2 })
+    expect(await allMessages(t)).toMatchObject([
+      {
+        detail: 'kept snooze',
+        read_at: '2026-01-02T00:00:00.000Z',
+        snoozed_until: '2026-02-01T00:00:00.000Z',
+      },
+    ])
     await runSteps(t)
-
-    const [kept] = await messagesFor(t, f.guest.id, task.id)
-    expect(kept.snoozed_until).toBeUndefined()
-    expect(kept.read_at).toBe('2026-01-02T00:00:00.000Z')
-    expect(await item(t, f.admin, task.id)).toEqual([{ detail: 'u2', read: true }])
+    expect(await allMessages(t)).toEqual([])
   })
 
   it('walk an archived project from where the last step stopped', async () => {
@@ -526,7 +543,7 @@ describe('the background steps', () => {
 
     await t.mutation(internal.messages.readArchivedProject, { project_id: f.sub.id, batch: 1 })
 
-    expect(await item(t, f.admin, tasks[0].id)).toEqual([{ detail: 'planted', read: true }])
+    expect(await item(t, f.admin, tasks[0].id)).toEqual([])
     expect(await item(t, f.admin, tasks[1].id)).toEqual([{ detail: 'planted', read: false }])
     // the budget ran out inside the page, so the next step reads it again
     const [next] = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
@@ -534,7 +551,7 @@ describe('the background steps', () => {
 
     await runSteps(t)
     for (const task of tasks) {
-      expect(await item(t, f.admin, task.id)).toEqual([{ detail: 'planted', read: true }])
+      expect(await item(t, f.admin, task.id)).toEqual([])
     }
   })
 
@@ -550,14 +567,16 @@ describe('the background steps', () => {
     await t.run((ctx) => ctx.db.patch(f.sub._id, { archived_at: 'x' }))
 
     await t.mutation(internal.messages.readArchivedProject, { project_id: f.sub.id, tasks: 2 })
+    expect(await item(t, f.admin, tasks[0].id)).toEqual([])
+    expect(await item(t, f.admin, tasks[1].id)).toEqual([])
+    expect(await item(t, f.admin, tasks[2].id)).toEqual([{ detail: 'planted', read: false }])
     await t.run((ctx) => ctx.db.delete(tasks[1]._id))
     await runSteps(t)
 
-    expect(await item(t, f.admin, tasks[0].id)).toEqual([{ detail: 'planted', read: true }])
-    expect(await item(t, f.admin, tasks[2].id)).toEqual([{ detail: 'planted', read: true }])
+    expect(await allMessages(t)).toEqual([])
   })
 
-  it('stop a project walk after `tasks` tasks, also when none of them holds a row to mark', async () => {
+  it('stop a project walk after `tasks` tasks, also when none holds a message', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const tasks = []
@@ -580,12 +599,12 @@ describe('the background steps', () => {
     })
 
     await runSteps(t)
-    expect(await item(t, f.admin, tasks[2].id)).toEqual([{ detail: 'planted', read: true }])
+    expect(await item(t, f.admin, tasks[2].id)).toEqual([])
   })
 })
 
 describe('the machine inbox', () => {
-  it('lists the active tasks it listed before, unread as before, once an archived task is marked read', async () => {
+  it('keeps other items unchanged and lists only new messages on a quick restore', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await grantAgent(t, f)
@@ -609,21 +628,27 @@ describe('the machine inbox', () => {
         }),
       ) as { next_cursor: string | null; items: { task: { id: string }; unread_count: number }[] }
     const before = await list()
+    expect(before.items.map((row) => row.task.id).sort()).toEqual([kept.id, gone.id].sort())
 
     await archive(t, f.user, gone.id)
-    await runSteps(t)
 
     expect(await list()).toEqual({
       next_cursor: null,
       items: before.items.filter((i) => i.task.id === kept.id),
     })
     expect((await list()).items).toMatchObject([{ task: { id: kept.id }, unread_count: 1 }])
-    expect(await item(t, f.agent, gone.id)).toEqual([{ detail: 'Archived', read: true }])
+    await as(t, f.user).mutation(api.issues.unarchive, { org_id: f.org.id, id: gone.id })
+    expect((await list()).items).toMatchObject([
+      { task: { id: gone.id }, unread_count: 1, messages: [{ detail: 'Restored', read_at: null }] },
+      { task: { id: kept.id }, unread_count: 1 },
+    ])
+    await runSteps(t)
+    expect(await item(t, f.agent, gone.id)).toEqual([{ detail: 'Restored', read: false }])
   })
 })
 
 describe('deleting', () => {
-  it('a task or a project deletes its messages, archived or not', async () => {
+  it('deleting a task or project before archive cleanup removes its messages immediately', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
@@ -634,14 +659,15 @@ describe('deleting', () => {
     }
     await archive(t, f.user, task.id)
     await as(t, f.admin).mutation(api.projects.archive, { org_id: f.org.id, id: f.sub2.id })
-    await runSteps(t)
     expect(await messagesFor(t, f.guest.id, task.id)).toHaveLength(1)
+    expect(await messagesFor(t, f.guest.id, inSub2.id)).toHaveLength(1)
 
     await as(t, f.user).mutation(api.issues.deleteDeep, { org_id: f.org.id, id: task.id })
     await as(t, f.admin).mutation(api.projects.deleteDeep, { org_id: f.org.id, id: f.sub2.id })
 
     expect(await messagesFor(t, f.guest.id, task.id)).toEqual([])
     expect(await messagesFor(t, f.guest.id, inSub2.id)).toEqual([])
+    await runSteps(t)
     expect(await item(t, f.guest, kept.id)).toEqual([{ detail: 'planted', read: false }])
   })
 })
@@ -809,7 +835,6 @@ describe('inbox writes on an archived task', () => {
 
   it('read and remove still work there, so the item can be cleaned up', async () => {
     const t = newT()
-    // unread rows stored before archiving marked them read
     const fx = await archivedInbox(t, {})
     const { f } = fx
     const tasks = [keyOf(fx.archived), keyOf(fx.shelved)]
@@ -937,25 +962,47 @@ describe('inbox writes on an archived task', () => {
     expect(await scheduled(t)).toEqual([])
   })
 
-  it('after a restore, unread and snooze work again', async () => {
+  it('after a restore, unread and snooze apply only to new messages', async () => {
     const t = newT()
     const fx = await archivedInbox(t, { read_at: NOW })
     const { f } = fx
+    await buildInboxItems(t)
+    const guest = as(t, f.guest)
+    const archived = { org_id: f.org.id, issue_id: fx.archived.id }
+    const task = { tasks: [keyOf(fx.archived)] }
+    const projectTask = { tasks: [keyOf(fx.shelved)], until: anHourAhead() }
     await as(t, f.user).mutation(api.issues.unarchive, { org_id: f.org.id, id: fx.archived.id })
     await as(t, f.user).mutation(api.projects.unarchive, { org_id: f.org.id, id: f.sub2.id })
 
-    expect((await viaMcp(t, f, 'unread', { tasks: [keyOf(fx.archived)] })).tasks).toEqual([
-      keyOf(fx.archived),
-    ])
-    const until = anHourAhead()
-    expect((await viaRest(t, f, 'snooze', { tasks: [keyOf(fx.shelved)], until })).tasks).toEqual([
-      keyOf(fx.shelved),
-    ])
-    await viaApp(t, f.guest, 'unread', [fx.idOf(f.guest, fx.archived)])
-    expect(await item(t, f.agent, fx.archived.id)).toEqual([{ detail: 'planted', read: false }])
-    expect(await item(t, f.guest, fx.archived.id)).toEqual([{ detail: 'planted', read: false }])
+    expect((await viaMcp(t, f, 'unread', task)).tasks).toEqual([])
+    expect((await viaRest(t, f, 'snooze', projectTask)).tasks).toEqual([])
+    await guest.mutation(api.messages.unreadItem, archived)
+    expect(await listedTasks(t, f.guest)).toEqual([fx.active.id])
+    await runSteps(t)
+    for (const who of [f.agent, f.guest]) {
+      expect(await item(t, who, fx.archived.id)).toEqual([])
+      expect(await item(t, who, fx.shelved.id)).toEqual([])
+      await plantSubscription(t, { issue_id: fx.archived.id, profile_id: who.id })
+    }
+    await plantSubscription(t, { issue_id: fx.shelved.id, profile_id: f.agent.id })
+    await enableAllInbox(t, f.guest)
+    await update(t, f.user, fx.archived.id, { priority: 'high' })
+    await update(t, f.user, fx.shelved.id, { priority: 'high' })
+    await guest.mutation(api.messages.readItem, archived)
+    expect((await viaMcp(t, f, 'read', task)).tasks).toEqual(task.tasks)
+    expect((await viaMcp(t, f, 'unread', task)).tasks).toEqual(task.tasks)
+    expect((await viaRest(t, f, 'snooze', projectTask)).tasks).toEqual(projectTask.tasks)
+    await guest.mutation(api.messages.unreadItem, archived)
+    for (const who of [f.agent, f.guest])
+      expect(await item(t, who, fx.archived.id)).toEqual([
+        { detail: 'Priority: Medium → High', read: false },
+      ])
     const [snoozed] = await messagesFor(t, f.agent.id, fx.shelved.id)
-    expect([snoozed.snoozed_until, snoozed.read_at]).toEqual([until, undefined])
+    expect([snoozed.detail, snoozed.snoozed_until, snoozed.read_at]).toEqual([
+      'Priority: Medium → High',
+      projectTask.until,
+      undefined,
+    ])
     // the task archived on its own in PCB stays archived after PCB's restore
     await refused(viaMcp(t, f, 'unread', { tasks: [keyOf(fx.both)] }), 'rule', isArchived(fx.both))
   })

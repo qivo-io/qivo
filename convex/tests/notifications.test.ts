@@ -14,6 +14,7 @@ import { createAuth } from '../auth'
 import { OWN_READS } from '../lib/access'
 import type { NotificationCategory } from '../lib/notificationPreferences'
 import {
+  FOLLOWER_FANOUT,
   INBOX_BATCH,
   INLINE_TRIMS,
   ITEM_UNREAD_CAP,
@@ -1126,8 +1127,7 @@ describe('claimSummary', () => {
     const revoke = await grant(t, f.guest, lost.id)
     await newsAt(t, f, 5, lost.id)
     const newer = await post(t, f, { to: f.guest, task: partly, minute: 5 })
-    // a task archived before the archive's read step, in a project the
-    // guest sees, keeps its message unread but is not shown
+    // Before cleanup, the archived task's unread message must already be hidden.
     const { task: archived } = await newsAt(t, f, 5)
     await archiveRaw(t, [archived])
     clock(6)
@@ -2111,12 +2111,80 @@ describe('task notification preferences', () => {
       ),
     ).toEqual(defaults)
     await update('done', 'Build')
+    expect(await inbox()).toEqual([])
+    await update('progress', 'Build')
     await set('inbox', 'status', false)
-    expect(await inbox()).toMatchObject([{ detail: 'Status: In Progress → Done' }])
+    expect(await inbox()).toMatchObject([{ detail: 'Status: Done → In Progress' }])
     await finish()
     expect(sent).toHaveBeenCalledTimes(1)
     expect(JSON.parse(sent.mock.calls[0][1].body).text).toContain('changed the title')
   })
+
+  it('delivers only the chosen transitions when a task reopens before followers are notified', async () => {
+    const { f, issue, actor, set, inbox, finish, sent } = await setup()
+    await set('inbox', 'done', true)
+    await set('email', 'status', true)
+    const task = { org_id: f.org.id, id: issue.id }
+    const inline = FOLLOWER_FANOUT.inline
+    FOLLOWER_FANOUT.inline = 0
+    try {
+      await actor.mutation(api.issues.update, { ...task, patch: { status: 'done' } })
+      await actor.mutation(api.issues.update, { ...task, patch: { title: 'Review the layout' } })
+      await actor.mutation(api.issues.update, { ...task, patch: { status: 'progress' } })
+      await finish()
+    } finally {
+      FOLLOWER_FANOUT.inline = inline
+    }
+    expect(await inbox()).toMatchObject([{ kind: 'change', detail: 'Status: To Do → Done' }])
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('user changed the task status')
+    expect(text).not.toContain('marked the task as Done')
+  })
+
+  it('emails Done without other status changes and cancels only completions read in the Inbox', async () => {
+    const { f, issue, actor, set, inbox, read, finish, sent } = await setup()
+    const task = { org_id: f.org.id, id: issue.id }
+    await set('email', 'done', true)
+    await set('inbox', 'status', true)
+    await actor.mutation(api.issues.update, { ...task, patch: { status: 'progress' } })
+    await actor.mutation(api.issues.update, { ...task, patch: { status: 'done' } })
+    expect(await inbox()).toMatchObject([{ detail: 'Status: To Do → In Progress' }])
+    await read()
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('user marked the task as Done')
+    expect(text).not.toContain('changed the task status')
+    await set('inbox', 'done', true)
+    await actor.mutation(api.issues.update, { ...task, patch: { status: 'progress' } })
+    await actor.mutation(api.issues.update, { ...task, patch: { status: 'done' } })
+    expect((await inbox()).at(-1)?.detail).toBe('Status: In Progress → Done')
+    await read()
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([true, false])(
+    'emails the latest eligible status once when Done email is %s at send time',
+    async (enabled) => {
+      const { t, f, issue, actor, set, advance, finish, sent } = await setup()
+      const task = { org_id: f.org.id, id: issue.id }
+      await set('email', 'status', true)
+      await set('email', 'done', true)
+      await actor.mutation(api.issues.update, { ...task, patch: { status: 'progress' } })
+      await advance(1)
+      await as(t, f.admin).mutation(api.issues.update, { ...task, patch: { status: 'done' } })
+      if (!enabled) await set('email', 'done', false)
+      await finish()
+      expect(sent).toHaveBeenCalledTimes(1)
+      const { text } = JSON.parse(sent.mock.calls[0][1].body)
+      const updates = text.match(/\w+ (?:marked the task as Done|changed the task status)/g)
+      expect(updates).toEqual([
+        enabled ? 'admin marked the task as Done' : 'user changed the task status',
+      ])
+    },
+  )
 
   it('cancels email only if the owner read their agent’s assignment', async () => {
     const { t, f, owner, builderId, set, finish, sent } = await setupAgentNotifications()
@@ -2521,6 +2589,48 @@ describe('task notification preferences', () => {
       expect(sent).toHaveBeenCalledTimes(1)
     },
   )
+
+  it('drops linked email updates when a project is restored before Inbox cleanup', async () => {
+    const { t, f, issue, actor, set, comment, sent } = await setup()
+    await set('email', 'comment', true)
+    await set('email', 'done', true)
+    await comment('Last feedback')
+    await actor.mutation(api.issues.update, {
+      org_id: f.org.id,
+      id: issue.id,
+      patch: { status: 'done' },
+    })
+    const project = { org_id: f.org.id, id: f.sub.id }
+    await actor.mutation(api.projects.archive, project)
+    await actor.mutation(api.projects.unarchive, project)
+    clock(6)
+    const [batch] = await t.run((ctx) => ctx.db.query('notification_emails').collect())
+    await t.mutation(internal.notificationEmail.dispatch, { id: batch._id })
+    await t.action(internal.notificationEmail.send, { id: batch._id, attempt: 1 })
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('user marked the task as Done')
+    expect(text).not.toContain('commented on the task')
+  })
+
+  it('emails new comments after clearing the Inbox and restoring the task', async () => {
+    const { f, issue, actor, guest, set, mention, comment, finish, sent } = await setup()
+    await set('email', 'mention', true)
+    await set('email', 'comment', true)
+    await mention()
+    const org = { org_id: f.org.id }
+    await guest.mutation(api.messages.markAllRead, org)
+    await guest.mutation(api.messages.removeRead, org)
+    await actor.mutation(api.issues.archive, { ...org, id: issue.id })
+    await actor.mutation(api.issues.unarchive, { ...org, id: issue.id })
+    clock(1)
+    await comment('New feedback after restoring the task')
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('user commented on the task')
+    expect(text).not.toContain('mentioned you')
+  })
 
   it('only emails new comments after turning comment email back on', async () => {
     const { set, comment, advance, finish, sent } = await setup()

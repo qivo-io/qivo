@@ -314,6 +314,8 @@ export function exportRow(
   delete row.gravatar_avatars
   // a task's archive-mark flag is the archive steps' bookkeeping
   delete row.relations_marked
+  delete row.inbox_offset
+  delete row.inbox_generation
   // a name key, or its copy on a membership, grant or team share, and a
   // project's archive state are server-only fields
   delete row.name_key

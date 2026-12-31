@@ -342,7 +342,7 @@ describe('a change told in steps', () => {
 })
 
 describe('a change told in steps after the task changed', () => {
-  it('keeps archive reasons read for followers and mentions even after a quick restore', async () => {
+  it('drops deferred archive reasons and mentions even after a quick restore', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
@@ -357,13 +357,48 @@ describe('a change told in steps after the task changed', () => {
     vi.setSystemTime(Date.now() + 1000)
     await as(t, f.user).mutation(api.issues.unarchive, ref)
     await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await told(t, task)).toEqual([])
+
+    await comment(t, f, task, `Can @[Follower 1](user:${mentioned}) confirm?`)
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
     expect(await messagesFor(t, follower, task.id)).toMatchObject([
-      { kind: 'comment', read_at: expect.any(String) },
+      { kind: 'comment', detail: 'New comment' },
     ])
     expect(await messagesFor(t, mentioned, task.id)).toMatchObject([
-      { kind: 'mention', read_at: expect.any(String) },
+      { kind: 'mention', detail: 'Mentioned you in a comment' },
     ])
   })
+
+  it.each(['task', 'project'])(
+    'drops delayed comments and mentions from before and during a %s archive',
+    async (scope) => {
+      const t = newT()
+      const f = await withReadingAdmin(t)
+      const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+      const followers = await plantFollowers(t, f, task, 2, 'all')
+      Object.assign(FOLLOWER_FANOUT, { inline: 0, inlineRoom: 0 })
+      const actor = as(t, f.user)
+      const ref = { org_id: f.org.id, id: task.id }
+      const project = { org_id: f.org.id, id: f.sub.id }
+      await comment(t, f, task, `Review this, @[Follower 1](user:${followers[1]}).`)
+      if (scope === 'task') await actor.mutation(api.issues.archive, ref)
+      else await actor.mutation(api.projects.archive, project)
+      await comment(t, f, task, `Waiting for @[Follower 1](user:${followers[1]}).`)
+      if (scope === 'task') await actor.mutation(api.issues.unarchive, ref)
+      else await actor.mutation(api.projects.unarchive, project)
+      await actor.mutation(api.issues.update, { ...ref, patch: { priority: 'high' } })
+      expect(await told(t, task)).toEqual([])
+
+      await t.finishAllScheduledFunctions(vi.runAllTimers)
+      for (const id of followers) {
+        const rows = await messagesFor(t, id, task.id)
+        const fresh = ['Priority: Medium → High']
+        if (scope === 'task') fresh.push('Restored')
+        expect(rows.map((m) => m.detail).sort()).toEqual(fresh)
+        expect(rows.filter((m) => m.read_at !== undefined)).toEqual([])
+      }
+    },
+  )
 
   /* A follower who sees only Board rev, and one who sees all of TBED, both
    * following a task in Firmware. */

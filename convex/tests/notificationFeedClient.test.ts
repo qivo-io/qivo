@@ -38,6 +38,7 @@ import { postMessage } from '../model/messages'
 import { CATCH_UP } from '../model/notificationCatchup'
 import { NOTIFY } from '../model/notificationSessions'
 import {
+  as,
   NOW,
   newT,
   type OrgFixture,
@@ -48,7 +49,7 @@ import {
   uuid,
   withReadingAdmin,
 } from './helpers.setup'
-import { archiveRaw, grant, markRead, markUnread, post } from './inboxItems.setup'
+import { grant, markRead, markUnread, post } from './inboxItems.setup'
 
 const MINUTE = 60_000
 const DAY = 86_400_000
@@ -1151,25 +1152,24 @@ describe('the floor', () => {
     },
   )
 
-  it('alerts a message under ten minutes old that comes back into view, and not one older', async () => {
+  it('alerts only the message under ten minutes old when the guest regains project access', async () => {
     const t = newT()
-    const { f, s } = await fixture(t)
-    const old = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, title: 'Old' })
+    const { f, s, task: old } = await fixture(t)
+    const lead = as(t, f.user)
+    const access = { org_id: f.org.id, id: f.meta.id, user_id: f.guest.id }
     const recent = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, title: 'Recent' })
-    // unread messages eleven and three minutes old, nobody alerted, about
-    // tasks archived before the archive's read steps ran
-    await post(t, f, { to: f.guest, task: old, minute: -11 })
-    const fresh = await post(t, f, { to: f.guest, task: recent, minute: -3 })
-    await archiveRaw(t, [old, recent])
+    await news(t, f, old, 'change')
+    jump(8)
+    const fresh = (await news(t, f, recent, 'change'))!
+    await lead.mutation(api.projects.removeAccess, { ...access, on_held_tasks: 'leave' })
+    jump(3)
     const tab = openTab(s)
     await startTabs([tab])
     expect(tab.notes).toEqual([])
-    // both restored, the archive's read mark beaten
-    await t.run(async (ctx) => {
-      for (const task of [old, recent]) await ctx.db.patch(task._id, { archived_at: undefined })
-    })
+    await lead.mutation(api.projects.setAccess, { ...access, level: 'user' })
     await settle([tab], true)
-    expect(tab.notes.map((n) => n.tag)).toEqual([fresh?.id])
+    expect(await s.as.query(api.inbox.summary, {})).toMatchObject({ unread_count: 2 })
+    expect(tab.notes.map((n) => n.tag)).toEqual([fresh.id])
   })
 })
 

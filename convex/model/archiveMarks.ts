@@ -17,12 +17,9 @@
  *   the same transaction, and it sets the task's flag in that transaction.
  *   The background steps (markArchivedTasks) read each task again when they
  *   run. Every task archive schedules them through model/messages.ts
- *   scheduleArchivedReads, the call that also marks the task's messages
- *   read. Those paths are archiveIssueCore and the machine toggle in
- *   updateIssueCore with the subtree they stamp, and the nightly sweep
- *   (jobs.ts). A project archive stamps no task, so it marks nothing. The
- *   Northstar demo writer runs markArchivedTask on the archived tasks it
- *   inserts (model/demoSeed.ts).
+ *   scheduleArchivedReads. A project archive stamps no task, so it marks
+ *   nothing. The Northstar demo writer runs markArchivedTask on the
+ *   archived tasks it inserts (model/demoSeed.ts).
  * - A restore from the archive writes no relation row. Every such restore
  *   path schedules clear steps (clearMarkedTasks) for each task it restores
  *   that has the flag. A restore from Deleted items (model/deletedItems.ts)

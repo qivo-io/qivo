@@ -305,8 +305,6 @@ describe('marketing demo rebuild ownership', () => {
           table,
         ).toBe(false)
       }
-      // the reset restores the seed's read state, where only messages about
-      // archived tasks are read, because they arrive read
       const archivedTasks = new Set(
         (await t.run(async (ctx) => ctx.db.query('issues').collect()))
           .filter((issue) => issue.archived_at)
@@ -314,9 +312,8 @@ describe('marketing demo rebuild ownership', () => {
       )
       expect(archivedTasks.size).toBeGreaterThan(0)
       for (const message of after.messages) {
-        expect(message.read_at !== undefined, message.detail).toBe(
-          archivedTasks.has(message.issue_id),
-        )
+        expect(archivedTasks.has(message.issue_id), message.detail).toBe(false)
+        expect(message.read_at, message.detail).toBeUndefined()
       }
       const conversation = (rows: Doc<'comments'>[]) =>
         rows

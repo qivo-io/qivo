@@ -54,7 +54,7 @@ import {
   uuidOf,
   type View,
 } from './expected'
-import { scheduleArchivedReads } from './messages'
+import { scheduleArchivedReads, scheduleInboxCleanup } from './messages'
 import { nextProjectNum, tallyRow } from './orgs'
 import { startRegroup } from './overviewCounts'
 import { assertRecipient, organizationSeat, RECIPIENT_CHANGED, recipientChanged } from './people'
@@ -871,12 +871,9 @@ type TreeChange = {
  * (model/projectNav.ts). A tree whose sub-projects and the rows it reads
  * pass LIMITS.projectTreeChange.max, TREE_FAVORITES.max or TREE_READ.bytes
  * is refused before anything is written; when it carries sub-projects,
- * those rows include the archived child rows its restore will read. Existing
- * tasks are untouched; the snapshot stops shipping them because its
- * section filters on project.archived_at. Their inbox messages are marked
- * read for every recipient in the background
- * (model/messages.ts scheduleArchivedReads). Already archived is a silent
- * no-op. Returns whether it archived anything.
+ * those rows include the archived child rows its restore will read. The
+ * archive leaves task rows untouched. Already archived is a silent no-op.
+ * Returns whether it archived anything.
  */
 export async function archiveProjectCore(ctx: MutationCtx, a: TreeChange): Promise<boolean> {
   const { me, project, now } = a
@@ -1011,9 +1008,14 @@ export async function unarchiveProjectCore(ctx: MutationCtx, a: TreeChange): Pro
   // Their Done tasks keep their done_at, so the nightly archive checks
   // these projects in full (model/archiveRechecks.ts).
   for (const p of restored) {
-    await ctx.db.patch(p._id, { archived_at: undefined, archive_state: 'live' })
+    await ctx.db.patch(p._id, {
+      archived_at: undefined,
+      archive_state: 'live',
+      inbox_generation: (p.inbox_generation ?? 0) + 1,
+    })
     await recheckProject(ctx.db, { org_id: p.org_id, project_id: p.id })
   }
+  await scheduleInboxCleanup(ctx, { projects: ids })
   for (const s of left)
     if (s.archive_state !== 'listed') await ctx.db.patch(s._id, { archive_state: 'listed' })
   await patchRows(ctx, reach, { live: true })

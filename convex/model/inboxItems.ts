@@ -64,7 +64,15 @@ type Counts = Pick<ItemFields, (typeof KIND_FIELD)[MessageKind]>
 /* The message fields an item is made of. */
 type Tracked = Pick<
   Message,
-  '_id' | 'id' | 'kind' | 'created_at' | 'read_at' | 'dropped' | 'snoozed_until' | 'woke_at'
+  | '_id'
+  | 'id'
+  | 'kind'
+  | 'created_at'
+  | 'read_at'
+  | 'dropped'
+  | 'snoozed_until'
+  | 'woke_at'
+  | 'inbox_generation'
 >
 
 /** A message as an ItemEdits writes it: what its item is made of, and which
@@ -152,6 +160,7 @@ export function itemOf(
   const row = {
     ...pair,
     project_id: projectId,
+    inbox_generation: latest.inbox_generation,
     latest_id: latest.id,
     latest_at: latest.created_at,
     unread_count: unread,
@@ -400,10 +409,11 @@ async function applyChanges(
   let woke: string | undefined
   let wokeRows = item.woke_rows
   let latestGone = false
-  let latest: Pick<Tracked, 'id' | 'created_at' | 'snoozed_until'> = {
+  let latest: Pick<Tracked, 'id' | 'created_at' | 'snoozed_until' | 'inbox_generation'> = {
     id: item.latest_id,
     created_at: item.latest_at,
     snoozed_until: item.snoozed_until,
+    inbox_generation: item.inbox_generation,
   }
   for (const { before, after } of changes.rows.values()) {
     if (before !== null) {
@@ -453,6 +463,7 @@ async function applyChanges(
     woke = item.woke_at
   const base = {
     project_id: changes.project ?? item.project_id,
+    inbox_generation: latest.inbox_generation,
     latest_id: latest.id,
     latest_at: latest.created_at,
     unread_count: unread,

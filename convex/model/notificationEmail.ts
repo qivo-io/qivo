@@ -8,13 +8,14 @@ import { byId } from '../lib/db'
 import { isDemoDeployment } from '../lib/demo'
 import { deploymentOrigin } from '../lib/deployment'
 import { asciiEmail } from '../lib/email'
+import { inboxGeneration } from '../lib/inbox'
 import { mailFrom } from '../lib/mailConfig'
 import {
   deliveryPreferences,
   type NotificationCategory,
   type NotificationChange,
 } from '../lib/notificationPreferences'
-import { issueKey } from '../lib/taskRefs'
+import { issueKey, STATUS_NAMES } from '../lib/taskRefs'
 import { stateRows } from './inboxItems'
 import { accountRow } from './notificationSessions'
 
@@ -68,6 +69,10 @@ function activityKey({ category, change }: Event['reasons'][number]) {
   if (change === 'detached') return 'attached'
   if (change === 'restored') return 'archived'
   return change ?? category
+}
+
+function summaryKey(reason: Event['reasons'][number]) {
+  return reason.category === 'done' ? 'status' : activityKey(reason)
 }
 
 function unacknowledged(
@@ -149,28 +154,34 @@ export async function enqueueNotificationEmail(
     .unique()
   const due = Date.now() + GRACE_MS
   if (pending?.events.some((e) => e.event_id === event.event_id)) return
-  const arrived_at =
+  const message =
     message_id && event.reasons.some((reason) => reason.linked)
-      ? (await ctx.db.get(message_id))?._creationTime
-      : undefined
+      ? await ctx.db.get(message_id)
+      : null
   const pair = { recipient_id: recipient.id, issue_id: issue.id }
-  const receipt =
-    arrived_at !== undefined || pending?.receipt_id ? await receiptFor(ctx, pair) : null
+  let receipt = message || pending?.receipt_id ? await receiptFor(ctx, pair) : null
+  // Mark all as read followed by Remove all read can leave a receipt
+  // with no messages for archive cleanup to find.
+  if (message && receipt && (receipt.inbox_generation ?? 0) !== (message.inbox_generation ?? 0)) {
+    await ctx.db.delete(receipt._id)
+    receipt = null
+  }
   const previous = receipt?._id === pending?.receipt_id ? receipt : null
-  const incoming = { ...event, arrived_at }
+  const incoming = { ...event, arrived_at: message?._creationTime }
   const events = pending ? combine(pending, previous, incoming) : [incoming]
   let receipt_id = previous?._id
-  if (arrived_at !== undefined) {
+  if (message) {
     if (receipt) {
       receipt_id = receipt._id
       await ctx.db.patch(receipt._id, {
-        latest: Math.max(receipt.latest, arrived_at),
+        latest: Math.max(receipt.latest, message._creationTime),
         batches: receipt.batches + (previous ? 0 : 1),
       })
     } else {
       receipt_id = await ctx.db.insert('notification_email_receipts', {
         ...pair,
-        latest: arrived_at,
+        inbox_generation: message.inbox_generation,
+        latest: message._creationTime,
         batches: 1,
       })
     }
@@ -198,6 +209,7 @@ const CHANGE: Record<NotificationCategory | NotificationChange, string> = {
   review: 'asked you to review the task',
   comment: 'commented on the task',
   own_agent_comment: 'commented on the task',
+  done: `marked the task as ${STATUS_NAMES.done}`,
   status: 'changed the task status',
   other: 'updated the task',
   assignee: 'changed the assignee',
@@ -242,12 +254,17 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
   if (!account?.email?.length) return null
   const { canEmail } = deliveryPreferences(account)
   const issue = await ctx.db.get(batch.issue_id)
-  if (issue?.org_id !== batch.org_id || !(await accessOf(ctx, recipient).holds(issue))) return null
+  const access = accessOf(ctx, recipient)
+  if (issue?.org_id !== batch.org_id || !(await access.holds(issue))) return null
   const org = await byId(ctx, 'organizations', batch.org_id)
   if (!org || (await deletionBegun(ctx, org.id))) return null
 
-  const seen = new Set<ReturnType<typeof activityKey>>()
-  const receipt = batch.receipt_id ? await ctx.db.get(batch.receipt_id) : null
+  const seen = new Set<ReturnType<typeof summaryKey>>()
+  let receipt = batch.receipt_id ? await ctx.db.get(batch.receipt_id) : null
+  if (receipt) {
+    const project = await access.project(issue.project_id)
+    if ((receipt.inbox_generation ?? 0) !== inboxGeneration(issue, project)) receipt = null
+  }
   const bulkThrough = receipt
     ? (await stateRows(ctx, recipient.id).first())?.bulk_read_through
     : undefined
@@ -256,7 +273,7 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
   for (const event of batch.events) {
     const changes = event.reasons.filter(
       (reason) =>
-        !seen.has(activityKey(reason)) &&
+        !seen.has(summaryKey(reason)) &&
         canEmail(reason.category, event.occurred_at) &&
         (!reason.linked || unacknowledged(event.arrived_at, receipt, bulkThrough)),
     )
@@ -265,7 +282,7 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
     const mentioned = changes.some((r) => r.category === 'mention')
     for (const reason of changes) {
       const { category, change } = reason
-      seen.add(activityKey(reason))
+      seen.add(summaryKey(reason))
       if (
         mentioned &&
         (category === 'comment' || category === 'own_agent_comment' || change === 'description')

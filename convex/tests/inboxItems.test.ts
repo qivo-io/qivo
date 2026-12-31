@@ -195,7 +195,7 @@ describe('every message write keeps the items exact', () => {
     expect(await t.run((ctx) => ctx.db.query('inbox_items').collect())).toEqual([])
   })
 
-  it('the prune keeps the newest row, and a read newest row gives way to an arrival', async () => {
+  it('a fresh arrival replaces the newest read row but an archived edit posts nothing', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const [a] = await tasks(t, f, 1)
@@ -208,20 +208,9 @@ describe('every message write keeps the items exact', () => {
       latest_id: next.id,
       unread_count: 1,
     })
-    // an arrival stored older than the read newest row is deleted at once
     await markRead(t, f.user, [next.id])
-    await t.run(async (ctx) => {
-      await ctx.db.patch(a._id, { archived_at: at(3) })
-      await postMessage(ctx, {
-        org_id: f.org.id,
-        recipient_id: f.user.id,
-        issue_id: a.id,
-        kind: 'change',
-        body: 'Older notice',
-        actor_id: f.admin.id,
-        now: at(0),
-      })
-    })
+    await t.run((ctx) => ctx.db.patch(a._id, { archived_at: at(3) }))
+    expect(await post(t, f, { to: f.user, task: a, minute: 4 })).toBeNull()
     expect((await pairRows(t, f.user.id, a.id)).map((m) => m.id)).toEqual([next.id])
     expect(await drift(t)).toEqual([])
   })
@@ -276,7 +265,7 @@ describe('every message write keeps the items exact', () => {
     expect(await drift(t)).toEqual([])
   })
 
-  it('a wake of an archived task keeps only the newest row, read', async () => {
+  it('a wake of an archived task deletes the item and its messages', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const [a] = await tasks(t, f, 1)
@@ -284,12 +273,13 @@ describe('every message write keeps the items exact', () => {
     await post(t, f, { to: f.user, task: a, minute: 2 })
     const until = new Date(Date.now() + 3_600_000).toISOString()
     await snoozeIds(t, f.user, [one.id], until)
+    expect(await itemOfPair(t, f.user.id, a.id)).toMatchObject({ snoozed: true, unread_count: 2 })
     await t.run(async (ctx) => {
       await ctx.db.patch(a._id, { archived_at: at(5) })
       await wakeSnoozedItem(ctx, { recipient_id: f.user.id, issue_id: a.id }, at(6))
     })
-    expect(await pairRows(t, f.user.id, a.id)).toHaveLength(1)
-    expect(await itemOfPair(t, f.user.id, a.id)).toMatchObject({ unread: false, snoozed: false })
+    expect(await pairRows(t, f.user.id, a.id)).toEqual([])
+    expect(await itemOfPair(t, f.user.id, a.id)).toBeNull()
     expect(await drift(t)).toEqual([])
   })
 
@@ -371,7 +361,7 @@ describe('every message write keeps the items exact', () => {
     expect(await drift(t)).toEqual([])
   })
 
-  it('the archive read steps, for a task and for a project, step by step', async () => {
+  it('keeps items exact through partial and final task and project cleanup steps', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const [a, b] = await tasks(t, f)
@@ -386,36 +376,34 @@ describe('every message write keeps the items exact', () => {
     // two rows a step, so a step stops inside an item and the next goes on
     await t.run(async (ctx) => {
       await ctx.db.patch(a._id, { archived_at: at(20) })
-      await readArchivedTaskMessages(ctx, { issues: [a.id], batch: 2, now: at(21) })
+      await readArchivedTaskMessages(ctx, { issues: [a.id], batch: 2 })
     })
+    expect(await t.run((ctx) => ctx.db.query('messages').collect())).toHaveLength(10)
     expect(await drift(t)).toEqual([])
     await runSteps(t)
     expect(await drift(t)).toEqual([])
-    expect(await itemOfPair(t, f.guest.id, a.id)).toMatchObject({ unread: false, snoozed: false })
+    for (const to of [f.user, f.guest]) {
+      expect(await itemOfPair(t, to.id, a.id)).toBeNull()
+      expect(await itemOfPair(t, to.id, b.id)).toMatchObject({ unread_count: 3 })
+    }
     await t.run(async (ctx) => {
       await ctx.db.patch(f.sub._id, { archived_at: at(30) })
       await readArchivedProjectMessages(ctx, {
         project_id: f.sub.id,
         batch: 2,
         tasks: 1,
-        now: at(31),
       })
     })
+    expect(await t.run((ctx) => ctx.db.query('messages').collect())).toHaveLength(4)
     expect(await drift(t)).toEqual([])
     await runSteps(t)
-    expect(await itemOfPair(t, f.user.id, b.id)).toMatchObject({ unread: false })
+    expect(await t.run((ctx) => ctx.db.query('inbox_items').collect())).toEqual([])
     expect(await drift(t)).toEqual([])
   })
 
-  it('an archive read step over 450 active tasks of 450 people stays inside the real limits', async () => {
+  it('project cleanup over 450 active tasks of 450 people stays inside the real limits', async () => {
     const t = newT({ transactionLimits: true })
     const f = await withReadingAdmin(t)
-    // one unread message each, on a task each: a row, a task and an item, a
-    // recipient's state and sweep row for every row the step marks. The walk
-    // reads the sub-project's active tasks, so they are its 300 open and 150
-    // Done tasks of the design size, more than the ARCHIVED_READ_BATCH rows
-    // one step marks.
-    const list: Doc<'issues'>[] = []
     for (let i = 0; i < 450; i += 150)
       await t.run(async (ctx) => {
         for (let j = i; j < i + 150; j++) {
@@ -446,7 +434,6 @@ describe('every message write keeps the items exact', () => {
             updated_at: NOW,
           })
           const task = (await ctx.db.get(issue))!
-          list.push(task)
           await ctx.db.insert('project_access', {
             project_id: f.meta.id,
             profile_id: id,
@@ -466,24 +453,19 @@ describe('every message write keeps the items exact', () => {
       })
     const used = await t.run(async (ctx) => {
       await ctx.db.patch(f.sub._id, { archived_at: at(2) })
-      await readArchivedProjectMessages(ctx, { project_id: f.sub.id, now: at(3) })
+      await readArchivedProjectMessages(ctx, { project_id: f.sub.id })
       return await ctx.meta.getTransactionMetrics()
     })
     // The archive walk and receipt checks must fit within Convex's 4,096 ranges.
     expect(used.databaseQueries.used).toBeLessThan(3100)
     await runSteps(t)
     expect(await drift(t)).toEqual([])
-    expect(
-      (await t.run((ctx) => ctx.db.query('inbox_items').collect())).filter((i) => i.unread),
-    ).toEqual([])
+    expect(await t.run((ctx) => ctx.db.query('inbox_items').collect())).toHaveLength(0)
   })
 
   it('a nightly wake leg over hundreds of people stays inside the real limits', async () => {
-    // about 2,100 ranges a leg (jobs.ts SWEEP_LIMITS.wakeItems)
     const t = newT({ transactionLimits: { databaseQueries: 2400 } })
     const f = await withReadingAdmin(t)
-    // one snoozed message each, on a task each, archived since, so each
-    // wake also notes the row's sweep: the most ranges a woken item costs
     const until = new Date(Date.now() + 3_600_000).toISOString()
     for (let i = 0; i < 500; i += 100)
       await t.run(async (ctx) => {
@@ -543,19 +525,15 @@ describe('every message write keeps the items exact', () => {
       woken: 0,
     })
     await runSteps(t)
-    expect(
-      (await t.run((ctx) => ctx.db.query('inbox_items').collect())).filter((i) => i.snoozed),
-    ).toEqual([])
+    expect(await t.run((ctx) => ctx.db.query('inbox_items').collect())).toHaveLength(0)
     expect(await drift(t)).toEqual([])
   })
 
-  it('an archive read step over a list of 500 tasks stays inside the real limits', async () => {
+  it('a cleanup step over a list of 500 archived tasks stays inside the real limits', async () => {
     const t = newT({ transactionLimits: true })
     const f = await withReadingAdmin(t)
-    // 170 tasks with nothing to mark come first, so the step visits all of
-    // them, then 330 with one unread row each for a person of its own
     const empty: string[] = []
-    const marked: string[] = []
+    const withMessages: string[] = []
     for (let i = 0; i < 500; i += 100)
       await t.run(async (ctx) => {
         for (let j = i; j < i + 100; j++) {
@@ -576,7 +554,7 @@ describe('every message write keeps the items exact', () => {
             empty.push(task.id)
             continue
           }
-          marked.push(task.id)
+          withMessages.push(task.id)
           const id = uuid()
           await ctx.db.insert('profiles', {
             id,
@@ -607,23 +585,19 @@ describe('every message write keeps the items exact', () => {
           expect(posted).toBe(true)
         }
       })
-    const used = await t.run(async (ctx) => {
-      for (const id of [...empty, ...marked]) {
+    const issues = [...empty, ...withMessages]
+    await t.run(async (ctx) => {
+      for (const id of issues) {
         const task = (await byId(ctx, 'issues', id))!
         await ctx.db.patch(task._id, { archived_at: at(2) })
       }
-      return null
     })
-    expect(used).toBeNull()
     const ranges = await t.run(async (ctx) => {
-      await readArchivedTaskMessages(ctx, { issues: [...empty, ...marked], now: at(3) })
+      await readArchivedTaskMessages(ctx, { issues })
       return (await ctx.meta.getTransactionMetrics()).databaseQueries.used
     })
-    // about 3,480 (model/messages.ts ARCHIVED_READ_BATCH)
     expect(ranges).toBeLessThan(3600)
-    expect(
-      (await t.run((ctx) => ctx.db.query('inbox_items').collect())).filter((i) => i.unread),
-    ).toEqual([])
+    expect(await t.run((ctx) => ctx.db.query('inbox_items').collect())).toHaveLength(0)
     expect(await drift(t)).toEqual([])
   })
 

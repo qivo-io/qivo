@@ -493,7 +493,7 @@ describe('marketing demo rebuild ownership', () => {
     await assertNoDanglingRefs(t, 'marketing demo inbox')
   })
 
-  it('persists every task conversation with distinct timestamps and notifies its other participants', async () => {
+  it('persists every task conversation but only notifies other participants on active tasks', async () => {
     const t = newAuthT()
     await seeded(t)
     const commentIds = new Map(
@@ -557,37 +557,24 @@ describe('marketing demo rebuild ownership', () => {
       }
       // A reply reaches the followers above and authors who have already joined
       // the dated conversation, never its own author or a later participant.
-      // Messages about an archived task arrive read, so the prune keeps one
-      // per participant; the exact list covers the active tasks.
       const archived = new Set(tasks.filter((task) => task.archived_at).map((task) => task.id))
-      const archivedItems = new Set<string>()
+      expect(archived.size).toBeGreaterThan(0)
+      expect(messages.filter((message) => archived.has(message.issue_id))).toEqual([])
       for (const comment of comments.toSorted((a, b) => a.created_at.localeCompare(b.created_at))) {
         if (comment.author === undefined) throw new Error('Seeded comment is missing its author')
         const participants = expectedRecipients.get(comment.issue_id)!
         participants.add(comment.author)
+        if (archived.has(comment.issue_id)) continue
         for (const participant of participants) {
           if (participant === comment.author) continue
-          if (archived.has(comment.issue_id)) {
-            archivedItems.add(JSON.stringify([comment.issue_id, participant]))
-          } else {
-            expectedMessages.push(
-              JSON.stringify([comment.issue_id, comment.author, participant, comment.created_at]),
-            )
-          }
+          expectedMessages.push(
+            JSON.stringify([comment.issue_id, comment.author, participant, comment.created_at]),
+          )
         }
-      }
-      expect(archivedItems.size).toBeGreaterThan(0)
-      for (const key of archivedItems) {
-        const [issueId, recipientId] = JSON.parse(key) as [string, string]
-        const item = messages.filter(
-          (message) => message.issue_id === issueId && message.recipient_id === recipientId,
-        )
-        expect(item, key).toHaveLength(1)
-        expect(item[0].read_at, key).toBeDefined()
       }
       expect(
         messages
-          .filter((message) => message.kind === 'comment' && !archived.has(message.issue_id))
+          .filter((message) => message.kind === 'comment')
           .map((message) =>
             JSON.stringify([
               message.issue_id,

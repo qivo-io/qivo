@@ -400,15 +400,8 @@ export const moveCarriesSubtasks = orgQuery({
 })
 
 /* ---------------------------------------------------------------- archive
- * P.archiveIssue. One transaction: the subtree stamp, the fan-out, and the
- * optional early-archive reason posted as a normal comment — author pinned
- * to the actor, sharing the archive's `now` (0111: the 'New comment' and
- * 'Archived' messages land at the same instant; the prune tie-break falls to
- * id). Archiving an already-archived row is a no-op and posts no reason;
- * `archived` says whether this call archived the task, so the app can keep
- * a reason that was not posted. A reason the comment cap or the posting
- * rate refuses refuses the archive, before it writes anything
- * (model/comments.ts assertArchiveReasonRoom).
+ * Archiving an already-archived row posts no reason. The app uses
+ * `archived` to keep a reason that was not posted.
  * `keep_subtasks` is the archive window's choice to keep the subtasks: each
  * active direct child is detached first, exactly as a delete detaches it,
  * and becomes a top-level task; the task is archived alone and its archived

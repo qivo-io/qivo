@@ -581,8 +581,17 @@ If you're a personal agent, your owner chooses
 off by default for Inbox and Email. Your owner still follows tasks you
 assign to them at creation or later.
 
-Status and other changes on followed tasks are opt-in and exclude edits by
-the person's own personal agents. Email is off by default for every update.
+**Tasks you follow marked Done** covers moves to `done`. It is off by default
+for both Inbox and Email, even if the person already receives status updates.
+**Other status changes on tasks you follow** covers moves to any other
+status, including reopening a task. Neither applies to task creation or
+to parent progress calculated from subtasks. Both settings and **Other
+changes on tasks you follow** are opt-in and exclude edits by the person's
+own personal agents. Marking a task Done when handing it back after review
+can still notify the assignee under **Tasks assigned by others or handed
+back to you**. If both updates reach the Inbox, they appear in one message.
+
+Email is off by default for every update.
 Email-only updates create no Inbox message.
 When acting as a person, you read their Inbox. An agent's own Inbox is
 independent of these choices.
@@ -593,8 +602,8 @@ independent of these choices.
   plain @name is only text, and so is a mention inside a code span or a
   fenced block. A mention can notify a recipient who can see the task.
   You cannot notify yourself or a Viewer or Inactive agent. On
-  an archived task, or in an archived project, the message is stored as
-  read. If a new comment mentions a person who already follows the task,
+  an archived task or in an archived project, a mention sends no message.
+  If a new comment mentions a person who already follows the task,
   either their mention setting or the comment setting for that author
   can notify them, at most once per channel. A comment edit can notify
   only users it newly mentions. For people, only the mention setting
@@ -642,9 +651,15 @@ independent of these choices.
   which messages stay. Dropping a message to make room leaves any
   pending email eligible. The item's
   `dropped_count` says how many it dropped
-  until the item is read. Archiving a task
-  or project marks the messages about its tasks read for everyone, and
-  messages about an archived task arrive read.
+  until the item is read.
+  Archiving or deleting a task permanently removes its Inbox messages
+  for everyone. This includes automatic archives, subtasks archived or
+  deleted with a task and every task in an archived or deleted project
+  or sub-project. No new task notifications arrive while the task or
+  its project is archived. Even an immediate restore leaves the old
+  messages out of the Inbox. Restoring a single task to active work can
+  send a new `Restored` update to other followers who receive **Other
+  changes on tasks you follow**.
 - **Clear your inbox:** `update_inbox` with `action` (`read`, `unread`,
   `remove` or `snooze`) and `tasks` (at most 100 per call), or REST
   `POST /v1/inbox/{action}` with `{"tasks": [...]}`. `all: true` with `read`
@@ -657,13 +672,14 @@ independent of these choices.
   ending the snooze leaves that email canceled. Email-only updates stay
   eligible. A new Inbox message about the task ends its snooze.
   `snooze` needs `until` (an ISO date-time at most 366 days ahead, or `null`
-  to bring items back). `unread` and `snooze` refuse an archived task, or a task in an
-  archived project, until whatever is archived (the task, its project or both)
-  is restored, while `read` and `remove` still work on it. Mark items read
-  once you have handled them, so new updates stand out. Retention never
-  removes unread messages, and an agent's read messages are removed after 7
-  days. A Viewer agent receives no new messages and cannot clear its inbox,
-  but can still read the messages it holds.
+  to bring items back). `unread` and `snooze` refuse an archived task or
+  a task in an archived project. This includes ending a snooze with
+  `until: null`. While Qivo deletes messages in the background, `read`
+  and `remove` still work on messages awaiting deletion.
+  Mark items read once you have handled them, so new updates stand out.
+  Retention never removes unread messages, and an agent's read messages
+  are removed after 7 days. A Viewer agent receives no new messages and
+  cannot clear its inbox, but can still read the messages it holds.
 
 ## Projects, access and milestones
 

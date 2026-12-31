@@ -193,6 +193,15 @@ function eventSubscriptions(
 const sameValue = (x: unknown, y: unknown): boolean =>
   typeof x === 'string' && typeof y === 'string' ? x === y : JSON.stringify(x) === JSON.stringify(y)
 
+const INTERNAL_TASK_FIELDS = new Set([
+  '_id',
+  '_creationTime',
+  'updated_at',
+  'status_at',
+  'relations_marked',
+  'inbox_offset',
+])
+
 /** Record one event atomically, without multiplying task writes by
  * subscription count. `guard` runs before each subscription's sight check,
  * so a bulk writer can stop before the transaction passes Convex's limits
@@ -212,9 +221,7 @@ export async function emitTaskEvent(
   const changed = a.before
     ? Array.from(new Set([...Object.keys(a.issue), ...Object.keys(a.before)])).filter(
         (key) =>
-          // relations_marked is the archive steps' bookkeeping, never news;
-          // status_at moves only with status or project_id, which are listed
-          !['_id', '_creationTime', 'updated_at', 'status_at', 'relations_marked'].includes(key) &&
+          !INTERNAL_TASK_FIELDS.has(key) &&
           !sameValue(a.issue[key as keyof Doc<'issues'>], a.before?.[key as keyof Doc<'issues'>]),
       )
     : []

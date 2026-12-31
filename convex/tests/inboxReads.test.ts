@@ -183,7 +183,6 @@ describe('the unread summary', () => {
     const snoozed = await task()
     const snoozedRow = (await post(t, f, { to: f.guest, task: snoozed, minute: 3 }))!
     await snoozeIds(t, f.guest, [snoozedRow.id], new Date(START + DAY).toISOString())
-    // archived before the archive's read step ran, which fake timers hold
     const archived = await task()
     await post(t, f, { to: f.guest, task: archived, minute: 4 })
     await as(t, f.user).mutation(api.issues.archive, { org_id: f.org.id, id: archived.id })
@@ -340,7 +339,6 @@ describe('the unread summary', () => {
   it('answers a lower bound with complete false when the budget stops it, never a false zero', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
-    // 200 items of tasks archived before their read steps, then 5 it counts
     await archiveRaw(t, await plantItems(t, f, f.guest, 200, f.sub.id))
     await plantItems(t, f, f.guest, 5, f.sub.id)
     expect(await summaryOf(t, f.guest)).toMatchObject({ unread_count: 5, complete: true })
@@ -513,6 +511,37 @@ describe('the unread summary', () => {
 })
 
 describe('one task’s item', () => {
+  it('keeps messages on a move into a restored project and only new ones on a move out before cleanup', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const lead = as(t, f.user)
+    const org_id = f.org.id
+    const project = { org_id, id: f.sub.id }
+    const [leaving] = await plantItems(t, f, f.guest, 1, f.sub.id)
+    const entering = await plantIssue(t, { org_id, project_id: f.sub2.id })
+    const kept = (await post(t, f, { to: f.guest, task: entering, minute: 1 }))!
+    expect(await summaryOf(t, f.guest)).toMatchObject({ unread_count: 2 })
+
+    await lead.mutation(api.projects.archive, project)
+    await lead.mutation(api.projects.unarchive, project)
+    await lead.mutation(api.issues.move, { org_id, id: leaving.id, project_id: f.sub2.id })
+    await lead.mutation(api.issues.move, { org_id, id: entering.id, project_id: f.sub.id })
+    expect(await itemFor(t, f, f.guest, leaving.id)).toEqual({ state: 'ok', item: null })
+    expect(await itemFor(t, f, f.guest, entering.id)).toMatchObject({
+      item: { latest_id: kept.id },
+    })
+
+    const fresh = (await post(t, f, { to: f.guest, task: leaving, minute: 2 }))!
+    await runSteps(t)
+    expect(await itemFor(t, f, f.guest, leaving.id)).toMatchObject({
+      item: { latest_id: fresh.id, unread_count: 1 },
+    })
+    expect(await itemFor(t, f, f.guest, entering.id)).toMatchObject({
+      item: { latest_id: kept.id, unread_count: 1 },
+    })
+    expect(await drift(t)).toEqual([])
+  })
+
   it('answers counts, the oldest unread message, the newest one and whether a change is unread', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)

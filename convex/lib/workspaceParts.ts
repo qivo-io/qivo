@@ -73,7 +73,7 @@ const orgRowFor = (
 /** A task as the app receives it. The parent id goes out only where the
  * read shows the parent (lib/workingSet.ts parentLink), and the text comes
  * from the task's description row (model/descriptions.ts descriptionOf). */
-export type TaskRow = Omit<AppRow<'issues'>, 'relations_marked' | 'parent_id'> & {
+export type TaskRow = Omit<AppRow<'issues'>, 'relations_marked' | 'inbox_offset' | 'parent_id'> & {
   parent_id?: string
   /** always sent; absent reads as false, as in rows the app makes */
   has_subtasks?: boolean
@@ -83,6 +83,7 @@ export function taskFields(task: Doc<'issues'>) {
   const {
     parent_id: _parent,
     relations_marked: _marks,
+    inbox_offset: _offset,
     description: _stored,
     assignee_agent_id: _assigneeAgent,
     reviewer_agent_id: _reviewerAgent,
