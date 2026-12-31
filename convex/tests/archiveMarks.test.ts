@@ -556,7 +556,7 @@ describe('rows of tasks archived before marks existed', () => {
 })
 
 describe('a follow of an archived task', () => {
-  it('is not sent, still brings news, and is sent again at once after a restore', async () => {
+  it('stays on the roster without receiving archived comments and resumes on restore', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await enableAllInbox(t, f.admin)
@@ -567,27 +567,23 @@ describe('a follow of an archived task', () => {
     expect((await marks(t, task)).follows).toEqual([true])
     expect((await shown(t, f, task.id)).follows).toBe(0)
 
-    // the roster still lists the follower, and a comment still reaches them
     const roster = await as(t, f.user).query(api.issues.subscribers, {
       org_id: f.org.id,
       issue_id: task.id,
     })
     expect(roster.subscribers.map((r) => r.id)).toContain(f.admin.id)
-    // a later instant than the Archived notice, so the item keeps the comment
-    vi.setSystemTime(Date.now() + 1000)
     await as(t, f.user).mutation(api.comments.create, {
       org_id: f.org.id,
       id: uuid(),
       issue_id: task.id,
       body: 'Still following?',
     })
-    expect((await messagesFor(t, f.admin.id, task.id)).map((m) => m.detail)).toEqual([
-      'New comment',
-    ])
+    expect(await messagesFor(t, f.admin.id, task.id)).toEqual([])
 
     await unarchive(t, f, task)
     expect((await shown(t, f, task.id)).follows).toBe(1)
     await runSteps(t)
     expect((await shown(t, f, task.id)).follows).toBe(1)
+    expect((await messagesFor(t, f.admin.id, task.id)).map((m) => m.detail)).toEqual(['Restored'])
   })
 })

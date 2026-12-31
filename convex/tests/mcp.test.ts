@@ -1997,7 +1997,7 @@ describe('write tools', () => {
     expect(rows.tasks).toHaveLength(2)
   })
 
-  test('update_task: the folded PATCH+archive — one write, one fan-out, one row', async () => {
+  test('update_task changes fields and archives in one write with one activity row and no Inbox notice', async () => {
     const fx = await machineOrg()
     const p1 = await plantIssue(fx.t, {
       org_id: fx.org.id,
@@ -2031,10 +2031,7 @@ describe('write tools', () => {
     expect(events[0].verb).toBe('archived')
     expect(events[0].detail).toBe('(priority Medium → High), via MCP')
     expect(events[0].actor_id).toBe(fx.agent.id)
-    // ONE message to the subscriber, carrying the field line AND the toggle line
-    const inbox = await messagesFor(fx.t, fx.user.id, p1.id)
-    expect(inbox).toHaveLength(1)
-    expect(inbox[0].detail).toBe('Priority: Medium → High. Archived')
+    expect(await messagesFor(fx.t, fx.user.id, p1.id)).toEqual([])
     // the descendant is stamped but never notified
     const c1After = await fx.t.run(
       async (ctx) =>
