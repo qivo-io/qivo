@@ -670,6 +670,13 @@ stays available if it can change any messages or if Qivo has no count
 yet. So **Mark all as read** can be available even when every row looks
 read.
 
+Older versions of Qivo kept read messages about archived tasks. These
+messages stay hidden even after a restore, but they can keep **Remove
+all read notifications** available. Choose it to clear them along with
+your other read messages, even if **Remove read messages** is set to **Never**.
+Archiving a task now permanently removes its messages. Archiving a
+project does the same for all its tasks, including those already archived.
+
 The phone actions work in steps of up to 160 messages. Qivo checks how many
 messages each organization has for the action. If it cannot check, it
 changes nothing and asks you to try again. When an action needs more than

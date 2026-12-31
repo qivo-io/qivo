@@ -911,7 +911,8 @@ export async function archiveProjectCore(ctx: MutationCtx, a: TreeChange): Promi
   })
   await patchRows(ctx, reach, { live: false })
   if (a.budget === undefined) await settleFavorites(ctx, budget)
-  await scheduleArchivedReads(ctx, { projects: archived })
+  // Sub-projects archived earlier can still have retained Inbox messages.
+  await scheduleArchivedReads(ctx, { projects: [project.id, ...subs.map((s) => s.id)] })
   // the Overview gives its sub-projects no figure while they are archived;
   // its tasks' counts and groups stay as they are, as a subtask shares its
   // parent's sub-project, and the regroup reads them again

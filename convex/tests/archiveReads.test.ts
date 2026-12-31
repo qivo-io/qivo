@@ -352,6 +352,37 @@ describe('the nightly archive and archiving a project', () => {
     expect(await allMessages(t)).toEqual([])
   })
 
+  it('clears read messages retained for previously archived tasks and sub-projects', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const org_id = f.org.id
+    const archived = await plantIssue(t, { org_id, project_id: f.sub.id, archived_at: NOW })
+    const shelved = await plantIssue(t, { org_id, project_id: f.sub2.id })
+    const other = await plantProject(t, { org_id, type: 'project', parent_id: f.hidden.id })
+    const outside = await plantIssue(t, { org_id, project_id: other.id })
+    const user = as(t, f.user)
+    await user.mutation(api.projects.archive, { org_id, id: f.sub2.id })
+    await runSteps(t)
+    later()
+
+    const read = { org_id, recipient_id: f.admin.id, read_at: NOW }
+    await plantMessage(t, { ...read, issue_id: archived.id, detail: 'Archived' })
+    await plantMessage(t, { ...read, issue_id: shelved.id, detail: 'New comment' })
+    const kept = await plantMessage(t, { ...read, issue_id: outside.id })
+    await buildInboxItems(t)
+    const items = () => t.run((ctx) => ctx.db.query('inbox_items').collect())
+    expect(await items()).toHaveLength(3)
+
+    await user.mutation(api.projects.archive, { org_id, id: f.meta.id })
+    await runSteps(t)
+
+    expect(await allMessages(t)).toEqual([kept])
+    expect(await items()).toMatchObject([
+      { issue_id: outside.id, latest_id: kept.id, unread: false },
+    ])
+    expect(await listedTasks(t, f.admin)).toEqual([outside.id])
+  })
+
   it('clears every carried sub-project even if the project returns before cleanup', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)

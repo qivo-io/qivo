@@ -1511,9 +1511,10 @@ export async function readArchivedTaskMessages(
  * can be far larger, so the page also ends early on bytes. */
 const ARCHIVED_READ_TASK_BYTES = 8 * 1024 * 1024
 
-/* Tasks already archived have their own cleanup. If the budget runs out
- * mid-page, the same cursor is safe to retry. Completed tasks have no
- * matching messages left, and the index skips post-restore deliveries. */
+/* Already archived tasks can still have retained read messages. If the
+ * budget runs out mid-page, the same cursor is safe to retry. Completed
+ * tasks have no matching messages left, and the index skips post-restore
+ * deliveries. */
 export async function readArchivedProjectMessages(
   ctx: MutationCtx,
   a: {
@@ -1544,9 +1545,7 @@ export async function readArchivedProjectMessages(
   let budget = stepLimit(a.batch, ARCHIVED_READ_BATCH)
   const page = await ctx.db
     .query('issues')
-    .withIndex('by_project_archived', (q) =>
-      q.eq('project_id', project.id).eq('archived_at', undefined),
-    )
+    .withIndex('by_project_archived', (q) => q.eq('project_id', project.id))
     .paginate({
       cursor: a.cursor ?? null,
       numItems: stepLimit(a.tasks, ARCHIVED_READ_TASKS),
