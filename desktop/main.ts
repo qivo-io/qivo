@@ -53,13 +53,7 @@ let pendingDeepLink: string | null = null
 let pendingOAuth: { state: string; expiresAt: number } | null = null
 
 type UpdateStatus =
-  | 'idle'
-  | 'checking'
-  | 'available'
-  | 'downloading'
-  | 'downloaded'
-  | 'not-available'
-  | 'error'
+  'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'not-available' | 'error'
 
 type UpdateState = {
   status: UpdateStatus

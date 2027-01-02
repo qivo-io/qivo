@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import fixture from './fixtures/background-windows-exif.json'
 import { readImageMetadata } from './imageMetadata'
@@ -147,7 +147,7 @@ describe('readImageMetadata', () => {
     expect(readImageMetadata(bytes)).toEqual({})
   })
 
-  it('never throws on truncated files, malformed TIFF offsets, or arbitrary bytes', () => {
+  it('never throws on truncated files, malformed TIFF offsets, or arbitrary bytes', async () => {
     const bytes = jpeg(fixtureApp1)
     for (let length = 0; length < bytes.length; length++) {
       expect(() => readImageMetadata(bytes.subarray(0, length))).not.toThrow()
@@ -155,7 +155,7 @@ describe('readImageMetadata', () => {
     const brokenTiff = fixtureTiff.slice()
     new DataView(brokenTiff.buffer).setUint32(4, 0xffffffff)
     expect(readImageMetadata(jpeg(app1(brokenTiff)))).toEqual({})
-    fc.assert(
+    await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 2000 }), (randomBytes) => {
         expect(() => readImageMetadata(randomBytes)).not.toThrow()
       }),

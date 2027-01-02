@@ -91,8 +91,7 @@ const plantLabel = (t: T, org_id: string, name: string): Promise<Doc<'labels'>> 
  * answer "identically" (none does today). A non-ConvexError throw
  * escapes — a dead backend must fail the test, never equal itself. */
 type Captured =
-  | { resolved: true; value: unknown }
-  | { resolved: false; code: RefusalCode; message: string }
+  { resolved: true; value: unknown } | { resolved: false; code: RefusalCode; message: string }
 
 async function capture(promise: Promise<unknown>, ref: string): Promise<Captured> {
   try {

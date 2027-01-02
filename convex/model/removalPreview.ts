@@ -698,9 +698,7 @@ async function takerRule(
  * refused, `not_ready` until the organization's people hold their name
  * keys, or one batch of people in name order. */
 export type ReassignChoices =
-  | Unanswered
-  | { state: 'not_ready' }
-  | ({ state: 'ready' } & ListBatch<PersonRow>)
+  Unanswered | { state: 'not_ready' } | ({ state: 'ready' } & ListBatch<PersonRow>)
 
 /** What the Reassign picker is asked for: the removal, a search, and the
  * cursor of the batch's start. */

@@ -801,8 +801,7 @@ const markedKey = (key: string): boolean => key.startsWith(TEAM_MARK) || key.sta
  * they may be given (GrantChoices). `type` tells them apart, since a
  * person row's `kind` is the profile's (a person or an agent). */
 export type CandidateRow =
-  | { type: 'team'; id: string; name: string }
-  | ({ type: 'user' } & PersonRow & GrantChoices)
+  { type: 'team'; id: string; name: string } | ({ type: 'user' } & PersonRow & GrantChoices)
 
 /** What the Add team or user picker is asked for: a project's picker with
  * `project_id`, the New project dialog's without, where `lead_id` names the

@@ -1152,8 +1152,7 @@ const TAG_BYTES = 16
  * start, or in the stream of credentials without calls after a position or
  * from its start. */
 type PagePlace =
-  | { part: 'usage'; at: UsageAt | null }
-  | { part: 'zero'; at: NamedAt<ZeroTie> | null }
+  { part: 'usage'; at: UsageAt | null } | { part: 'zero'; at: NamedAt<ZeroTie> | null }
 
 /** The refusal of a cursor that is not one this page gave for the same
  * organization, period, filters and search. */

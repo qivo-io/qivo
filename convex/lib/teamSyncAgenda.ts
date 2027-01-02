@@ -162,9 +162,7 @@ export const AGENDA = {
 
 /** A Team sync scope as teamSync.ts agenda takes it. */
 export type AgendaScope =
-  | { kind: 'project'; project_id: string }
-  | { kind: 'team'; team_id: string }
-  | { kind: 'all' }
+  { kind: 'project'; project_id: string } | { kind: 'team'; team_id: string } | { kind: 'all' }
 
 /** A walk row, an open task without subtasks in the scope, as a view sends
  * it. */

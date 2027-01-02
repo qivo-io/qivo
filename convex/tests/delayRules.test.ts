@@ -5,7 +5,7 @@
  * to the shared module keeps the app's verdicts (src/lib/delay.test.ts) and
  * gives the server the same ones. */
 
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { TODAY_WEEK } from '../../src/lib/dates'
 import { delayOf as appDelayOf, type DelayIssue } from '../../src/lib/delay'
@@ -13,7 +13,7 @@ import type { LoadSpan } from '../../src/lib/workload'
 import { delayOf } from '../lib/delay'
 
 describe('the shared delay rules give the app’s verdicts on any week grid', () => {
-  it('shifts every verdict with the grid, so the server’s weeks agree with the app’s', () => {
+  it('shifts every verdict with the grid, so the server’s weeks agree with the app’s', async () => {
     const week = fc.option(fc.integer({ min: TODAY_WEEK - 12, max: TODAY_WEEK + 30 }), {
       nil: null,
     })
@@ -43,7 +43,7 @@ describe('the shared delay rules give the app’s verdicts on any week grid', ()
       remaining: fc.integer({ min: 0, max: 2000 }).map((h) => h / 10),
       remainingSet: week,
     })
-    fc.assert(
+    await fc.assert(
       fc.property(
         issue,
         fc.array(span, { maxLength: 6 }),

@@ -84,7 +84,7 @@ describe('the Board panel clipping', () => {
       await act(async () => root.render(createElement(MaterialAfter, { host })))
       const material = host.querySelector<HTMLElement>('[data-material]')!
       // painted in the commit: nothing to show, so the material is clipped away
-      expect(material.style.clipPath).toBe('inset(0 0 100% 0)')
+      expect(material.style.clipPath).toBe('inset(0px 0px 100%)')
       await act(async () => root.render(null))
       expect(material.style.clipPath).toBe('')
     } finally {

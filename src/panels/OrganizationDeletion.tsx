@@ -123,15 +123,16 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
               <Button
                 type="button"
                 variant="outline"
-                className="mt-2"
-                disabled={busy}
+                className="mt-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
+                aria-disabled={busy || undefined}
                 data-org-keep
-                onClick={() =>
+                onClick={() => {
+                  if (busy) return
                   void run(
                     () => convex.mutation(api.orgRemovals.keep, { org_id: orgId }),
                     (message) => window.showToast?.(message ?? t('keepFailed'), 'error'),
                   )
-                }
+                }}
               >
                 {busy ? t('stopping') : t('keepOrganization')}
               </Button>

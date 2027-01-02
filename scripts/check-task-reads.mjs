@@ -46,8 +46,8 @@
  * default. */
 import fs from 'node:fs'
 import path from 'node:path'
-import * as ts from 'typescript/unstable/ast'
-import { API } from 'typescript/unstable/sync'
+import * as ts from 'typescript/ast'
+import { API } from 'typescript/sync'
 import { closeTypeScriptAPI } from './typescript-api.mjs'
 
 const config = path.resolve(process.argv[2] ?? 'convex/tsconfig.json')
@@ -123,7 +123,7 @@ function candidates(sourceFile) {
 const failures = []
 const api = new API()
 try {
-  const project = api.updateSnapshot({ openProjects: [config] }).getProject(config)
+  const project = api.createSnapshot({ openProjects: [config] }).getConfiguredProject(config)
   if (!project) throw new Error(`TypeScript could not open ${config}`)
   const { program, checker } = project
   const canonical = (file) => program.getSourceFile(path.join(convexDirectory, file))?.path

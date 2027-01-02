@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { API } from 'typescript/unstable/sync'
+import { API } from 'typescript/sync'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { closeTypeScriptAPI } from './typescript-api.mjs'
 
@@ -17,7 +17,7 @@ describe.skipIf(process.platform === 'win32')('closeTypeScriptAPI', () => {
     const file = path.join(directory, 'main.ts')
     fs.writeFileSync(file, 'export const value = 1\n')
     const api = new API()
-    const snapshot = api.updateSnapshot({ openFiles: [file] })
+    const snapshot = api.createSnapshot({ openFiles: [file] })
     expect(snapshot.getDefaultProjectForFile(file)?.program.getSourceFile(file)).toBeDefined()
     // A SIGTERM is what makes the server print "context canceled" now and then.
     const server = api.client.channel.child
@@ -35,7 +35,7 @@ describe.skipIf(process.platform === 'win32')('closeTypeScriptAPI', () => {
 
   it("throws when the API's close() stops the server some other way", async () => {
     const api = new API()
-    api.updateSnapshot({ openFiles: [] })
+    api.createSnapshot({ openFiles: [] })
     const server = api.client.channel.child
     api.client.close = () => server.kill()
     await expect(closeTypeScriptAPI(api)).rejects.toThrow('stopped its server with a signal')

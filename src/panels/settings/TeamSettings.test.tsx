@@ -202,8 +202,11 @@ const rerun = async () => {
   await act(async () => {
     server.reads.rerun()
     server.people.rerun()
-    if (server.people.open().length)
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    if (server.people.open().length) {
+      const painted = new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      if (vi.isFakeTimers()) vi.advanceTimersToNextFrame()
+      await painted
+    }
   })
   await settle()
 }
@@ -969,6 +972,11 @@ describe("a team's page", () => {
     expect(memberIds()).toEqual(['bot'])
   })
 
+  function restoreTimers() {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+  }
+
   async function leadCrew() {
     await load((snap) => {
       snap.profiles[0].org_role = 'user'
@@ -981,10 +989,16 @@ describe("a team's page", () => {
         <DiscardPrompt />
       </>
     ))
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-    onTestFinished(() => {
-      vi.useRealTimers()
+    vi.useFakeTimers({
+      toFake: [
+        'Date',
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+      ],
     })
+    onTestFinished(restoreTimers)
   }
 
   const advance = async () => {
@@ -1204,7 +1218,7 @@ describe("a team's page", () => {
       expect(field.value).toBe('0')
       expect(leader(me()).getAttribute('aria-checked')).toBe('true')
     } finally {
-      vi.useRealTimers()
+      restoreTimers()
     }
   })
 
@@ -1230,7 +1244,7 @@ describe("a team's page", () => {
         await vi.advanceTimersByTimeAsync(CONFIRM_IGNORE_MS + 1)
         await click(remove)
       } finally {
-        vi.useRealTimers()
+        restoreTimers()
       }
       expect(requests.at(-1)?.name).toBe('teams:removeMember')
       expect(document.activeElement).toBe(field)
@@ -1567,7 +1581,7 @@ describe("a team's page", () => {
         await vi.advanceTimersByTimeAsync(300)
       })
     } finally {
-      vi.useRealTimers()
+      restoreTimers()
     }
     expect(memberIds()).toEqual(['inv', 'leo'])
     await click(find('[data-team-member-picker]'))

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { PROJECTION_WEEKS, shareOwnerWeeks, walkStepsSoFar } from '../../convex/lib/workload'
 import {
@@ -129,8 +129,8 @@ describe('committedByWeek', () => {
     const m = committedByWeek([item({ start: 5, end: 4, remaining: 40 }), item({ remaining: 0 })])
     expect(m.size).toBe(0)
   })
-  it('adds up only the weeks in a range, each exactly as without one', () => {
-    fc.assert(
+  it('adds up only the weeks in a range, each exactly as without one', async () => {
+    await fc.assert(
       fc.property(
         loads,
         fc.integer({ min: -15, max: 25 }),
@@ -430,7 +430,7 @@ describe('canonicalLoad', () => {
     expect(new Set(orders.map((order) => week(order, true))).size).toBe(1)
   })
 
-  it('gives one order for any arrival order, ties and hidden rows included', () => {
+  it('gives one order for any arrival order, ties and hidden rows included', async () => {
     const span = fc.record({
       issueUuid: fc.option(fc.constantFrom('a', 'b', 'c'), { nil: null }),
       start: fc.integer({ min: 0, max: 3 }),
@@ -438,7 +438,7 @@ describe('canonicalLoad', () => {
       remaining: fc.constantFrom(0.1, 0.2, 0.3, 1),
       remainingSet: fc.option(fc.integer({ min: 0, max: 3 }), { nil: null }),
     })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(span, { maxLength: 12 }), fc.integer(), (list, seed) => {
         const shuffled = [...list]
           .map((item, i) => ({ item, key: (i * 2654435761 + seed) % 1000 }))

@@ -1148,10 +1148,7 @@ type ShownTask = Pick<IssueVM, 'uuid' | 'org' | 'title' | 'project'> & {
     reference, when the server says it cannot be opened; 'failed' when the
     read failed; undefined while it is asked. */
 type GoneAnswer =
-  | { project: string; title: string; org: string; archivedAt: number }
-  | null
-  | 'failed'
-  | undefined
+  { project: string; title: string; org: string; archivedAt: number } | null | 'failed' | undefined
 
 /* The window's note on a task it shows no active task for, because it
    left the board while the window was open (someone archived or deleted

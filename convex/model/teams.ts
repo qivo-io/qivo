@@ -484,8 +484,7 @@ export type TeamChoiceRow = { id: string; name: string }
 /** What teams.picker answers: `not_ready` without name keys, or one batch
  * of teams in name order. */
 export type TeamPickerAnswer =
-  | { state: 'not_ready' }
-  | ({ state: 'ready' } & ListBatch<TeamChoiceRow>)
+  { state: 'not_ready' } | ({ state: 'ready' } & ListBatch<TeamChoiceRow>)
 
 /**
  * teams.picker for `me`: one batch of LIST_BATCH teams of their

@@ -173,14 +173,7 @@ export function answerOf<R extends Marker>(read: MarkerRead<R> | null): MarkerAn
     - `too_many`, more top-level projects than one read names, so nothing
       was asked and no flag shows. */
 export type MarkerState =
-  | 'none'
-  | 'loading'
-  | 'refreshing'
-  | 'ok'
-  | 'partial'
-  | 'failed'
-  | 'refused'
-  | 'too_many'
+  'none' | 'loading' | 'refreshing' | 'ok' | 'partial' | 'failed' | 'refused' | 'too_many'
 
 /** What the Roadmap draws of its flags (markerView). */
 export type MarkerView<R extends Marker> = {

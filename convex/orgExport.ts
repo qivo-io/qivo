@@ -341,8 +341,7 @@ export const NO_LONGER_AVAILABLE = 'This export is no longer available. Prepare 
 /** What claimDownload answers: a link and when it stops starting a
  * download, or why an automatic attempt gets none. */
 export type DownloadClaim =
-  | { url: string; expires_at: string }
-  | { url: null; reason: 'claimed' | 'not_requested' }
+  { url: string; expires_at: string } | { url: null; reason: 'claimed' | 'not_requested' }
 
 /** A link of DELIVERY.tokenSeconds to the ready archive `export_id` of
  * `org_id`, which the export page uses at once to start its download

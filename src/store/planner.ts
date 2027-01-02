@@ -8985,50 +8985,43 @@ export type LabelChoice = LabelPickerBatch['rows'][number]
 /** One answer of the task label picker's read (P.labelChoices): a batch,
     or a refusal with the server's sentence. */
 export type LabelChoices =
-  | ({ state: 'ready' } & LabelPickerBatch)
-  | { state: 'refused'; message: string }
+  ({ state: 'ready' } & LabelPickerBatch) | { state: 'refused'; message: string }
 /** One answer of the editor's mention popup's read (P.mentionChoices,
     pickers.mentions), or a refusal with the server's sentence. */
 export type MentionChoices =
-  | FunctionReturnType<typeof api.pickers.mentions>
-  | { state: 'refused'; message: string }
+  FunctionReturnType<typeof api.pickers.mentions> | { state: 'refused'; message: string }
 /** The answer of the view filter's Assignee menu's read
     (P.viewOwnerChoices, pickers.viewOwners), or a refusal with the server's
     sentence. Its people are rows as the mention popup's. */
 export type ViewOwnerChoices =
-  | FunctionReturnType<typeof api.pickers.viewOwners>
-  | { state: 'refused'; message: string }
+  FunctionReturnType<typeof api.pickers.viewOwners> | { state: 'refused'; message: string }
 /** A person the mention popup offers. */
 export type MentionChoice = Extract<MentionChoices, { state: 'ready' }>['rows'][number]
 /** One answer of a task's owner or recipient picker (P.ownerChoices and
     P.recipientChoices, pickers.taskOwners and syncRecipients), or a
     refusal with the server's sentence. */
 export type OwnerChoices =
-  | FunctionReturnType<typeof api.pickers.taskOwners>
-  | { state: 'refused'; message: string }
+  FunctionReturnType<typeof api.pickers.taskOwners> | { state: 'refused'; message: string }
 /** A person an owner or recipient picker offers, a person row with no
     face (convex/model/projectSettings.ts PersonRow). */
 export type OwnerChoice = Extract<OwnerChoices, { state: 'ready' }>['rows'][number]
 /** One answer of Team sync's scope menu's teams (P.teamChoices,
     teams.picker), or a refusal with the server's sentence. */
 export type ScopeTeamChoices =
-  | FunctionReturnType<typeof api.teams.picker>
-  | { state: 'refused'; message: string }
+  FunctionReturnType<typeof api.teams.picker> | { state: 'refused'; message: string }
 /** A team the scope menu offers, its id and name. */
 export type ScopeTeamChoice = Extract<ScopeTeamChoices, { state: 'ready' }>['rows'][number]
 /** One answer of the follower popover's Add list (P.followerChoices,
     pickers.taskFollowers), or a refusal with the server's sentence. */
 export type FollowerChoices =
-  | FunctionReturnType<typeof api.pickers.taskFollowers>
-  | { state: 'refused'; message: string }
+  FunctionReturnType<typeof api.pickers.taskFollowers> | { state: 'refused'; message: string }
 /** A person the Add list offers, or a follower the popover lists: the
     portrait's initials and color, the name and whether the seat is on. */
 export type FollowerChoice = IssueSubscribers['subscribers'][number]
 /** One answer of a check of people by id (P.ownerChecks, pickers.canOwn),
     or a refusal with the server's sentence. */
 export type OwnerChecks =
-  | FunctionReturnType<typeof api.pickers.canOwn>
-  | { state: 'refused'; message: string }
+  FunctionReturnType<typeof api.pickers.canOwn> | { state: 'refused'; message: string }
 
 /* One read of a picker by `read`: its answer, a `bad_request` or `rule`
    refusal as `refused` with the server's sentence, and any other failure

@@ -212,9 +212,9 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  // a test that timed out inside a pause leaves the fake timers on
-  vi.useRealTimers()
   await act(async () => root.unmount())
+  if (vi.isFakeTimers()) vi.runOnlyPendingTimers()
+  vi.useRealTimers()
   container.remove()
   Reflect.deleteProperty(document, 'visibilityState')
   vi.unstubAllGlobals()

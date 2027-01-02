@@ -182,9 +182,7 @@ export function waitingLabel(at: number, now: number, t = translate): string {
 
 /** Which projects a sync covers: every project, a team's projects, or one. */
 export type SyncScope =
-  | { kind: 'all' }
-  | { kind: 'team'; id: string }
-  | { kind: 'project'; id: string }
+  { kind: 'all' } | { kind: 'team'; id: string } | { kind: 'project'; id: string }
 
 /** What a place's scope key names: a scope to ask the server for, none
     (nothing saved and none in the address), or a project an address names
@@ -693,10 +691,7 @@ type SyncMilestoneAnswer<M> = {
     for an answer that stopped or names more without a row, a failure, a
     refusal, or more projects than one read names. */
 type SyncNextMilestone<M> =
-  | { kind: 'milestone'; milestone: M }
-  | { kind: 'none' }
-  | { kind: 'loading' }
-  | { kind: 'unknown' }
+  { kind: 'milestone'; milestone: M } | { kind: 'none' } | { kind: 'loading' } | { kind: 'unknown' }
 
 /** What the opening's Milestones list shows: the rows of this week and
     next in the server's order and what goes with them. `empty` says "No
@@ -790,9 +785,7 @@ export function loadFigure(hours: number, capacity: number): LoadFigure {
     organization Viewer's read of it is on its way, or `unknown` where it
     could not be read. Never a figure for a load nobody read. */
 export type SyncLoad =
-  | { state: 'ok'; figure: LoadFigure }
-  | { state: 'waiting' }
-  | { state: 'unknown' }
+  { state: 'ok'; figure: LoadFigure } | { state: 'waiting' } | { state: 'unknown' }
 
 /** "Near or over capacity": the people whose week is known and near (90%)
     or over, highest first, and how many people's week is unknown or still

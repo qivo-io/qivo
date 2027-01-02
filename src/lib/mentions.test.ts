@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { mentionIds } from '../../convex/lib/mentions'
 import { parseMd } from './md'
@@ -46,7 +46,7 @@ describe('mentionIds', () => {
     expect(mentionIds(`\`\`\`js\u00a0\n${ann}\n\u00a0\`\`\`\`\u00a0\n${bo}`)).toEqual([BO])
   })
 
-  it('reads exactly the mentions the app shows, in any text', () => {
+  it('reads exactly the mentions the app shows, in any text', async () => {
     const PIECES = [
       ann,
       bo,
@@ -84,7 +84,7 @@ describe('mentionIds', () => {
       fc.array(fc.constantFrom(...PIECES), { maxLength: 30 }).map((parts) => parts.join('')),
       docArb.map(astToMd),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(text, fc.nat(3), (src, max) => {
         const shown = shownMentions(src)
         expect(mentionIds(src)).toEqual(shown)

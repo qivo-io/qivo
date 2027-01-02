@@ -32,8 +32,8 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { parseSync } from 'oxc-parser'
-import * as ts from 'typescript/unstable/ast'
-import { API, SymbolFlags } from 'typescript/unstable/sync'
+import * as ts from 'typescript/ast'
+import { API, SymbolFlags } from 'typescript/sync'
 import { closeTypeScriptAPI } from './typescript-api.mjs'
 
 /* The globals of the default runtime beyond ECMAScript's, which come from
@@ -431,7 +431,7 @@ const api = new API()
 let checked = 0
 let nodeFiles = 0
 try {
-  const project = api.updateSnapshot({ openProjects: [config] }).getProject(config)
+  const project = api.createSnapshot({ openProjects: [config] }).getConfiguredProject(config)
   if (!project) throw new Error(`TypeScript could not open ${config}`)
   const { program, checker } = project
   /* Keyed by TypeScript's canonical path, the one declarations carry, which

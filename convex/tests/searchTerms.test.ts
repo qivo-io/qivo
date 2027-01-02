@@ -4,7 +4,7 @@
  * them to the candidates Convex's search indexes return
  * (mainSearch.test.ts). */
 
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { docArb, hostileString, RUNS } from '../../src/lib/md.arb'
 import { astToMd } from '../../src/lib/mdSerialize'
@@ -259,13 +259,13 @@ describe('readableText', () => {
     expect(hidesWords('1. first')).toBe(true)
   })
 
-  it('holds only words of the stored text, which main Search reads first', () => {
+  it('holds only words of the stored text, which main Search reads first', async () => {
     const subset = (md: string) => {
       const stored = new Set(wordsOf(md))
       for (const word of wordsOf(readableText(md))) expect(stored).toContain(word)
     }
-    fc.assert(fc.property(hostileString, subset), { numRuns: RUNS })
-    fc.assert(
+    await fc.assert(fc.property(hostileString, subset), { numRuns: RUNS })
+    await fc.assert(
       fc.property(docArb, (doc) => subset(astToMd(doc))),
       { numRuns: RUNS },
     )

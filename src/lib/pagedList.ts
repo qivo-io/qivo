@@ -1558,15 +1558,7 @@ export function usePagedPages<A, Row>(o: PagedPagesOptions<A, Row>): PagedPages<
       restore or an archive elsewhere emptied it;
     - `end`, the list's end after the rows. */
 export type PageEnd =
-  | 'loading'
-  | 'held'
-  | 'failed'
-  | 'stuck'
-  | 'more'
-  | 'none'
-  | 'empty'
-  | 'nomore'
-  | 'end'
+  'loading' | 'held' | 'failed' | 'stuck' | 'more' | 'none' | 'empty' | 'nomore' | 'end'
 
 /** The line that ends `page`, where `searching` says a search is active.
     It never answers `none`, `empty` or `nomore` where the page stopped or

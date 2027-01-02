@@ -122,8 +122,7 @@ type AttachmentRow = ReturnType<typeof pub>
  * (the probe verdict above). The app's client toasts the message, REST
  * answers it as a 400 and MCP as an error result. */
 export type AttachResult =
-  | { refused: { code: 'rule'; message: string } }
-  | { attachment: AttachmentRow }
+  { refused: { code: 'rule'; message: string } } | { attachment: AttachmentRow }
 
 /**
  * Attaches the stored file `storage_id` to `issue` as `me`, with the

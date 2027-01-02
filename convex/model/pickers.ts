@@ -594,9 +594,7 @@ export type MentionBatch =
  * every owner in name order, as a list's one batch that ends it
  * (lib/namedPages.ts ListBatch, `next` null and never `stopped`). */
 export type ViewOwnersAnswer =
-  | { state: 'unavailable' }
-  | { state: 'over_budget' }
-  | ({ state: 'ready' } & ListBatch<MentionRow>)
+  { state: 'unavailable' } | { state: 'over_budget' } | ({ state: 'ready' } & ListBatch<MentionRow>)
 
 /** The list name the mention cursors are sealed with. */
 const MENTIONS = 'pickers.mentions'

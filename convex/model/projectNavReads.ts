@@ -1638,9 +1638,7 @@ async function navTeamOf(
  * (`sub`) for navigation, `stopped` where the read share ended the walk
  * before both were known, or a refusal, never an unknown read as false. */
 export type NavHolds =
-  | { state: 'ok'; top: boolean; sub: boolean }
-  | { state: 'stopped' }
-  | NavRefusal
+  { state: 'ok'; top: boolean; sub: boolean } | { state: 'stopped' } | NavRefusal
 
 /**
  * projectNav.holds for the login whose active seats are `myProfiles`, or

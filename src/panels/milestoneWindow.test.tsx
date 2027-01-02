@@ -202,12 +202,14 @@ async function open(init: { id?: string; week?: number; project?: string | null 
   await settle()
   // the window names its project with the project cache, whose answer its
   // sections and add row wait for, while the page shows
+  if (document.visibilityState === 'hidden') return
   const project = init.project
-  if (project && document.visibilityState !== 'hidden') {
-    await vi.waitFor(() => expect(store.P.projectState(project)).not.toBe('loading'))
-    await settle()
-  }
+  if (project) await vi.waitFor(() => expect(store.P.projectState(project)).not.toBe('loading'))
+  await repaint()
 }
+
+const repaint = () =>
+  act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
 
 const settle = async () => {
   for (let i = 0; i < 6; i++) await act(async () => await new Promise((r) => setTimeout(r, 0)))
@@ -217,7 +219,7 @@ const settle = async () => {
     and the repaint that follows it. */
 const planAnswered = async () => {
   await act(async () => vi.waitFor(() => expect(store.P.projectState('plan')).toBe('ok')))
-  await act(async () => await new Promise((r) => setTimeout(r, 20)))
+  await repaint()
 }
 
 /** Waits past the search box's settling delay (lib/pagedList.ts). */
@@ -579,8 +581,7 @@ describe('the hidden tab and a new week', { timeout: 30_000 }, () => {
     expect(store.P.projectState('plan')).toBe('loading')
     // shown, it reads its project and then its sections
     await act(async () => setHidden(false))
-    await vi.waitFor(() => expect(store.P.projectState('plan')).toBe('ok'))
-    await settle()
+    await planAnswered()
     expect(live(sectionSubs('upcoming'))).toHaveLength(1)
   })
 
@@ -1174,8 +1175,12 @@ describe("a kept editor's own read", { timeout: 30_000 }, () => {
 
 describe('the reading position', { timeout: 30_000 }, () => {
   it('keeps the first milestone left in its place when Upcoming moves on, also while it is edited', async () => {
-    // jsdom has no scroll anchoring, as Safari has none, so the section
-    // keeps its place by hand
+    const supports = CSS.supports.bind(CSS)
+    vi.spyOn(CSS, 'supports').mockImplementation((property: string, value?: string) =>
+      value === undefined
+        ? supports(property)
+        : property !== 'overflow-anchor' && supports(property, value),
+    )
     fixture({ up: 6 })
     await start({ batch: 2, rows: 4 })
     await open({ project: 'plan' })

@@ -203,11 +203,17 @@ async function go(step: -1 | 1) {
 }
 
 describe('the address of a project page the workspace does not hold', { timeout: 60_000 }, () => {
+  const awayPath = `/app/testbed/settings/project/${AWAY}`
+  const waitForAwayPage = () =>
+    waitFor(
+      () => heading().includes('Away') && location.pathname === awayPath,
+      `the Away heading and the address ${awayPath}`,
+    )
+
   it('opens on a reload of its uuid address, and Back and Forward open it again', async () => {
     const P = await boot(`/app/testbed/settings/project/${AWAY}`)
     expect(P.project(AWAY)).toBeUndefined()
-    await waitFor(() => heading().includes('Away'), 'the page')
-    expect(location.pathname).toBe(`/app/testbed/settings/project/${AWAY}`)
+    await waitForAwayPage()
     // to Settings › Projects, whose server list holds Away for its admin
     const all = await waitFor(
       () => document.querySelector<HTMLElement>('[data-settings-item="projects"]'),
@@ -217,8 +223,7 @@ describe('the address of a project page the workspace does not hold', { timeout:
     await waitFor(() => document.querySelector(`[data-project-row="${AWAY}"]`), 'Away’s row')
     expect(location.pathname).toBe('/app/testbed/settings/projects')
     await go(-1)
-    await waitFor(() => heading().includes('Away'), 'the page again')
-    expect(location.pathname).toBe(`/app/testbed/settings/project/${AWAY}`)
+    await waitForAwayPage()
     await go(1)
     await waitFor(() => document.querySelector('[data-settings-projects]'), 'the list again')
     expect(location.pathname).toBe('/app/testbed/settings/projects')
@@ -227,11 +232,7 @@ describe('the address of a project page the workspace does not hold', { timeout:
   it('names its organization in place once its read answers, and goes to Preferences once the server says unavailable', async () => {
     await boot(`/app/~/settings/project/${AWAY}`)
     const entries = history.length
-    await waitFor(() => heading().includes('Away'), 'the page')
-    await waitFor(
-      () => location.pathname === `/app/testbed/settings/project/${AWAY}` || null,
-      'the address',
-    )
+    await waitForAwayPage()
     expect(history.length).toBe(entries)
     server.projects = server.projects.filter((p) => p.id !== AWAY)
     await act(async () => rerun())
