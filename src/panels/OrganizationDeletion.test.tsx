@@ -285,16 +285,24 @@ describe('the Delete organization question', () => {
 })
 
 describe('Keep organization', () => {
-  it('toasts a refused stop, and shows it nowhere on the page', async () => {
+  it('blocks a second stop, keeps focus and reports a refusal only in a toast', async () => {
     window.showToast = vi.fn()
     await scheduleDeletion()
-    await act(async () => document.querySelector<HTMLButtonElement>('[data-org-keep]')?.click())
+    const keep = button('Keep organization')
+    keep.focus()
+    await act(async () => keep.click())
+    expect(keep.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(keep)
+    await act(async () => keep.click())
+    expect(server.requests).toHaveLength(1)
     await act(async () =>
       server.requests[0].reject(new ConvexError({ code: 'rule', message: 'Subscribe first.' })),
     )
     expect(window.showToast).toHaveBeenCalledWith('Subscribe first.', 'error')
     expect(document.querySelector('[role="alert"]')).toBeNull()
     expect(document.querySelector('[data-org-keep]')?.textContent).toBe('Keep organization')
+    expect(document.activeElement).toBe(keep)
+    expect(keep.matches(':disabled, [aria-disabled="true"]')).toBe(false)
   })
 
   it('gives focus to Delete organization once the stopped deletion takes its button away', async () => {
