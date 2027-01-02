@@ -350,6 +350,15 @@ const pressScope = async (label: string) => {
   await act(async () => button.click())
 }
 
+const waitForLoadingTask = (ref: string, orgId?: string) =>
+  waitFor(
+    () =>
+      reads.some(({ args }) => args.ref === ref && (orgId === undefined || args.org_id === orgId))
+        ? document.querySelector('[data-task-loading]')
+        : null,
+    `the loading message and the read of ${ref}`,
+  )
+
 /** Lets the reads still to arrive answer. */
 const arrive = () =>
   act(async () => {
@@ -366,10 +375,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
     await back(`/app/${org}/board/mine`)
     const address = `/app/${org}/board/tasks/qn-2`
     await back(address)
-    const waiting = await waitFor(
-      () => document.querySelector('[data-task-loading]'),
-      'the waiting window',
-    )
+    const waiting = await waitForLoadingTask('QN-2')
     const dialog = waiting.closest<HTMLElement>('[role="dialog"]')
     expect(dialog?.getAttribute('aria-hidden')).toBeNull()
     expect(dialog?.style.opacity).toBe('1')
@@ -392,10 +398,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
     const { org } = await bootLoading()
     await back(`/app/${org}/board/mine`)
     await back(`/app/${org}/board/tasks/qn-2`)
-    const waiting = await waitFor(
-      () => document.querySelector('[data-task-loading]'),
-      'the waiting window',
-    )
+    const waiting = await waitForLoadingTask('QN-2')
     const closing = [...waiting.querySelectorAll('button')].find((b) => b.textContent === 'Close')
     await act(async () => closing?.click())
     expect(document.querySelector('[data-task-loading]')).toBeNull()
@@ -412,7 +415,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
     // no task has number 3
     const address = `/app/${org}/board/tasks/qn-3`
     await back(address)
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+    await waitForLoadingTask('QN-3')
     expect(location.pathname).toBe(address)
     expect(reads.map((read) => read.args)).toEqual([{ org_id: store.P.org.id, ref: 'QN-3' }])
 
@@ -436,7 +439,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
     const { org } = await bootLoading()
     await back(`/app/${org}/board/mine`)
     await back(`/app/${org}/board/tasks/qn-2`)
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+    await waitForLoadingTask('QN-2')
     const entries = history.length
     // the page moves under the waiting window, which stays
     await switchView('Overview')
@@ -458,7 +461,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
     const { org } = await bootLoading()
     await back(`/app/${org}/board/mine`)
     await back(`/app/${org}/board/tasks/qn-2`)
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+    await waitForLoadingTask('QN-2')
     await switchView('Overview')
     await switchView('Board')
     expect(location.pathname).toBe(`/app/${org}/board/mine/tasks/qn-2`)
@@ -477,7 +480,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
     await back(`/app/${org}/board/p/1`)
     const address = `/app/${org}/board/tasks/qn-2`
     await back(address)
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+    await waitForLoadingTask('QN-2')
     const entries = history.length
     // deleted meanwhile
     await change((snap) => {
@@ -510,7 +513,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
     const second = snap.projects.find((project) => project.num === 2)?.id
     await back(`/app/${org}/board/p/1`)
     await back(`/app/${org}/board/tasks/qn-2`)
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+    await waitForLoadingTask('QN-2')
     // the project cache answers the loss at once, and the store repaints
     // for it a frame later (store/planner.ts repaintFrame), so App first
     // renders it with the task's answer, which comes within that frame
@@ -546,7 +549,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
     const { org } = await bootLoading(true, undefined, secondProject)
     await back(`/app/${org}/board/p/1`)
     await back(`/app/${org}/board/tasks/qn-2`)
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+    await waitForLoadingTask('QN-2')
     const entries = history.length
     await pressScope('Projects')
     expect(location.pathname).toBe('/app/~/projects')
@@ -568,7 +571,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
       const { org } = await bootLoading(true, undefined, secondProject)
       await back(`/app/${org}/board/p/1`)
       await back(`/app/${org}/board/tasks/qn-2`)
-      await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+      await waitForLoadingTask('QN-2')
       const entries = history.length
       // a stand-in click (pressScope)
       await pressScope(label)
@@ -589,7 +592,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
     const { org } = await bootLoading()
     await back(`/app/${org}/board/mine`)
     await back(`/app/${org}/board/tasks/QN-2`)
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+    await waitForLoadingTask('QN-2')
     // a refused Back returns to this entry, and the task arrives meanwhile
     refusing.on = true
     await arrive()
@@ -610,7 +613,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
   it('says in the Inbox that the task still loads, then opens it there', async () => {
     const { org } = await bootLoading()
     await back(`/app/${org}/inbox/tasks/qn-2`)
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the loading note')
+    await waitForLoadingTask('QN-2')
     expect(document.body.textContent).not.toContain('No message selected.')
     await arrive()
     await waitFor(() => document.body.textContent?.includes('Run the soak test'), "the task's pane")
@@ -626,12 +629,12 @@ describe("Back to another organization's task still to arrive", { timeout: 60_00
   ])('never shows the home task with its number when %s reaches %s', async (when, ref) => {
     const address = `/app/partner/board/tasks/${ref}`
     const first = when === 'Back' ? undefined : () => address
-    const { org } = await bootLoading(true, first, partner)
+    const { org, snap } = await bootLoading(true, first, partner)
     if (when === 'Back') {
       await back(`/app/${org}/board/mine`)
       await back(address)
     }
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+    await waitForLoadingTask('QN-2', snap.orgs[1].id)
     expect(document.body.textContent).not.toContain('Home task two')
     expect(location.pathname).toBe(address)
     await arrive()
@@ -648,7 +651,7 @@ describe('Back to a task during the first load', { timeout: 60_000 }, () => {
     const { store } = await bootLoading(true, (slug) => `/app/${slug}/inbox/tasks/qn-2`)
     const address = `/app/${store.P.org.slug}/inbox/tasks/qn-2`
     expect(location.pathname).toBe(address)
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the loading note')
+    await waitForLoadingTask('QN-2')
     await arrive()
     await waitFor(() => document.body.textContent?.includes('Run the soak test'), "the task's pane")
     expect(location.pathname).toBe(address)
@@ -672,7 +675,7 @@ describe('Back to a task during the first load', { timeout: 60_000 }, () => {
         )
       },
     )
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+    await waitForLoadingTask('QN-2')
     await arrive()
     await waitFor(
       () => document.body.textContent?.includes('Run the soak test'),
@@ -687,7 +690,7 @@ describe('Back to a task during the first load', { timeout: 60_000 }, () => {
     const { store } = await bootLoading(true, (slug) => `/app/${slug}/board/tasks/qn-3`)
     const address = `/app/${store.P.org.slug}/board/tasks/qn-3`
     expect(location.pathname).toBe(address)
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
+    await waitForLoadingTask('QN-3')
     const entries = history.length
     await arrive()
     expect(document.querySelector('[data-task-loading]')?.textContent).toContain('Loading QN-3…')
@@ -944,7 +947,7 @@ describe('Back to an address that is gone', { timeout: 60_000 }, () => {
     const address = `/app/${org}/board/tasks/qn-3`
     await back(address)
     // a complete workspace without the task is no word on it
-    await waitFor(() => document.querySelector('[data-task-loading]'), 'the loading window')
+    await waitForLoadingTask('QN-3')
     expect(location.pathname).toBe(address)
     expect(reads.at(-1)?.args).toEqual({ org_id: store.P.org.id, ref: 'QN-3' })
     await act(async () => reads.at(-1)?.next({ state: 'unavailable' }))
