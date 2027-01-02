@@ -81,8 +81,8 @@ export async function load(url, context, next) {
 // Registers the hook, after it checks that the check's API is the file the hook rewrites.
 const registerLowercasePaths = `
 import { register } from 'node:module'
-if (!import.meta.resolve('typescript/unstable/sync').endsWith('/typescript/dist/api/sync/api.js'))
-  throw new Error('typescript/unstable/sync moved, so the hook would change nothing')
+if (!import.meta.resolve('typescript/sync').endsWith('/typescript/dist/api/sync/api.js'))
+  throw new Error('typescript/sync moved, so the hook would change nothing')
 register('./lowercase-paths.mjs', import.meta.url)
 `
 

@@ -217,9 +217,7 @@ export async function stopReason(ctx: QueryCtx, job: Doc<'org_exports'>): Promis
 
 /** How a job ends: failed with a code, cancelled by an admin, or expired. */
 type JobEnd =
-  | { state: 'failed'; code: StopCode }
-  | { state: 'cancelled'; by: string }
-  | { state: 'expired' }
+  { state: 'failed'; code: StopCode } | { state: 'cancelled'; by: string } | { state: 'expired' }
 
 /** Ends job `job`, collecting or ready, as `end` says, and schedules the
  * erase legs of its parts (orgExport.ts erase). A step still waiting is

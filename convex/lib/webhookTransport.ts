@@ -28,12 +28,7 @@ export function publicAddress(address: string): boolean {
 }
 
 export type CallbackFailureReason =
-  | 'connection_refused'
-  | 'timeout'
-  | 'tls_error'
-  | 'http_4xx'
-  | 'http_5xx'
-  | 'challenge_failed'
+  'connection_refused' | 'timeout' | 'tls_error' | 'http_4xx' | 'http_5xx' | 'challenge_failed'
 
 /** Expose a protocol reason without returning remote URLs, bodies or TLS details. */
 export class CallbackError extends Error {

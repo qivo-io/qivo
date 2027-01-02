@@ -13,8 +13,8 @@ import type { PMNode } from './descDoc'
 import { astToDoc, docToAst } from './descDoc'
 
 describe('astToDoc / docToAst round-trip', () => {
-  it('doc → ast reads back the same canonical markdown', () => {
-    fc.assert(
+  it('doc → ast reads back the same canonical markdown', async () => {
+    await fc.assert(
       fc.property(docArb, (blocks) => {
         expect(astToMd(docToAst(astToDoc(blocks)))).toBe(astToMd(blocks))
       }),
@@ -110,8 +110,8 @@ describe('doc shape', () => {
     for (const c of n.content || []) walk(c, fn)
   }
 
-  it('always emits schema-valid structure', () => {
-    fc.assert(
+  it('always emits schema-valid structure', async () => {
+    await fc.assert(
       fc.property(docArb, (blocks) => {
         const doc = astToDoc(blocks)
         expect(doc.type).toBe('doc')

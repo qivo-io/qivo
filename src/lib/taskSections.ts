@@ -83,9 +83,7 @@ type Progress =
     the unfinished leaves of a complete list, undefined when none has
     hours. */
 type Remaining =
-  | { state: 'loading' }
-  | { state: 'unknown' }
-  | { state: 'complete'; hours: number | undefined }
+  { state: 'loading' } | { state: 'unknown' } | { state: 'complete'; hours: number | undefined }
 
 /** A group's Progress and Remaining from its subtask list. A subtask has
     no subtasks of its own, so each row is a leaf. A list that is not

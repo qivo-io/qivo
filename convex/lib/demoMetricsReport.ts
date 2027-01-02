@@ -24,8 +24,7 @@ export type DemoMetricsReport = {
 }
 
 export type DemoMetricsResult =
-  | { status: 'ready'; report: DemoMetricsReport }
-  | { status: 'not_configured'; message: string }
+  { status: 'ready'; report: DemoMetricsReport } | { status: 'not_configured'; message: string }
 
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)

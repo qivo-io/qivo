@@ -21,7 +21,7 @@
  *      workloadPage's docstring. */
 
 import { compareValues } from 'convex/values'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it } from 'vitest'
 import { internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
@@ -705,7 +705,7 @@ describe('the hours', () => {
       { minLength: 2, maxLength: 14 },
     )
     await fc.assert(
-      fc.asyncProperty(spec, async (tasks) => {
+      fc.property(spec, async (tasks) => {
         const fx = await setup()
         const who = {
           user: fx.user,

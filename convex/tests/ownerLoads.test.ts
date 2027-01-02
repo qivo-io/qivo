@@ -17,7 +17,7 @@
  *      open work, not the organization, and the readers that do not ask for
  *      paused work read and answer as they did before it. */
 
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
@@ -301,7 +301,7 @@ describe('an owner’s spans are the organization’s rows of that owner', () =>
       { minLength: 2, maxLength: 14 },
     )
     await fc.assert(
-      fc.asyncProperty(spec, async (tasks) => {
+      fc.property(spec, async (tasks) => {
         const fx = await setup()
         const who = {
           user: fx.user,

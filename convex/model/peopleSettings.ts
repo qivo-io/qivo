@@ -128,15 +128,13 @@ export type SettingsPersonRow = PersonRow &
  * rows are not all name keyed, else one page with `admins`, the
  * organization's active admins counted up to two. */
 export type PeoplePageAnswer =
-  | { state: 'not_ready' }
-  | ({ state: 'ready'; admins: number } & ListBatch<SettingsPersonRow>)
+  { state: 'not_ready' } | ({ state: 'ready'; admins: number } & ListBatch<SettingsPersonRow>)
 
 /** What people.get answers, `unavailable` alike for an unknown id and a
  * profile of another organization, else the person with `admins`, as the
  * page counts them. */
 export type PersonSettingsAnswer =
-  | { state: 'unavailable' }
-  | { state: 'ok'; person: SettingsPersonRow; admins: number }
+  { state: 'unavailable' } | { state: 'ok'; person: SettingsPersonRow; admins: number }
 
 /** A person row with the face the workspace paints for every seat today,
  * the avatar color (gray for an older non-hex value, model/people.ts

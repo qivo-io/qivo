@@ -40,8 +40,7 @@ import { usePlanLabels } from '../usePlanLabels'
 
 type Translate = ReturnType<typeof useText<'adminOps'>>
 type BillingMessage =
-  | { key: 'freeEnded'; name: string }
-  | { key: 'freeAssigned' | 'planAssigned' | 'granted' }
+  { key: 'freeEnded'; name: string } | { key: 'freeAssigned' | 'planAssigned' | 'granted' }
 
 type Summary = FunctionReturnType<typeof api.adminBilling.orgBilling>
 

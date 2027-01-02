@@ -352,7 +352,7 @@ reports.
 
 ## Build dependency security
 
-The root package overrides `tar` to `8.1.7` for every package that asks for
+The root package overrides `tar` to `8.2.5` for every package that asks for
 a version before 8.0.2. The versions before 8.0.0 are open to advisories in
 which a crafted archive creates links outside the extraction folder, forges
 entry names or sizes, or makes extraction hang or run out of memory, such as
@@ -360,7 +360,10 @@ entry names or sizes, or makes extraction hang or run out of memory, such as
 [GHSA-mpg7-vg3p-wc3m](https://github.com/advisories/GHSA-mpg7-vg3p-wc3m).
 Versions 8.0.0 and 8.0.1 are open to
 [GHSA-7c32-79xj-j3jp](https://github.com/advisories/GHSA-7c32-79xj-j3jp),
-where a small archive exhausts memory or CPU. `app-builder-lib` 26.18.1 asks
+where a small archive exhausts memory or CPU. Use 8.2.1 or later for the
+[link extraction](https://github.com/advisories/GHSA-4fq2-59rh-c7cw) and
+[Windows path](https://github.com/advisories/GHSA-q375-c72j-q2hj) fixes.
+`app-builder-lib` 26.18.1 asks
 for `^7.5.7`. It extracts the toolsets that electron-builder downloads for
 packaging, such as the AppImage runtime, with `extract()` and a `file`, and
 its `tar.*` archive targets, which Qivo does not build, write with
@@ -383,7 +386,7 @@ this path. Remove both overrides once `@electron/rebuild` asks for node-gyp
 and `app-builder-lib` asks for tar 8, as the electron-builder 27 previews
 do.
 
-The root package also overrides `glob` to `15.0.3` for every package that
+The root package also overrides `glob` to `15.0.21` for every package that
 asks for a version before 14.0.6, the versions open to
 [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g),
 where glob drops an absolute `ignore` pattern when the `root` or `cwd`
@@ -404,7 +407,7 @@ override and that test once electron-builder asks for `@electron/asar` 4
 and no longer installs `electron-winstaller`, as the electron-builder 27
 previews do.
 
-The root package also overrides `minimatch` to `11.0.12` for every package
+The root package also overrides `minimatch` to `11.0.33` for every package
 that asks for a version from 7.0.0 up to 11.0.0, the versions open to
 [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249).
 Those from 7.4.0 on are also open to
@@ -414,7 +417,8 @@ than the literal input. Version 11.0.12 also fixes
 [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)
 of versions 11.0.6 to 11.0.9, where a `__proto__` key in the options of one
 `minimatch()` call changes the cached matcher that later calls with the same
-pattern get.
+pattern get. Version 11.0.25 fixes
+[excessive CPU use when compiling patterns](https://github.com/advisories/GHSA-p9q2-3w37-w9wr).
 `app-builder-lib` asks for `^10.2.5` and `@electron/universal` for `^9.0.3`,
 and no electron-builder 26 release asks for version 11. Version 11 removes
 `makeRe()`, the `AST` class and the regular expressions in `Minimatch.set`.
@@ -427,14 +431,21 @@ and match `**` patterns faster. `app-builder-lib` makes its `Minimatch`
 objects itself, outside that cache, sets no limit option and calls no
 `unescape()`. `@electron/universal` calls `minimatch()` with
 `matchBase: true` and runs only for macOS universal builds, which Qivo does
-not make. The minimatch 3 and 5 copies of other build packages are older than
-both advisories' ranges and stay. Remove the override once no package in
+not make. The minimatch 3 and 5 copies of other build packages are outside
+these advisories' ranges and stay. Remove the override once no package in
 the root package's dependency tree asks for a minimatch version from 7.0.0 up
 to 11.0.0. `app-builder-lib` 26.18.1 pins `@electron/universal` 2.0.3, which
 asks for `^9.0.3`, so an `app-builder-lib` that asks for version 11 is not
 enough by itself.
 
-This affects build tooling, not the installed desktop runtime.
+These overrides affect only the build tools.
+
+Both the root package and the desktop package override `semver` 7 releases
+below 7.8.6 to 7.8.6. This fixes
+[excessive CPU use when parsing ranges](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+`app-builder-lib` 26.18.1 uses `~7.7.3` at build time and
+`electron-updater` 6.8.12 uses it in the installed app. Remove each
+override once its dependency tree resolves a patched version on its own.
 
 ## Test builds and release plan
 

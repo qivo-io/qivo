@@ -196,9 +196,7 @@ export const PROJECT_ADMIN: { collect: ReadCeiling } = {
  * (lib/namedPages.ts ListBatch), `next` null at the end and `stopped`
  * where the read budget ended it before it was full. */
 export type SettingsListAnswer<Row> =
-  | { state: 'not_ready' }
-  | NavUnavailable
-  | ({ state: 'ready' } & ListBatch<Row>)
+  { state: 'not_ready' } | NavUnavailable | ({ state: 'ready' } & ListBatch<Row>)
 
 /** A project as a row names its parent: its name, and its number to tell
  * equal names apart and to build its address. */

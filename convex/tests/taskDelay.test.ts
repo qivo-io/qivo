@@ -18,7 +18,7 @@
  * delayRules.test.ts shows the shared rules agree on the two week grids. */
 /// <reference types="vite/client" />
 
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { isoToWeek, setWeekConfig, TODAY_ISO, tsToWeek, weekToISO } from '../../src/lib/dates'
 import { computeDelayMap, type DelayIssue } from '../../src/lib/delay'
@@ -415,7 +415,7 @@ describe('a single read’s load is the list’s load', () => {
       { minLength: 2, maxLength: 14 },
     )
     await fc.assert(
-      fc.asyncProperty(spec, async (tasks) => {
+      fc.property(spec, async (tasks) => {
         const fx = await setup()
         const arc = await plantProject(fx.t, {
           org_id: fx.org.id,

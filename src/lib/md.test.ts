@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { grouped, TEXT_MAX } from '../../convex/lib/limits'
 import {
@@ -693,8 +693,8 @@ describe('the parser tables', () => {
     fc.array(fc.constantFrom(...PIECES), { maxLength: 24 }).map((parts) => parts.join('')),
   )
 
-  it('answer as a scan ahead from each index does', () => {
-    fc.assert(
+  it('answer as a scan ahead from each index does', async () => {
+    await fc.assert(
       fc.property(text, (src) => {
         const forward = new Scan(src)
         const backward = new Scan(src)

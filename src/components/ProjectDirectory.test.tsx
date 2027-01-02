@@ -204,7 +204,9 @@ async function load(next: Snapshot) {
   shell = await import('./WorkspaceShell')
   pickLib = await import('../lib/projectPick')
   version = await import('../store/usePlannerVersion')
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+  })
 }
 
 /** The directory on the store's version, one component for every render,
@@ -1042,7 +1044,9 @@ describe('the lead', { timeout: 60_000 }, () => {
       frame. */
   const painted = async () => {
     await settle()
-    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+    act(() => {
+      vi.advanceTimersToNextFrame()
+    })
     await settle()
   }
   /** The lead's name the row of `id` shows, '' for an empty cell. */

@@ -28,9 +28,9 @@ export const OAUTH_REFRESH_GRACE_MS = 60_000
  * request inside the 30 seconds Claude waits for an answer. */
 export const OAUTH_REFRESH_STORE_MS = 15_000
 
-/** How long a connection request lasts at most from when Qivo stores it:
- * the 10 minutes for which Better Auth signs the request it sends to the
- * connect page (codeExpiresIn, left at its default). */
+/** Keep this cap in step with the lifetime of Better Auth's signed request
+ * to the connect page. With signedQueryExpiresIn and its fallback
+ * codeExpiresIn both unset, the provider uses 10 minutes. */
 export const OAUTH_REQUEST_MS = 10 * 60_000
 
 /** The end Qivo stores for a connection request at `now` (ms), as ISO-8601:

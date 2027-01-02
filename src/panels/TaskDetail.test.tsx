@@ -1474,6 +1474,8 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
         vi.runOnlyPendingTimers()
       })
     } finally {
+      // The search render can queue a jsdom frame. Dropping its timer stalls later frames.
+      vi.runOnlyPendingTimers()
       vi.useRealTimers()
     }
     await held.at(-1)?.answer(pickerBatch([]))

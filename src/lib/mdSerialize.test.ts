@@ -526,8 +526,8 @@ describe('astToMd goldens', () => {
 /* ---- properties ----------------------------------------------------------- */
 
 describe('round-trip properties', () => {
-  it('ast → md → ast preserves canonical content', () => {
-    fc.assert(
+  it('ast → md → ast preserves canonical content', async () => {
+    await fc.assert(
       fc.property(docArb, (blocks) => {
         expect(normalize(parseMd(astToMd(blocks)))).toEqual(normalize(blocks))
       }),
@@ -535,8 +535,8 @@ describe('round-trip properties', () => {
     )
   })
 
-  it('serializing is idempotent from any string', () => {
-    fc.assert(
+  it('serializing is idempotent from any string', async () => {
+    await fc.assert(
       fc.property(hostileString, (s) => {
         const s1 = astToMd(parseMd(s))
         expect(astToMd(parseMd(s1))).toBe(s1)
@@ -545,8 +545,8 @@ describe('round-trip properties', () => {
     )
   })
 
-  it('canonical form is a fixpoint over generated ASTs too', () => {
-    fc.assert(
+  it('canonical form is a fixpoint over generated ASTs too', async () => {
+    await fc.assert(
       fc.property(docArb, (blocks) => {
         const s1 = astToMd(blocks)
         expect(astToMd(parseMd(s1))).toBe(s1)

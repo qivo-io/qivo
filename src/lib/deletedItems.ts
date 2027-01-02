@@ -62,8 +62,7 @@ export const SELECT_MOST = { items: 1_000 }
     (`hit`), a task of a project item or a subtask of a task item, which
     acts on that item. */
 export type Line =
-  | { kind: 'item'; row: DeletedRow }
-  | { kind: 'hit'; hit: DeletedHit; item: DeletedRow }
+  { kind: 'item'; row: DeletedRow } | { kind: 'hit'; hit: DeletedHit; item: DeletedRow }
 
 /** The item a line acts on. */
 export const lineItem = (line: Line): DeletedRow => (line.kind === 'item' ? line.row : line.item)

@@ -244,14 +244,7 @@ function claimPending(pending: Pending | null, carried: string | null) {
     Work sign-ins distinguish an expired attempt, an unanswered request,
     a refused Microsoft link and a session that needs a fresh sign-in. */
 export type ProviderReturn =
-  | 'none'
-  | 'signedIn'
-  | 'foreign'
-  | 'failed'
-  | 'notFresh'
-  | 'expired'
-  | 'unanswered'
-  | 'linkFailed'
+  'none' | 'signedIn' | 'foreign' | 'failed' | 'notFresh' | 'expired' | 'unanswered' | 'linkFailed'
 
 // A resumed authorization returns only a redirect. Match its new session before
 // Better Auth navigates, without changing the signed request or its destination.

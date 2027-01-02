@@ -56,8 +56,7 @@ export type Missing = 'counting' | 'budget' | 'loads'
 
 /** A figure, or why it is not given. Never a partial value. */
 export type Figure<T extends object> =
-  | ({ state: 'ok' } & T)
-  | { state: 'unavailable'; reason: Missing }
+  ({ state: 'ok' } & T) | { state: 'unavailable'; reason: Missing }
 
 /** `figure`'s value, or unavailable for `budget` where its reads did not fit
  * the guard. A figure read after it then finds the guard spent too. */

@@ -46,8 +46,7 @@ type Args = {
   cursor?: string
 }
 type Coverage =
-  | { complete: true }
-  | { complete: false; stopped: string; searched: number; of: number }
+  { complete: true } | { complete: false; stopped: string; searched: number; of: number }
 type Row = Record<string, unknown> & { kind: 'task' | 'project'; id: string }
 type Call = {
   args: Args

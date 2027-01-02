@@ -1174,8 +1174,12 @@ describe("a kept editor's own read", { timeout: 30_000 }, () => {
 
 describe('the reading position', { timeout: 30_000 }, () => {
   it('keeps the first milestone left in its place when Upcoming moves on, also while it is edited', async () => {
-    // jsdom has no scroll anchoring, as Safari has none, so the section
-    // keeps its place by hand
+    const supports = CSS.supports.bind(CSS)
+    vi.spyOn(CSS, 'supports').mockImplementation((property: string, value?: string) =>
+      value === undefined
+        ? supports(property)
+        : property !== 'overflow-anchor' && supports(property, value),
+    )
     fixture({ up: 6 })
     await start({ batch: 2, rows: 4 })
     await open({ project: 'plan' })

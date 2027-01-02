@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { imageRefs, shownImages } from '../../convex/lib/imageRefs'
 import { TEXT_MAX } from '../../convex/lib/limits'
@@ -49,8 +49,8 @@ describe('description image references', () => {
     }
   })
 
-  it('keeps every image the app shows, whatever code surrounds it', () => {
-    fc.assert(
+  it('keeps every image the app shows, whatever code surrounds it', async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.string(), (before, after) => {
         const blocks: MdBlock[] = [
           { t: 'p', children: [{ t: 'code', text: before }, image, { t: 'code', text: after }] },

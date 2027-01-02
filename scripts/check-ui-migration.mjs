@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import * as ts from 'typescript/unstable/ast'
-import { API } from 'typescript/unstable/sync'
+import * as ts from 'typescript/ast'
+import { API } from 'typescript/sync'
 import { closeTypeScriptAPI } from './typescript-api.mjs'
 
 const root = path.resolve('src')
@@ -66,7 +66,7 @@ const styleCounts = new Map()
 const api = new API()
 try {
   const inspectedFiles = [...files, ...imperativeTooltipFiles]
-  const snapshot = api.updateSnapshot({ openFiles: inspectedFiles })
+  const snapshot = api.createSnapshot({ openFiles: inspectedFiles })
   for (const file of inspectedFiles) {
     const project = snapshot.getDefaultProjectForFile(file)
     const program = project?.program

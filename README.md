@@ -78,19 +78,22 @@ on port 5199. `/` redirects to the planner at `/app`, and Qivo Admin
 is `/admin`. Configure the backend `SITE_URL` to the exact development origin.
 To see the website, run `npm run build` and then `npm run preview`.
 
-The root package overrides `prosemirror-view` to `1.42.9`, the last release of
-its 1.42 line, which the task description editor runs on through `@tiptap/pm`.
-`@tiptap/pm` 3.35.2 asks for `^1.42.6` and would otherwise get the 1.44 line.
-From 1.43.0 on, `prosemirror-view` handles mouse selection itself instead of
-leaving it to the browser, and the five releases since have fixed selection
-and click problems that came with it. The newest, 1.44.3, again calls handlers
-such as `handleClick`, which the editor's Ctrl or Cmd click on a link uses.
-Tiptap 3.35.2 is built and tested against 1.42.6. Remove the override once the
-Tiptap release in use is built against the 1.44 line or a later one, or once
-releases of the 1.44 line no longer fix selection.
+The task description editor uses `prosemirror-view` through `@tiptap/pm`.
+Tiptap 3.35.4 is built against 1.42.6. Its range allows newer releases,
+but the root package pins 1.42.9 to keep native mouse selection.
+Since 1.43.0 the library handles mouse selection itself, with changes to
+drag selection and scrolling through 1.46.0. Remove the override once
+Tiptap builds against 1.44 or later, or once selection fixes settle.
+Check dragging across text and Ctrl or Cmd clicking a link in the editor.
 
 Desktop build packages have overrides of their own, which
 [desktop/README.md](desktop/README.md#build-dependency-security) describes.
+
+Convex 1.52.0 requests `ws` 8.23.1. The root package overrides that exact
+version to 8.23.4 for the CLI's WebSocket connections. The override does
+not replace the copy bundled into the Node client as a fallback. Node 24
+and the browser provide their own WebSocket implementation. Remove the
+override when Convex no longer requests 8.23.1.
 
 ### Localization
 

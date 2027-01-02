@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import {
   AUTO_FIT,
@@ -170,9 +170,9 @@ describe('delayOf — due date and terminal states', () => {
 })
 
 describe('computeDelayMap', () => {
-  it('matches individual projections for randomized owners, states and hidden load', () => {
+  it('matches individual projections for randomized owners, states and hidden load', async () => {
     const week = fc.option(fc.integer({ min: T - 10, max: T + 30 }), { nil: null })
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({
@@ -355,9 +355,9 @@ describe("the shared walk of an owner's tasks", () => {
     // and the load's span itself fits the week
     expect(delayOf({ ...it, remaining: 32 }, [stale])).toEqual({ status: 'ok', fin: T })
   })
-  it('gives the same verdicts however the load rows arrive', () => {
+  it('gives the same verdicts however the load rows arrive', async () => {
     const week = fc.integer({ min: T - 6, max: T + 6 })
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({
@@ -497,10 +497,10 @@ describe('Auto-fit and the delay verdict', () => {
     const measured = { ...task, start: T - 3, remainingSet: T - 2 }
     expect(autoFitEndWeek(busy, measured, Infinity, T)).toBe(T)
   })
-  it('gives the earliest end whose verdict is not Behind plan, or when its search stops early the free-hours end or none', () => {
+  it('gives the earliest end whose verdict is not Behind plan, or when its search stops early the free-hours end or none', async () => {
     const week = fc.integer({ min: T - 4, max: T + 6 })
     let stopped = 0
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({
@@ -643,9 +643,9 @@ describe("delayBeforeLoads — the window without the owners' loads", () => {
     // a finite capacity with hours left still needs the load
     expect(delayBeforeLoads({ ...agent, capacity: 37.5 }, leaf)).toBe(DELAY_UNKNOWN)
   })
-  it('returns a verdict only where every load of the owner gives the same one', () => {
+  it('returns a verdict only where every load of the owner gives the same one', async () => {
     const week = fc.option(fc.integer({ min: T - 10, max: T + 30 }), { nil: null })
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.record({
           status: fc.constantFrom('backlog', 'progress', 'done'),

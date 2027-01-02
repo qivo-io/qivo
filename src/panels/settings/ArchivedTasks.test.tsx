@@ -362,10 +362,12 @@ async function type(value: string) {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(300)
-      vi.setSystemTime(now)
-    })
+    for (const ms of [250, 50]) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms)
+        vi.setSystemTime(now)
+      })
+    }
     expect(vi.getTimerCount(), 'timeouts pending after the pause').toBe(0)
   } finally {
     vi.useFakeTimers({ toFake: ['Date'] })
